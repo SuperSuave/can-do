@@ -1897,22 +1897,109 @@ struct BufferedFile {
     }
 };
 
-static bool open_default_catalog_file(BufferedFile& file, size_t buf_size) {
-    static constexpr const char* kCatalogPaths[] = {
-        "/spiffs/catalog.json",
-        "/spiffs/can_do_catalog.json"
-    };
-    for (const char* p : kCatalogPaths) {
-        if (file.open(p, "r", buf_size)) {
-            return true;
+struct CatalogStreamSource {
+    char* ram_buf = nullptr;
+    size_t ram_len = 0;
+    size_t ram_pos = 0;
+    BufferedFile file;
+
+    CatalogStreamSource() = default;
+    CatalogStreamSource(const CatalogStreamSource&) = delete;
+    CatalogStreamSource& operator=(const CatalogStreamSource&) = delete;
+
+    ~CatalogStreamSource() {
+        close();
+    }
+
+    bool open_path(const char* path, size_t fallback_io_buf) {
+        close();
+        if (!path) return false;
+        struct stat st;
+        if (stat(path, &st) != 0 || st.st_size <= 0) {
+            return false;
+        }
+#if CONFIG_SPIRAM
+        if (st.st_size <= 1024L * 1024L) {
+            const size_t sz = static_cast<size_t>(st.st_size);
+            ram_buf = static_cast<char*>(heap_caps_malloc(sz + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+            if (ram_buf) {
+                FILE* raw = fopen(path, "rb");
+                if (raw) {
+                    size_t total = 0;
+                    while (total < sz) {
+                        size_t n = fread(ram_buf + total, 1, sz - total, raw);
+                        if (n == 0) break;
+                        total += n;
+                    }
+                    bool read_err = (ferror(raw) != 0);
+                    fclose(raw);
+                    if (!read_err && total == sz) {
+                        ram_buf[sz] = '\0';
+                        ram_len = sz;
+                        ram_pos = 0;
+                        return true;
+                    }
+                }
+                free(ram_buf);
+                ram_buf = nullptr;
+            }
+        }
+#endif
+        return file.open(path, "r", fallback_io_buf);
+    }
+
+    bool open_default_catalog(size_t fallback_io_buf) {
+        static constexpr const char* kCatalogPaths[] = {
+            "/spiffs/catalog.json",
+            "/spiffs/can_do_catalog.json"
+        };
+        for (const char* p : kCatalogPaths) {
+            if (open_path(p, fallback_io_buf)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    inline int get_char() {
+        if (ram_buf) {
+            return (ram_pos < ram_len) ? static_cast<unsigned char>(ram_buf[ram_pos++]) : EOF;
+        }
+        return file.fp ? fgetc(file.fp) : EOF;
+    }
+
+    inline void unget_char(int ch) {
+        if (ch == EOF) return;
+        if (ram_buf) {
+            if (ram_pos > 0) --ram_pos;
+        } else if (file.fp) {
+            ungetc(ch, file.fp);
         }
     }
-    return false;
-}
+
+    inline void rewind() {
+        if (ram_buf) {
+            ram_pos = 0;
+        } else if (file.fp) {
+            fseek(file.fp, 0, SEEK_SET);
+            clearerr(file.fp);
+        }
+    }
+
+    void close() {
+        if (ram_buf) {
+            free(ram_buf);
+            ram_buf = nullptr;
+        }
+        ram_len = 0;
+        ram_pos = 0;
+        file.close();
+    }
+};
 
 template<typename Handler>
-static bool stream_parse_array_from_file(FILE* f, const char* target_key, Handler handler) {
-    if (!f || !target_key) return false;
+static bool stream_parse_array(CatalogStreamSource& src, const char* target_key, Handler handler) {
+    if (!target_key) return false;
 
     const size_t target_len = strlen(target_key);
     if (target_len == 0 || target_len > MAX_STREAM_KEY_LEN) {
@@ -1932,7 +2019,7 @@ static bool stream_parse_array_from_file(FILE* f, const char* target_key, Handle
 
     auto skip_ws = [&]() -> int {
         int ch;
-        while ((ch = fgetc(f)) != EOF) {
+        while ((ch = src.get_char()) != EOF) {
             if (ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n') {
                 return ch;
             }
@@ -1940,7 +2027,7 @@ static bool stream_parse_array_from_file(FILE* f, const char* target_key, Handle
         return EOF;
     };
 
-    while ((c = fgetc(f)) != EOF) {
+    while ((c = src.get_char()) != EOF) {
         if (escape) {
             escape = false;
             if (in_quote) key_invalid = true;
@@ -1967,10 +2054,10 @@ static bool stream_parse_array_from_file(FILE* f, const char* target_key, Handle
                             break;
                         }
                         if (val_start == EOF) break;
-                        ungetc(val_start, f);
+                        src.unget_char(val_start);
                     } else {
                         if (next == EOF) break;
-                        ungetc(next, f);
+                        src.unget_char(next);
                     }
                 }
             }
@@ -2000,6 +2087,15 @@ static bool stream_parse_array_from_file(FILE* f, const char* target_key, Handle
     PsramVector<char> obj_buf;
     obj_buf.reserve(2048);
     int parsed_count = 0;
+    int64_t last_yield_us = esp_timer_get_time();
+
+    auto maybe_yield = [&]() {
+        int64_t now_us = esp_timer_get_time();
+        if ((now_us - last_yield_us) >= 20000) {
+            vTaskDelay(pdMS_TO_TICKS(1)); // Feed FreeRTOS watchdog & allow network stack to breathe
+            last_yield_us = esp_timer_get_time();
+        }
+    };
 
     auto reset_obj_buf = [&]() {
         if (obj_buf.capacity() > 4096) {
@@ -2010,10 +2106,10 @@ static bool stream_parse_array_from_file(FILE* f, const char* target_key, Handle
         }
     };
 
-    while ((c = fgetc(f)) != EOF) {
+    while ((c = src.get_char()) != EOF) {
         // Skip whitespace, commas, newlines until '{' or ']'
         while (c != EOF && c != '{' && c != ']') {
-            c = fgetc(f);
+            c = src.get_char();
         }
         if (c == EOF || c == ']') {
             break; // End of array
@@ -2028,7 +2124,7 @@ static bool stream_parse_array_from_file(FILE* f, const char* target_key, Handle
         bool obj_overflow = false;
         size_t skipped_bytes = 0;
 
-        while ((c = fgetc(f)) != EOF) {
+        while ((c = src.get_char()) != EOF) {
             if (!in_str && (c == ' ' || c == '\n' || c == '\r' || c == '\t')) {
                 continue;
             }
@@ -2040,7 +2136,7 @@ static bool stream_parse_array_from_file(FILE* f, const char* target_key, Handle
                     reset_obj_buf();
                 }
             } else if ((++skipped_bytes & 0xFFFU) == 0) {
-                vTaskDelay(pdMS_TO_TICKS(1));
+                maybe_yield();
             }
             if (escape) {
                 escape = false;
@@ -2083,9 +2179,7 @@ static bool stream_parse_array_from_file(FILE* f, const char* target_key, Handle
                 if (!keep_going) {
                     break;
                 }
-                if (parsed_count % 5 == 0) {
-                    vTaskDelay(pdMS_TO_TICKS(1)); // Feed FreeRTOS watchdog & allow network stack to breathe
-                }
+                maybe_yield();
             }
         }
     }
@@ -2095,8 +2189,7 @@ static bool stream_parse_array_from_file(FILE* f, const char* target_key, Handle
 }
 
 template<typename Handler>
-static bool stream_parse_catalog_items(FILE* f, Handler handler) {
-    if (!f) return false;
+static bool stream_parse_catalog_items(CatalogStreamSource& src, Handler handler) {
     bool stopped = false;
     auto wrapped = [&](cJSON* item_json) -> bool {
         if constexpr (std::is_same_v<std::invoke_result_t<Handler, cJSON*>, bool>) {
@@ -2111,18 +2204,17 @@ static bool stream_parse_catalog_items(FILE* f, Handler handler) {
         }
     };
 
-    fseek(f, 0, SEEK_SET);
-    clearerr(f);
-    bool ok = stream_parse_array_from_file(f, "commands", wrapped);
+    src.rewind();
+    bool ok = stream_parse_array(src, "commands", wrapped);
     if (!ok && !stopped) {
-        fseek(f, 0, SEEK_SET);
-        clearerr(f);
-        ok = stream_parse_array_from_file(f, "entities", wrapped);
+        src.rewind();
+        ok = stream_parse_array(src, "entities", wrapped);
     }
     return ok || stopped;
 }
 
 bool load_catalog_from_fs(const char* filepath) {
+    const int64_t t0_us = esp_timer_get_time();
     size_t total_before = esp_get_free_heap_size();
     size_t internal_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     ESP_LOGI(TAG, "Loading catalog from %s (free heap: %lu, internal free: %lu)",
@@ -2147,12 +2239,6 @@ bool load_catalog_from_fs(const char* filepath) {
     }
     long size = st.st_size;
 
-    BufferedFile f;
-    if (!f.open(filepath, "r", 4096)) {
-        ESP_LOGE(TAG, "Failed to open catalog file: %s", filepath);
-        return false;
-    }
-
     PsramVector<CanEntity> new_catalog;
     PsramVector<AutomationRule> new_autos;
 
@@ -2174,21 +2260,28 @@ bool load_catalog_from_fs(const char* filepath) {
             auto_count = global_automations.size();
             id_count = catalog_by_can_id.size();
         }
+        const unsigned long elapsed_ms = static_cast<unsigned long>((esp_timer_get_time() - t0_us) / 1000LL);
         size_t internal_after = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-        ESP_LOGI(TAG, "Catalog loaded: %zu entities, %zu automations, %zu indexed CAN IDs (internal free: %lu B)",
-                 cat_count, auto_count, id_count, (unsigned long)internal_after);
+        ESP_LOGI(TAG, "Catalog loaded in %lu ms: %zu entities, %zu automations, %zu indexed CAN IDs (internal free: %lu B)",
+                 elapsed_ms, cat_count, auto_count, id_count, (unsigned long)internal_after);
         if (internal_after < 49152) {
-            ESP_LOGW(TAG, "Low internal DRAM after catalog load (%lu B < 48 KB); MQTT/Wi-Fi/OTA allocations at risk",
+            ESP_LOGW(TAG, "Low internal DRAM after catalog load (%lu B < 48 KB); Wi-Fi/MQTT/OTA allocations at risk",
                      (unsigned long)internal_after);
         }
     };
 
-    // For large catalog files (> 16KB), use low-RAM streaming parser
+    // For large catalog files (> 16KB), parse item-by-item from PSRAM buffer (if available) or LittleFS stream
     if (size > 16384) {
-        ESP_LOGI(TAG, "Using low-memory streaming parser for large catalog (%ld bytes)", size);
+        CatalogStreamSource src;
+        if (!src.open_path(filepath, 4096)) {
+            ESP_LOGE(TAG, "Failed to open catalog file: %s", filepath);
+            return false;
+        }
+        ESP_LOGI(TAG, "Parsing large catalog (%ld bytes, %s)",
+                 size, src.ram_buf ? "PSRAM buffer" : "LittleFS stream");
 
         // 1. Parse "commands" (fallback to "entities")
-        stream_parse_catalog_items(f.fp, [&](cJSON* cmd_json) {
+        stream_parse_catalog_items(src, [&](cJSON* cmd_json) {
             CanEntity entity;
             if (parse_entity(cmd_json, entity, false)) {
                 new_catalog.push_back(std::move(entity));
@@ -2196,16 +2289,15 @@ bool load_catalog_from_fs(const char* filepath) {
         });
 
         // 2. Parse "automations" if present
-        fseek(f.fp, 0, SEEK_SET);
-        clearerr(f.fp);
-        stream_parse_array_from_file(f.fp, "automations", [&](cJSON* auto_json) {
+        src.rewind();
+        stream_parse_array(src, "automations", [&](cJSON* auto_json) {
             AutomationRule rule;
             if (parse_automation(auto_json, rule)) {
                 new_autos.push_back(std::move(rule));
             }
         });
 
-        f.close();
+        src.close();
         if (new_catalog.empty()) {
             return false;
         }
@@ -2215,8 +2307,13 @@ bool load_catalog_from_fs(const char* filepath) {
 
     // Standard fallback parser for smaller files
     if (size <= 0) {
-        f.close();
         ESP_LOGW(TAG, "Catalog file %s is empty", filepath);
+        return false;
+    }
+
+    BufferedFile f;
+    if (!f.open(filepath, "r", 4096)) {
+        ESP_LOGE(TAG, "Failed to open catalog file: %s", filepath);
         return false;
     }
 
@@ -2281,13 +2378,13 @@ bool load_catalog_from_fs(const char* filepath) {
 }
 
 bool stream_catalog_entities(std::function<bool(const CanEntity&)> callback) {
-    BufferedFile f;
-    if (!open_default_catalog_file(f, 2048)) {
+    CatalogStreamSource src;
+    if (!src.open_default_catalog(2048)) {
         ESP_LOGW(TAG, "No catalog file found for streaming");
         return false;
     }
 
-    stream_parse_catalog_items(f.fp, [&](cJSON* cmd_json) -> bool {
+    stream_parse_catalog_items(src, [&](cJSON* cmd_json) -> bool {
         CanEntity entity;
         if (parse_entity(cmd_json, entity)) {
             if (!callback(entity)) {
@@ -2297,7 +2394,7 @@ bool stream_catalog_entities(std::function<bool(const CanEntity&)> callback) {
         return true;
     });
 
-    f.close();
+    src.close();
     return true;
 }
 
@@ -2323,14 +2420,14 @@ bool find_entity_in_catalog(const std::string& entity_id, CanEntity& out_entity)
         }
     }
 
-    // 3. Search catalog file on LittleFS without constructing CanEntity for non-matching items
-    BufferedFile f;
-    if (!open_default_catalog_file(f, 2048)) {
+    // 3. Search catalog file without constructing CanEntity for non-matching items
+    CatalogStreamSource src;
+    if (!src.open_default_catalog(2048)) {
         return false;
     }
 
     bool found = false;
-    stream_parse_catalog_items(f.fp, [&](cJSON* cmd_json) -> bool {
+    stream_parse_catalog_items(src, [&](cJSON* cmd_json) -> bool {
         cJSON* id_item = cJSON_GetObjectItem(cmd_json, "id");
         if (cJSON_IsString(id_item) && id_item->valuestring && entity_id == id_item->valuestring) {
             if (parse_entity(cmd_json, out_entity, false)) {
@@ -2340,7 +2437,7 @@ bool find_entity_in_catalog(const std::string& entity_id, CanEntity& out_entity)
         }
         return true; // Continue
     });
-    f.close();
+    src.close();
 
     if (found) {
         std::lock_guard<std::mutex> lock(g_catalog_mutex);
