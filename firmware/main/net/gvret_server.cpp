@@ -20,7 +20,7 @@
 static const char* TAG = "GVRET";
 
 #if CONFIG_SPIRAM
-#define GVRET_QUEUE_SIZE 512
+#define GVRET_QUEUE_SIZE 2048
 #else
 #define GVRET_QUEUE_SIZE 128
 #endif

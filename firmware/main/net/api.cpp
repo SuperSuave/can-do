@@ -150,10 +150,11 @@ struct ws_msg_t {
 
 #if CONFIG_SPIRAM
 static constexpr size_t kHttpdMaxOpenSockets = 12;
+static constexpr int kMaxPendingWsMsgs = 96;
 #else
 static constexpr size_t kHttpdMaxOpenSockets = 7;
-#endif
 static constexpr int kMaxPendingWsMsgs = 32;
+#endif
 static std::atomic<int> s_pending_ws_msgs{0};
 
 static void ws_async_send(void *arg) {
@@ -284,7 +285,11 @@ void broadcast_ws_automation_event(const std::string& id, const std::string& nam
 struct ws_log_item_t {
     char text[192];
 };
+#if CONFIG_SPIRAM
+static constexpr UBaseType_t kWsLogQueueLen = 128;
+#else
 static constexpr UBaseType_t kWsLogQueueLen = 16;
+#endif
 static QueueHandle_t s_ws_log_queue = nullptr;
 #if CONFIG_SPIRAM
 static StaticQueue_t s_ws_log_queue_struct;

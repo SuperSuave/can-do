@@ -221,7 +221,7 @@ static void mqtt_cmd_worker_task(void* arg) {
 #if CONFIG_SPIRAM
 static constexpr size_t kMaxMqttReassemblyBytes = 16 * 1024;
 static constexpr int kMqttOutBufSize = 16384;
-static constexpr int kMqttOutboxLimit = 65536;
+static constexpr int kMqttOutboxLimit = 262144;
 #else
 static constexpr size_t kMaxMqttReassemblyBytes = 8 * 1024;
 static constexpr int kMqttOutBufSize = 4096;
@@ -285,7 +285,7 @@ struct MqttPubItem {
     uint8_t retain;
 };
 #if CONFIG_SPIRAM
-static constexpr UBaseType_t MQTT_PUB_QUEUE_LEN = 64;
+static constexpr UBaseType_t MQTT_PUB_QUEUE_LEN = 256;
 #else
 static constexpr UBaseType_t MQTT_PUB_QUEUE_LEN = 16;
 #endif

@@ -643,6 +643,11 @@ struct InjectedCanFrame {
     can_bus_t bus;
 };
 
+#if CONFIG_SPIRAM
+static constexpr UBaseType_t kCanInjectQueueLen = 512;
+#else
+static constexpr UBaseType_t kCanInjectQueueLen = 128;
+#endif
 static QueueHandle_t s_can_inject_queue = nullptr;
 #if CONFIG_SPIRAM
 static StaticQueue_t s_can_inject_queue_struct;
@@ -665,9 +670,9 @@ void init_can_engine(void) {
     if (!s_can_inject_queue) {
 #if CONFIG_SPIRAM
         s_can_inject_queue_storage = static_cast<uint8_t*>(
-            heap_caps_malloc_prefer(128 * sizeof(InjectedCanFrame), 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT));
+            heap_caps_malloc_prefer(kCanInjectQueueLen * sizeof(InjectedCanFrame), 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT));
         if (s_can_inject_queue_storage) {
-            s_can_inject_queue = xQueueCreateStatic(128, sizeof(InjectedCanFrame), s_can_inject_queue_storage, &s_can_inject_queue_struct);
+            s_can_inject_queue = xQueueCreateStatic(kCanInjectQueueLen, sizeof(InjectedCanFrame), s_can_inject_queue_storage, &s_can_inject_queue_struct);
         }
 #endif
         if (!s_can_inject_queue) {
