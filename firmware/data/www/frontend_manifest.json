@@ -1,40 +1,50 @@
 {
-  "version": "2026.11.8-b002",
+  "version": "2026.11.9-b001",
   "files": [
     {
-      "name": "BOxsMWjn.js.gz",
-      "path": "/spiffs/www/BOxsMWjn.js.gz",
-      "size": 132661
+      "name": "BG2omIjH.js.gz",
+      "path": "/spiffs/www/BG2omIjH.js.gz",
+      "size": 248772
     },
     {
-      "name": "CskQL6SK.js.gz",
-      "path": "/spiffs/www/CskQL6SK.js.gz",
-      "size": 10091
+      "name": "BdMWSxNz.js.gz",
+      "path": "/spiffs/www/BdMWSxNz.js.gz",
+      "size": 70567
     },
     {
-      "name": "DtxX6nDM.js.gz",
-      "path": "/spiffs/www/DtxX6nDM.js.gz",
-      "size": 117676
+      "name": "Bg6qQjS6.js.gz",
+      "path": "/spiffs/www/Bg6qQjS6.js.gz",
+      "size": 53720
     },
     {
-      "name": "DzNaCkJm.js.gz",
-      "path": "/spiffs/www/DzNaCkJm.js.gz",
-      "size": 61178
+      "name": "By08QS1M.js.gz",
+      "path": "/spiffs/www/By08QS1M.js.gz",
+      "size": 46464
     },
     {
-      "name": "TUQgjrYp.js.gz",
-      "path": "/spiffs/www/TUQgjrYp.js.gz",
-      "size": 51579
+      "name": "CKZffLjJ.js.gz",
+      "path": "/spiffs/www/CKZffLjJ.js.gz",
+      "size": 98949
     },
     {
-      "name": "index-DBVGP0.js.gz",
-      "path": "/spiffs/www/index-DBVGP0.js.gz",
-      "size": 105729
+      "name": "D1f2eT83.js.gz",
+      "path": "/spiffs/www/D1f2eT83.js.gz",
+      "size": 39308
     },
     {
-      "name": "index-XSTXAm.css.gz",
-      "path": "/spiffs/www/index-XSTXAm.css.gz",
-      "size": 56305
+      "name": "D8Gt80yl.js.gz",
+      "path": "/spiffs/www/D8Gt80yl.js.gz",
+      "size": 10456
+    },
+    {
+      "name": "index-pHoKyY.js.gz",
+      "path": "/spiffs/www/index-pHoKyY.js.gz",
+      "size": 92553
+    },
+    {
+      "name": "index-vXFLjg.css.gz",
+      "path": "/spiffs/www/index-vXFLjg.css.gz",
+      "size": 56590
     },
     {
       "name": "index.html",
@@ -47,19 +57,9 @@
       "size": 2286
     },
     {
-      "name": "jm64i6er.js.gz",
-      "path": "/spiffs/www/jm64i6er.js.gz",
-      "size": 38917
-    },
-    {
       "name": "logo.svg",
       "path": "/spiffs/www/logo.svg",
       "size": 8217
-    },
-    {
-      "name": "oe1n4m0z.js.gz",
-      "path": "/spiffs/www/oe1n4m0z.js.gz",
-      "size": 244804
     }
   ]
 }
