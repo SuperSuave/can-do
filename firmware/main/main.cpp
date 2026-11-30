@@ -86,11 +86,15 @@ static esp_err_t init_twai(void) {
     esp_err_t ret = ESP_OK;
 #if CONFIG_IDF_TARGET_ESP32S3
     ret = dual_can_init();
-    if (ret == ESP_OK) {
-        ESP_LOGI(TAG, "Dual-CAN MCP2518FD subsystem active. On-chip TWAI bypassed.");
+    if (ret == ESP_OK && dual_can_is_available(CAN_BUS_0)) {
+        ESP_LOGI(TAG, "Dual-CAN MCP2518FD subsystem active on Bus 0 & Bus 1. On-chip TWAI bypassed.");
         return ESP_OK;
     }
-    ESP_LOGW(TAG, "Dual-CAN MCP2518FD not detected, falling back to on-chip TWAI...");
+    if (ret == ESP_OK) {
+        ESP_LOGI(TAG, "Hybrid Dual-CAN: Bus 1 MCP2518FD active; initializing on-chip TWAI for Bus 0...");
+    } else {
+        ESP_LOGW(TAG, "MCP2518FD not detected, falling back to on-chip TWAI for Bus 0...");
+    }
 #endif
     twai_general_config_t g_config = TWAI_GENERAL_CONFIG_DEFAULT(CAN_TX_PIN, CAN_RX_PIN, TWAI_MODE_NORMAL);
     g_config.rx_queue_len = 128;

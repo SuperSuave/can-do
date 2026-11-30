@@ -139,9 +139,8 @@ void power_mgr_enter_deep_sleep(uint32_t sleep_duration_sec) {
 
     board_led_wifi(false);
     board_led_can_set(false);
-    if (LED_POWER_PIN >= 0) {
-        gpio_set_level(LED_POWER_PIN, 0);
-    }
+    board_led_power(false);
+    board_prepare_deep_sleep();
 
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
 
@@ -153,19 +152,18 @@ void power_mgr_enter_deep_sleep(uint32_t sleep_duration_sec) {
         esp_sleep_is_valid_wakeup_gpio(static_cast<gpio_num_t>(CAN0_INT_PIN))) {
         rtc_gpio_pullup_en(static_cast<gpio_num_t>(CAN0_INT_PIN));
         rtc_gpio_pulldown_dis(static_cast<gpio_num_t>(CAN0_INT_PIN));
-        ext1_mask |= (1ULL << CAN0_INT_PIN);
+        ext1_mask |= (1ULL << (CAN0_INT_PIN >= 0 ? static_cast<unsigned>(CAN0_INT_PIN) : 0U));
+    } else if (!dual_can_is_available(CAN_BUS_0) && CAN_RX_PIN >= 0 &&
+               esp_sleep_is_valid_wakeup_gpio(static_cast<gpio_num_t>(CAN_RX_PIN))) {
+        rtc_gpio_pullup_en(static_cast<gpio_num_t>(CAN_RX_PIN));
+        rtc_gpio_pulldown_dis(static_cast<gpio_num_t>(CAN_RX_PIN));
+        ext1_mask |= (1ULL << (CAN_RX_PIN >= 0 ? static_cast<unsigned>(CAN_RX_PIN) : 0U));
     }
     if (CAN1_INT_PIN >= 0 && dual_can_is_available(CAN_BUS_1) &&
         esp_sleep_is_valid_wakeup_gpio(static_cast<gpio_num_t>(CAN1_INT_PIN))) {
         rtc_gpio_pullup_en(static_cast<gpio_num_t>(CAN1_INT_PIN));
         rtc_gpio_pulldown_dis(static_cast<gpio_num_t>(CAN1_INT_PIN));
-        ext1_mask |= (1ULL << CAN1_INT_PIN);
-    }
-    if (ext1_mask == 0 && CAN_RX_PIN >= 0 &&
-        esp_sleep_is_valid_wakeup_gpio(static_cast<gpio_num_t>(CAN_RX_PIN))) {
-        rtc_gpio_pullup_en(static_cast<gpio_num_t>(CAN_RX_PIN));
-        rtc_gpio_pulldown_dis(static_cast<gpio_num_t>(CAN_RX_PIN));
-        ext1_mask |= (1ULL << CAN_RX_PIN);
+        ext1_mask |= (1ULL << (CAN1_INT_PIN >= 0 ? static_cast<unsigned>(CAN1_INT_PIN) : 0U));
     }
 
     if (ext1_mask != 0) {
@@ -225,22 +223,23 @@ static void power_mgr_task(void* arg) {
         bool awake = uds_engine_is_vehicle_awake();
         bool vbat_fresh = vbat_sensor_is_fresh();
         float vbat = vbat_sensor_get_last();
+        bool car_on = vbat_sensor_has_car_on_sense() && (vbat_sensor_get_car_on_volts() >= 8.0f);
         // 12V rail >= 13.2V indicates high-voltage LDC converter is energized (vehicle is ON/driving or actively charging)
         bool ldc_active = vbat_fresh && (vbat >= 13.2f);
         bool ws_active = has_active_websocket_clients();
         bool ota_active = api_is_ota_in_progress();
 
-        // Stay in Active tier if vehicle is awake, LDC is active, Web UI/OTA is active, OR powered via USB bench power (fresh ADC vbat < 5.0V)
-        if (awake || ldc_active || ws_active || ota_active || (vbat_fresh && vbat < 5.0f)) {
+        // Stay in Active tier if vehicle is awake, ignition/LDC is active, Web UI/OTA is active, OR powered via USB bench power (fresh ADC vbat < 5.0V)
+        if (awake || car_on || ldc_active || ws_active || ota_active || (vbat_fresh && vbat < 5.0f)) {
             power_mgr_set_tier(POWER_TIER_ACTIVE);
         } else {
             power_mgr_set_tier(POWER_TIER_STANDBY);
         }
 
         // Emergency 12V protection runs even if a browser WebSocket client was left open,
-        // as long as the vehicle bus is asleep, LDC is off, no OTA is active, and 12V telemetry is fresh >= 5.0V.
+        // as long as the vehicle bus is asleep, ignition/LDC is off, no OTA is active, and 12V telemetry is fresh >= 5.0V.
         float cutoff = s_low_vbat_cutoff_volts.load(std::memory_order_relaxed);
-        if (!awake && !ldc_active && !ota_active &&
+        if (!awake && !car_on && !ldc_active && !ota_active &&
             vbat_fresh && vbat >= 5.0f && cutoff > 0.0f && vbat < cutoff) {
             critical_low_vbat_count++;
             if (critical_low_vbat_count == 1 || critical_low_vbat_count % 6 == 0) {

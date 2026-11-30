@@ -9,12 +9,14 @@ node/
 # ESP-IDF / PlatformIO / Embedded Build Artifacts
 build/
 firmware/build/
+firmware/build*/
 firmware/sdkconfig
 firmware/sdkconfig.old
 firmware/dependencies.lock
 firmware/managed_components/
 .pio/
 release_assets/
+backups/
 
 # Compiled Binaries & Object Files
 *.bin

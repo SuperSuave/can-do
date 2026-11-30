@@ -73,6 +73,7 @@ static std::atomic<uint8_t>  s_dual_cached_tec[CAN_BUS_COUNT]{};
 static std::atomic<bool>     s_dual_cached_bo[CAN_BUS_COUNT]{};
 static std::atomic<uint32_t> s_dual_last_tx_fail[CAN_BUS_COUNT]{};
 static std::atomic<uint32_t> s_dual_last_tec_log_ms[CAN_BUS_COUNT]{};
+static std::atomic<uint32_t> s_twai_cached_rx_ovf{0};
 
 static inline SemaphoreHandle_t get_or_create_twai_mutex(void) {
     SemaphoreHandle_t mtx = s_twai_mutex.load(std::memory_order_acquire);
@@ -90,16 +91,17 @@ static inline SemaphoreHandle_t get_or_create_twai_mutex(void) {
 void can_engine_prepare_deep_sleep(void) {
     if (dual_can_is_available(CAN_BUS_0) || dual_can_is_available(CAN_BUS_1)) {
         dual_can_prepare_sleep();
-        return;
     }
 
-    SemaphoreHandle_t mtx = get_or_create_twai_mutex();
-    bool locked = (mtx && xSemaphoreTake(mtx, pdMS_TO_TICKS(200)) == pdTRUE);
-    twai_clear_transmit_queue();
-    twai_stop();
-    twai_driver_uninstall();
-    if (locked) {
-        xSemaphoreGive(mtx);
+    if (!dual_can_is_available(CAN_BUS_0)) {
+        SemaphoreHandle_t mtx = get_or_create_twai_mutex();
+        bool locked = (mtx && xSemaphoreTake(mtx, pdMS_TO_TICKS(200)) == pdTRUE);
+        twai_clear_transmit_queue();
+        twai_stop();
+        twai_driver_uninstall();
+        if (locked) {
+            xSemaphoreGive(mtx);
+        }
     }
 }
 
@@ -248,7 +250,7 @@ extern "C" esp_err_t can_send(can_bus_t bus, twai_message_t *message, TickType_t
     esp_err_t ret = ESP_OK;
     twai_status_info_t info;
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
-    uint32_t last_rx = s_last_can_rx_ms.load(std::memory_order_relaxed);
+    uint32_t last_rx = s_last_bus_rx_ms[CAN_BUS_0].load(std::memory_order_relaxed);
     bool bus_silent = (last_rx == 0) || ((now_ms - last_rx) > 1500);
 
     if (twai_get_status_info(&info) != ESP_OK || info.state != TWAI_STATE_RUNNING) {
@@ -264,8 +266,8 @@ extern "C" esp_err_t can_send(can_bus_t bus, twai_message_t *message, TickType_t
         }
         ret = ESP_ERR_INVALID_STATE;
     } else {
-        // Single-Shot mode: never loop in hardware retries on unacknowledged frames, eliminating BUS_OFF
-        message->ss = 1;
+        // Retry arbitration collisions on live bus (MITM lossless forwarding), single-shot when silent
+        message->ss = bus_silent ? 1 : 0;
         ret = twai_transmit(message, ticks_to_wait);
     }
 
@@ -326,7 +328,9 @@ static void rtc_crash_snapshot_stats(void) {
     s_rtc_crash.internal_free_heap = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     mcp2518fd_t* dev0 = dual_can_get_device(CAN_BUS_0);
     mcp2518fd_t* dev1 = dual_can_get_device(CAN_BUS_1);
-    s_rtc_crash.can0_rx_overflow = (dev0 && dev0->initialized) ? dev0->rx_overflow_count : 0;
+    s_rtc_crash.can0_rx_overflow = (dev0 && dev0->initialized)
+        ? dev0->rx_overflow_count
+        : s_twai_cached_rx_ovf.load(std::memory_order_relaxed);
     s_rtc_crash.can1_rx_overflow = (dev1 && dev1->initialized) ? dev1->rx_overflow_count : 0;
 }
 
@@ -3275,7 +3279,11 @@ void can_rx_task(void* arg) {
     static uint32_t s_last_can_frame_ms = 0;
     static bool s_can_led_idle_cleared = true;
 
-    const bool use_dual_can = dual_can_is_available(CAN_BUS_0) || dual_can_is_available(CAN_BUS_1);
+    const bool bus0_is_mcp = dual_can_is_available(CAN_BUS_0);
+    const bool any_mcp_can = bus0_is_mcp || dual_can_is_available(CAN_BUS_1);
+    const bool use_onchip_twai = !bus0_is_mcp;
+    bool mcp_reconfig_done = false;
+    bool twai_reconfig_done = false;
     bool prefer_bus1 = false;
     uint32_t last_dual_can_health_ms = 0;
     uint32_t last_twai_status_poll_ms = 0;
@@ -3315,14 +3323,20 @@ void can_rx_task(void* arg) {
             rtc_crash_snapshot_stats();
         }
 
-        if (use_dual_can) {
-            if (g_twai_reconfig_pending.load()) {
+        const bool reconfig_req = g_twai_reconfig_pending.load();
+        if (!reconfig_req) {
+            mcp_reconfig_done = false;
+            twai_reconfig_done = false;
+        }
+
+        if (any_mcp_can) {
+            if (reconfig_req && !mcp_reconfig_done) {
                 static uint32_t s_last_dual_reconfig_ms = 0;
                 if (s_last_dual_reconfig_ms == 0 || (now_ms - s_last_dual_reconfig_ms) >= 100) {
                     s_last_dual_reconfig_ms = now_ms;
                     bool listen_only = (g_twai_requested_mode.load() == TWAI_MODE_LISTEN_ONLY);
                     if (dual_can_set_listen_only(listen_only) == ESP_OK) {
-                        g_twai_reconfig_pending.store(false);
+                        mcp_reconfig_done = true;
                         s_last_dual_reconfig_ms = 0;
                     }
                 }
@@ -3341,8 +3355,10 @@ void can_rx_task(void* arg) {
                     }
                 }
             }
-        } else {
-            if (g_twai_reconfig_pending.load()) {
+        }
+
+        if (use_onchip_twai) {
+            if (reconfig_req && !twai_reconfig_done) {
                 twai_mode_t new_mode = g_twai_requested_mode.load();
                 ESP_LOGI(TAG, "Reconfiguring TWAI peripheral to mode %d...", (int)new_mode);
 
@@ -3370,7 +3386,7 @@ void can_rx_task(void* arg) {
                     }
 
                     if (mtx) xSemaphoreGive(mtx);
-                    g_twai_reconfig_pending.store(false);
+                    twai_reconfig_done = true;
                 } else {
                     ESP_LOGW(TAG, "Timed out waiting for TWAI mutex during mode reconfig; will retry");
                 }
@@ -3401,6 +3417,7 @@ void can_rx_task(void* arg) {
             last_twai_status_poll_ms = now_ms;
             twai_status_info_t twai_status;
             if (twai_get_status_info(&twai_status) == ESP_OK) {
+            s_twai_cached_rx_ovf.store(twai_status.rx_overrun_count + twai_status.rx_missed_count, std::memory_order_relaxed);
             if (twai_status.state == TWAI_STATE_BUS_OFF) {
                 ESP_LOGW(TAG, "TWAI controller in BUS_OFF! Initiating hardware recovery...");
                 SemaphoreHandle_t mtx = get_or_create_twai_mutex();
@@ -3510,64 +3527,71 @@ void can_rx_task(void* arg) {
             }
         }
             } // end throttled TWAI status poll
-        } // end !use_dual_can
+        } // end use_onchip_twai
+
+        if (reconfig_req && (!any_mcp_can || mcp_reconfig_done) && (!use_onchip_twai || twai_reconfig_done)) {
+            g_twai_reconfig_pending.store(false);
+            mcp_reconfig_done = false;
+            twai_reconfig_done = false;
+        }
+
+        auto normalize_twai_rx = [](twai_message_t& m) {
+            if (m.data_length_code > 8) m.data_length_code = 8;
+            if (m.data_length_code < 8) {
+                memset(&m.data[m.data_length_code], 0, 8 - m.data_length_code);
+            }
+        };
 
         bool has_frame = false;
         bool from_physical_bus = false;
         can_bus_t frame_bus = CAN_BUS_0;
         can_fd_frame_t rx_fd_msg = {};
 
-        // Check Dual-CAN MCP2518FD hardware fairly (round-robin start bus so neither starves the other)
-        if (use_dual_can) {
-            can_bus_t order[2] = { prefer_bus1 ? CAN_BUS_1 : CAN_BUS_0, prefer_bus1 ? CAN_BUS_0 : CAN_BUS_1 };
-            prefer_bus1 = !prefer_bus1;
-            for (int i = 0; i < 2; i++) {
-                can_bus_t b = order[i];
-                if (dual_can_is_available(b) && dual_can_poll_receive(b, &rx_fd_msg) == ESP_OK) {
+        // Poll physical buses fairly (round-robin start bus across MCP2518FD and on-chip TWAI)
+        can_bus_t order[2] = { prefer_bus1 ? CAN_BUS_1 : CAN_BUS_0, prefer_bus1 ? CAN_BUS_0 : CAN_BUS_1 };
+        prefer_bus1 = !prefer_bus1;
+        for (int i = 0; i < 2 && !has_frame; i++) {
+            can_bus_t b = order[i];
+            if (dual_can_is_available(b)) {
+                if (dual_can_poll_receive(b, &rx_fd_msg) == ESP_OK) {
                     has_frame = true;
                     from_physical_bus = true;
                     frame_bus = b;
                     can_fd_to_twai(&rx_fd_msg, &rx_msg);
-                    break;
+                }
+            } else if (b == CAN_BUS_0 && use_onchip_twai) {
+                if (twai_receive(&rx_msg, 0) == ESP_OK) {
+                    normalize_twai_rx(rx_msg);
+                    has_frame = true;
+                    from_physical_bus = true;
+                    frame_bus = CAN_BUS_0;
+                    can_twai_to_fd(&rx_msg, CAN_BUS_0, &rx_fd_msg);
                 }
             }
-            InjectedCanFrame injected = {};
-            if (!has_frame && s_can_inject_queue && xQueueReceive(s_can_inject_queue, &injected, 0) == pdTRUE) {
-                rx_msg = injected.msg;
-                if (rx_msg.data_length_code > 8) rx_msg.data_length_code = 8;
-                if (rx_msg.data_length_code < 8) {
-                    memset(&rx_msg.data[rx_msg.data_length_code], 0, 8 - rx_msg.data_length_code);
+        }
+
+        InjectedCanFrame injected = {};
+        if (!has_frame && s_can_inject_queue && xQueueReceive(s_can_inject_queue, &injected, 0) == pdTRUE) {
+            rx_msg = injected.msg;
+            normalize_twai_rx(rx_msg);
+            has_frame = true;
+            from_physical_bus = false;
+            frame_bus = (injected.bus == CAN_BUS_1) ? CAN_BUS_1 : CAN_BUS_0;
+            can_twai_to_fd(&rx_msg, frame_bus, &rx_fd_msg);
+        }
+
+        if (!has_frame) {
+            if (use_onchip_twai) {
+                TickType_t wait_ticks = any_mcp_can ? pdMS_TO_TICKS(1) : pdMS_TO_TICKS(2);
+                if (twai_receive(&rx_msg, wait_ticks) == ESP_OK) {
+                    normalize_twai_rx(rx_msg);
+                    has_frame = true;
+                    from_physical_bus = true;
+                    frame_bus = CAN_BUS_0;
+                    can_twai_to_fd(&rx_msg, CAN_BUS_0, &rx_fd_msg);
                 }
-                has_frame = true;
-                from_physical_bus = false;
-                frame_bus = (injected.bus == CAN_BUS_1) ? CAN_BUS_1 : CAN_BUS_0;
-                can_twai_to_fd(&rx_msg, frame_bus, &rx_fd_msg);
-            }
-            if (!has_frame) {
+            } else {
                 vTaskDelay(pdMS_TO_TICKS(1));
-            }
-        } else {
-            // On-chip TWAI or inject queue
-            InjectedCanFrame injected = {};
-            if (twai_receive(&rx_msg, pdMS_TO_TICKS(2)) == ESP_OK) {
-                if (rx_msg.data_length_code > 8) rx_msg.data_length_code = 8;
-                if (rx_msg.data_length_code < 8) {
-                    memset(&rx_msg.data[rx_msg.data_length_code], 0, 8 - rx_msg.data_length_code);
-                }
-                has_frame = true;
-                from_physical_bus = true;
-                frame_bus = CAN_BUS_0;
-                can_twai_to_fd(&rx_msg, CAN_BUS_0, &rx_fd_msg);
-            } else if (s_can_inject_queue && xQueueReceive(s_can_inject_queue, &injected, 0) == pdTRUE) {
-                rx_msg = injected.msg;
-                if (rx_msg.data_length_code > 8) rx_msg.data_length_code = 8;
-                if (rx_msg.data_length_code < 8) {
-                    memset(&rx_msg.data[rx_msg.data_length_code], 0, 8 - rx_msg.data_length_code);
-                }
-                has_frame = true;
-                from_physical_bus = false;
-                frame_bus = (injected.bus == CAN_BUS_1) ? CAN_BUS_1 : CAN_BUS_0;
-                can_twai_to_fd(&rx_msg, frame_bus, &rx_fd_msg);
             }
         }
 
@@ -3599,13 +3623,13 @@ void can_rx_task(void* arg) {
             hud_nav_rx(&rx_msg, frame_bus);
 
             // Dual-CAN MITM bridge: forward physical bus frames across CAN_BUS_0 <-> CAN_BUS_1
-            // unless blocked or modified by subsystem hooks or catalog network.mitm rules.
-            if (from_physical_bus && use_dual_can &&
+            // (supports both Dual-MCP2518FD and Hybrid TWAI <-> MCP2518FD)
+            if (from_physical_bus &&
                 g_mitm_bridge_enabled.load(std::memory_order_relaxed) &&
                 !g_sniffer_mode.load(std::memory_order_relaxed) &&
                 g_twai_requested_mode.load(std::memory_order_relaxed) != TWAI_MODE_LISTEN_ONLY &&
-                dual_can_is_available(CAN_BUS_0) &&
-                dual_can_is_available(CAN_BUS_1)) {
+                can_bus_is_available(CAN_BUS_0) &&
+                can_bus_is_available(CAN_BUS_1)) {
                 can_bus_t dst_bus = (frame_bus == CAN_BUS_0) ? CAN_BUS_1 : CAN_BUS_0;
                 twai_message_t fwd_msg = rx_msg;
                 fwd_result_t pre_res = precondition_fwd_hook(&fwd_msg, dst_bus);

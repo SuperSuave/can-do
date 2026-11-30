@@ -27,6 +27,7 @@ export interface UpdateCheckResult {
     frontend_manifest_url?: string;
     wican_firmware_url?: string;
     s3_firmware_url?: string;
+    s3_devkit_firmware_url?: string;
   };
 }
 
@@ -136,12 +137,14 @@ export async function checkForUpdates(
     // Locate assets if attached to GitHub release
     let wicanFirmwareUrl: string | undefined;
     let s3FirmwareUrl: string | undefined;
+    let s3DevkitFirmwareUrl: string | undefined;
     let catalogUrl: string | undefined;
     let manifestUrl: string | undefined;
 
     if (Array.isArray(release.assets)) {
       let bestWicanScore = -1;
       let bestS3Score = -1;
+      let bestS3DevkitScore = -1;
 
       for (const asset of release.assets) {
         const name = (asset.name || '').toLowerCase();
@@ -157,7 +160,17 @@ export async function checkForUpdates(
           name.includes('littlefs');
 
         if (isBin && !isAuxiliary) {
-          if (name.includes('esp32s3') || name.includes('s3')) {
+          if (name.includes('devkit')) {
+            let score = 10;
+            if (name.includes('esp32s3-devkit')) score += 30;
+            if (tag && name.includes(tag.toLowerCase())) score += 30;
+            if (tag && name === `can-do-esp32s3-devkit-${tag.toLowerCase()}.bin`) score += 50;
+            if (name === 'can-do-esp32s3-devkit.bin') score += 20;
+            if (score > bestS3DevkitScore) {
+              bestS3DevkitScore = score;
+              s3DevkitFirmwareUrl = downloadUrl;
+            }
+          } else if (name.includes('esp32s3') || name.includes('s3')) {
             let score = 10;
             if (name.includes('esp32s3')) score += 30;
             if (tag && name.includes(tag.toLowerCase())) score += 30;
@@ -197,11 +210,15 @@ export async function checkForUpdates(
     if (!s3FirmwareUrl) {
       s3FirmwareUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32s3.bin`;
     }
+    if (!s3DevkitFirmwareUrl) {
+      s3DevkitFirmwareUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32s3-devkit.bin`;
+    }
 
-    // Select the firmware URL for the active device target (ESP32-S3 vs ESP32-C3)
+    // Select the firmware URL for the active device target (WiCAN-EB-S3 vs S3-DevKit vs ESP32-C3)
     const tgtLower = (targetDevice || '').toLowerCase();
-    const isS3 = tgtLower.includes('esp32s3') || tgtLower.includes('s3') || tgtLower.includes('dual can');
-    const firmwareUrl = isS3 ? s3FirmwareUrl : wicanFirmwareUrl;
+    const isS3Devkit = tgtLower.includes('devkit');
+    const isS3 = !isS3Devkit && (tgtLower.includes('esp32s3') || tgtLower.includes('s3') || tgtLower.includes('dual can'));
+    const firmwareUrl = isS3Devkit ? s3DevkitFirmwareUrl : (isS3 ? s3FirmwareUrl : wicanFirmwareUrl);
 
     // Check if the release was rebuilt/re-published after last install even if same version tag
     const lastInstalledTs = getLastUpdateInstalledTime();
@@ -235,6 +252,7 @@ export async function checkForUpdates(
         firmware_url: firmwareUrl,
         wican_firmware_url: wicanFirmwareUrl,
         s3_firmware_url: s3FirmwareUrl,
+        s3_devkit_firmware_url: s3DevkitFirmwareUrl,
         catalog_url: catalogUrl,
         frontend_manifest_url: manifestUrl,
       },
@@ -262,8 +280,10 @@ async function checkFallbackCatalogUpdate(
       const hasFrontendUpdate = Boolean(remoteVersion && (!currentFrontendVersion || currentFrontendVersion === 'unknown' || isVersionNewer(remoteVersion, currentFrontendVersion)));
       const wicanFirmwareUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32c3.bin`;
       const s3FirmwareUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32s3.bin`;
+      const s3DevkitFirmwareUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32s3-devkit.bin`;
       const tgtLower = (targetDevice || '').toLowerCase();
-      const isS3 = tgtLower.includes('esp32s3') || tgtLower.includes('s3') || tgtLower.includes('dual can');
+      const isS3Devkit = tgtLower.includes('devkit');
+      const isS3 = !isS3Devkit && (tgtLower.includes('esp32s3') || tgtLower.includes('s3') || tgtLower.includes('dual can'));
 
       return {
         has_update: hasCatalogUpdate || hasFirmwareUpdate || hasFrontendUpdate,
@@ -276,9 +296,10 @@ async function checkFallbackCatalogUpdate(
           firmware: hasFirmwareUpdate,
         },
         assets: {
-          firmware_url: isS3 ? s3FirmwareUrl : wicanFirmwareUrl,
+          firmware_url: isS3Devkit ? s3DevkitFirmwareUrl : (isS3 ? s3FirmwareUrl : wicanFirmwareUrl),
           wican_firmware_url: wicanFirmwareUrl,
           s3_firmware_url: s3FirmwareUrl,
+          s3_devkit_firmware_url: s3DevkitFirmwareUrl,
           catalog_url: `https://raw.githubusercontent.com/${GITHUB_REPO}/main/catalog/can_do_catalog.json`,
           frontend_manifest_url: `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/data/www/frontend_manifest.json`,
         },

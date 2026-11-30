@@ -2642,12 +2642,17 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
     set_cors_headers(req);
     cJSON *root = cJSON_CreateObject();
 #if CONFIG_IDF_TARGET_ESP32S3
-    bool bus0_ok = dual_can_is_available(CAN_BUS_0);
+    bool bus0_ok = can_bus_is_available(CAN_BUS_0);
     bool bus1_ok = dual_can_is_available(CAN_BUS_1);
-    bool any_dual_can = bus0_ok || bus1_ok;
-    cJSON_AddStringToObject(root, "device", "WiCAN ESP32-S3 (Dual CAN FD)");
+    bool any_dual_can = bus0_ok && bus1_ok;
+#if defined(CAN_DO_BOARD_DEVKIT)
+    cJSON_AddStringToObject(root, "device", "ESP32-S3 DevKit (Dual CAN FD)");
+    cJSON_AddStringToObject(root, "target", "esp32s3-devkit");
+#else
+    cJSON_AddStringToObject(root, "device", "WiCAN-EB-S3 (Dual CAN FD)");
     cJSON_AddStringToObject(root, "target", "esp32s3");
-    cJSON_AddBoolToObject(root, "dual_can", any_dual_can);
+#endif
+    cJSON_AddBoolToObject(root, "dual_can", any_dual_can || bus1_ok);
 #else
     cJSON_AddStringToObject(root, "device", "WiCAN ESP32-C3");
     cJSON_AddStringToObject(root, "target", "esp32c3");
@@ -2672,11 +2677,21 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
     cJSON_AddStringToObject(root, "power_tier", tier_str);
     cJSON_AddNumberToObject(root, "low_vbat_cutoff_volts", static_cast<double>(power_mgr_get_low_vbat_cutoff()));
 
-    // Free heap and uptime
+    // Free heap, PSRAM, VBAT, and uptime
     cJSON_AddNumberToObject(root, "free_heap", esp_get_free_heap_size());
     cJSON_AddNumberToObject(root, "min_free_heap", esp_get_minimum_free_heap_size());
     cJSON_AddNumberToObject(root, "internal_free_heap",
                             (double)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+#if CONFIG_SPIRAM
+    cJSON_AddNumberToObject(root, "psram_free_heap",
+                            (double)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+#endif
+    cJSON_AddNumberToObject(root, "vbat_volts", static_cast<double>(vbat_sensor_get_last()));
+    if (vbat_sensor_has_car_on_sense()) {
+        float car_on_v = vbat_sensor_get_car_on_volts();
+        cJSON_AddNumberToObject(root, "car_on_volts", static_cast<double>(car_on_v));
+        cJSON_AddBoolToObject(root, "car_on_active", car_on_v >= 8.0f);
+    }
     cJSON_AddNumberToObject(root, "uptime_sec", (uint32_t)(esp_timer_get_time() / 1000000ULL));
 
     // Device system time & NTP synchronization status
@@ -2694,8 +2709,9 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
     cJSON_AddStringToObject(root, "system_time", time_str);
 
 #if CONFIG_IDF_TARGET_ESP32S3
-    uint32_t max_tec = 0, max_rec = 0, total_tx_fail = 0, total_rx_ovf = 0;
+    uint32_t max_tec = 0, max_rec = 0, total_tx_fail = 0, total_rx_ovf = 0, total_rx_missed = 0;
     bool any_bus_off = false;
+    bool any_bus_online = false;
     auto add_mcp_bus = [&](const char* key, can_bus_t bus, bool is_fd) {
         mcp2518fd_status_snapshot_t snap = {};
         dual_can_get_status_snapshot(bus, &snap);
@@ -2704,6 +2720,7 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
         uint8_t rec = snap.rec;
         bool bo = snap.bus_off;
         if (online) {
+            any_bus_online = true;
             if (tec > max_tec) max_tec = tec;
             if (rec > max_rec) max_rec = rec;
             if (bo) any_bus_off = true;
@@ -2722,14 +2739,44 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
         cJSON_AddNumberToObject(bobj, "rx_overflow", online ? snap.rx_overflow_count : 0);
         cJSON_AddItemToObject(root, key, bobj);
     };
-    add_mcp_bus("can0", CAN_BUS_0, false);
+
+    if (dual_can_is_available(CAN_BUS_0)) {
+        add_mcp_bus("can0", CAN_BUS_0, false);
+    } else {
+        twai_status_info_t twai_st = {};
+        bool twai_ok = (can_engine_get_status_info(&twai_st) == ESP_OK);
+        bool online = twai_ok && (twai_st.state == TWAI_STATE_RUNNING);
+        bool bo = twai_ok && (twai_st.state == TWAI_STATE_BUS_OFF);
+        uint32_t rx_ovf = twai_ok ? (twai_st.rx_overrun_count + twai_st.rx_missed_count) : 0;
+        if (twai_ok) {
+            any_bus_online = any_bus_online || online;
+            if (twai_st.tx_error_counter > max_tec) max_tec = twai_st.tx_error_counter;
+            if (twai_st.rx_error_counter > max_rec) max_rec = twai_st.rx_error_counter;
+            if (bo) any_bus_off = true;
+            total_tx_fail += twai_st.bus_error_count;
+            total_rx_ovf += twai_st.rx_overrun_count;
+            total_rx_missed += twai_st.rx_missed_count;
+        }
+        cJSON *bobj = cJSON_CreateObject();
+        cJSON_AddBoolToObject(bobj, "online", online);
+        cJSON_AddStringToObject(bobj, "driver", twai_ok ? "twai" : "offline");
+        cJSON_AddStringToObject(bobj, "mode", "classic_500k");
+        cJSON_AddBoolToObject(bobj, "listen_only", g_twai_requested_mode.load() == TWAI_MODE_LISTEN_ONLY);
+        cJSON_AddNumberToObject(bobj, "tec", twai_ok ? twai_st.tx_error_counter : 0);
+        cJSON_AddNumberToObject(bobj, "rec", twai_ok ? twai_st.rx_error_counter : 0);
+        cJSON_AddBoolToObject(bobj, "bus_off", bo);
+        cJSON_AddNumberToObject(bobj, "tx_fail", twai_ok ? twai_st.bus_error_count : 0);
+        cJSON_AddNumberToObject(bobj, "rx_overflow", rx_ovf);
+        cJSON_AddItemToObject(root, "can0", bobj);
+    }
+
     add_mcp_bus("can1", CAN_BUS_1, true);
 
-    if (any_dual_can) {
+    if (any_bus_online || any_bus_off) {
         cJSON_AddStringToObject(root, "twai_state", any_bus_off ? "bus_off" : "running");
         cJSON_AddNumberToObject(root, "tx_error_counter", max_tec);
         cJSON_AddNumberToObject(root, "rx_error_counter", max_rec);
-        cJSON_AddNumberToObject(root, "rx_missed_count", 0);
+        cJSON_AddNumberToObject(root, "rx_missed_count", total_rx_missed);
         cJSON_AddNumberToObject(root, "rx_overrun_count", total_rx_ovf);
         cJSON_AddNumberToObject(root, "bus_error_count", total_tx_fail);
     } else

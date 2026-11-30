@@ -4,6 +4,7 @@
 #include "ble_mgr.h"
 #include "mcp2518fd.h"
 #include "power_mgr.h"
+#include "vbat_sensor.h"
 #include "cJSON.h"
 #include "esp_system.h"
 #include "esp_wifi.h"
@@ -149,8 +150,16 @@ void serial_cli_process_line(const char* raw_line, size_t len) {
         printf("  Wi-Fi STA    : %s\r\n", net.sta_connected ? (net.sta_ssid + " (" + net.sta_ip + ", " + std::to_string(net.sta_rssi) + " dBm)").c_str() : "Disconnected");
         printf("  Wi-Fi SoftAP : %s\r\n", net.ap_active ? (net.ap_ssid + " (192.168.4.1, Clients: " + std::to_string(net.ap_clients) + ")").c_str() : "Inactive");
 #if CONFIG_IDF_TARGET_ESP32S3
-        printf("  Dual CAN 0   : %s (Standard CAN 500k)\r\n", dual_can_is_available(CAN_BUS_0) ? "ONLINE" : "OFFLINE");
-        printf("  Dual CAN 1   : %s (CAN FD 500k/2M)\r\n", dual_can_is_available(CAN_BUS_1) ? "ONLINE" : "OFFLINE");
+        printf("  VBAT         : %s", vbat_sensor_get_last_str());
+        if (vbat_sensor_has_car_on_sense()) {
+            printf(" (V_CAR_ON: %.2f V)", vbat_sensor_get_car_on_volts());
+        }
+        printf("\r\n");
+        printf("  CAN 0        : %s (Standard CAN 500k, %s)\r\n",
+               can_bus_is_available(CAN_BUS_0) ? "ONLINE" : "OFFLINE",
+               dual_can_is_available(CAN_BUS_0) ? "MCP2518FD" : "TWAI");
+        printf("  CAN 1        : %s (CAN FD 500k/2M, MCP2518FD)\r\n",
+               dual_can_is_available(CAN_BUS_1) ? "ONLINE" : "OFFLINE");
         printf("  BLE Engine   : %s\r\n", ble_mgr_is_enabled() ? "ACTIVE (NimBLE Central + Observer)" : "DISABLED");
 #endif
         printf("==============================================================\r\n\r\n");
@@ -159,12 +168,25 @@ void serial_cli_process_line(const char* raw_line, size_t len) {
 #if CONFIG_IDF_TARGET_ESP32S3
         mcp2518fd_t* dev0 = dual_can_get_device(CAN_BUS_0);
         mcp2518fd_t* dev1 = dual_can_get_device(CAN_BUS_1);
-        printf("  CAN 0 (Classic 500k) : %s\r\n", (dev0 && dev0->initialized) ? "INITIALIZED (MCP2518FD)" : "NOT DETECTED");
         if (dev0 && dev0->initialized) {
+            printf("  CAN 0 (Classic 500k) : INITIALIZED (MCP2518FD)\r\n");
             uint8_t tec = 0, rec = 0; bool bo = false;
             mcp2518fd_get_error_counts(dev0, &tec, &rec, &bo);
             printf("    TEC: %u, REC: %u, Bus-Off: %s, TX Fail: %lu, RX Overflow: %lu\r\n",
                    tec, rec, bo ? "YES" : "NO", (unsigned long)dev0->tx_fail_count, (unsigned long)dev0->rx_overflow_count);
+        } else {
+            twai_status_info_t twai_st = {};
+            if (can_engine_get_status_info(&twai_st) == ESP_OK) {
+                printf("  CAN 0 (Classic 500k) : %s (On-chip TWAI)\r\n",
+                       twai_st.state == TWAI_STATE_RUNNING ? "INITIALIZED" : "DEGRADED");
+                printf("    TEC: %lu, REC: %lu, Bus-Off: %s, Bus Err: %lu, RX Overrun: %lu, Missed: %lu\r\n",
+                       (unsigned long)twai_st.tx_error_counter, (unsigned long)twai_st.rx_error_counter,
+                       twai_st.state == TWAI_STATE_BUS_OFF ? "YES" : "NO",
+                       (unsigned long)twai_st.bus_error_count,
+                       (unsigned long)twai_st.rx_overrun_count, (unsigned long)twai_st.rx_missed_count);
+            } else {
+                printf("  CAN 0 (Classic 500k) : NOT DETECTED\r\n");
+            }
         }
         printf("  CAN 1 (CAN FD 500k/2M): %s\r\n", (dev1 && dev1->initialized) ? "INITIALIZED (MCP2518FD)" : "NOT DETECTED");
         if (dev1 && dev1->initialized) {

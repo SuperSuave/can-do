@@ -87,7 +87,8 @@ typedef struct {
     spi_host_device_t spi_host;
     gpio_num_t cs_pin;
     gpio_num_t int_pin;
-    mcp2518fd_osc_t osc_freq;        // 40MHz for Waveshare CAN FD HAT
+    mcp2518fd_osc_t osc_freq;        // 40MHz crystal
+    uint32_t spi_clock_hz;           // 0 = default 10MHz
     uint32_t nominal_kbps;           // Standard arbitration rate (default 500)
     uint32_t data_kbps;              // CAN FD fast data phase (default 2000 = 2M)
     bool can_fd_enabled;             // true = CAN FD enabled; false = Classic CAN 2.0B

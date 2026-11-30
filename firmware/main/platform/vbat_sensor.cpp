@@ -13,6 +13,7 @@
 #endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <mutex>
@@ -22,15 +23,91 @@ static constexpr int64_t VBAT_CAN_STALE_MS = 10000LL;
 
 static adc_oneshot_unit_handle_t s_adc1_handle = nullptr;
 static adc_cali_handle_t s_adc1_cali_handle = nullptr;
+static adc_cali_handle_t s_car_on_cali_handle = nullptr;
 static adc_channel_t s_adc_channel = ADC_CHANNEL_0;
+static adc_channel_t s_car_on_channel = ADC_CHANNEL_0;
 static bool s_adc_calibrated = false;
+static bool s_car_on_calibrated = false;
 static bool s_has_adc_divider = true;
+static std::atomic<bool> s_has_car_on_sense{false};
+static std::atomic<float> s_last_car_on_val{0.0f};
 
 static std::mutex s_vbat_mutex;
 static float s_last_vbat_val = 0.0f;
 static char s_last_vbat_str[16] = "Unknown";
 static int64_t s_last_can_vbat_ms = 0;
 static bool s_has_can_vbat = false;
+
+static float scale_raw_to_volts(int raw_avg, bool calibrated, adc_cali_handle_t cali_handle) {
+    int voltage_mv = 0;
+    if (calibrated && cali_handle) {
+        adc_cali_raw_to_voltage(cali_handle, raw_avg, &voltage_mv);
+    } else if (VBAT_ADC_ATTEN == ADC_ATTEN_DB_6) {
+        // Nominal full-scale for 6dB attenuation on ESP32-S3 (~1750 mV)
+        voltage_mv = (raw_avg * 1750) / 4095;
+    } else {
+        // Fallback for 12dB attenuation (~3100mV on S3, ~2500mV on C3)
+#if CONFIG_IDF_TARGET_ESP32S3
+        voltage_mv = (raw_avg * 3100) / 4095;
+#else
+        voltage_mv = (raw_avg * 2500) / 4095;
+#endif
+    }
+    return (static_cast<float>(voltage_mv) * VBAT_SCALE_NUM) / (VBAT_SCALE_DEN * 1000.0f);
+}
+
+static bool create_cali_handle(adc_channel_t chan, adc_cali_handle_t* out_handle) {
+#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
+    adc_cali_curve_fitting_config_t cali_cfg = {};
+    cali_cfg.unit_id = ADC_UNIT_1;
+    cali_cfg.chan = chan;
+    cali_cfg.atten = VBAT_ADC_ATTEN;
+    cali_cfg.bitwidth = ADC_BITWIDTH_DEFAULT;
+    if (adc_cali_create_scheme_curve_fitting(&cali_cfg, out_handle) == ESP_OK) {
+        return true;
+    }
+#elif ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED
+    (void)chan;
+    adc_cali_line_fitting_config_t cali_cfg = {};
+    cali_cfg.unit_id = ADC_UNIT_1;
+    cali_cfg.atten = VBAT_ADC_ATTEN;
+    cali_cfg.bitwidth = ADC_BITWIDTH_DEFAULT;
+    if (adc_cali_create_scheme_line_fitting(&cali_cfg, out_handle) == ESP_OK) {
+        return true;
+    }
+#else
+    (void)chan;
+    (void)out_handle;
+#endif
+    return false;
+}
+
+static void delete_cali_handle(adc_cali_handle_t* handle) {
+    if (!handle || !*handle) return;
+#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
+    adc_cali_delete_scheme_curve_fitting(*handle);
+#elif ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED
+    adc_cali_delete_scheme_line_fitting(*handle);
+#endif
+    *handle = nullptr;
+}
+
+static float read_adc_channel_volts(adc_channel_t chan, bool calibrated, adc_cali_handle_t cali_handle) {
+    if (!s_adc1_handle) return 0.0f;
+    int raw_sum = 0;
+    const int samples = 8;
+    int valid = 0;
+    for (int i = 0; i < samples; ++i) {
+        int raw = 0;
+        if (adc_oneshot_read(s_adc1_handle, chan, &raw) == ESP_OK) {
+            raw_sum += raw;
+            valid++;
+        }
+    }
+    if (valid == 0) return 0.0f;
+    int raw_avg = raw_sum / valid;
+    return scale_raw_to_volts(raw_avg, calibrated, cali_handle);
+}
 
 static bool is_can_vbat_fresh_locked(void) {
     if (!s_has_can_vbat) return false;
@@ -78,12 +155,43 @@ void vbat_sensor_set_from_can(float voltage) {
     }
 }
 
+bool vbat_sensor_has_car_on_sense(void) {
+    return s_has_car_on_sense.load(std::memory_order_relaxed);
+}
+
+float vbat_sensor_read_car_on(void) {
+    if (!s_adc1_handle || !s_has_car_on_sense.load(std::memory_order_relaxed)) {
+        return 0.0f;
+    }
+    float v = read_adc_channel_volts(s_car_on_channel, s_car_on_calibrated, s_car_on_cali_handle);
+    return (v < 1.0f) ? 0.0f : v;
+}
+
+float vbat_sensor_get_car_on_volts(void) {
+    return s_last_car_on_val.load(std::memory_order_relaxed);
+}
+
 static void vbat_monitor_task(void* arg) {
-    ESP_LOGI(TAG, "MeatPi WiCAN 12V Battery monitor task started");
+    ESP_LOGI(TAG, "12V Battery monitor task started");
     float last_vbat = -1.0f;
+    bool last_car_on = false;
 
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(3000));
+
+        if (s_has_car_on_sense.load(std::memory_order_relaxed)) {
+            float v_car = vbat_sensor_read_car_on();
+            s_last_car_on_val.store(v_car, std::memory_order_relaxed);
+            bool car_on_now = (v_car >= 8.0f);
+            if (car_on_now != last_car_on) {
+                last_car_on = car_on_now;
+                ESP_LOGI(TAG, "Ignition sense (V_CAR_ON): %s (%.2f V)", car_on_now ? "ON" : "OFF", v_car);
+            }
+        }
+
+        if (!s_has_adc_divider) {
+            continue;
+        }
 
         float v = vbat_sensor_read();
         if (v < 5.0f || v > 18.0f) {
@@ -123,17 +231,9 @@ static void vbat_monitor_task(void* arg) {
 }
 
 void vbat_sensor_init(void) {
-    if (VBAT_ADC_PIN < 0) {
+    if (VBAT_ADC_PIN < 0 && VCAR_ON_ADC_PIN < 0) {
         s_has_adc_divider = false;
-        ESP_LOGI(TAG, "VBAT ADC disabled (no pin configured); relying on CAN 12V telemetry");
-        return;
-    }
-
-    adc_unit_t adc_unit = ADC_UNIT_1;
-    esp_err_t ret = adc_oneshot_io_to_channel(VBAT_ADC_PIN, &adc_unit, &s_adc_channel);
-    if (ret != ESP_OK || adc_unit != ADC_UNIT_1) {
-        s_has_adc_divider = false;
-        ESP_LOGW(TAG, "VBAT_ADC_PIN (GPIO %d) is not an ADC1 pin (%s)", (int)VBAT_ADC_PIN, esp_err_to_name(ret));
+        ESP_LOGI(TAG, "VBAT ADC disabled (no pins configured); relying on CAN 12V telemetry");
         return;
     }
 
@@ -141,7 +241,7 @@ void vbat_sensor_init(void) {
     init_config.unit_id = ADC_UNIT_1;
     init_config.ulp_mode = ADC_ULP_MODE_DISABLE;
 
-    ret = adc_oneshot_new_unit(&init_config, &s_adc1_handle);
+    esp_err_t ret = adc_oneshot_new_unit(&init_config, &s_adc1_handle);
     if (ret != ESP_OK) {
         s_has_adc_divider = false;
         ESP_LOGE(TAG, "Failed to initialize ADC1 unit (%s)", esp_err_to_name(ret));
@@ -149,102 +249,108 @@ void vbat_sensor_init(void) {
     }
 
     adc_oneshot_chan_cfg_t chan_cfg = {};
-    chan_cfg.atten = ADC_ATTEN_DB_12;
+    chan_cfg.atten = VBAT_ADC_ATTEN;
     chan_cfg.bitwidth = ADC_BITWIDTH_DEFAULT;
 
-    ret = adc_oneshot_config_channel(s_adc1_handle, s_adc_channel, &chan_cfg);
-    if (ret != ESP_OK) {
+    if (VBAT_ADC_PIN >= 0) {
+        adc_unit_t adc_unit = ADC_UNIT_1;
+        ret = adc_oneshot_io_to_channel(VBAT_ADC_PIN, &adc_unit, &s_adc_channel);
+        if (ret != ESP_OK || adc_unit != ADC_UNIT_1) {
+            s_has_adc_divider = false;
+            ESP_LOGW(TAG, "VBAT_ADC_PIN (GPIO %d) is not an ADC1 pin (%s)", (int)VBAT_ADC_PIN, esp_err_to_name(ret));
+        } else {
+            ret = adc_oneshot_config_channel(s_adc1_handle, s_adc_channel, &chan_cfg);
+            if (ret != ESP_OK) {
+                s_has_adc_divider = false;
+                ESP_LOGE(TAG, "Failed to configure ADC1 channel %d (%s)", (int)s_adc_channel, esp_err_to_name(ret));
+            } else {
+                s_adc_calibrated = create_cali_handle(s_adc_channel, &s_adc1_cali_handle);
+                if (s_adc_calibrated) {
+                    ESP_LOGI(TAG, "VBAT ADC1 calibrated");
+                } else {
+                    ESP_LOGW(TAG, "VBAT ADC1 calibration scheme unavailable, falling back to nominal scaling");
+                }
+
+#if CONFIG_IDF_TARGET_ESP32S3
+                // Detect floating/unwired ADC pin on prototype boards so phantom noise doesn't gate UDS or power_mgr.
+                if (GPIO_IS_VALID_OUTPUT_GPIO((gpio_num_t)VBAT_ADC_PIN)) {
+                    auto read_pin_mv = []() -> int {
+                        int raw_sum = 0;
+                        int valid = 0;
+                        for (int i = 0; i < 4; ++i) {
+                            int raw = 0;
+                            if (adc_oneshot_read(s_adc1_handle, s_adc_channel, &raw) == ESP_OK) {
+                                raw_sum += raw;
+                                valid++;
+                            }
+                        }
+                        if (valid == 0) return -1;
+                        int raw_avg = raw_sum / valid;
+                        int mv = 0;
+                        if (s_adc_calibrated && s_adc1_cali_handle) {
+                            adc_cali_raw_to_voltage(s_adc1_cali_handle, raw_avg, &mv);
+                        } else if (VBAT_ADC_ATTEN == ADC_ATTEN_DB_6) {
+                            mv = (raw_avg * 1750) / 4095;
+                        } else {
+                            mv = (raw_avg * 3100) / 4095;
+                        }
+                        return mv;
+                    };
+
+                    gpio_pullup_en((gpio_num_t)VBAT_ADC_PIN);
+                    vTaskDelay(pdMS_TO_TICKS(5));
+                    int mv_pu = read_pin_mv();
+                    gpio_pullup_dis((gpio_num_t)VBAT_ADC_PIN);
+
+                    gpio_pulldown_en((gpio_num_t)VBAT_ADC_PIN);
+                    vTaskDelay(pdMS_TO_TICKS(5));
+                    int mv_pd = read_pin_mv();
+                    gpio_pulldown_dis((gpio_num_t)VBAT_ADC_PIN);
+
+                    const int pu_thresh_mv = (VBAT_ADC_ATTEN == ADC_ATTEN_DB_6) ? 1500 : 2600;
+                    if (mv_pu > pu_thresh_mv && mv_pd >= 0 && mv_pd < 400) {
+                        s_has_adc_divider = false;
+                        delete_cali_handle(&s_adc1_cali_handle);
+                        s_adc_calibrated = false;
+                        ESP_LOGW(TAG, "VBAT GPIO %d appears floating (PU=%dmV, PD=%dmV); disabling VBAT ADC and using CAN 12V telemetry",
+                                 (int)VBAT_ADC_PIN, mv_pu, mv_pd);
+                    } else {
+                        // Restore pure high-Z analog configuration when an external divider is present
+                        adc_oneshot_config_channel(s_adc1_handle, s_adc_channel, &chan_cfg);
+                    }
+                }
+#endif
+            }
+        }
+    } else {
         s_has_adc_divider = false;
-        ESP_LOGE(TAG, "Failed to configure ADC1 channel %d (%s)", (int)s_adc_channel, esp_err_to_name(ret));
+    }
+
+    if (VCAR_ON_ADC_PIN >= 0) {
+        adc_unit_t car_unit = ADC_UNIT_1;
+        ret = adc_oneshot_io_to_channel(VCAR_ON_ADC_PIN, &car_unit, &s_car_on_channel);
+        if (ret == ESP_OK && car_unit == ADC_UNIT_1 &&
+            adc_oneshot_config_channel(s_adc1_handle, s_car_on_channel, &chan_cfg) == ESP_OK) {
+            s_car_on_calibrated = create_cali_handle(s_car_on_channel, &s_car_on_cali_handle);
+            s_has_car_on_sense.store(true, std::memory_order_relaxed);
+            ESP_LOGI(TAG, "V_CAR_ON ignition sense ADC initialized on GPIO %d (ADC1_CH%d)",
+                     (int)VCAR_ON_ADC_PIN, (int)s_car_on_channel);
+        } else {
+            ESP_LOGW(TAG, "Failed to initialize V_CAR_ON ADC on GPIO %d (%s)",
+                     (int)VCAR_ON_ADC_PIN, esp_err_to_name(ret));
+        }
+    }
+
+    if (!s_has_adc_divider && !s_has_car_on_sense.load(std::memory_order_relaxed)) {
+        adc_oneshot_del_unit(s_adc1_handle);
+        s_adc1_handle = nullptr;
         return;
     }
 
-#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
-    adc_cali_curve_fitting_config_t cali_cfg = {};
-    cali_cfg.unit_id = ADC_UNIT_1;
-    cali_cfg.chan = s_adc_channel;
-    cali_cfg.atten = ADC_ATTEN_DB_12;
-    cali_cfg.bitwidth = ADC_BITWIDTH_DEFAULT;
-
-    if (adc_cali_create_scheme_curve_fitting(&cali_cfg, &s_adc1_cali_handle) == ESP_OK) {
-        s_adc_calibrated = true;
-        ESP_LOGI(TAG, "ADC1 calibrated with curve fitting");
+    if (s_has_adc_divider) {
+        ESP_LOGI(TAG, "12V Battery ADC initialized on GPIO %d (ADC1_CH%d, scale=%.2fx)",
+                 (int)VBAT_ADC_PIN, (int)s_adc_channel, VBAT_SCALE_NUM / VBAT_SCALE_DEN);
     }
-#elif ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED
-    adc_cali_line_fitting_config_t cali_cfg = {};
-    cali_cfg.unit_id = ADC_UNIT_1;
-    cali_cfg.atten = ADC_ATTEN_DB_12;
-    cali_cfg.bitwidth = ADC_BITWIDTH_DEFAULT;
-
-    if (adc_cali_create_scheme_line_fitting(&cali_cfg, &s_adc1_cali_handle) == ESP_OK) {
-        s_adc_calibrated = true;
-        ESP_LOGI(TAG, "ADC1 calibrated with line fitting");
-    }
-#endif
-
-    if (!s_adc_calibrated) {
-        ESP_LOGW(TAG, "ADC1 calibration scheme unavailable, falling back to nominal scaling");
-    }
-
-#if CONFIG_IDF_TARGET_ESP32S3
-    // Detect floating/unwired ADC pin on prototype boards so phantom noise doesn't gate UDS or power_mgr.
-    // adc_oneshot_config_channel() invokes gpio_config_as_analog() -> rtc_gpio_deinit(), routing pulls to IO_MUX.
-    if (GPIO_IS_VALID_OUTPUT_GPIO((gpio_num_t)VBAT_ADC_PIN)) {
-        auto read_pin_mv = []() -> int {
-            int raw_sum = 0;
-            int valid = 0;
-            for (int i = 0; i < 4; ++i) {
-                int raw = 0;
-                if (adc_oneshot_read(s_adc1_handle, s_adc_channel, &raw) == ESP_OK) {
-                    raw_sum += raw;
-                    valid++;
-                }
-            }
-            if (valid == 0) return -1;
-            int raw_avg = raw_sum / valid;
-            int mv = 0;
-            if (s_adc_calibrated && s_adc1_cali_handle) {
-                adc_cali_raw_to_voltage(s_adc1_cali_handle, raw_avg, &mv);
-            } else {
-                mv = (raw_avg * 3100) / 4095;
-            }
-            return mv;
-        };
-
-        gpio_pullup_en((gpio_num_t)VBAT_ADC_PIN);
-        vTaskDelay(pdMS_TO_TICKS(5));
-        int mv_pu = read_pin_mv();
-        gpio_pullup_dis((gpio_num_t)VBAT_ADC_PIN);
-
-        gpio_pulldown_en((gpio_num_t)VBAT_ADC_PIN);
-        vTaskDelay(pdMS_TO_TICKS(5));
-        int mv_pd = read_pin_mv();
-        gpio_pulldown_dis((gpio_num_t)VBAT_ADC_PIN);
-
-        if (mv_pu > 2600 && mv_pd >= 0 && mv_pd < 400) {
-            s_has_adc_divider = false;
-            if (s_adc1_cali_handle) {
-#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
-                adc_cali_delete_scheme_curve_fitting(s_adc1_cali_handle);
-#elif ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED
-                adc_cali_delete_scheme_line_fitting(s_adc1_cali_handle);
-#endif
-                s_adc1_cali_handle = nullptr;
-                s_adc_calibrated = false;
-            }
-            adc_oneshot_del_unit(s_adc1_handle);
-            s_adc1_handle = nullptr;
-            ESP_LOGW(TAG, "VBAT GPIO %d appears floating (PU=%dmV, PD=%dmV); disabling ADC monitor and using CAN 12V telemetry",
-                     (int)VBAT_ADC_PIN, mv_pu, mv_pd);
-            return;
-        }
-
-        // Restore pure high-Z analog configuration when an external divider is present
-        adc_oneshot_config_channel(s_adc1_handle, s_adc_channel, &chan_cfg);
-    }
-#endif
-
-    ESP_LOGI(TAG, "12V Battery ADC initialized on GPIO %d (ADC1_CH%d)", (int)VBAT_ADC_PIN, (int)s_adc_channel);
 
     // Spawn 24/7 background voltage monitor task
     xTaskCreate(vbat_monitor_task, "VBAT_MON", 4096, nullptr, 2, nullptr);
@@ -252,31 +358,5 @@ void vbat_sensor_init(void) {
 
 float vbat_sensor_read(void) {
     if (!s_adc1_handle || !s_has_adc_divider) return 0.0f;
-
-    // Multisampling across 8 consecutive readings to eliminate transient noise
-    int raw_sum = 0;
-    const int samples = 8;
-    for (int i = 0; i < samples; ++i) {
-        int raw = 0;
-        if (adc_oneshot_read(s_adc1_handle, s_adc_channel, &raw) == ESP_OK) {
-            raw_sum += raw;
-        }
-    }
-    int raw_avg = raw_sum / samples;
-
-    int voltage_mv = 0;
-    if (s_adc_calibrated && s_adc1_cali_handle) {
-        adc_cali_raw_to_voltage(s_adc1_cali_handle, raw_avg, &voltage_mv);
-    } else {
-        // Fallback for 12dB attenuation (~3100mV on S3, ~2500mV on C3)
-#if CONFIG_IDF_TARGET_ESP32S3
-        voltage_mv = (raw_avg * 3100) / 4095;
-#else
-        voltage_mv = (raw_avg * 2500) / 4095;
-#endif
-    }
-
-    // Hardware voltage divider ratio: 100k / 16k => (100 + 16) / 16 = 116 / 16 = 7.25
-    float vbat = (static_cast<float>(voltage_mv) * 116.0f) / (16.0f * 1000.0f);
-    return vbat;
+    return read_adc_channel_volts(s_adc_channel, s_adc_calibrated, s_adc1_cali_handle);
 }

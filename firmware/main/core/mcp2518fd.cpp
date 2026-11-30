@@ -1,5 +1,6 @@
 #include "mcp2518fd.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
 #include "esp_timer.h"
 #include "board_pins.h"
 #include <cstring>
@@ -174,10 +175,10 @@ esp_err_t mcp2518fd_init(mcp2518fd_t *dev, const mcp2518fd_config_t *config) {
         gpio_config(&int_cfg);
     }
 
-    // Add device to SPI bus (10MHz standard clock for clean signal fidelity)
+    // Add device to SPI bus (configured clock or 10MHz default)
     if (!dev->spi) {
         spi_device_interface_config_t dev_cfg = {};
-        dev_cfg.clock_speed_hz = 10 * 1000 * 1000;
+        dev_cfg.clock_speed_hz = config->spi_clock_hz ? (int)config->spi_clock_hz : (10 * 1000 * 1000);
         dev_cfg.mode = 0; // SPI Mode 0,0
         dev_cfg.spics_io_num = config->cs_pin;
         dev_cfg.queue_size = 8;
@@ -274,10 +275,10 @@ esp_err_t mcp2518fd_init(mcp2518fd_t *dev, const mcp2518fd_config_t *config) {
 
     // 6. Configure FIFOs in RAM (2048 bytes max):
     // Classic CAN uses PLSIZE=0 (8B payload = 16B/obj): 16 TX (256B) + 32 RX (512B) = 768B
-    // CAN FD uses PLSIZE=7 (64B payload = 72B/obj): 4 TX (288B) + 24 RX (1728B) = 2016B
+    // CAN FD uses PLSIZE=7 (64B payload = 72B/obj): 12 TX (864B) + 16 RX (1152B) = 2016B
     uint32_t plsize = config->can_fd_enabled ? 7U : 0U;
-    uint32_t tx_fsize = config->can_fd_enabled ? 3U : 15U;
-    uint32_t rx_fsize = config->can_fd_enabled ? 23U : 31U;
+    uint32_t tx_fsize = config->can_fd_enabled ? 11U : 15U;
+    uint32_t rx_fsize = config->can_fd_enabled ? 15U : 31U;
 
     // FIFO 1: TX FIFO, TXAT=1 (3 retries), TXEN=1
     uint32_t fifocon1 = (plsize << 29) | (tx_fsize << 24) | (1 << 21) | (1 << 7);
@@ -364,9 +365,29 @@ esp_err_t mcp2518fd_transmit(mcp2518fd_t *dev, const can_fd_frame_t *frame, Tick
         return ESP_ERR_TIMEOUT;
     }
 
-    // 1. Check if TX FIFO 1 has room (TFNRFNIF = 1)
+    // 1. Check if TX FIFO 1 has room (TFNRFNIF = 1), polling briefly if wait_ticks > 0
     uint32_t fifosta = 0;
     esp_err_t ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiFIFOSTA(1), &fifosta);
+    if (ret == ESP_OK && !(fifosta & 0x01) && wait_ticks > 0) {
+        TickType_t start_ticks = xTaskGetTickCount();
+        for (int spin = 0; spin < 2 && !(fifosta & 0x01); ++spin) {
+            esp_rom_delay_us(150);
+            ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiFIFOSTA(1), &fifosta);
+            if (ret != ESP_OK) break;
+        }
+        while (ret == ESP_OK && !(fifosta & 0x01)) {
+            TickType_t elapsed = xTaskGetTickCount() - start_ticks;
+            if (elapsed >= wait_ticks) break;
+            xSemaphoreGive(dev->mutex);
+            vTaskDelay(1);
+            elapsed = xTaskGetTickCount() - start_ticks;
+            TickType_t rem = (wait_ticks > elapsed) ? (wait_ticks - elapsed) : 0;
+            if (xSemaphoreTake(dev->mutex, rem) != pdTRUE) {
+                return ESP_ERR_TIMEOUT;
+            }
+            ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiFIFOSTA(1), &fifosta);
+        }
+    }
     if (ret != ESP_OK || !(fifosta & 0x01)) {
         dev->tx_fail_count++;
         xSemaphoreGive(dev->mutex);
@@ -611,9 +632,14 @@ esp_err_t dual_can_init(void) {
     if (s_dual_can_initialized) return ESP_OK;
 
 #if CONFIG_IDF_TARGET_ESP32S3
-    ESP_LOGI(TAG, "Initializing Dual-CAN subsystem on ESP32-S3...");
+    ESP_LOGI(TAG, "Initializing MCP2518FD CAN subsystem on ESP32-S3...");
 
-    // 1. Initialize Channel 0 SPI master bus (SPI2_HOST)
+    esp_err_t ret = ESP_OK;
+    esp_err_t ret0 = ESP_ERR_NOT_SUPPORTED;
+    esp_err_t ret1 = ESP_ERR_NOT_SUPPORTED;
+
+#if defined(CAN0_SPI_HOST)
+    // 1. Initialize Channel 0 SPI master bus
     spi_bus_config_t bus0_cfg = {};
     bus0_cfg.mosi_io_num = CAN0_SPI_MOSI_PIN;
     bus0_cfg.miso_io_num = CAN0_SPI_MISO_PIN;
@@ -622,14 +648,18 @@ esp_err_t dual_can_init(void) {
     bus0_cfg.quadhd_io_num = -1;
     bus0_cfg.max_transfer_sz = 128;
 
-    esp_err_t ret = spi_bus_initialize(CAN0_SPI_HOST, &bus0_cfg, SPI_DMA_CH_AUTO);
+    ret = spi_bus_initialize(CAN0_SPI_HOST, &bus0_cfg, SPI_DMA_CH_AUTO);
     if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) {
         ESP_LOGE(TAG, "Failed initializing SPI bus for Channel 0 (%s)", esp_err_to_name(ret));
     }
+#endif
 
-    // 2. Initialize Channel 1 SPI master bus (SPI3_HOST)
+    // 2. Initialize Channel 1 SPI master bus
 #if defined(CAN1_SPI_HOST)
-    if (CAN1_SPI_HOST != CAN0_SPI_HOST) {
+#if defined(CAN0_SPI_HOST)
+    if (CAN1_SPI_HOST != CAN0_SPI_HOST)
+#endif
+    {
         spi_bus_config_t bus1_cfg = {};
         bus1_cfg.mosi_io_num = CAN1_SPI_MOSI_PIN;
         bus1_cfg.miso_io_num = CAN1_SPI_MISO_PIN;
@@ -645,41 +675,51 @@ esp_err_t dual_can_init(void) {
     }
 #endif
 
+#if defined(CAN0_SPI_HOST)
     // 3. Initialize Channel 0: Standard CAN 2.0B (500 kbps)
     mcp2518fd_config_t cfg0 = {};
     cfg0.spi_host = CAN0_SPI_HOST;
     cfg0.cs_pin = CAN0_CS_PIN;
     cfg0.int_pin = CAN0_INT_PIN;
     cfg0.osc_freq = MCP2518FD_OSC_40MHZ;
+#ifdef CAN0_SPI_CLOCK_HZ
+    cfg0.spi_clock_hz = CAN0_SPI_CLOCK_HZ;
+#endif
     cfg0.nominal_kbps = 500;
     cfg0.can_fd_enabled = false; // Classical CAN 2.0B mode
     cfg0.listen_only = false;
 
-    esp_err_t ret0 = mcp2518fd_init(&s_can_bus[CAN_BUS_0], &cfg0);
+    ret0 = mcp2518fd_init(&s_can_bus[CAN_BUS_0], &cfg0);
     if (ret0 != ESP_OK) {
-        ESP_LOGW(TAG, "Channel 0 (CAN 2.0B) failed to init (%s)", esp_err_to_name(ret0));
+        ESP_LOGW(TAG, "Channel 0 (MCP2518FD CAN 2.0B) failed to init (%s)", esp_err_to_name(ret0));
     }
+#endif
 
+#if defined(CAN1_SPI_HOST)
     // 4. Initialize Channel 1: CAN FD (500 kbps nominal + 2 Mbps data phase)
     mcp2518fd_config_t cfg1 = {};
     cfg1.spi_host = CAN1_SPI_HOST;
     cfg1.cs_pin = CAN1_CS_PIN;
     cfg1.int_pin = CAN1_INT_PIN;
     cfg1.osc_freq = MCP2518FD_OSC_40MHZ;
+#ifdef CAN1_SPI_CLOCK_HZ
+    cfg1.spi_clock_hz = CAN1_SPI_CLOCK_HZ;
+#endif
     cfg1.nominal_kbps = 500;
     cfg1.data_kbps = 2000;
     cfg1.can_fd_enabled = true; // CAN FD mode with BRS
     cfg1.listen_only = false;
 
-    esp_err_t ret1 = mcp2518fd_init(&s_can_bus[CAN_BUS_1], &cfg1);
+    ret1 = mcp2518fd_init(&s_can_bus[CAN_BUS_1], &cfg1);
     if (ret1 != ESP_OK) {
-        ESP_LOGW(TAG, "Channel 1 (CAN FD) failed to init (%s)", esp_err_to_name(ret1));
+        ESP_LOGW(TAG, "Channel 1 (MCP2518FD CAN FD) failed to init (%s)", esp_err_to_name(ret1));
     }
+#endif
 
     if (ret0 == ESP_OK || ret1 == ESP_OK) {
         s_dual_can_initialized = true;
-        ESP_LOGI(TAG, "Dual-CAN operational: Bus 0 (Classical CAN: %s), Bus 1 (CAN FD: %s)",
-                 ret0 == ESP_OK ? "READY" : "OFFLINE",
+        ESP_LOGI(TAG, "MCP2518FD status: Bus 0 (%s), Bus 1 (%s)",
+                 ret0 == ESP_OK ? "READY" : (ret0 == ESP_ERR_NOT_SUPPORTED ? "ONCHIP_TWAI" : "OFFLINE"),
                  ret1 == ESP_OK ? "READY" : "OFFLINE");
         return ESP_OK;
     }
@@ -877,23 +917,28 @@ void dual_can_shutdown(void) {
         if (dev->mutex) xSemaphoreGive(dev->mutex);
     }
 
+#if defined(CAN0_SPI_HOST)
     spi_bus_free(CAN0_SPI_HOST);
-#if defined(CAN1_SPI_HOST)
-    if (CAN1_SPI_HOST != CAN0_SPI_HOST) {
-        spi_bus_free(CAN1_SPI_HOST);
-    }
-#endif
-
-    // Restore SPI pins (including strapping pins GPIO3 / GPIO46 on CAN0) to clean defaults before reset
+    // Restore SPI pins (including strapping pins GPIO3 / GPIO46 on DevKit CAN0) to clean defaults before reset
     gpio_reset_pin(CAN0_SPI_SCK_PIN);
     gpio_reset_pin(CAN0_SPI_MOSI_PIN);
     gpio_reset_pin(CAN0_SPI_MISO_PIN);
     gpio_reset_pin(CAN0_CS_PIN);
+#endif
+#if defined(CAN1_SPI_HOST)
+#if defined(CAN0_SPI_HOST)
+    if (CAN1_SPI_HOST != CAN0_SPI_HOST) {
+        spi_bus_free(CAN1_SPI_HOST);
+    }
+#else
+    spi_bus_free(CAN1_SPI_HOST);
+#endif
     gpio_reset_pin(CAN1_SPI_SCK_PIN);
     gpio_reset_pin(CAN1_SPI_MOSI_PIN);
     gpio_reset_pin(CAN1_SPI_MISO_PIN);
     gpio_reset_pin(CAN1_CS_PIN);
-    ESP_LOGI(TAG, "Dual-CAN SPI buses and strapping pins quiesced for restart");
+#endif
+    ESP_LOGI(TAG, "MCP2518FD SPI buses quiesced for restart");
 #endif
 }
 

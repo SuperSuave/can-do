@@ -14,6 +14,7 @@ on:
         options:
           - "all"
           - "esp32s3"
+          - "esp32s3-devkit"
           - "esp32c3"
           - "esp32"
       idf_version:
@@ -50,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJson((!inputs.target || inputs.target == 'all') && '["esp32c3", "esp32s3"]' || format('["{0}"]', inputs.target)) }}
+        target: ${{ fromJson((!inputs.target || inputs.target == 'all') && '["esp32s3", "esp32s3-devkit"]' || format('["{0}"]', inputs.target)) }}
 
     steps:
       - name: Checkout repository
@@ -105,11 +106,11 @@ jobs:
         uses: espressif/esp-idf-ci-action@v1
         with:
           esp_idf_version: ${{ inputs.idf_version || 'v5.3' }}
-          target: ${{ matrix.target }}
+          target: ${{ matrix.target == 'esp32s3-devkit' && 'esp32s3' || matrix.target }}
           path: "firmware"
           extra_docker_args: "-e IDF_CCACHE_ENABLE=1 -v ~/.ccache:/root/.ccache"
           command: |
-            sh -c "idf.py set-target ${{ matrix.target }} && idf.py -DPROJECT_VER=\"${{ env.RELEASE_TAG }}\" build && cd build && esptool.py --chip ${{ matrix.target }} merge_bin -o can-do-${{ matrix.target }}-merged.bin @flash_args"
+            sh -c "IDF_CHIP='${{ matrix.target == 'esp32s3-devkit' && 'esp32s3' || matrix.target }}' && BOARD_ARG='${{ matrix.target == 'esp32s3-devkit' && '-DCAN_DO_BOARD=devkit' || '' }}' && rm -f sdkconfig && idf.py \$BOARD_ARG set-target \$IDF_CHIP && idf.py \$BOARD_ARG -DPROJECT_VER=\"${{ env.RELEASE_TAG }}\" build && cd build && esptool.py --chip \$IDF_CHIP merge_bin -o can-do-${{ matrix.target }}-merged.bin @flash_args"
 
       - name: Fix workspace permissions after Docker
         if: always()

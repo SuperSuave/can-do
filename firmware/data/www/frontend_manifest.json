@@ -1,30 +1,30 @@
 {
-  "version": "2026.11.7-b004",
+  "version": "2026.11.7-b005",
   "files": [
-    {
-      "name": "BKbl6pWU.js.gz",
-      "path": "/spiffs/www/BKbl6pWU.js.gz",
-      "size": 28790
-    },
-    {
-      "name": "BODu0fjC.js.gz",
-      "path": "/spiffs/www/BODu0fjC.js.gz",
-      "size": 41110
-    },
     {
       "name": "BdMWSxNz.js.gz",
       "path": "/spiffs/www/BdMWSxNz.js.gz",
       "size": 70567
     },
     {
-      "name": "Crzd30ej.js.gz",
-      "path": "/spiffs/www/Crzd30ej.js.gz",
-      "size": 247216
+      "name": "Ce00vjLO.js.gz",
+      "path": "/spiffs/www/Ce00vjLO.js.gz",
+      "size": 89581
     },
     {
-      "name": "DQh9H_6T.js.gz",
-      "path": "/spiffs/www/DQh9H_6T.js.gz",
-      "size": 45034
+      "name": "DeA27Ex7.js.gz",
+      "path": "/spiffs/www/DeA27Ex7.js.gz",
+      "size": 45036
+    },
+    {
+      "name": "E_uh0fyv.js.gz",
+      "path": "/spiffs/www/E_uh0fyv.js.gz",
+      "size": 41110
+    },
+    {
+      "name": "fG-lWkiS.js.gz",
+      "path": "/spiffs/www/fG-lWkiS.js.gz",
+      "size": 28955
     },
     {
       "name": "IMn2EYxC.js.gz",
@@ -32,24 +32,24 @@
       "size": 9546
     },
     {
-      "name": "index-BSx_6v.js.gz",
-      "path": "/spiffs/www/index-BSx_6v.js.gz",
-      "size": 87335
+      "name": "index-D7sHxV.css.gz",
+      "path": "/spiffs/www/index-D7sHxV.css.gz",
+      "size": 55729
     },
     {
-      "name": "index-CELSJS.css.gz",
-      "path": "/spiffs/www/index-CELSJS.css.gz",
-      "size": 55985
+      "name": "index-DYRbXd.js.gz",
+      "path": "/spiffs/www/index-DYRbXd.js.gz",
+      "size": 87413
     },
     {
       "name": "index.html",
       "path": "/spiffs/www/index.html",
-      "size": 6101
+      "size": 6204
     },
     {
       "name": "index.html.gz",
       "path": "/spiffs/www/index.html.gz",
-      "size": 2283
+      "size": 2293
     },
     {
       "name": "logo.svg",
@@ -57,9 +57,9 @@
       "size": 8217
     },
     {
-      "name": "qtKfCfzo.js.gz",
-      "path": "/spiffs/www/qtKfCfzo.js.gz",
-      "size": 89579
+      "name": "ZvF2C48M.js.gz",
+      "path": "/spiffs/www/ZvF2C48M.js.gz",
+      "size": 242235
     }
   ]
 }

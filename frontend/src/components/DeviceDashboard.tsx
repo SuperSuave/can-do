@@ -337,9 +337,11 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       const currentFw = liveStatus?.can_do_version || '';
       const currentCat = catalog?.can_do_version || currentFront;
       const devName = (liveStatus?.device || '').toLowerCase();
-      const targetDev = (liveStatus?.target === 'esp32s3' || devName.includes('esp32s3') || devName.includes('esp32-s3') || devName.includes('dual can'))
-        ? 'esp32s3'
-        : 'esp32c3';
+      const targetDev = (liveStatus?.target === 'esp32s3-devkit' || devName.includes('devkit'))
+        ? 'esp32s3-devkit'
+        : (liveStatus?.target === 'esp32s3' || devName.includes('esp32s3') || devName.includes('esp32-s3') || devName.includes('wican-eb') || devName.includes('dual can'))
+          ? 'esp32s3'
+          : 'esp32c3';
       const res = await checkForUpdates(currentCat, currentFw, currentFront, targetDev);
       setUpdateResult(res);
       if (res.has_update) {
@@ -2166,7 +2168,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
                 <div>Device ID: <span className="font-mono text-foreground">{status?.device_id || 'ESP32-C3'}</span></div>
                 {status?.can0 || status?.can1 ? (
                   <div>
-                    Dual-CAN HAT:{' '}
+                    Dual-CAN:{' '}
                     <span className={`font-mono ${status?.can0?.online ? 'text-success' : 'text-warning'}`}>
                       C0:{status?.can0?.online ? 'OK' : 'OFF'}
                     </span>
