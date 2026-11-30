@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Disclosure } from '@heroui/react';
 import { Command, CommandRole, CommandOption } from '../types/catalog';
+import { CanTopologyConfig } from '../types/settings';
 import { CommandCard } from './CommandCard';
 import {
   ChevronDown,
@@ -19,6 +20,8 @@ interface GroupedCommandViewProps {
   onAddToAutomation?: (cmd: Command, role?: CommandRole, option?: CommandOption) => void;
   expandAllSignal?: number;
   collapseAllSignal?: number;
+  canTopology?: CanTopologyConfig;
+  mitmBridgeEnabled?: boolean;
 }
 
 interface CommandSubgroup {
@@ -48,7 +51,9 @@ export const GroupedCommandView: React.FC<GroupedCommandViewProps> = ({
   onSelectSubcategory,
   onAddToAutomation,
   expandAllSignal,
-  collapseAllSignal
+  collapseAllSignal,
+  canTopology,
+  mitmBridgeEnabled = false
 }) => {
   // Compute hierarchical groups: Category -> Subcategories
   const categoryGroups = useMemo(() => {
@@ -232,6 +237,8 @@ export const GroupedCommandView: React.FC<GroupedCommandViewProps> = ({
                         isNew={draftAddedIds.includes(cmd.id)}
                         isModified={draftModifiedIds.includes(cmd.id)}
                         onAddToAutomation={onAddToAutomation}
+                        canTopology={canTopology}
+                        mitmBridgeEnabled={mitmBridgeEnabled}
                       />
                     ))}
                   </div>
@@ -294,6 +301,8 @@ export const GroupedCommandView: React.FC<GroupedCommandViewProps> = ({
                               isNew={draftAddedIds.includes(cmd.id)}
                               isModified={draftModifiedIds.includes(cmd.id)}
                               onAddToAutomation={onAddToAutomation}
+                              canTopology={canTopology}
+                              mitmBridgeEnabled={mitmBridgeEnabled}
                             />
                           ))}
                         </div>

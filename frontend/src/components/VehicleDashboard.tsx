@@ -14,8 +14,10 @@ import {
   ModalFooter
 } from '@heroui/react';
 import { Catalog, Command, Vehicle } from '../types/catalog';
+import { CanTopologyConfig } from '../types/settings';
 import { isRunningOnDevice, resolveDeviceBaseUrl } from '../utils/hostUtils';
 import { resolveDashboardCommandRequest } from '../utils/dashboardCommands';
+import { CommandAvailability, getCommandAvailability } from '../utils/busTopology';
 import {
   decodeAirflowEntityState,
   decodeRearSeatEntityUpdate,
@@ -87,6 +89,9 @@ export interface VehicleDashboardProps {
   onSelectVehicle?: (vehicleId: string) => void;
   onNavigateToCatalog?: (searchQuery?: string) => void;
   onNavigateToAutomations?: () => void;
+  canTopology?: CanTopologyConfig;
+  mitmBridgeEnabled?: boolean;
+  onNavigateToSettings?: () => void;
 }
 
 // Seat comfort level
@@ -131,7 +136,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   onAmbientColorChange,
   onAmbientBrightnessChange,
   onNavigateToCatalog,
-  onNavigateToAutomations
+  onNavigateToAutomations,
+  canTopology,
+  mitmBridgeEnabled = false,
+  onNavigateToSettings
 }) => {
   // 0. Model Architecture
   const [selectedModel, setSelectedModel] = useState<EgmpModel>(() => detectEgmpModel(activeVehicle));
@@ -706,8 +714,85 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     }
   };
 
+  // Resolve per-entity TX availability from catalog bus/MITM metadata + active wiring topology
+  const getEntityAvailability = (entityId: string): CommandAvailability => {
+    const cmds = catalog?.commands || [];
+    const aliasIds =
+      entityId === 'trunk'
+        ? ['telematics_remote_tailgate', 'trunk']
+        : entityId === 'remote_climate'
+        ? ['remote_climate_tmu', 'remote_climate']
+        : [entityId];
+    const matchedCmd = cmds.find(c => aliasIds.includes(c.id));
+    return getCommandAvailability(matchedCmd, canTopology, mitmBridgeEnabled);
+  };
+
+  const doorLocksAvail = useMemo(() => getEntityAvailability('door_locks'), [catalog, canTopology, mitmBridgeEnabled]);
+  const remoteClimateAvail = useMemo(() => getEntityAvailability('remote_climate_tmu'), [catalog, canTopology, mitmBridgeEnabled]);
+  const trunkAvail = useMemo(() => getEntityAvailability('telematics_remote_tailgate'), [catalog, canTopology, mitmBridgeEnabled]);
+  const chargePortAvail = useMemo(() => getEntityAvailability('charge_port'), [catalog, canTopology, mitmBridgeEnabled]);
+  const driverTempAvail = useMemo(() => getEntityAvailability('climate_driver_temp'), [catalog, canTopology, mitmBridgeEnabled]);
+  const acChargeAvail = useMemo(() => getEntityAvailability('ac_charging_limit'), [catalog, canTopology, mitmBridgeEnabled]);
+  const dcChargeAvail = useMemo(() => getEntityAvailability('dc_charging_limit'), [catalog, canTopology, mitmBridgeEnabled]);
+  const ambientBrightnessAvail = useMemo(() => getEntityAvailability('ambient_light_brightness'), [catalog, canTopology, mitmBridgeEnabled]);
+  const ambientColorAvail = useMemo(() => getEntityAvailability('ambient_light_colors'), [catalog, canTopology, mitmBridgeEnabled]);
+
+  const renderAvailabilityPill = (avail: CommandAvailability, compact = false) => {
+    if (!avail.available && avail.dimmedReason) {
+      const pillClasses = `inline-flex items-center gap-1 rounded-full border font-semibold transition ${
+        compact ? 'px-1.5 py-0.5 text-[9px] leading-tight' : 'px-2 py-0.5 text-[10px]'
+      } bg-warning-soft/70 text-warning-soft-foreground border-warning/45 ${
+        onNavigateToSettings ? 'hover:bg-warning-soft cursor-pointer' : ''
+      }`;
+      if (onNavigateToSettings) {
+        return (
+          <button
+            type="button"
+            onClick={e => {
+              e.stopPropagation();
+              setActiveOverlay(null);
+              onNavigateToSettings();
+            }}
+            className={pillClasses}
+            title={`${avail.dimmedReason} — click to configure CAN bus wiring`}
+          >
+            <AlertTriangle className="w-2.5 h-2.5 shrink-0 text-warning" />
+            <span className="truncate max-w-[120px]">{avail.dimmedReason}</span>
+          </button>
+        );
+      }
+      return (
+        <span className={pillClasses} title={avail.dimmedReason}>
+          <AlertTriangle className="w-2.5 h-2.5 shrink-0 text-warning" />
+          <span className="truncate max-w-[120px]">{avail.dimmedReason}</span>
+        </span>
+      );
+    }
+
+    if (avail.available && avail.warningBadge) {
+      return (
+        <span
+          className={`inline-flex items-center gap-1 rounded-full border font-medium bg-warning-soft/50 text-warning-soft-foreground border-warning/35 ${
+            compact ? 'px-1.5 py-0.5 text-[9px] leading-tight' : 'px-2 py-0.5 text-[10px]'
+          }`}
+          title={avail.warningBadge}
+        >
+          <span className="truncate max-w-[140px]">{avail.warningBadge}</span>
+        </span>
+      );
+    }
+
+    return null;
+  };
+
   // Hardware command dispatcher with per-entity debouncing (prevents slider/rapid-click HTTP flooding)
   const dispatchCommand = (entity: string, cmd: string, fallbackDesc: string, debounceMs = 150, holdKey?: string) => {
+    const avail = getEntityAvailability(entity);
+    if (!avail.available) {
+      triggerNotice(avail.dimmedReason || 'Required CAN bus is not connected', 'error');
+      return;
+    }
+
     const requestPayload = resolveDashboardCommandRequest(
       entity,
       cmd,
@@ -1650,7 +1735,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     <button
                       type="button"
                       id="lock-all-btn"
+                      disabled={!doorLocksAvail.available}
                       onClick={() => {
+                        if (!doorLocksAvail.available) return;
                         const next = !lockedRef.current;
                         lockedRef.current = next;
                         setLocked(next);
@@ -1663,17 +1750,21 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         }
                         dispatchCommand('door_locks', next ? 'lock' : 'unlock', next ? 'All Doors Locked & Secured' : 'Vehicle Unlocked');
                       }}
-                      className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all cursor-pointer border active:scale-95 ${locked
-                        ? 'bg-foreground text-background border-foreground shadow-sm hover:opacity-90'
-                        : 'bg-warning-soft text-warning-soft-foreground border-warning/50 hover:bg-warning/20'
-                        }`}
-                      title={locked ? 'Tap to Unlock Vehicle' : 'Tap to Lock Vehicle'}
+                      className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all border ${
+                        !doorLocksAvail.available
+                          ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                          : locked
+                          ? 'cursor-pointer active:scale-95 bg-foreground text-background border-foreground shadow-sm hover:opacity-90'
+                          : 'cursor-pointer active:scale-95 bg-warning-soft text-warning-soft-foreground border-warning/50 hover:bg-warning/20'
+                      }`}
+                      title={!doorLocksAvail.available ? doorLocksAvail.dimmedReason : (locked ? 'Tap to Unlock Vehicle' : 'Tap to Lock Vehicle')}
                     >
                       {locked ? <Lock className="w-5 h-5" /> : <Unlock className="w-5 h-5" />}
                     </button>
-                    <span className="text-[11px] font-medium text-foreground whitespace-nowrap">
+                    <span className={`text-[11px] font-medium whitespace-nowrap ${!doorLocksAvail.available ? 'text-muted opacity-60' : 'text-foreground'}`}>
                       {locked ? 'Locked' : 'Unlocked'}
                     </span>
+                    {renderAvailabilityPill(doorLocksAvail, true)}
                   </div>
 
                   {/* 2. Centerpiece: Hold-to-Toggle Power Button (Sole Climate Start Control) */}
@@ -1726,24 +1817,28 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           <button
                             type="button"
                             id="hvac-power-toggle"
+                            disabled={!remoteClimateAvail.available}
                             aria-label={
-                              hvacPower === true
+                              !remoteClimateAvail.available
+                                ? `Remote Climate unavailable: ${remoteClimateAvail.dimmedReason || 'Bus not connected'}`
+                                : hvacPower === true
                                 ? 'Remote Climate Active — Press and hold to stop'
                                 : 'Press and hold to start Remote Climate'
                             }
                             aria-pressed={hvacPower === true}
-                            onPointerDown={startClimateHold}
+                            onPointerDown={() => { if (remoteClimateAvail.available) startClimateHold(); }}
                             onPointerUp={() => cancelClimateHold(true)}
                             onPointerLeave={() => cancelClimateHold(false)}
                             onPointerCancel={() => cancelClimateHold(false)}
                             onKeyDown={(e) => {
+                              if (!remoteClimateAvail.available) return;
                               if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
                                 e.preventDefault();
                                 startClimateHold();
                               }
                             }}
                             onKeyUp={(e) => {
-                              if (e.key === ' ' || e.key === 'Enter') {
+                              if ((e.key === ' ' || e.key === 'Enter')) {
                                 e.preventDefault();
                                 cancelClimateHold(true);
                               }
@@ -1760,7 +1855,11 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                       ? `0 0 10px color-mix(in oklab, ${activeColorHex} 45%, transparent), inset 0 1px 2px rgba(255,255,255,0.2)`
                                       : 'inset 0 1px 2px rgba(255,255,255,0.15)'
                             }}
-                            className="group relative w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 p-1 cursor-pointer select-none touch-none transition-all duration-200 focus:outline-none bg-gradient-to-b from-zinc-800 via-zinc-950 to-black flex items-center justify-center active:scale-95"
+                            className={`group relative w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 p-1 select-none touch-none transition-all duration-200 focus:outline-none bg-gradient-to-b from-zinc-800 via-zinc-950 to-black flex items-center justify-center ${
+                              !remoteClimateAvail.available
+                                ? 'opacity-50 pointer-events-none'
+                                : 'cursor-pointer active:scale-95'
+                            }`}
                           >
                             <span
                               className="w-full h-full rounded-full p-[3px] flex items-center justify-center transition-transform duration-200 group-hover:scale-[1.02]"
@@ -1850,7 +1949,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       </Tooltip.Content>
                     </Tooltip>
 
-                    <span className="text-[11px] font-semibold text-foreground whitespace-nowrap">
+                    <span className={`text-[11px] font-semibold whitespace-nowrap ${!remoteClimateAvail.available ? 'text-muted opacity-60' : 'text-foreground'}`}>
                       {climateHoldProgress > 0
                         ? hvacPower === true
                           ? 'Stopping...'
@@ -1861,6 +1960,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                             ? 'Climate ON'
                             : 'Hold Climate'}
                     </span>
+                    {renderAvailabilityPill(remoteClimateAvail, true)}
                   </div>
 
                   {/* 3. Liftgate / Trunk */}
@@ -1868,18 +1968,23 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     <button
                       type="button"
                       id="quick-trunk-btn"
-                      onClick={handleToggleTrunk}
-                      className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all cursor-pointer border active:scale-95 ${trunkOpen
-                        ? 'bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm'
-                        : 'bg-surface text-foreground border-border hover:bg-surface-tertiary'
-                        }`}
-                      title="Toggle Power Liftgate / Trunk"
+                      disabled={!trunkAvail.available}
+                      onClick={() => { if (trunkAvail.available) handleToggleTrunk(); }}
+                      className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all border ${
+                        !trunkAvail.available
+                          ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                          : trunkOpen
+                          ? 'cursor-pointer active:scale-95 bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm'
+                          : 'cursor-pointer active:scale-95 bg-surface text-foreground border-border hover:bg-surface-tertiary'
+                      }`}
+                      title={!trunkAvail.available ? trunkAvail.dimmedReason : 'Toggle Power Liftgate / Trunk'}
                     >
                       <ChevronUp className={`w-5 h-5 transition-transform ${trunkOpen ? 'rotate-180' : ''}`} />
                     </button>
-                    <span className="text-[11px] font-medium text-muted whitespace-nowrap">
+                    <span className={`text-[11px] font-medium whitespace-nowrap ${!trunkAvail.available ? 'text-muted opacity-60' : 'text-muted'}`}>
                       {trunkOpen ? 'Trunk Open' : 'Liftgate'}
                     </span>
+                    {renderAvailabilityPill(trunkAvail, true)}
                   </div>
 
                   {/* 4. Charge Port */}
@@ -1887,20 +1992,25 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     <button
                       type="button"
                       id="quick-charge-port-btn"
-                      onClick={handleToggleChargePort}
-                      className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all cursor-pointer border active:scale-95 ${isCharging
-                        ? 'bg-success-soft text-success-soft-foreground border-success/60 shadow-sm'
-                        : chargePortOpen
-                          ? 'bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm'
-                          : 'bg-surface text-foreground border-border hover:bg-surface-tertiary'
-                        }`}
-                      title="Toggle Charge Port Door"
+                      disabled={!chargePortAvail.available}
+                      onClick={() => { if (chargePortAvail.available) handleToggleChargePort(); }}
+                      className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all border ${
+                        !chargePortAvail.available
+                          ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                          : isCharging
+                          ? 'cursor-pointer active:scale-95 bg-success-soft text-success-soft-foreground border-success/60 shadow-sm'
+                          : chargePortOpen
+                            ? 'cursor-pointer active:scale-95 bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm'
+                            : 'cursor-pointer active:scale-95 bg-surface text-foreground border-border hover:bg-surface-tertiary'
+                      }`}
+                      title={!chargePortAvail.available ? chargePortAvail.dimmedReason : 'Toggle Charge Port Door'}
                     >
                       <PlugZap className="w-5 h-5" />
                     </button>
-                    <span className="text-[11px] font-medium text-muted whitespace-nowrap">
+                    <span className={`text-[11px] font-medium whitespace-nowrap ${!chargePortAvail.available ? 'text-muted opacity-60' : 'text-muted'}`}>
                       {isCharging ? 'Charging' : chargePortOpen ? 'Port Open' : 'Port'}
                     </span>
+                    {renderAvailabilityPill(chargePortAvail, true)}
                   </div>
                 </div>
               </div>
@@ -1958,10 +2068,11 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 </div>
               </button>
 
-              <div className="pt-3 mt-2 border-t border-separator flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
+              <div className="pt-3 mt-2 border-t border-separator flex items-center justify-between gap-2 flex-wrap">
+                <div className={`flex items-center gap-1.5 ${!driverTempAvail.available ? 'opacity-50 pointer-events-none' : ''}`}>
                   <button
                     type="button"
+                    disabled={!driverTempAvail.available}
                     onClick={() => adjustTemp(true, -1)}
                     aria-label="Decrease target temperature"
                     className="w-10 h-10 rounded-full bg-surface-secondary hover:bg-surface-tertiary border border-border flex items-center justify-center text-foreground transition-colors cursor-pointer"
@@ -1970,6 +2081,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={!driverTempAvail.available}
                     onClick={() => adjustTemp(true, 1)}
                     aria-label="Increase target temperature"
                     className="w-10 h-10 rounded-full bg-surface-secondary hover:bg-surface-tertiary border border-border flex items-center justify-center text-foreground transition-colors cursor-pointer"
@@ -1977,13 +2089,17 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     <Plus className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveOverlay('climate')}
-                  className="text-xs font-semibold text-accent hover:underline cursor-pointer whitespace-nowrap px-1 py-2"
-                >
-                  Open
-                </button>
+                {!driverTempAvail.available ? (
+                  renderAvailabilityPill(driverTempAvail, true)
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveOverlay('climate')}
+                    className="text-xs font-semibold text-accent hover:underline cursor-pointer whitespace-nowrap px-1 py-2"
+                  >
+                    Open
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2089,17 +2205,24 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 <ChevronRight className="w-4 h-4 text-muted shrink-0" />
               </button>
 
-              <button
-                type="button"
-                id="ambient-light-power-toggle"
-                onClick={handleToggleAmbientPower}
-                className={`px-3.5 min-h-[38px] rounded-xl text-xs font-bold transition-colors cursor-pointer border shrink-0 ${ambientBrightness !== null && ambientBrightness > 0
-                  ? 'bg-accent text-accent-foreground border-accent shadow-sm'
-                  : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+              <div className="flex items-center gap-2 shrink-0">
+                {renderAvailabilityPill(ambientBrightnessAvail, true)}
+                <button
+                  type="button"
+                  id="ambient-light-power-toggle"
+                  disabled={!ambientBrightnessAvail.available}
+                  onClick={() => { if (ambientBrightnessAvail.available) handleToggleAmbientPower(); }}
+                  className={`px-3.5 min-h-[38px] rounded-xl text-xs font-bold transition-colors border shrink-0 ${
+                    !ambientBrightnessAvail.available
+                      ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                      : ambientBrightness !== null && ambientBrightness > 0
+                      ? 'cursor-pointer bg-accent text-accent-foreground border-accent shadow-sm'
+                      : 'cursor-pointer bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
                   }`}
-              >
-                {ambientBrightness !== null && ambientBrightness > 0 ? 'On' : 'Off'}
-              </button>
+                >
+                  {ambientBrightness !== null && ambientBrightness > 0 ? 'On' : 'Off'}
+                </button>
+              </div>
             </div>
 
             {/* Closures & Tire Pressure Summary Row */}
@@ -2226,19 +2349,23 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       {/* Direct 1-Tap AC & DC Charge Limit Selectors (Replaces 5-click cycling) */}
                       <div className="space-y-3 text-xs">
                         <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <span className="font-medium text-muted">AC Charge Limit</span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-muted flex items-center gap-2">
+                              <span>AC Charge Limit</span>
+                              {renderAvailabilityPill(acChargeAvail)}
+                            </span>
                             <span className="font-mono tabular-nums font-bold text-foreground">
                               {acChargeLimit !== null ? `${acChargeLimit}%` : '80%'}
                             </span>
                           </div>
-                          <div className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-surface-secondary border border-border">
+                          <div className={`grid grid-cols-5 gap-1 p-1 rounded-xl bg-surface-secondary border border-border ${!acChargeAvail.available ? 'opacity-50 pointer-events-none' : ''}`}>
                             {chargeLimitPresets.map(pct => {
                               const active = (acChargeLimit ?? 80) === pct;
                               return (
                                 <button
                                   key={`ac-${pct}`}
                                   type="button"
+                                  disabled={!acChargeAvail.available}
                                   id={pct === 80 ? 'cycle-ac-limit-btn' : `ac-limit-${pct}`}
                                   onClick={() => setDirectAcLimit(pct)}
                                   className={`py-2 rounded-lg font-mono tabular-nums font-semibold transition-colors cursor-pointer ${active
@@ -2254,19 +2381,23 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         </div>
 
                         <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <span className="font-medium text-muted">DC Fast Charge Limit</span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-muted flex items-center gap-2">
+                              <span>DC Fast Charge Limit</span>
+                              {renderAvailabilityPill(dcChargeAvail)}
+                            </span>
                             <span className="font-mono tabular-nums font-bold text-foreground">
                               {dcChargeLimit !== null ? `${dcChargeLimit}%` : '80%'}
                             </span>
                           </div>
-                          <div className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-surface-secondary border border-border">
+                          <div className={`grid grid-cols-5 gap-1 p-1 rounded-xl bg-surface-secondary border border-border ${!dcChargeAvail.available ? 'opacity-50 pointer-events-none' : ''}`}>
                             {chargeLimitPresets.map(pct => {
                               const active = (dcChargeLimit ?? 80) === pct;
                               return (
                                 <button
                                   key={`dc-${pct}`}
                                   type="button"
+                                  disabled={!dcChargeAvail.available}
                                   id={pct === 80 ? 'cycle-dc-limit-btn' : `dc-limit-${pct}`}
                                   onClick={() => setDirectDcLimit(pct)}
                                   className={`py-2 rounded-lg font-mono tabular-nums font-semibold transition-colors cursor-pointer ${active
@@ -2287,6 +2418,27 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
                 {activeOverlay === 'climate' && (
                   <div id="cabin-climate-card">
+                    {!driverTempAvail.available && (
+                      <div className="mx-5 mt-4 p-3 rounded-xl bg-warning-soft/50 border border-warning/40 flex flex-wrap items-center justify-between gap-2 text-xs text-warning-soft-foreground">
+                        <span className="flex items-center gap-2 font-medium">
+                          <AlertTriangle className="w-4 h-4 text-warning shrink-0" />
+                          <span>Climate TX controls are unavailable ({driverTempAvail.dimmedReason}).</span>
+                        </span>
+                        {onNavigateToSettings && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveOverlay(null);
+                              onNavigateToSettings();
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-warning/20 hover:bg-warning/30 border border-warning/40 font-semibold text-[11px] cursor-pointer transition"
+                          >
+                            Bus Wiring Settings
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    <div className={!driverTempAvail.available ? 'opacity-50 pointer-events-none' : ''}>
                     <div className="px-5 pt-4 flex items-center justify-between gap-2">
                       <button
                         type="button"
@@ -2840,11 +2992,35 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         </div>
                       )}
                     </div>
+                    </div>
                   </div>
                 )}
 
                 {activeOverlay === 'ambient' && (
                   <div id="ambient-lighting-card" className="p-5 space-y-4">
+                    {(!ambientBrightnessAvail.available || !ambientColorAvail.available) && (
+                      <div className="p-3 rounded-xl bg-warning-soft/50 border border-warning/40 flex flex-wrap items-center justify-between gap-2 text-xs text-warning-soft-foreground">
+                        <span className="flex items-center gap-2 font-medium">
+                          <AlertTriangle className="w-4 h-4 text-warning shrink-0" />
+                          <span>
+                            Ambient Lighting TX unavailable ({ambientBrightnessAvail.dimmedReason || ambientColorAvail.dimmedReason}).
+                          </span>
+                        </span>
+                        {onNavigateToSettings && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveOverlay(null);
+                              onNavigateToSettings();
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-warning/20 hover:bg-warning/30 border border-warning/40 font-semibold text-[11px] cursor-pointer transition"
+                          >
+                            Bus Wiring Settings
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    <div className={!ambientBrightnessAvail.available && !ambientColorAvail.available ? 'opacity-50 pointer-events-none space-y-4' : 'space-y-4'}>
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         {ambientColor && (
@@ -3142,6 +3318,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           </div>
                         </div>
                       )}
+                    </div>
                     </div>
                   </div>
                 )}

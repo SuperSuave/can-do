@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Tabs,
   Switch,
@@ -12,12 +12,21 @@ import {
   ModalFooter
 } from '@heroui/react';
 import { Catalog, Vehicle } from '../types/catalog';
-import { UserPreferences, UpdatePolicy, DEFAULT_USER_PREFERENCES } from '../types/settings';
+import {
+  UserPreferences,
+  UpdatePolicy,
+  DEFAULT_USER_PREFERENCES,
+  CanTopologyConfig,
+  normalizeCanTopology,
+} from '../types/settings';
 import { isRunningOnDevice } from '../utils/hostUtils';
 import { formatPlatformFamily } from '../utils/catalogUtils';
 import { STANDARD_TIMEZONES, detectBrowserTimezone, getTimezoneLabel } from '../utils/timezone';
+import { getChannelChipSummary, isMitmEligible } from '../utils/busTopology';
+import { CanBusWiringSection, CanPortHardwareInfo } from './CanBusWiringSection';
 import {
   Car,
+  Cable,
   CheckCircle2,
   ChevronRight,
   ChevronLeft,
@@ -55,6 +64,17 @@ export function OnboardingWizardModal({
   const [unitSystem, setUnitSystem] = useState<'imperial' | 'metric'>(initialPreferences.unit_system || 'imperial');
   const [timezone, setTimezone] = useState<string>(initialPreferences.timezone || detectBrowserTimezone());
 
+  // CAN Bus Wiring & MITM
+  const [canTopology, setCanTopology] = useState<CanTopologyConfig>(() =>
+    normalizeCanTopology(initialPreferences.can_topology, initialPreferences.mitm_bridge_enabled)
+  );
+  const [mitmBridgeEnabled, setMitmBridgeEnabled] = useState<boolean>(() => {
+    const norm = normalizeCanTopology(initialPreferences.can_topology, initialPreferences.mitm_bridge_enabled);
+    return Boolean(initialPreferences.mitm_bridge_enabled) && isMitmEligible(norm);
+  });
+  const [can0Status, setCan0Status] = useState<CanPortHardwareInfo | null>(null);
+  const [can1Status, setCan1Status] = useState<CanPortHardwareInfo | null>(null);
+
   // Wi-Fi inputs
   const [wifiSsid, setWifiSsid] = useState<string>('');
   const [wifiPassword, setWifiPassword] = useState<string>('');
@@ -69,6 +89,43 @@ export function OnboardingWizardModal({
 
   // HA state
   const [haInterested, setHaInterested] = useState<boolean>(false);
+
+  // Probe live hardware capabilities (fd_capable) when modal opens; stay offline preview if unreachable
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 2500);
+
+    fetch('/api/system/status', { signal: controller.signal })
+      .then(async res => {
+        if (!res.ok) return null;
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) return null;
+        return res.json();
+      })
+      .then(data => {
+        if (cancelled || !data || typeof data !== 'object') return;
+        if (data.can0 && typeof data.can0 === 'object') {
+          setCan0Status(data.can0 as CanPortHardwareInfo);
+        }
+        if (data.can1 && typeof data.can1 === 'object') {
+          setCan1Status(data.can1 as CanPortHardwareInfo);
+        }
+      })
+      .catch(() => {
+        // Offline preview: keep can0Status / can1Status null so fd_capable === undefined
+      })
+      .finally(() => {
+        window.clearTimeout(timer);
+      });
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isOpen]);
 
   // Active vehicle helper
   const selectedVehicle = useMemo(() => {
@@ -122,11 +179,15 @@ export function OnboardingWizardModal({
   if (!isOpen) return null;
 
   const handleFinish = () => {
+    const effectiveMitm = Boolean(mitmBridgeEnabled) && isMitmEligible(canTopology);
     const finalPrefs: UserPreferences = {
+      ...initialPreferences,
       onboarding_completed: true,
       vehicle_id: vehicleId,
       unit_system: unitSystem,
       timezone: timezone,
+      can_topology: canTopology,
+      mitm_bridge_enabled: effectiveMitm,
       update_policy: updatePolicy,
       update_components: {
         firmware: updateFirmware,
@@ -143,7 +204,8 @@ export function OnboardingWizardModal({
     onComplete(finalPrefs);
   };
 
-  const stepsTotal = 5;
+  const stepsTotal = 6;
+  const wiringSummary = getChannelChipSummary(canTopology, mitmBridgeEnabled, can0Status, can1Status);
 
   return (
     <Modal isOpen={isOpen} onOpenChange={open => { if (!open) onClose(); }}>
@@ -195,7 +257,7 @@ export function OnboardingWizardModal({
                   <Tabs.List className="gap-1 flex-nowrap w-full">
                     <Tabs.Tab
                       id="1"
-                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 1 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
+                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 1 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
                         }`}
                     >
                       <Car className={`w-3.5 h-3.5 shrink-0 ${step === 1 ? 'text-accent' : 'text-muted'}`} />
@@ -205,41 +267,51 @@ export function OnboardingWizardModal({
 
                     <Tabs.Tab
                       id="2"
-                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 2 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
+                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 2 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
                         }`}
                     >
-                      <Wifi className={`w-3.5 h-3.5 shrink-0 ${step === 2 ? 'text-accent' : 'text-muted'}`} />
-                      <span className="truncate">2. Wi-Fi</span>
+                      <Cable className={`w-3.5 h-3.5 shrink-0 ${step === 2 ? 'text-accent' : 'text-muted'}`} />
+                      <span className="truncate">2. Bus Wiring</span>
                       <Tabs.Indicator className="rounded-xl bg-segment border border-border shadow-sm" />
                     </Tabs.Tab>
 
                     <Tabs.Tab
                       id="3"
-                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 3 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
+                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 3 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
                         }`}
                     >
-                      <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${step === 3 ? 'text-accent' : 'text-muted'}`} />
-                      <span className="truncate">3. Updates</span>
+                      <Wifi className={`w-3.5 h-3.5 shrink-0 ${step === 3 ? 'text-accent' : 'text-muted'}`} />
+                      <span className="truncate">3. Wi-Fi</span>
                       <Tabs.Indicator className="rounded-xl bg-segment border border-border shadow-sm" />
                     </Tabs.Tab>
 
                     <Tabs.Tab
                       id="4"
-                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 4 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
+                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 4 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
                         }`}
                     >
-                      <Home className={`w-3.5 h-3.5 shrink-0 ${step === 4 ? 'text-accent' : 'text-muted'}`} />
-                      <span className="truncate">4. HA Setup</span>
+                      <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${step === 4 ? 'text-accent' : 'text-muted'}`} />
+                      <span className="truncate">4. Updates</span>
                       <Tabs.Indicator className="rounded-xl bg-segment border border-border shadow-sm" />
                     </Tabs.Tab>
 
                     <Tabs.Tab
                       id="5"
-                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 5 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
+                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 5 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
                         }`}
                     >
-                      <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${step === 5 ? 'text-success' : 'text-muted'}`} />
-                      <span className="truncate">5. Review</span>
+                      <Home className={`w-3.5 h-3.5 shrink-0 ${step === 5 ? 'text-accent' : 'text-muted'}`} />
+                      <span className="truncate">5. HA Setup</span>
+                      <Tabs.Indicator className="rounded-xl bg-segment border border-border shadow-sm" />
+                    </Tabs.Tab>
+
+                    <Tabs.Tab
+                      id="6"
+                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 6 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
+                        }`}
+                    >
+                      <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${step === 6 ? 'text-success' : 'text-muted'}`} />
+                      <span className="truncate">6. Review</span>
                       <Tabs.Indicator className="rounded-xl bg-segment border border-border shadow-sm" />
                     </Tabs.Tab>
                   </Tabs.List>
@@ -455,9 +527,35 @@ export function OnboardingWizardModal({
               )}
 
               {/* =========================================================
-              STEP 2: Wi-Fi Setup
+              STEP 2: CAN Bus Wiring & MITM Bridge
              ========================================================= */}
               {step === 2 && (
+                <div className="space-y-5">
+                  <div>
+                    <h3 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
+                      <Cable className="w-4 h-4 text-accent" />
+                      CAN Bus Wiring
+                    </h3>
+                    <p className="text-xs text-muted mt-1">
+                      Tell CAN Do which E-GMP vehicle buses are wired to CAN 0 and CAN 1. Controls and automations will automatically route to the right port and warn when a required bus or MITM bridge is missing.
+                    </p>
+                  </div>
+
+                  <CanBusWiringSection
+                    topology={canTopology}
+                    mitmEnabled={mitmBridgeEnabled}
+                    can0Status={can0Status}
+                    can1Status={can1Status}
+                    onChangeTopology={setCanTopology}
+                    onChangeMitmEnabled={setMitmBridgeEnabled}
+                  />
+                </div>
+              )}
+
+              {/* =========================================================
+              STEP 3: Wi-Fi Setup
+             ========================================================= */}
+              {step === 3 && (
                 <div className="space-y-5">
                   <div>
                     <h3 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
@@ -503,9 +601,9 @@ export function OnboardingWizardModal({
               )}
 
               {/* =========================================================
-              STEP 3: Opt-in Update Preferences & Scheduling
+              STEP 4: Opt-in Update Preferences & Scheduling
              ========================================================= */}
-              {step === 3 && (
+              {step === 4 && (
                 <div className="space-y-6">
                   <div>
                     <h3 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
@@ -683,9 +781,9 @@ export function OnboardingWizardModal({
               )}
 
               {/* =========================================================
-              STEP 4: Home Assistant Integration Spotlight
+              STEP 5: Home Assistant Integration Spotlight
              ========================================================= */}
-              {step === 4 && (
+              {step === 5 && (
                 <div className="space-y-6">
                   <div>
                     <h3 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
@@ -742,7 +840,7 @@ export function OnboardingWizardModal({
                         type="button"
                         onClick={() => {
                           setHaInterested(false);
-                          setStep(5);
+                          setStep(6);
                         }}
                         className="px-4 py-2.5 rounded-xl bg-surface-tertiary hover:bg-default-hover text-foreground border border-border text-xs font-semibold transition text-center"
                       >
@@ -754,9 +852,9 @@ export function OnboardingWizardModal({
               )}
 
               {/* =========================================================
-              STEP 5: Review & Complete
+              STEP 6: Review & Complete
              ========================================================= */}
-              {step === 5 && (
+              {step === 6 && (
                 <div className="space-y-6 text-center py-2">
                   <div className="w-16 h-16 rounded-full bg-success-soft border border-success/40 flex items-center justify-center text-success mx-auto">
                     <CheckCircle2 className="w-8 h-8" />
@@ -771,28 +869,36 @@ export function OnboardingWizardModal({
 
                   {/* Summary Card */}
                   <div className="p-4 rounded-2xl bg-surface-secondary border border-border text-left max-w-md mx-auto space-y-2 text-xs">
-                    <div className="flex justify-between border-b border-separator pb-2">
+                    <div className="flex justify-between gap-2 border-b border-separator pb-2">
                       <span className="text-muted">Vehicle:</span>
-                      <span className="font-semibold text-foreground">
+                      <span className="font-semibold text-foreground text-right">
                         {selectedVehicle?.make} {selectedVehicle?.model} ({selectedVehicle?.trim})
                       </span>
                     </div>
-                    <div className="flex justify-between border-b border-separator pb-2">
+                    <div className="flex justify-between gap-2 border-b border-separator pb-2">
+                      <span className="text-muted">CAN Wiring:</span>
+                      <span className="font-mono font-semibold text-foreground text-right">
+                        {wiringSummary.isMitmPair
+                          ? wiringSummary.mitmBannerLabel
+                          : `${wiringSummary.can0Label} / ${wiringSummary.can1Label}`}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-separator pb-2">
                       <span className="text-muted">Units:</span>
                       <span className="font-semibold text-accent capitalize">{unitSystem}</span>
                     </div>
-                    <div className="flex justify-between border-b border-separator pb-2">
+                    <div className="flex justify-between gap-2 border-b border-separator pb-2">
                       <span className="text-muted">Timezone:</span>
-                      <span className="font-semibold text-foreground">{getTimezoneLabel(timezone)}</span>
+                      <span className="font-semibold text-foreground text-right">{getTimezoneLabel(timezone)}</span>
                     </div>
-                    <div className="flex justify-between border-b border-separator pb-2">
+                    <div className="flex justify-between gap-2 border-b border-separator pb-2">
                       <span className="text-muted">Update Policy:</span>
                       <span className="font-semibold text-foreground capitalize">
                         {updatePolicy === 'auto' ? 'Full Auto' : updatePolicy === 'prompt' ? 'Prompt on Available' : 'Manual'}
                       </span>
                     </div>
                     {updatePolicy !== 'manual' && scheduleEnabled && (
-                      <div className="flex justify-between">
+                      <div className="flex justify-between gap-2">
                         <span className="text-muted">Scheduled Time:</span>
                         <span className="font-mono text-accent">{scheduleTime}</span>
                       </div>

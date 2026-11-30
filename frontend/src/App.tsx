@@ -396,6 +396,11 @@ export default function App() {
     }
     return 'messages';
   });
+  const [deviceFocusSection, setDeviceFocusSection] = useState<'wiring' | null>(null);
+  const handleNavigateToBusWiring = () => {
+    setDeviceFocusSection('wiring');
+    setActiveMainTab('device');
+  };
 
   // Persist active tab to localStorage and sync to URL hash
   useEffect(() => {
@@ -1585,6 +1590,8 @@ export default function App() {
                       onAddToAutomation={handleAddToAutomation}
                       expandAllSignal={expandAllSignal}
                       collapseAllSignal={collapseAllSignal}
+                      canTopology={userPreferences.can_topology}
+                      mitmBridgeEnabled={Boolean(userPreferences.mitm_bridge_enabled)}
                     />
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 min-w-0">
@@ -1596,6 +1603,8 @@ export default function App() {
                       isNew={draftAddedIds.includes(cmd.id)}
                       isModified={draftModifiedIds.includes(cmd.id)}
                       onAddToAutomation={handleAddToAutomation}
+                      canTopology={userPreferences.can_topology}
+                      mitmBridgeEnabled={Boolean(userPreferences.mitm_bridge_enabled)}
                     />
                   ))}
                 </div>
@@ -1659,6 +1668,9 @@ export default function App() {
         onUpdateRules={setAutomationRules}
         settings={automationSettings}
         onUpdateSettings={setAutomationSettings}
+        canTopology={userPreferences.can_topology}
+        mitmBridgeEnabled={Boolean(userPreferences.mitm_bridge_enabled)}
+        onNavigateToSettings={handleNavigateToBusWiring}
       />
     ) : activeMainTab === 'dashboard' ? (
       /* Live Vehicle Dashboard */
@@ -1682,6 +1694,9 @@ export default function App() {
           setCatalogSubTab('messages');
         }}
         onNavigateToAutomations={() => setActiveMainTab('automations')}
+        canTopology={userPreferences.can_topology}
+        mitmBridgeEnabled={Boolean(userPreferences.mitm_bridge_enabled)}
+        onNavigateToSettings={handleNavigateToBusWiring}
       />
     ) : (
       /* Device Console Tab */
@@ -1699,6 +1714,8 @@ export default function App() {
           setCatalogSubTab('messages');
         }}
         onNavigateToAutomations={() => setActiveMainTab('automations')}
+        focusSection={deviceFocusSection}
+        onClearFocusSection={() => setDeviceFocusSection(null)}
             onCreateCommandFromCanId={(canId, sampleData) => {
               setEditingCommand({
                 id: `cmd_${canId.toLowerCase().replace(/^0x/, '')}_${Date.now().toString(36).slice(-4)}`,

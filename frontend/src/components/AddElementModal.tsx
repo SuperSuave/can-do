@@ -6,7 +6,15 @@ import {
   AutomationAction
 } from '../types/automation';
 import { Catalog, Command, CommandOption } from '../types/catalog';
+import { CanTopologyConfig } from '../types/settings';
 import { resolveVariant } from '../utils/catalogUtils';
+import {
+  CommandAvailability,
+  getAutomationActionAvailability,
+  getBusLabel,
+  getCommandAvailability,
+  getConnectedBuses,
+} from '../utils/busTopology';
 import {
   commandToTrigger,
   commandToCondition,
@@ -31,7 +39,8 @@ import {
   ChevronRight,
   RotateCw,
   Repeat,
-  Navigation
+  Navigation,
+  AlertTriangle
 } from 'lucide-react';
 
 export interface AddElementTarget {
@@ -45,6 +54,9 @@ interface AddElementModalProps {
   target: AddElementTarget;
   catalog: Catalog;
   availableTriggers?: AutomationTrigger[];
+  canTopology?: CanTopologyConfig;
+  mitmBridgeEnabled?: boolean;
+  onNavigateToSettings?: () => void;
   onClose: () => void;
 }
 
@@ -61,6 +73,9 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
   target,
   catalog,
   availableTriggers = [],
+  canTopology,
+  mitmBridgeEnabled = false,
+  onNavigateToSettings,
   onClose
 }) => {
   const [search, setSearch] = useState('');
@@ -512,12 +527,59 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
     });
   }, [catalog, query, selectedCategory]);
 
+  const getBlockAvailability = (block: BuildingBlockDef): CommandAvailability | null => {
+    if (target.type !== 'action') return null;
+    if (block.id === 'act_can_tx') {
+      const wired = getConnectedBuses(canTopology);
+      if (wired.size === 0) {
+        return {
+          available: false,
+          dimmedReason: 'No CAN bus connected',
+          requiredBus: 'm_can',
+          requiredBuses: ['m_can'],
+          busWired: false,
+          missingBuses: ['m_can'],
+          mitmSatisfied: true,
+          reasonKind: 'bus',
+        };
+      }
+      return null;
+    }
+    if (block.id === 'act_popup') {
+      return getAutomationActionAvailability({ type: 'track_popup' }, catalog, canTopology, mitmBridgeEnabled);
+    }
+    if (block.id === 'hud_nav') {
+      return getAutomationActionAvailability({ type: 'hud_nav' }, catalog, canTopology, mitmBridgeEnabled);
+    }
+    if (block.id === 'climate_target') {
+      return getAutomationActionAvailability({ type: 'climate_target' }, catalog, canTopology, mitmBridgeEnabled);
+    }
+    if (block.id === 'precondition') {
+      return getAutomationActionAvailability({ type: 'precondition' }, catalog, canTopology, mitmBridgeEnabled);
+    }
+    if (block.id === 'cycle_entity') {
+      return getAutomationActionAvailability(
+        { type: 'cycle_entity', entity_id: 'drivers_seat_comfort' },
+        catalog,
+        canTopology,
+        mitmBridgeEnabled
+      );
+    }
+    return null;
+  };
+
   const handleSelectBlock = (block: BuildingBlockDef) => {
+    const avail = getBlockAvailability(block);
+    if (avail && !avail.available) return;
     target.onAdd(block.create());
     handleClose();
   };
 
   const handleSelectCatalogItem = (cmd: Command, opt?: CommandOption) => {
+    if (target.type === 'action') {
+      const avail = getCommandAvailability(cmd, canTopology, mitmBridgeEnabled);
+      if (!avail.available) return;
+    }
     if (target.type === 'trigger') {
       target.onAdd(commandToTrigger(cmd, opt));
     } else if (target.type === 'condition') {
@@ -526,6 +588,12 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
       target.onAdd(commandToAction(cmd, opt));
     }
     handleClose();
+  };
+
+  const handleGoToBusSettings = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    handleClose();
+    onNavigateToSettings?.();
   };
 
   const defaultTitle = {
@@ -655,26 +723,68 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {filteredBlocks.map(block => {
                   const Icon = block.icon;
+                  const avail = getBlockAvailability(block);
+                  const isDimmed = Boolean(avail && !avail.available);
                   return (
-                    <button
+                    <div
                       key={block.id}
-                      type="button"
-                      onClick={() => handleSelectBlock(block)}
-                      className="group p-3 rounded-xl bg-surface-secondary border border-border hover:border-accent hover:bg-surface-tertiary transition text-left flex items-start gap-2.5 cursor-pointer"
+                      className={`group p-3 rounded-xl bg-surface-secondary border border-border transition text-left flex items-start gap-2.5 ${
+                        isDimmed
+                          ? 'opacity-55 border-warning/35'
+                          : 'hover:border-accent hover:bg-surface-tertiary cursor-pointer'
+                      }`}
+                      onClick={() => {
+                        if (!isDimmed) handleSelectBlock(block);
+                      }}
+                      role="button"
+                      tabIndex={isDimmed ? -1 : 0}
+                      aria-disabled={isDimmed}
+                      onKeyDown={e => {
+                        if (!isDimmed && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          handleSelectBlock(block);
+                        }
+                      }}
                     >
                       <div className={`p-2 rounded-lg border flex-shrink-0 ${block.color}`}>
                         <Icon className="w-4 h-4" />
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-foreground group-hover:text-accent transition flex items-center justify-between">
-                          <span>{block.title}</span>
-                          <ChevronRight className="w-3.5 h-3.5 text-muted group-hover:text-accent transition" />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-xs font-bold text-foreground group-hover:text-accent transition flex items-center justify-between gap-1">
+                          <span className="truncate">{block.title}</span>
+                          {!isDimmed && (
+                            <ChevronRight className="w-3.5 h-3.5 text-muted group-hover:text-accent transition shrink-0" />
+                          )}
                         </div>
-                        <p className="text-[11px] text-muted line-clamp-2 mt-0.5 leading-relaxed">
+                        <p className="text-[11px] text-muted line-clamp-2 leading-relaxed">
                           {block.desc}
                         </p>
+                        {isDimmed && avail?.dimmedReason && (
+                          <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-warning-soft/75 text-warning-soft-foreground border border-warning/40">
+                              <AlertTriangle className="w-2.5 h-2.5 text-warning shrink-0" />
+                              <span>{avail.dimmedReason}</span>
+                            </span>
+                            {onNavigateToSettings && (
+                              <button
+                                type="button"
+                                onClick={handleGoToBusSettings}
+                                className="text-[10px] font-semibold text-accent hover:underline cursor-pointer"
+                              >
+                                Bus Settings
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {!isDimmed && avail?.warningBadge && (
+                          <div className="pt-0.5">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-warning-soft/55 text-warning-soft-foreground border border-warning/35">
+                              <span>{avail.warningBadge}</span>
+                            </span>
+                          </div>
+                        )}
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -698,20 +808,52 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                   {filteredCatalog.map(rawCmd => {
                     const cmd = resolveVariant(rawCmd, null);
                     const hasOptions = cmd.options && cmd.options.length > 0;
+                    const avail = getCommandAvailability(cmd, canTopology, mitmBridgeEnabled);
+                    const busLabel = getBusLabel(avail.requiredBus, true);
+                    const isActionBlocked = target.type === 'action' && !avail.available;
                     return (
                       <div
                         key={cmd.id}
-                        className="p-3 rounded-xl bg-surface-secondary border border-border hover:border-border-secondary transition flex flex-col gap-2"
+                        className={`p-3 rounded-xl bg-surface-secondary border transition flex flex-col gap-2 ${
+                          isActionBlocked
+                            ? 'opacity-55 border-warning/35'
+                            : 'border-border hover:border-border-secondary'
+                        }`}
                       >
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="text-xs font-bold text-foreground truncate">
                                 {cmd.name || cmd.ha_metadata?.name || cmd.id}
                               </span>
                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-tertiary text-muted font-mono border border-border">
                                 {cmd.category}
                               </span>
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
+                                  avail.busWired
+                                    ? 'bg-surface-tertiary text-foreground border-border'
+                                    : 'bg-warning-soft/60 text-warning-soft-foreground border-warning/40'
+                                }`}
+                              >
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    avail.busWired ? 'bg-success' : 'bg-warning'
+                                  }`}
+                                />
+                                <span>{busLabel}</span>
+                              </span>
+                              {isActionBlocked && avail.dimmedReason && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-warning-soft/75 text-warning-soft-foreground border border-warning/45">
+                                  <AlertTriangle className="w-2.5 h-2.5 text-warning shrink-0" />
+                                  <span>{avail.dimmedReason}</span>
+                                </span>
+                              )}
+                              {!isActionBlocked && target.type === 'action' && avail.warningBadge && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-warning-soft/55 text-warning-soft-foreground border border-warning/35">
+                                  <span>{avail.warningBadge}</span>
+                                </span>
+                              )}
                             </div>
                             <div className="flex items-center gap-2 text-[10px] text-muted font-mono mt-0.5">
                               {(cmd.state_can_id || cmd.network?.state_can_id) && (
@@ -723,23 +865,40 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                             </div>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => handleSelectCatalogItem(cmd)}
-                            className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-accent text-accent-foreground hover:bg-accent-hover transition"
-                          >
-                            Select Command
-                          </button>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isActionBlocked && onNavigateToSettings && (
+                              <button
+                                type="button"
+                                onClick={handleGoToBusSettings}
+                                className="px-2 py-1 rounded-lg text-[11px] font-semibold text-accent hover:underline cursor-pointer"
+                              >
+                                Bus Settings
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={isActionBlocked}
+                              onClick={() => handleSelectCatalogItem(cmd)}
+                              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
+                                isActionBlocked
+                                  ? 'bg-surface-tertiary text-muted border border-border cursor-not-allowed'
+                                  : 'bg-accent text-accent-foreground hover:bg-accent-hover cursor-pointer'
+                              }`}
+                            >
+                              Select Command
+                            </button>
+                          </div>
                         </div>
 
                         {/* Direct Option/State selection */}
                         {hasOptions && (
-                          <div className="pt-2 border-t border-separator flex items-center gap-1.5 flex-wrap">
+                          <div className={`pt-2 border-t border-separator flex items-center gap-1.5 flex-wrap ${isActionBlocked ? 'pointer-events-none' : ''}`}>
                             <span className="text-[10px] text-muted font-medium">Or pick state:</span>
                             {cmd.options!.map((opt, optIdx) => (
                               <button
                                 key={optIdx}
                                 type="button"
+                                disabled={isActionBlocked}
                                 onClick={() => handleSelectCatalogItem(cmd, opt)}
                                 className="px-2 py-0.5 rounded text-[10px] font-mono text-accent bg-surface-tertiary hover:bg-accent-soft hover:text-accent-soft-foreground border border-border hover:border-accent/40 transition"
                               >

@@ -49,17 +49,32 @@ import {
   Bell,
   Battery,
   Moon,
-  RotateCcw
+  RotateCcw,
+  Cable
 } from 'lucide-react';
 import { Catalog, Command } from '../types/catalog';
 import { AutomationRule, AutomationTrigger } from '../types/automation';
-import { UserPreferences, getUserPreferences, saveUserPreferences, DEFAULT_USER_PREFERENCES, UpdatePolicy } from '../types/settings';
+import {
+  UserPreferences,
+  getUserPreferences,
+  saveUserPreferences,
+  DEFAULT_USER_PREFERENCES,
+  UpdatePolicy,
+  CanTopologyConfig,
+  normalizeCanTopology,
+} from '../types/settings';
 import { checkForUpdates, executeUpdateSequence, UpdateCheckResult, UpdateStage } from '../services/updateService';
 import { MdiIcon } from './MdiIcon';
 import { BluetoothManager } from './BluetoothManager';
 import { DeviceRebootModal } from './DeviceRebootModal';
 import { MonitoredCanIdSelector } from './MonitoredCanIdSelector';
+import { CanBusWiringSection } from './CanBusWiringSection';
 import { STANDARD_TIMEZONES, detectBrowserTimezone, getTimezoneLabel } from '../utils/timezone';
+import {
+  MITM_MISMATCH_LOCK_REASON,
+  getChannelChipSummary,
+  isMitmEligible,
+} from '../utils/busTopology';
 
 export interface CanBusStatus {
   online: boolean;
@@ -183,6 +198,8 @@ export interface DeviceDashboardProps {
   onCreateCommandFromCanId?: (canId: string, sampleData?: string) => void;
   onCreateAutomationFromFrame?: (canId: string, sampleData?: string) => void;
   onCreateAutomationWithTrigger?: (trigger: AutomationTrigger) => void;
+  focusSection?: 'wiring' | null;
+  onClearFocusSection?: () => void;
 }
 
 const PRESET_ENDPOINTS = [
@@ -202,7 +219,9 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
   onNavigateToAutomations,
   onCreateCommandFromCanId,
   onCreateAutomationFromFrame,
-  onCreateAutomationWithTrigger
+  onCreateAutomationWithTrigger,
+  focusSection,
+  onClearFocusSection
 }) => {
   // Device endpoint config (persisted in localStorage)
   const [deviceHost, setDeviceHost] = useState<string>(() => {
@@ -322,6 +341,43 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       setLocalPrefs(preferences);
     }
   }, [preferences]);
+
+  const [wiringSaving, setWiringSaving] = useState<boolean>(false);
+
+  // Jump straight to CAN Bus Wiring card when navigated from a dimmed TX control or automation warning
+  useEffect(() => {
+    if (focusSection === 'wiring') {
+      setActiveTab('ota');
+      const timer = window.setTimeout(() => {
+        const el = document.getElementById('can-bus-wiring-card');
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        onClearFocusSection?.();
+      }, 120);
+      return () => window.clearTimeout(timer);
+    }
+  }, [focusSection, onClearFocusSection]);
+
+  const currentTopology = useMemo(
+    () => normalizeCanTopology(localPrefs.can_topology, localPrefs.mitm_bridge_enabled),
+    [localPrefs.can_topology, localPrefs.mitm_bridge_enabled]
+  );
+
+  const mitmEligible = useMemo(() => isMitmEligible(currentTopology), [currentTopology]);
+
+  const effectiveMitmEnabled = useMemo(() => {
+    const raw =
+      connected && typeof status?.mitm_bridge_enabled === 'boolean'
+        ? status.mitm_bridge_enabled
+        : Boolean(localPrefs.mitm_bridge_enabled);
+    return raw && mitmEligible;
+  }, [connected, status?.mitm_bridge_enabled, localPrefs.mitm_bridge_enabled, mitmEligible]);
+
+  const channelSummary = useMemo(
+    () => getChannelChipSummary(currentTopology, effectiveMitmEnabled, status?.can0, status?.can1),
+    [currentTopology, effectiveMitmEnabled, status?.can0, status?.can1]
+  );
 
   const handleCheckForUpdates = async () => {
     setIsCheckingUpdate(true);
@@ -763,8 +819,25 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
 
   // Controls: Dual-CAN MITM Bridge Toggle
   const handleToggleMitmBridge = async (nextVal?: boolean) => {
-    if (!status) return;
-    const target = typeof nextVal === 'boolean' ? nextVal : !status.mitm_bridge_enabled;
+    const currentMitm = connected && typeof status?.mitm_bridge_enabled === 'boolean'
+      ? status.mitm_bridge_enabled
+      : Boolean(localPrefs.mitm_bridge_enabled);
+    const target = typeof nextVal === 'boolean' ? nextVal : !currentMitm;
+
+    if (target && !isMitmEligible(currentTopology)) {
+      showNotice(MITM_MISMATCH_LOCK_REASON, 'error');
+      return;
+    }
+
+    if (!connected || !status) {
+      const nextPrefs = saveUserPreferences({ mitm_bridge_enabled: target });
+      setLocalPrefs(nextPrefs);
+      onUpdatePreferences?.({ mitm_bridge_enabled: target });
+      showNotice(`MITM Bridge ${target ? 'enabled' : 'disabled'} in local configuration`);
+      return;
+    }
+
+    setWiringSaving(true);
     try {
       const res = await fetch(getApiUrl('/api/system/control'), {
         method: 'POST',
@@ -783,10 +856,54 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
         fetchStatus();
         showNotice(`Dual-CAN MITM Bridge ${target ? 'ENABLED (CAN0 <-> CAN1 Filtering)' : 'DISABLED (Transparent)'}`);
       } else {
-        showNotice('Failed to update MITM bridge state', 'error');
+        let errText = 'Failed to update MITM bridge state';
+        try {
+          const errJson = await res.json();
+          if (errJson?.error) errText = errJson.error;
+        } catch {}
+        showNotice(errText, 'error');
       }
     } catch (e: any) {
       showNotice(`Failed to toggle MITM bridge: ${e.message}`, 'error');
+    } finally {
+      setWiringSaving(false);
+    }
+  };
+
+  // Topology: Save CAN 0 / CAN 1 wiring & sync to ESP32
+  const handleUpdateCanTopology = async (nextTopology: CanTopologyConfig) => {
+    const stillEligible = isMitmEligible(nextTopology);
+    const nextMitm = stillEligible ? Boolean(localPrefs.mitm_bridge_enabled) : false;
+    const patch: Partial<UserPreferences> = {
+      can_topology: nextTopology,
+      mitm_bridge_enabled: nextMitm,
+    };
+    const merged = saveUserPreferences(patch);
+    setLocalPrefs(merged);
+    onUpdatePreferences?.(patch);
+
+    if (!connected) {
+      showNotice('CAN bus wiring updated (offline preview)');
+      return;
+    }
+
+    setWiringSaving(true);
+    try {
+      const res = await fetch(getApiUrl('/api/preferences'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(merged),
+      });
+      if (res.ok) {
+        fetchStatus();
+        showNotice('CAN bus wiring saved to ESP32');
+      } else {
+        showNotice('Saved locally; ESP32 rejected topology update', 'error');
+      }
+    } catch (e: any) {
+      showNotice(`Saved locally; device sync failed: ${e.message}`, 'error');
+    } finally {
+      setWiringSaving(false);
     }
   };
 
@@ -1249,31 +1366,65 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
         {/* Metric 2: CAN Controller / Dual-CAN HAT */}
         <Card className="can-do-card p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between text-xs text-muted mb-1">
-            <span>{status?.can0 || status?.can1 ? 'CAN HAT Channels' : 'CAN Controller'}</span>
+            <span>{status?.can0 || status?.can1 ? 'CAN HAT Channels' : 'CAN Bus Wiring'}</span>
             <Activity className="w-4 h-4 text-accent" />
           </div>
           {status?.can0 || status?.can1 ? (
             <>
-              <div className="flex items-center gap-2 mt-1 flex-wrap">
-                {(['can0', 'can1'] as const).map((key, idx) => {
-                  const bus = status?.[key];
-                  const isOk = Boolean(bus?.online && !bus?.bus_off);
-                  const isBusOff = Boolean(bus?.bus_off);
-                  return (
-                    <span
-                      key={key}
-                      className={`px-2 py-0.5 rounded text-xs font-mono font-bold border ${
-                        isBusOff
-                          ? 'bg-danger-soft text-danger-soft-foreground border-danger/40'
-                          : isOk
-                          ? 'bg-success-soft text-success-soft-foreground border-success/40'
-                          : 'bg-surface-secondary text-muted border-border'
-                      }`}
-                    >
-                      CAN{idx}: {isBusOff ? 'BUS-OFF' : bus?.online ? 'ON' : 'OFF'}
-                    </span>
-                  );
-                })}
+              <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                {channelSummary.isMitmPair ? (
+                  <span
+                    className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border ${
+                      status?.can0?.bus_off || status?.can1?.bus_off
+                        ? 'bg-danger-soft text-danger-soft-foreground border-danger/40'
+                        : status?.can0?.online && status?.can1?.online
+                        ? 'bg-accent-soft text-accent-soft-foreground border-accent/40'
+                        : 'bg-warning-soft text-warning-soft-foreground border-warning/40'
+                    }`}
+                    title="Inline MITM Bridge pair"
+                  >
+                    {channelSummary.mitmBannerLabel}
+                  </span>
+                ) : (
+                  ([
+                    { key: 'can0' as const, label: channelSummary.can0Label, busId: channelSummary.can0Bus },
+                    { key: 'can1' as const, label: channelSummary.can1Label, busId: channelSummary.can1Bus },
+                  ]).map(ch => {
+                    const bus = status?.[ch.key];
+                    const isUnconnected = ch.busId === 'none';
+                    const isBusOff = Boolean(bus?.bus_off);
+                    const isListenOnly = Boolean(bus?.listen_only);
+                    const isOk = Boolean(bus?.online && !isBusOff && !isUnconnected);
+                    return (
+                      <span
+                        key={ch.key}
+                        className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border ${
+                          isBusOff
+                            ? 'bg-danger-soft text-danger-soft-foreground border-danger/40'
+                            : isListenOnly
+                            ? 'bg-warning-soft text-warning-soft-foreground border-warning/40'
+                            : isOk
+                            ? 'bg-success-soft text-success-soft-foreground border-success/40'
+                            : 'bg-surface-secondary text-muted border-border'
+                        }`}
+                        title={
+                          isBusOff
+                            ? 'BUS-OFF'
+                            : isListenOnly
+                            ? 'Forced Listen-Only'
+                            : isUnconnected
+                            ? 'Not Connected'
+                            : bus?.online
+                            ? 'Online'
+                            : 'Offline'
+                        }
+                      >
+                        {ch.label}
+                        {isBusOff ? ' · BUS-OFF' : isListenOnly ? ' · RO' : ''}
+                      </span>
+                    );
+                  })
+                )}
               </div>
               <div className="text-[11px] text-muted mt-1.5 flex items-center justify-between">
                 <span className="font-mono truncate">
@@ -1295,14 +1446,25 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
             </>
           ) : (
             <>
-              <div className="flex items-baseline gap-2 mt-1">
-                <span className="text-lg font-bold font-mono text-accent uppercase">
-                  {status?.twai_state || (connected ? 'RUNNING' : 'STOPPED')}
-                </span>
+              <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                {channelSummary.isMitmPair ? (
+                  <span className="px-2 py-0.5 rounded text-[11px] font-mono font-bold border bg-accent-soft text-accent-soft-foreground border-accent/40">
+                    {channelSummary.mitmBannerLabel}
+                  </span>
+                ) : (
+                  <>
+                    <span className="px-2 py-0.5 rounded text-[11px] font-mono font-bold border bg-surface-secondary text-foreground border-border">
+                      {channelSummary.can0Label}
+                    </span>
+                    <span className="px-2 py-0.5 rounded text-[11px] font-mono font-bold border bg-surface-secondary text-muted border-border">
+                      {channelSummary.can1Label}
+                    </span>
+                  </>
+                )}
               </div>
               <div className="text-[11px] text-muted mt-1.5 flex items-center justify-between">
                 <span className="font-mono truncate">
-                  {status?.hardware_listen_only ? 'Stealth Listen-Only' : 'Normal PHY ACK'}
+                  {status?.hardware_listen_only ? 'Stealth Listen-Only' : status?.twai_state || (connected ? 'Normal PHY ACK' : 'Offline Preview')}
                 </span>
                 <Switch
                   isSelected={status?.hardware_listen_only ?? false}
@@ -1374,38 +1536,44 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
               </Switch.Content>
             </Switch>
           </div>
-          {status?.dual_can && (
+          {(status?.dual_can || !connected) && (
             <div className="text-[11px] text-muted mt-2 pt-2 border-t border-separator flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-semibold text-foreground flex items-center gap-1.5">
                   <span>MITM Bridge</span>
                   <span
                     className={`font-mono text-[10px] ${
-                      status.sniffer_mode || status.hardware_listen_only
-                        ? 'text-warning'
-                        : status.mitm_bridge_enabled
-                          ? 'text-accent'
-                          : 'text-muted'
+                      !mitmEligible
+                        ? 'text-muted'
+                        : status?.sniffer_mode || status?.hardware_listen_only
+                          ? 'text-warning'
+                          : effectiveMitmEnabled
+                            ? 'text-accent'
+                            : 'text-muted'
                     }`}
                   >
-                    {status.sniffer_mode || status.hardware_listen_only
-                      ? 'PAUSED'
-                      : status.mitm_bridge_enabled
-                        ? 'ACTIVE'
-                        : 'BYPASS'}
+                    {!mitmEligible
+                      ? 'LOCKED'
+                      : status?.sniffer_mode || status?.hardware_listen_only
+                        ? 'PAUSED'
+                        : effectiveMitmEnabled
+                          ? 'ACTIVE'
+                          : 'BYPASS'}
                   </span>
                 </div>
-                <span className="text-[10px] text-muted block truncate">
-                  {status.sniffer_mode || status.hardware_listen_only
-                    ? 'Silenced by passive/listen-only mode'
-                    : status.mitm_bridge_enabled
-                      ? 'CAN0 <-> CAN1 catalog filtering active'
-                      : 'Enable only with dual-bus MITM harness'}
+                <span className="text-[10px] text-muted block truncate" title={!mitmEligible ? MITM_MISMATCH_LOCK_REASON : undefined}>
+                  {!mitmEligible
+                    ? MITM_MISMATCH_LOCK_REASON
+                    : status?.sniffer_mode || status?.hardware_listen_only
+                      ? 'Silenced by passive/listen-only mode'
+                      : effectiveMitmEnabled
+                        ? (channelSummary.mitmBannerLabel || 'Inline CAN0 ⇄ CAN1 filtering active')
+                        : 'Both ports on same bus — ready for inline MITM'}
                 </span>
               </div>
               <Switch
-                isSelected={status?.mitm_bridge_enabled ?? false}
-                isDisabled={Boolean(status?.sniffer_mode || status?.hardware_listen_only)}
+                isSelected={effectiveMitmEnabled}
+                isDisabled={!mitmEligible || Boolean(status?.sniffer_mode || status?.hardware_listen_only) || wiringSaving}
                 onChange={handleToggleMitmBridge}
                 size="sm"
                 aria-label="Toggle Dual-CAN MITM Bridge"
@@ -2170,15 +2338,21 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
               <div className="text-xs text-muted space-y-1">
                 <div>Device ID: <span className="font-mono text-foreground">{status?.device_id || 'ESP32-C3'}</span></div>
                 {status?.can0 || status?.can1 ? (
-                  <div>
+                  <div className="truncate">
                     Dual-CAN:{' '}
-                    <span className={`font-mono ${status?.can0?.online ? 'text-success' : 'text-warning'}`}>
-                      C0:{status?.can0?.online ? 'OK' : 'OFF'}
-                    </span>
-                    {' / '}
-                    <span className={`font-mono ${status?.can1?.online ? 'text-success' : 'text-warning'}`}>
-                      C1:{status?.can1?.online ? 'OK' : 'OFF'}
-                    </span>
+                    {channelSummary.isMitmPair ? (
+                      <span className="font-mono text-accent">{channelSummary.mitmBannerLabel}</span>
+                    ) : (
+                      <>
+                        <span className={`font-mono ${status?.can0?.online ? 'text-success' : 'text-warning'}`}>
+                          {channelSummary.can0Label}
+                        </span>
+                        {' / '}
+                        <span className={`font-mono ${status?.can1?.online ? 'text-success' : 'text-warning'}`}>
+                          {channelSummary.can1Label}
+                        </span>
+                      </>
+                    )}
                   </div>
                 ) : (
                   <div>TWAI Driver: <span className="font-mono text-success">{status?.twai_state || 'Active'}</span></div>
@@ -2219,6 +2393,38 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
                 <div>Storage Health: <span className="font-mono text-success">Optimized</span></div>
               </div>
             </div>
+          </div>
+
+          {/* CAN Bus Wiring & MITM Topology Card */}
+          <div id="can-bus-wiring-card" className="p-4 sm:p-5 rounded-2xl bg-surface border border-border space-y-4 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
+                  <Cable className="w-4 h-4 text-accent" />
+                  <span>CAN Bus Wiring & MITM Topology</span>
+                </h4>
+                <p className="text-xs text-muted mt-0.5">
+                  Assign each hardware port to its E-GMP logical bus. Auto-PHY configures Classic 500k vs CAN FD 500k/2M per port and gates unavailable TX controls across the app.
+                </p>
+              </div>
+              {wiringSaving && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-accent">
+                  <Spinner size="sm" />
+                  <span>Syncing...</span>
+                </span>
+              )}
+            </div>
+
+            <CanBusWiringSection
+              topology={currentTopology}
+              mitmEnabled={effectiveMitmEnabled}
+              can0Status={status?.can0}
+              can1Status={status?.can1}
+              mitmLockedBySniffer={Boolean(status?.sniffer_mode || status?.hardware_listen_only)}
+              saving={wiringSaving}
+              onChangeTopology={handleUpdateCanTopology}
+              onChangeMitmEnabled={handleToggleMitmBridge}
+            />
           </div>
 
           {/* Staged Execution Progress Banner */}

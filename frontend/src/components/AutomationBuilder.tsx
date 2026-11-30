@@ -108,6 +108,7 @@ import { SwipeableRuleItem } from './automation/SwipeableRuleItem';
 import { TriggerNodeEditor } from './automation/TriggerNodeEditor';
 import { ConditionListEditor } from './automation/ConditionNodeEditor';
 import { ActionListEditor } from './automation/ActionNodeEditor';
+import { CanTopologyConfig } from '../types/settings';
 
 interface AutomationBuilderProps {
   catalog: Catalog;
@@ -115,6 +116,9 @@ interface AutomationBuilderProps {
   onUpdateRules: React.Dispatch<React.SetStateAction<AutomationRule[]>>;
   settings: AutomationSettings;
   onUpdateSettings: (newSettings: AutomationSettings) => void;
+  canTopology?: CanTopologyConfig;
+  mitmBridgeEnabled?: boolean;
+  onNavigateToSettings?: () => void;
 }
 
 interface MqttRemoteConfig {
@@ -289,7 +293,10 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   rules,
   onUpdateRules,
   settings,
-  onUpdateSettings
+  onUpdateSettings,
+  canTopology,
+  mitmBridgeEnabled = false,
+  onNavigateToSettings
 }) => {
   const [selectedRuleId, setSelectedRuleId] = useState<string>(
     rules.length > 0 ? rules[0].id : ''
@@ -2757,6 +2764,9 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                   onOpenAddConditionDialog={openAddConditionDialog}
                   onOpenAddActionDialog={openAddActionDialog}
                   onTestSingleAction={handleTestSingleAction}
+                  canTopology={canTopology}
+                  mitmBridgeEnabled={mitmBridgeEnabled}
+                  onNavigateToSettings={onNavigateToSettings}
                 />
               )}
             </div>
@@ -3159,6 +3169,9 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         <AddElementModal
           target={addElementTarget}
           catalog={catalog}
+          canTopology={canTopology}
+          mitmBridgeEnabled={mitmBridgeEnabled}
+          onNavigateToSettings={onNavigateToSettings}
           onClose={() => setAddElementTarget(null)}
         />
       )}

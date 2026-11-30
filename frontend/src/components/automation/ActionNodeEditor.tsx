@@ -33,6 +33,8 @@ import {
 } from 'lucide-react';
 import { AutomationAction, AutomationCondition, AutomationTrigger, AutomationActionStep, ChoiceBranch } from '../../types/automation';
 import { Catalog, Command, CommandEffect, CommandOption, ByteMap } from '../../types/catalog';
+import { CanTopologyConfig } from '../../types/settings';
+import { getAutomationActionAvailability } from '../../utils/busTopology';
 import {
   resolveCatalogCommandForAction,
   applyOptionToAction,
@@ -1656,6 +1658,9 @@ export interface ActionNodeEditorProps {
   onOpenAddActionDialog?: (onAdd: (act: AutomationAction) => void) => void;
   onTestSingleAction?: (act: AutomationAction) => void;
   dragConfig?: NodeDragConfig;
+  canTopology?: CanTopologyConfig;
+  mitmBridgeEnabled?: boolean;
+  onNavigateToSettings?: () => void;
 }
 
 export interface ActionListEditorProps {
@@ -1675,6 +1680,9 @@ export interface ActionListEditorProps {
   onOpenAddConditionDialog?: (onAdd: (cond: AutomationCondition) => void) => void;
   onOpenAddActionDialog?: (onAdd: (act: AutomationAction) => void) => void;
   onTestSingleAction?: (act: AutomationAction) => void;
+  canTopology?: CanTopologyConfig;
+  mitmBridgeEnabled?: boolean;
+  onNavigateToSettings?: () => void;
 }
 
 export function ActionNodeEditor({
@@ -1698,13 +1706,20 @@ export function ActionNodeEditor({
   onOpenAddConditionDialog,
   onOpenAddActionDialog,
   onTestSingleAction,
-  dragConfig
+  dragConfig,
+  canTopology,
+  mitmBridgeEnabled = false,
+  onNavigateToSettings
 }: ActionNodeEditorProps) {
   const { clipboard, copyToClipboard, pasteFromClipboard } = useContext(AutomationClipboardContext);
   const [collapsed, setCollapsed] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [testFiring, setTestFiring] = useState(false);
   const [collapsedBranches, setCollapsedBranches] = useState<Set<number>>(new Set());
+  const actionAvailability = useMemo(
+    () => getAutomationActionAvailability(act, catalog, canTopology, mitmBridgeEnabled),
+    [act, catalog, canTopology, mitmBridgeEnabled]
+  );
   const [dragArmed, setDragArmed] = useState(false);
   const branchListId = useId();
   const [armedBranchIdx, setArmedBranchIdx] = useState<number | null>(null);
@@ -1979,6 +1994,9 @@ export function ActionNodeEditor({
                 onUpdate={updatedThen => onUpdate({ ...act, then: updatedThen })}
                 onOpenAddConditionDialog={onOpenAddConditionDialog}
                 onOpenAddActionDialog={onOpenAddActionDialog}
+                canTopology={canTopology}
+                mitmBridgeEnabled={mitmBridgeEnabled}
+                onNavigateToSettings={onNavigateToSettings}
               />
             </div>
 
@@ -2000,6 +2018,9 @@ export function ActionNodeEditor({
                 onUpdate={updatedElse => onUpdate({ ...act, else: updatedElse })}
                 onOpenAddConditionDialog={onOpenAddConditionDialog}
                 onOpenAddActionDialog={onOpenAddActionDialog}
+                canTopology={canTopology}
+                mitmBridgeEnabled={mitmBridgeEnabled}
+                onNavigateToSettings={onNavigateToSettings}
               />
             </div>
           </div>
@@ -2268,6 +2289,9 @@ export function ActionNodeEditor({
                             }}
                             onOpenAddConditionDialog={onOpenAddConditionDialog}
                             onOpenAddActionDialog={onOpenAddActionDialog}
+                            canTopology={canTopology}
+                            mitmBridgeEnabled={mitmBridgeEnabled}
+                            onNavigateToSettings={onNavigateToSettings}
                           />
                         </div>
                       </>
@@ -2332,6 +2356,9 @@ export function ActionNodeEditor({
                 onUpdate={updatedDef => onUpdate({ ...act, default: updatedDef })}
                 onOpenAddConditionDialog={onOpenAddConditionDialog}
                 onOpenAddActionDialog={onOpenAddActionDialog}
+                canTopology={canTopology}
+                mitmBridgeEnabled={mitmBridgeEnabled}
+                onNavigateToSettings={onNavigateToSettings}
               />
             </div>
           </div>
@@ -2679,6 +2706,9 @@ export function ActionNodeEditor({
                 onUpdate={updatedSeq => onUpdate({ ...act, sequence: updatedSeq })}
                 onOpenAddConditionDialog={onOpenAddConditionDialog}
                 onOpenAddActionDialog={onOpenAddActionDialog}
+                canTopology={canTopology}
+                mitmBridgeEnabled={mitmBridgeEnabled}
+                onNavigateToSettings={onNavigateToSettings}
               />
             </div>
 
@@ -2816,7 +2846,11 @@ export function ActionNodeEditor({
   return (
     <div
       {...cardDragProps}
-      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border border-border hover:border-border-secondary space-y-2.5 text-xs transition-all shadow-sm min-w-0 overflow-hidden ${dragClass}`}
+      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border space-y-2.5 text-xs transition-all shadow-sm min-w-0 overflow-hidden ${
+        actionAvailability && !actionAvailability.available
+          ? 'border-warning/60'
+          : 'border-border hover:border-border-secondary'
+      } ${dragClass}`}
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2833,6 +2867,11 @@ export function ActionNodeEditor({
             A{index + 1}
           </span>
           <span className="font-semibold text-foreground text-xs sm:text-sm tracking-tight truncate">{actionName}</span>
+          {actionAvailability?.available && actionAvailability.warningBadge && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-warning-soft/60 text-warning-soft-foreground border border-warning/35 shrink-0">
+              {actionAvailability.warningBadge}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0 ml-auto sm:ml-0">
@@ -2854,6 +2893,28 @@ export function ActionNodeEditor({
           {actionButtons}
         </div>
       </div>
+
+      {/* Non-destructive warning banner when a saved TX action's required bus or MITM is unavailable */}
+      {actionAvailability && !actionAvailability.available && (
+        <div className="p-2.5 rounded-lg bg-warning-soft/50 border border-warning/45 text-warning-soft-foreground text-[11px] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5" />
+            <span className="leading-snug">
+              <strong className="font-semibold">Unavailable with current wiring ({actionAvailability.dimmedReason}):</strong>{' '}
+              Saved step is preserved, but TX will not transmit until bus wiring or MITM is configured.
+            </span>
+          </div>
+          {onNavigateToSettings && (
+            <button
+              type="button"
+              onClick={onNavigateToSettings}
+              className="px-2 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-warning/45 text-[10px] font-semibold cursor-pointer transition shrink-0"
+            >
+              Bus Settings
+            </button>
+          )}
+        </div>
+      )}
 
       {collapsed && (
         <div className="px-2.5 py-1.5 rounded-lg bg-surface-tertiary/70 border border-border/60 font-mono text-[11px] text-muted truncate">
@@ -3557,7 +3618,10 @@ export function ActionListEditor({
   onUpdate,
   onOpenAddConditionDialog,
   onOpenAddActionDialog,
-  onTestSingleAction
+  onTestSingleAction,
+  canTopology,
+  mitmBridgeEnabled = false,
+  onNavigateToSettings
 }: ActionListEditorProps) {
   const { clipboard, pasteFromClipboard } = useContext(AutomationClipboardContext);
   const listId = useId();
@@ -3642,6 +3706,9 @@ export function ActionListEditor({
                         isLast={idx === actions.length - 1}
                         onOpenAddConditionDialog={onOpenAddConditionDialog}
                         onOpenAddActionDialog={onOpenAddActionDialog}
+                        canTopology={canTopology}
+                        mitmBridgeEnabled={mitmBridgeEnabled}
+                        onNavigateToSettings={onNavigateToSettings}
                         dragConfig={
                           actions.length > 1
                             ? {
