@@ -148,6 +148,11 @@ struct ws_msg_t {
     std::string payload;
 };
 
+#if CONFIG_SPIRAM
+static constexpr size_t kHttpdMaxOpenSockets = 12;
+#else
+static constexpr size_t kHttpdMaxOpenSockets = 7;
+#endif
 static constexpr int kMaxPendingWsMsgs = 32;
 static std::atomic<int> s_pending_ws_msgs{0};
 
@@ -171,9 +176,8 @@ static void ws_async_send(void *arg) {
 
 bool has_active_websocket_clients(void) {
     if (!global_web_server) return false;
-    size_t max_clients = 8;
-    int client_fds[8];
-    size_t clients = max_clients;
+    int client_fds[kHttpdMaxOpenSockets];
+    size_t clients = kHttpdMaxOpenSockets;
     if (httpd_get_client_list(global_web_server, &clients, client_fds) == ESP_OK) {
         for (size_t i = 0; i < clients; ++i) {
             if (httpd_ws_get_fd_info(global_web_server, client_fds[i]) == HTTPD_WS_CLIENT_WEBSOCKET) {
@@ -186,9 +190,8 @@ bool has_active_websocket_clients(void) {
 
 void broadcast_ws_raw(const std::string& json_str) {
     if (!global_web_server || is_serving_static_page()) return;
-    size_t max_clients = 8;
-    int client_fds[8];
-    size_t clients = max_clients;
+    int client_fds[kHttpdMaxOpenSockets];
+    size_t clients = kHttpdMaxOpenSockets;
 
     if (httpd_get_client_list(global_web_server, &clients, client_fds) == ESP_OK) {
         for (size_t i = 0; i < clients; ++i) {
@@ -3924,7 +3927,7 @@ httpd_handle_t start_webserver(void) {
     config.keep_alive_idle = 10;
     config.send_wait_timeout = 25; // 25s send wait timeout for large asset streaming
     config.recv_wait_timeout = 15;
-    config.max_open_sockets = 7; // allow sufficient sockets for parallel assets + WebSocket stream
+    config.max_open_sockets = kHttpdMaxOpenSockets; // allow sufficient sockets for parallel assets + WebSocket stream
 
     esp_err_t err = httpd_start(&server, &config);
     if (err == ESP_OK) {
