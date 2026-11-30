@@ -84,8 +84,13 @@ static esp_err_t init_fs(void) {
 
 static esp_err_t init_twai(void) {
     esp_err_t ret = ESP_OK;
+    const CanTopology topo = can_engine_get_topology();
+    const bool can0_fd = resolve_port_is_fd(topo.can0, topo.phy_can0);
+    const bool can1_fd = resolve_port_is_fd(topo.can1, topo.phy_can1);
+    const bool user_lo = g_sniffer_mode.load() && g_hardware_listen_only.load();
 #if CONFIG_IDF_TARGET_ESP32S3
-    ret = dual_can_init();
+    ret = dual_can_init_with_phy(can0_fd, can1_fd, user_lo, user_lo);
+    can_engine_apply_phy_config(true);
     if (ret == ESP_OK && dual_can_is_available(CAN_BUS_0)) {
         ESP_LOGI(TAG, "Dual-CAN MCP2518FD subsystem active on Bus 0 & Bus 1. On-chip TWAI bypassed.");
         return ESP_OK;
@@ -95,8 +100,14 @@ static esp_err_t init_twai(void) {
     } else {
         ESP_LOGW(TAG, "MCP2518FD not detected, falling back to on-chip TWAI for Bus 0...");
     }
+#else
+    (void)can0_fd;
+    (void)can1_fd;
+    (void)user_lo;
+    can_engine_apply_phy_config(true);
 #endif
-    twai_general_config_t g_config = TWAI_GENERAL_CONFIG_DEFAULT(CAN_TX_PIN, CAN_RX_PIN, TWAI_MODE_NORMAL);
+    twai_mode_t init_mode = g_twai_requested_mode.load();
+    twai_general_config_t g_config = TWAI_GENERAL_CONFIG_DEFAULT(CAN_TX_PIN, CAN_RX_PIN, init_mode);
     g_config.rx_queue_len = 128;
     g_config.tx_queue_len = 32;
     g_config.alerts_enabled = TWAI_ALERT_BUS_OFF | TWAI_ALERT_BUS_RECOVERED | TWAI_ALERT_RX_QUEUE_FULL;
@@ -105,6 +116,7 @@ static esp_err_t init_twai(void) {
 
     ret = twai_driver_install(&g_config, &t_config, &f_config);
     if (ret != ESP_OK) return ret;
+    g_twai_reconfig_pending.store(false);
     return twai_start();
 }
 
@@ -225,11 +237,11 @@ extern "C" void app_main(void) {
     ble_mgr_init();
 
     init_can_engine();
+    can_engine_load_preferences(false);
     load_catalog_from_fs("/spiffs/catalog.json");
     load_automations_from_fs("/spiffs/automations.json");
     rtc_can_state_restore();
     uds_engine_init();
-    can_engine_load_preferences();
     power_mgr_init();
     usb_can_init();
 

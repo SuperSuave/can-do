@@ -731,12 +731,22 @@ static esp_err_t api_command_handler(httpd_req_t *req) {
         cid = (uint32_t)target_can_id->valuedouble;
     }
 
+    cJSON *vbus_item = cJSON_GetObjectItem(root, "vehicle_bus");
     cJSON *bus_item = cJSON_GetObjectItem(root, "bus");
-    uint8_t top_bus = 0;
-    if (cJSON_IsNumber(bus_item)) {
+    uint8_t top_bus = resolve_logical_bus_port(LogicalBus::M_CAN, can_engine_get_topology());
+    if (top_bus >= CAN_BUS_COUNT) top_bus = 0;
+    if (cJSON_IsString(vbus_item) && vbus_item->valuestring && vbus_item->valuestring[0] != '\0') {
+        LogicalBus lb = parse_logical_bus_str(vbus_item->valuestring, LogicalBus::M_CAN);
+        top_bus = resolve_logical_bus_port(lb, can_engine_get_topology());
+    } else if (cJSON_IsNumber(bus_item)) {
         top_bus = (uint8_t)bus_item->valuedouble;
-    } else if (cJSON_IsString(bus_item)) {
-        top_bus = (uint8_t)strtoul(bus_item->valuestring, nullptr, 0);
+    } else if (cJSON_IsString(bus_item) && bus_item->valuestring) {
+        if (isdigit((unsigned char)bus_item->valuestring[0])) {
+            top_bus = (uint8_t)strtoul(bus_item->valuestring, nullptr, 0);
+        } else {
+            LogicalBus lb = parse_logical_bus_str(bus_item->valuestring, LogicalBus::M_CAN);
+            top_bus = resolve_logical_bus_port(lb, can_engine_get_topology());
+        }
     }
 
     cJSON *delay_item = cJSON_GetObjectItem(root, "delay_ms");
@@ -2622,6 +2632,19 @@ static esp_err_t api_post_preferences_handler(httpd_req_t *req) {
     }
     cJSON_Delete(incoming);
 
+    // Enforce MITM topology interlock on persisted preferences when can_topology is present
+    cJSON *merged_topo = cJSON_GetObjectItemCaseSensitive(merged, "can_topology");
+    cJSON *merged_mitm = cJSON_GetObjectItemCaseSensitive(merged, "mitm_bridge_enabled");
+    if (cJSON_IsObject(merged_topo) && cJSON_IsBool(merged_mitm) && cJSON_IsTrue(merged_mitm)) {
+        cJSON *mc0 = cJSON_GetObjectItemCaseSensitive(merged_topo, "can0");
+        cJSON *mc1 = cJSON_GetObjectItemCaseSensitive(merged_topo, "can1");
+        LogicalBus b0 = cJSON_IsString(mc0) ? parse_logical_bus_str(mc0->valuestring, LogicalBus::M_CAN, true) : LogicalBus::M_CAN;
+        LogicalBus b1 = cJSON_IsString(mc1) ? parse_logical_bus_str(mc1->valuestring, LogicalBus::M_CAN, true) : LogicalBus::M_CAN;
+        if (b0 == LogicalBus::NONE || b0 != b1) {
+            cJSON_ReplaceItemInObjectCaseSensitive(merged, "mitm_bridge_enabled", cJSON_CreateFalse());
+        }
+    }
+
     char *rendered = cJSON_PrintUnformatted(merged);
     cJSON_Delete(merged);
     if (!rendered) {
@@ -2737,14 +2760,25 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
     }
     cJSON_AddStringToObject(root, "system_time", time_str);
 
+    const CanTopology topo = can_engine_get_topology();
+    auto add_rx_age_field = [](cJSON *bobj, can_bus_t bus) {
+        int64_t age_ms = can_engine_get_bus_last_rx_age_ms(bus);
+        if (age_ms >= 0) {
+            cJSON_AddNumberToObject(bobj, "last_rx_age_ms", static_cast<double>(age_ms));
+        } else {
+            cJSON_AddNullToObject(bobj, "last_rx_age_ms");
+        }
+    };
+
 #if CONFIG_IDF_TARGET_ESP32S3
     uint32_t max_tec = 0, max_rec = 0, total_tx_fail = 0, total_rx_ovf = 0, total_rx_missed = 0;
     bool any_bus_off = false;
     bool any_bus_online = false;
-    auto add_mcp_bus = [&](const char* key, can_bus_t bus, bool is_fd) {
+    auto add_mcp_bus = [&](const char* key, can_bus_t bus, LogicalBus assigned, CanPhyOverride phy_ovr) {
         mcp2518fd_status_snapshot_t snap = {};
         dual_can_get_status_snapshot(bus, &snap);
         bool online = snap.initialized;
+        bool is_fd = online ? snap.can_fd_enabled : resolve_port_is_fd(assigned, phy_ovr);
         uint8_t tec = snap.tec;
         uint8_t rec = snap.rec;
         bool bo = snap.bus_off;
@@ -2759,6 +2793,8 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
         cJSON *bobj = cJSON_CreateObject();
         cJSON_AddBoolToObject(bobj, "online", online);
         cJSON_AddStringToObject(bobj, "driver", online ? "mcp2518fd" : "offline");
+        cJSON_AddBoolToObject(bobj, "fd_capable", online);
+        cJSON_AddStringToObject(bobj, "assigned_bus", logical_bus_to_str(assigned));
         cJSON_AddStringToObject(bobj, "mode", is_fd ? "can_fd_500k_2m" : "classic_500k");
         cJSON_AddBoolToObject(bobj, "listen_only", online ? snap.listen_only : false);
         cJSON_AddNumberToObject(bobj, "tec", tec);
@@ -2766,11 +2802,12 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
         cJSON_AddBoolToObject(bobj, "bus_off", bo);
         cJSON_AddNumberToObject(bobj, "tx_fail", online ? snap.tx_fail_count : 0);
         cJSON_AddNumberToObject(bobj, "rx_overflow", online ? snap.rx_overflow_count : 0);
+        add_rx_age_field(bobj, bus);
         cJSON_AddItemToObject(root, key, bobj);
     };
 
     if (dual_can_is_available(CAN_BUS_0)) {
-        add_mcp_bus("can0", CAN_BUS_0, false);
+        add_mcp_bus("can0", CAN_BUS_0, topo.can0, topo.phy_can0);
     } else {
         twai_status_info_t twai_st = {};
         bool twai_ok = (can_engine_get_status_info(&twai_st) == ESP_OK);
@@ -2789,6 +2826,8 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
         cJSON *bobj = cJSON_CreateObject();
         cJSON_AddBoolToObject(bobj, "online", online);
         cJSON_AddStringToObject(bobj, "driver", twai_ok ? "twai" : "offline");
+        cJSON_AddBoolToObject(bobj, "fd_capable", false);
+        cJSON_AddStringToObject(bobj, "assigned_bus", logical_bus_to_str(topo.can0));
         cJSON_AddStringToObject(bobj, "mode", "classic_500k");
         cJSON_AddBoolToObject(bobj, "listen_only", g_twai_requested_mode.load() == TWAI_MODE_LISTEN_ONLY);
         cJSON_AddNumberToObject(bobj, "tec", twai_ok ? twai_st.tx_error_counter : 0);
@@ -2796,10 +2835,11 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
         cJSON_AddBoolToObject(bobj, "bus_off", bo);
         cJSON_AddNumberToObject(bobj, "tx_fail", twai_ok ? twai_st.bus_error_count : 0);
         cJSON_AddNumberToObject(bobj, "rx_overflow", rx_ovf);
+        add_rx_age_field(bobj, CAN_BUS_0);
         cJSON_AddItemToObject(root, "can0", bobj);
     }
 
-    add_mcp_bus("can1", CAN_BUS_1, true);
+    add_mcp_bus("can1", CAN_BUS_1, topo.can1, topo.phy_can1);
 
     if (any_bus_online || any_bus_off) {
         cJSON_AddStringToObject(root, "twai_state", any_bus_off ? "bus_off" : "running");
@@ -2811,8 +2851,9 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
     } else
 #endif
     {
-        twai_status_info_t twai_st;
-        if (can_engine_get_status_info(&twai_st) == ESP_OK) {
+        twai_status_info_t twai_st = {};
+        bool twai_ok = (can_engine_get_status_info(&twai_st) == ESP_OK);
+        if (twai_ok) {
             const char* state_str = "unknown";
             switch (twai_st.state) {
                 case TWAI_STATE_STOPPED: state_str = "stopped"; break;
@@ -2829,6 +2870,22 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
         } else {
             cJSON_AddStringToObject(root, "twai_state", "offline");
         }
+#if !CONFIG_IDF_TARGET_ESP32S3
+        cJSON *bobj = cJSON_CreateObject();
+        cJSON_AddBoolToObject(bobj, "online", twai_ok && twai_st.state == TWAI_STATE_RUNNING);
+        cJSON_AddStringToObject(bobj, "driver", twai_ok ? "twai" : "offline");
+        cJSON_AddBoolToObject(bobj, "fd_capable", false);
+        cJSON_AddStringToObject(bobj, "assigned_bus", logical_bus_to_str(topo.can0));
+        cJSON_AddStringToObject(bobj, "mode", "classic_500k");
+        cJSON_AddBoolToObject(bobj, "listen_only", g_twai_requested_mode.load() == TWAI_MODE_LISTEN_ONLY);
+        cJSON_AddNumberToObject(bobj, "tec", twai_ok ? twai_st.tx_error_counter : 0);
+        cJSON_AddNumberToObject(bobj, "rec", twai_ok ? twai_st.rx_error_counter : 0);
+        cJSON_AddBoolToObject(bobj, "bus_off", twai_ok && twai_st.state == TWAI_STATE_BUS_OFF);
+        cJSON_AddNumberToObject(bobj, "tx_fail", twai_ok ? twai_st.bus_error_count : 0);
+        cJSON_AddNumberToObject(bobj, "rx_overflow", twai_ok ? (twai_st.rx_overrun_count + twai_st.rx_missed_count) : 0);
+        add_rx_age_field(bobj, CAN_BUS_0);
+        cJSON_AddItemToObject(root, "can0", bobj);
+#endif
     }
 
     esp_reset_reason_t reason = esp_reset_reason();
@@ -3100,7 +3157,13 @@ static esp_err_t api_system_control_handler(httpd_req_t *req) {
         } else if (strcmp(act, "toggle_mitm_bridge") == 0) {
             cJSON *mb = cJSON_GetObjectItem(root, "mitm_bridge_enabled");
             bool val = cJSON_IsBool(mb) ? cJSON_IsTrue(mb) : !g_mitm_bridge_enabled.load();
-            set_mitm_bridge_enabled(val);
+            if (!set_mitm_bridge_enabled(val)) {
+                cJSON_Delete(root);
+                httpd_resp_set_status(req, "400 Bad Request");
+                httpd_resp_set_type(req, "application/json");
+                httpd_resp_sendstr(req, "{\"status\":\"error\",\"error\":\"MITM bridge requires both CAN 0 and CAN 1 assigned to the same connected vehicle bus.\",\"message\":\"MITM bridge requires both CAN 0 and CAN 1 assigned to the same connected vehicle bus.\"}");
+                return ESP_OK;
+            }
             handled_mitm = true;
         } else if (strcmp(act, "disconnect_gvret") == 0 || strcmp(act, "reset_gvret") == 0) {
             gvret_disconnect_client();
@@ -3117,7 +3180,13 @@ static esp_err_t api_system_control_handler(httpd_req_t *req) {
     if (!handled_mitm) {
         cJSON *mitm_item = cJSON_GetObjectItem(root, "mitm_bridge_enabled");
         if (cJSON_IsBool(mitm_item)) {
-            set_mitm_bridge_enabled(cJSON_IsTrue(mitm_item));
+            if (!set_mitm_bridge_enabled(cJSON_IsTrue(mitm_item))) {
+                cJSON_Delete(root);
+                httpd_resp_set_status(req, "400 Bad Request");
+                httpd_resp_set_type(req, "application/json");
+                httpd_resp_sendstr(req, "{\"status\":\"error\",\"error\":\"MITM bridge requires both CAN 0 and CAN 1 assigned to the same connected vehicle bus.\",\"message\":\"MITM bridge requires both CAN 0 and CAN 1 assigned to the same connected vehicle bus.\"}");
+                return ESP_OK;
+            }
         }
     }
 

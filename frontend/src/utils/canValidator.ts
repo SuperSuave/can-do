@@ -368,6 +368,38 @@ export function validateCommand(
     });
   }
 
+  const validVehicleBuses = new Set(['m_can', 'b_can', 'i_can', 'd_can', 'c_can', 'e_can', 'g_can', 'p_can']);
+  if (command.network?.vehicle_bus !== undefined && !validVehicleBuses.has(command.network.vehicle_bus)) {
+    issues.push({
+      type: 'error',
+      field: 'network.vehicle_bus',
+      message: `Invalid vehicle_bus '${command.network.vehicle_bus}'. Must be one of: m_can, b_can, i_can, d_can, c_can, e_can, g_can, p_can.`,
+      commandId: command.id
+    });
+  }
+
+  if (command.network?.tx_buses !== undefined) {
+    if (!Array.isArray(command.network.tx_buses) || command.network.tx_buses.length === 0) {
+      issues.push({
+        type: 'error',
+        field: 'network.tx_buses',
+        message: 'network.tx_buses must be a non-empty array of vehicle bus IDs.',
+        commandId: command.id
+      });
+    } else {
+      command.network.tx_buses.forEach((b, idx) => {
+        if (!validVehicleBuses.has(b)) {
+          issues.push({
+            type: 'error',
+            field: `network.tx_buses[${idx}]`,
+            message: `Invalid tx_buses entry '${b}'.`,
+            commandId: command.id
+          });
+        }
+      });
+    }
+  }
+
   // MITM bridge rule validation
   const mitm = command.network?.mitm;
   if (mitm) {
@@ -376,6 +408,14 @@ export function validateCommand(
         type: 'error',
         field: 'network.mitm.mode',
         message: `Invalid MITM mode '${mitm.mode}'. Must be 'none', 'always', or 'on_demand'.`,
+        commandId: command.id
+      });
+    }
+    if (mitm.requirement !== undefined && !['required', 'recommended'].includes(mitm.requirement)) {
+      issues.push({
+        type: 'error',
+        field: 'network.mitm.requirement',
+        message: `Invalid MITM requirement '${mitm.requirement}'. Must be 'required' or 'recommended'.`,
         commandId: command.id
       });
     }

@@ -35,8 +35,8 @@
 #define TRACK_POPUP_FALLBACK_ISOTP_TX_ID 0x6E0U
 #define TRACK_POPUP_FALLBACK_ISOTP_FLOW_CONTROL_ID 0x6BEU
 
-#define TRACK_POPUP_TARGET_BUS CAN_BUS_0
-#define TRACK_POPUP_SOURCE_BUS CAN_BUS_1
+#define TRACK_POPUP_TARGET_BUS (can_get_mitm_vehicle_bus())
+#define TRACK_POPUP_SOURCE_BUS (can_get_mitm_module_bus())
 
 #define TRACK_POPUP_TRIGGER_FRAME_COUNT 3U
 #define TRACK_POPUP_TRIGGER_SETTLE_US 5000U
@@ -430,6 +430,7 @@ static void trigger_tick(sm_t *sm) {
             && trigger_ctx.trigger_frames_remaining == 0U
             && sm_now(sm) - trigger_ctx.trigger_forwarded_at_us
                     >= TRACK_POPUP_TRIGGER_SETTLE_US) {
+        service->isotp.config.bus = TRACK_POPUP_TARGET_BUS;
         if (isotp_tx_start(&service->isotp, trigger_ctx.request.data,
                            trigger_ctx.request.size)) {
             sm_transition(sm, &S_SENDING);

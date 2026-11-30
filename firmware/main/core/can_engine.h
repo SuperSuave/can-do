@@ -28,8 +28,13 @@ extern std::atomic<twai_mode_t> g_twai_requested_mode;
 
 void set_automations_enabled(bool enabled);
 void set_sniffer_mode(bool enabled, bool hardware_listen_only);
-void set_mitm_bridge_enabled(bool enabled);
-void can_engine_load_preferences(void);
+bool set_mitm_bridge_enabled(bool enabled);
+bool can_engine_can_enable_mitm(void);
+CanTopology can_engine_get_topology(void);
+bool can_engine_is_twai_fd_guarded(void);
+int64_t can_engine_get_bus_last_rx_age_ms(can_bus_t bus);
+void can_engine_apply_phy_config(bool hardware_ready = true);
+void can_engine_load_preferences(bool hardware_ready = true);
 
 void init_can_engine(void);
 void can_engine_prepare_deep_sleep(void);

@@ -13,8 +13,8 @@
 
 #define HUD_NAV_ISOTP_TX_ID     0x6E2U
 #define HUD_NAV_ISOTP_FC_ID     0x6C0U
-#define HUD_NAV_TARGET_BUS      CAN_BUS_0
-#define HUD_NAV_SOURCE_BUS      CAN_BUS_1
+#define HUD_NAV_TARGET_BUS      (can_get_mitm_vehicle_bus())
+#define HUD_NAV_SOURCE_BUS      (can_get_mitm_module_bus())
 
 #define HUD_NAV_EGMP_FRAME_ID   0x29BU
 #define HUD_NAV_EGMP_CFG_ID     0x29CU
@@ -71,6 +71,7 @@ static void try_send_street_name(const char *name) {
             payload[i * 2] = (uint8_t)(utf16[i] & 0xFF);
             payload[i * 2 + 1] = (uint8_t)(utf16[i] >> 8);
         }
+        s_street_isotp.config.bus = HUD_NAV_TARGET_BUS;
         if (isotp_tx_start(&s_street_isotp, payload, utf16_size * 2)) {
             strncpy(s_active_street_name, name, sizeof(s_active_street_name) - 1);
             s_active_street_name[sizeof(s_active_street_name) - 1] = '\0';
@@ -122,6 +123,7 @@ static bool try_send_lane_guidance_unlocked(uint8_t num_lanes, const uint8_t *di
         payload[12 + i] = (recommended && i < num_lanes) ? recommended[i] : 0x00;
     }
 
+    s_street_isotp.config.bus = HUD_NAV_TARGET_BUS;
     if (isotp_tx_start(&s_street_isotp, payload, sizeof(payload))) {
         s_active_num_lanes = num_lanes;
         memset(s_active_lane_directions, 0, sizeof(s_active_lane_directions));

@@ -20,6 +20,144 @@ constexpr inline uint32_t can_id_from_key(uint32_t key) {
     return key & 0x1FFFFFFFU;
 }
 
+constexpr uint8_t CAN_PORT_UNASSIGNED = 0x07U;
+
+enum class LogicalBus : uint8_t {
+    NONE  = 0,
+    M_CAN = 1, // Classic 500k (default when vehicle_bus is omitted)
+    B_CAN = 2, // Classic 500k
+    I_CAN = 3, // Classic 500k
+    D_CAN = 4, // Classic 500k (OBD-II)
+    C_CAN = 5, // CAN FD 500k/2M
+    E_CAN = 6, // CAN FD 500k/2M
+    G_CAN = 7, // CAN FD 500k/2M
+    P_CAN = 8, // CAN FD 500k/2M
+};
+
+enum class CanPhyOverride : uint8_t {
+    AUTO         = 0,
+    CLASSIC_500K = 1,
+    CAN_FD       = 2,
+};
+
+struct CanTopology {
+    LogicalBus can0 = LogicalBus::M_CAN;
+    LogicalBus can1 = LogicalBus::NONE;
+    uint8_t mitm_vehicle_port = 0; // 0 = CAN0 is vehicle side, 1 = CAN1 is vehicle side
+    CanPhyOverride phy_can0 = CanPhyOverride::AUTO;
+    CanPhyOverride phy_can1 = CanPhyOverride::AUTO;
+    bool operator==(const CanTopology& o) const {
+        return can0 == o.can0 && can1 == o.can1 &&
+               mitm_vehicle_port == o.mitm_vehicle_port &&
+               phy_can0 == o.phy_can0 && phy_can1 == o.phy_can1;
+    }
+    bool operator!=(const CanTopology& o) const { return !(*this == o); }
+};
+
+constexpr inline const char* logical_bus_to_str(LogicalBus bus) {
+    switch (bus) {
+        case LogicalBus::M_CAN: return "m_can";
+        case LogicalBus::B_CAN: return "b_can";
+        case LogicalBus::I_CAN: return "i_can";
+        case LogicalBus::D_CAN: return "d_can";
+        case LogicalBus::C_CAN: return "c_can";
+        case LogicalBus::E_CAN: return "e_can";
+        case LogicalBus::G_CAN: return "g_can";
+        case LogicalBus::P_CAN: return "p_can";
+        case LogicalBus::NONE:
+        default:                return "none";
+    }
+}
+
+inline LogicalBus parse_logical_bus_str(const char* s, LogicalBus fallback = LogicalBus::M_CAN, bool allow_none = false) {
+    if (!s || s[0] == '\0') return fallback;
+    auto eq_ci = [](const char* a, const char* b) -> bool {
+        while (*a && *b) {
+            char ca = (*a >= 'A' && *a <= 'Z') ? static_cast<char>(*a - 'A' + 'a') : *a;
+            char cb = (*b >= 'A' && *b <= 'Z') ? static_cast<char>(*b - 'A' + 'a') : *b;
+            if (ca != cb) return false;
+            ++a;
+            ++b;
+        }
+        return *a == '\0' && *b == '\0';
+    };
+    if (eq_ci(s, "m_can")) return LogicalBus::M_CAN;
+    if (eq_ci(s, "b_can")) return LogicalBus::B_CAN;
+    if (eq_ci(s, "i_can")) return LogicalBus::I_CAN;
+    if (eq_ci(s, "d_can")) return LogicalBus::D_CAN;
+    if (eq_ci(s, "c_can")) return LogicalBus::C_CAN;
+    if (eq_ci(s, "e_can")) return LogicalBus::E_CAN;
+    if (eq_ci(s, "g_can")) return LogicalBus::G_CAN;
+    if (eq_ci(s, "p_can")) return LogicalBus::P_CAN;
+    if (allow_none && eq_ci(s, "none")) return LogicalBus::NONE;
+    return fallback;
+}
+
+inline CanPhyOverride parse_phy_override_str(const char* s) {
+    if (!s || s[0] == '\0') return CanPhyOverride::AUTO;
+    auto eq_ci = [](const char* a, const char* b) -> bool {
+        while (*a && *b) {
+            char ca = (*a >= 'A' && *a <= 'Z') ? static_cast<char>(*a - 'A' + 'a') : *a;
+            char cb = (*b >= 'A' && *b <= 'Z') ? static_cast<char>(*b - 'A' + 'a') : *b;
+            if (ca != cb) return false;
+            ++a;
+            ++b;
+        }
+        return *a == '\0' && *b == '\0';
+    };
+    if (eq_ci(s, "classic_500k") || eq_ci(s, "classic")) return CanPhyOverride::CLASSIC_500K;
+    if (eq_ci(s, "can_fd_500k_2m") || eq_ci(s, "can_fd") || eq_ci(s, "fd")) return CanPhyOverride::CAN_FD;
+    return CanPhyOverride::AUTO;
+}
+
+constexpr inline bool logical_bus_is_fd(LogicalBus bus) {
+    return bus == LogicalBus::C_CAN || bus == LogicalBus::E_CAN ||
+           bus == LogicalBus::G_CAN || bus == LogicalBus::P_CAN;
+}
+
+constexpr inline bool resolve_port_is_fd(LogicalBus bus, CanPhyOverride ovr) {
+    if (ovr == CanPhyOverride::CAN_FD) return true;
+    if (ovr == CanPhyOverride::CLASSIC_500K) return false;
+    return logical_bus_is_fd(bus);
+}
+
+constexpr inline bool can_topology_allows_mitm(const CanTopology& topo) {
+    return topo.can0 != LogicalBus::NONE && topo.can0 == topo.can1;
+}
+
+constexpr inline uint8_t resolve_logical_bus_port(LogicalBus target, const CanTopology& topo) {
+    if (target == LogicalBus::NONE) return CAN_PORT_UNASSIGNED;
+    if (topo.can0 == target && topo.can1 == target) {
+        return (topo.mitm_vehicle_port == 1) ? 1U : 0U;
+    }
+    if (topo.can0 == target) return 0U;
+    if (topo.can1 == target) return 1U;
+    return CAN_PORT_UNASSIGNED;
+}
+
+constexpr inline uint8_t logical_bus_bit(LogicalBus bus) {
+    uint8_t v = static_cast<uint8_t>(bus);
+    return (v >= 1U && v <= 8U) ? static_cast<uint8_t>(1U << (v - 1U)) : 0U;
+}
+
+constexpr inline uint8_t resolve_tx_bus_port(LogicalBus primary_tx, uint8_t fallback_tx_mask,
+                                             LogicalBus vehicle_bus, const CanTopology& topo) {
+    if (primary_tx != LogicalBus::NONE) {
+        uint8_t p = resolve_logical_bus_port(primary_tx, topo);
+        if (p < 2U) return p;
+        if (fallback_tx_mask != 0U) {
+            if (topo.can0 != LogicalBus::NONE && (fallback_tx_mask & logical_bus_bit(topo.can0))) {
+                return (topo.can1 == topo.can0 && topo.mitm_vehicle_port == 1) ? 1U : 0U;
+            }
+            if (topo.can1 != LogicalBus::NONE && (fallback_tx_mask & logical_bus_bit(topo.can1))) {
+                return 1U;
+            }
+        }
+        return CAN_PORT_UNASSIGNED;
+    }
+    return resolve_logical_bus_port(vehicle_bus, topo);
+}
+
 struct SustainedState {
     std::mutex mtx;
     bool active = false;
@@ -68,6 +206,7 @@ struct AutomationCondition {
     uint16_t start_time_min = 0;
     uint16_t end_time_min = 1439;
     uint8_t weekdays_mask = 0x7F; // Default all 7 days (bits 0..6: Sun..Sat)
+    LogicalBus logical_bus = LogicalBus::NONE;
 
     // ESP32 Device / Wi-Fi evaluation fields
     std::string device_property; // "wifi_ssid", "wifi_connected", "wifi_mode", "wifi_rssi", "ap_client_connected", "ap_client_rssi", "ble_connected", "ble_rssi"
@@ -118,6 +257,7 @@ struct ActionStep {
     uint8_t payload[8] = {0};
     uint8_t mask = 0;
     uint8_t repeat = 1;
+    LogicalBus logical_bus = LogicalBus::NONE;
     uint32_t delay_ms = 0;
     std::string entity_id;
     std::string command;
@@ -226,6 +366,8 @@ struct EntityMitmConfig {
     MitmMode mode = MitmMode::NONE;
     uint8_t source_bus = 1;
     uint8_t target_bus = 0;
+    uint8_t cfg_source_bus = 1;
+    uint8_t cfg_target_bus = 0;
     PsramVector<uint32_t> block_can_ids;
     PsramVector<uint32_t> reverse_block_can_ids;
     bool has_match = false;
@@ -250,6 +392,9 @@ struct CanEntity {
     int8_t state_byte = -1;        // 0..7 (from D1..D8), -1 if unset or invalid
     uint8_t state_byte_length = 1; // 1 (default) or 2 (16-bit unsigned)
     bool state_big_endian = false; // false = "little" (default), true = "big"
+    LogicalBus vehicle_bus = LogicalBus::M_CAN;
+    LogicalBus tx_bus_primary = LogicalBus::NONE;
+    uint8_t tx_bus_fallbacks = 0;
     EntityMitmConfig mitm;
 
     PsramVector<EntityOption> options;
@@ -262,6 +407,7 @@ struct AutomationTrigger {
     std::string source;          // Optional source category ("can", "wifi", "ble", "device", etc.)
     uint32_t can_id = 0;
     uint8_t bus = 0;
+    LogicalBus logical_bus = LogicalBus::NONE;
     int byte_index = -1;
     uint8_t byte_mask = 0xFF; // Bitmask for specific byte/nibble (e.g. 0xF0)
     bool has_from_value = false;

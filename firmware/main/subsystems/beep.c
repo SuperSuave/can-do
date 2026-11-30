@@ -37,9 +37,9 @@ _Static_assert(pdMS_TO_TICKS(BEEP_RELEASE_DELAY_MS) > 0U
                "beep timing must fit the FreeRTOS tick resolution");
 
 static QueueHandle_t beep_queue = NULL;
-static can_bus_t beep_bus = CAN_BUS_0;
 
 static bool send_frame(uint8_t value) {
+    can_bus_t beep_bus = can_get_mcan_bus();
     twai_message_t frame = {
         .identifier = BEEP_FRAME_ID,
         .data_length_code = 8U,
@@ -82,7 +82,6 @@ static void beep_task(void *arg) {
 }
 
 void beep_init(void) {
-    beep_bus = CAN_BUS_0;
     beep_queue = xQueueCreate(BEEP_QUEUE_DEPTH, sizeof(uint8_t));
     if (beep_queue == NULL) {
         ESP_LOGE(TAG, "Failed to create beep queue");

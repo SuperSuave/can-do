@@ -4,8 +4,28 @@
 
 import { resolveDeviceBaseUrl } from '../utils/hostUtils';
 import { detectBrowserTimezone } from '../utils/timezone';
+import { CanPortBusId, CANONICAL_VEHICLE_BUS_IDS } from './catalog';
 
 export type UpdatePolicy = 'auto' | 'prompt' | 'manual';
+
+export type CanPhyModeOverride = 'auto' | 'classic_500k' | 'can_fd_500k_2m';
+
+export interface CanPhyOverrideConfig {
+  can0: CanPhyModeOverride;
+  can1: CanPhyModeOverride;
+}
+
+export interface CanTopologyConfig {
+  can0: CanPortBusId;
+  can1: CanPortBusId;
+  mitm_vehicle_port: 0 | 1;
+  phy_override: CanPhyOverrideConfig;
+}
+
+export interface FeatureOverridesConfig {
+  add: string[];
+  remove: string[];
+}
 
 export interface UpdateComponentSelection {
   firmware: boolean;
@@ -36,10 +56,68 @@ export interface UserPreferences {
   uds_sleep_delay_sec?: number;
   uds_awake_interval_sec?: number;
   demo_telemetry_enabled?: boolean;
+  can_topology?: CanTopologyConfig;
   mitm_bridge_enabled?: boolean;
+  feature_overrides?: FeatureOverridesConfig;
 }
 
 export const STORAGE_KEY_USER_PREFERENCES = 'can_do_user_preferences';
+
+const VALID_PORT_BUS_IDS = new Set<string>([...CANONICAL_VEHICLE_BUS_IDS, 'none']);
+const VALID_PHY_OVERRIDES = new Set<string>(['auto', 'classic_500k', 'can_fd_500k_2m']);
+
+export const DEFAULT_CAN_TOPOLOGY: CanTopologyConfig = {
+  can0: 'm_can',
+  can1: 'none',
+  mitm_vehicle_port: 0,
+  phy_override: {
+    can0: 'auto',
+    can1: 'auto',
+  },
+};
+
+export function normalizeCanTopology(
+  rawTopology?: Partial<CanTopologyConfig> | null,
+  mitmBridgeEnabled?: boolean
+): CanTopologyConfig {
+  if (!rawTopology || typeof rawTopology !== 'object') {
+    return {
+      can0: 'm_can',
+      can1: mitmBridgeEnabled ? 'm_can' : 'none',
+      mitm_vehicle_port: 0,
+      phy_override: { can0: 'auto', can1: 'auto' },
+    };
+  }
+  const can0 =
+    typeof rawTopology.can0 === 'string' && VALID_PORT_BUS_IDS.has(rawTopology.can0)
+      ? (rawTopology.can0 as CanPortBusId)
+      : 'm_can';
+  const defaultCan1: CanPortBusId = mitmBridgeEnabled ? 'm_can' : 'none';
+  const can1 =
+    typeof rawTopology.can1 === 'string' && VALID_PORT_BUS_IDS.has(rawTopology.can1)
+      ? (rawTopology.can1 as CanPortBusId)
+      : defaultCan1;
+  const mitm_vehicle_port: 0 | 1 = rawTopology.mitm_vehicle_port === 1 ? 1 : 0;
+  const rawPhy = rawTopology.phy_override;
+  const phyCan0: CanPhyModeOverride =
+    rawPhy && typeof rawPhy.can0 === 'string' && VALID_PHY_OVERRIDES.has(rawPhy.can0)
+      ? (rawPhy.can0 as CanPhyModeOverride)
+      : 'auto';
+  const phyCan1: CanPhyModeOverride =
+    rawPhy && typeof rawPhy.can1 === 'string' && VALID_PHY_OVERRIDES.has(rawPhy.can1)
+      ? (rawPhy.can1 as CanPhyModeOverride)
+      : 'auto';
+
+  return {
+    can0,
+    can1,
+    mitm_vehicle_port,
+    phy_override: {
+      can0: phyCan0,
+      can1: phyCan1,
+    },
+  };
+}
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   onboarding_completed: false,
@@ -64,7 +142,12 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   uds_sleep_delay_sec: 10,
   uds_awake_interval_sec: 15,
   demo_telemetry_enabled: false,
+  can_topology: DEFAULT_CAN_TOPOLOGY,
   mitm_bridge_enabled: false,
+  feature_overrides: {
+    add: [],
+    remove: [],
+  },
 };
 
 export function getUserPreferences(): UserPreferences {
@@ -73,9 +156,17 @@ export function getUserPreferences(): UserPreferences {
     const raw = localStorage.getItem(STORAGE_KEY_USER_PREFERENCES);
     if (!raw) return DEFAULT_USER_PREFERENCES;
     const parsed = JSON.parse(raw);
+    const mitmEnabled = Boolean(parsed.mitm_bridge_enabled ?? DEFAULT_USER_PREFERENCES.mitm_bridge_enabled);
+    const canTopology = normalizeCanTopology(parsed.can_topology, mitmEnabled);
     return {
       ...DEFAULT_USER_PREFERENCES,
       ...parsed,
+      can_topology: canTopology,
+      mitm_bridge_enabled: mitmEnabled && canTopology.can0 !== 'none' && canTopology.can0 === canTopology.can1,
+      feature_overrides: {
+        add: Array.isArray(parsed.feature_overrides?.add) ? parsed.feature_overrides.add : [],
+        remove: Array.isArray(parsed.feature_overrides?.remove) ? parsed.feature_overrides.remove : [],
+      },
       update_components: {
         ...DEFAULT_USER_PREFERENCES.update_components,
         ...(parsed.update_components || {}),
@@ -102,9 +193,17 @@ export async function fetchDevicePreferences(): Promise<UserPreferences | null> 
     if (res.ok) {
       const data = await res.json();
       if (data && typeof data === 'object' && Object.keys(data).length > 0) {
+        const mitmEnabled = Boolean(data.mitm_bridge_enabled ?? DEFAULT_USER_PREFERENCES.mitm_bridge_enabled);
+        const canTopology = normalizeCanTopology(data.can_topology, mitmEnabled);
         const merged: UserPreferences = {
           ...DEFAULT_USER_PREFERENCES,
           ...data,
+          can_topology: canTopology,
+          mitm_bridge_enabled: mitmEnabled && canTopology.can0 !== 'none' && canTopology.can0 === canTopology.can1,
+          feature_overrides: {
+            add: Array.isArray(data.feature_overrides?.add) ? data.feature_overrides.add : [],
+            remove: Array.isArray(data.feature_overrides?.remove) ? data.feature_overrides.remove : [],
+          },
           update_components: {
             ...DEFAULT_USER_PREFERENCES.update_components,
             ...(data.update_components || {}),
@@ -147,9 +246,32 @@ let savePrefsDebounceTimer: any = null;
 
 export function saveUserPreferences(prefs: Partial<UserPreferences>): UserPreferences {
   const current = getUserPreferences();
+  const mergedTopology = prefs.can_topology
+    ? normalizeCanTopology(
+        {
+          ...(current.can_topology || DEFAULT_CAN_TOPOLOGY),
+          ...prefs.can_topology,
+          phy_override: {
+            ...(current.can_topology?.phy_override || DEFAULT_CAN_TOPOLOGY.phy_override),
+            ...(prefs.can_topology.phy_override || {}),
+          },
+        },
+        prefs.mitm_bridge_enabled ?? current.mitm_bridge_enabled
+      )
+    : current.can_topology || DEFAULT_CAN_TOPOLOGY;
+  const rawMitm = prefs.mitm_bridge_enabled ?? current.mitm_bridge_enabled ?? false;
+  const effectiveMitm = rawMitm && mergedTopology.can0 !== 'none' && mergedTopology.can0 === mergedTopology.can1;
   const updated: UserPreferences = {
     ...current,
     ...prefs,
+    can_topology: mergedTopology,
+    mitm_bridge_enabled: effectiveMitm,
+    feature_overrides: prefs.feature_overrides
+      ? {
+          add: Array.isArray(prefs.feature_overrides.add) ? prefs.feature_overrides.add : (current.feature_overrides?.add || []),
+          remove: Array.isArray(prefs.feature_overrides.remove) ? prefs.feature_overrides.remove : (current.feature_overrides?.remove || []),
+        }
+      : current.feature_overrides,
     update_components: {
       ...current.update_components,
       ...(prefs.update_components || {}),

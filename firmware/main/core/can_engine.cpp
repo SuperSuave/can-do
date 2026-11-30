@@ -234,6 +234,9 @@ extern "C" esp_err_t can_send(can_bus_t bus, twai_message_t *message, TickType_t
     if (bus != CAN_BUS_0) {
         return ESP_ERR_NOT_FOUND;
     }
+    if (g_twai_requested_mode.load(std::memory_order_relaxed) == TWAI_MODE_LISTEN_ONLY) {
+        return ESP_ERR_INVALID_STATE;
+    }
 
     const TickType_t max_wait = pdMS_TO_TICKS(50);
     if (ticks_to_wait > max_wait) {
@@ -544,9 +547,61 @@ std::atomic<bool> g_mitm_bridge_enabled{false};
 std::atomic<bool> g_twai_reconfig_pending{false};
 std::atomic<twai_mode_t> g_twai_requested_mode{TWAI_MODE_NORMAL};
 
+static std::atomic<bool> s_twai_fd_guard_listen_only{false};
+static std::atomic<bool> s_can_topology_explicit{false};
+static std::atomic<bool> s_mcp_target_fd[CAN_BUS_COUNT]{{false}, {false}};
+static std::atomic<bool> s_mcp_target_listen_only[CAN_BUS_COUNT]{{false}, {false}};
+
 static inline bool are_automations_active(void) {
     return g_automations_enabled.load(std::memory_order_relaxed) &&
            !g_catalog_reloading.load(std::memory_order_acquire);
+}
+
+CanTopology can_engine_get_topology(void) {
+    return parser_get_can_topology();
+}
+
+bool can_engine_can_enable_mitm(void) {
+    return can_topology_allows_mitm(parser_get_can_topology());
+}
+
+bool can_engine_is_twai_fd_guarded(void) {
+    return s_twai_fd_guard_listen_only.load(std::memory_order_acquire);
+}
+
+int64_t can_engine_get_bus_last_rx_age_ms(can_bus_t bus) {
+    if (bus >= CAN_BUS_COUNT) return -1;
+    uint32_t last_rx = s_last_bus_rx_ms[bus].load(std::memory_order_relaxed);
+    if (last_rx == 0) return -1;
+    uint32_t now_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+    return static_cast<int64_t>(now_ms - last_rx);
+}
+
+extern "C" can_bus_t can_get_mcan_bus(void) {
+    uint8_t p = resolve_logical_bus_port(LogicalBus::M_CAN, parser_get_can_topology());
+    return (p == 1U) ? CAN_BUS_1 : CAN_BUS_0;
+}
+
+extern "C" can_bus_t can_get_mitm_vehicle_bus(void) {
+    const CanTopology topo = parser_get_can_topology();
+    if (can_topology_allows_mitm(topo)) {
+        return (topo.mitm_vehicle_port == 1) ? CAN_BUS_1 : CAN_BUS_0;
+    }
+    return can_get_mcan_bus();
+}
+
+extern "C" can_bus_t can_get_mitm_module_bus(void) {
+    return (can_get_mitm_vehicle_bus() == CAN_BUS_0) ? CAN_BUS_1 : CAN_BUS_0;
+}
+
+extern "C" int can_get_dcan_bus(void) {
+    const CanTopology topo = parser_get_can_topology();
+    uint8_t p = resolve_logical_bus_port(LogicalBus::D_CAN, topo);
+    if (p < CAN_BUS_COUNT) return static_cast<int>(p);
+    if (!s_can_topology_explicit.load(std::memory_order_relaxed)) {
+        return static_cast<int>(CAN_BUS_0);
+    }
+    return -1;
 }
 
 void set_automations_enabled(bool enabled) {
@@ -554,63 +609,123 @@ void set_automations_enabled(bool enabled) {
     ESP_LOGI(TAG, "Automations execution: %s", enabled ? "ENABLED" : "DISABLED");
 }
 
-void set_mitm_bridge_enabled(bool enabled) {
+bool set_mitm_bridge_enabled(bool enabled) {
+    if (enabled && !can_engine_can_enable_mitm()) {
+        const CanTopology topo = parser_get_can_topology();
+        g_mitm_bridge_enabled.store(false, std::memory_order_release);
+        ESP_LOGW(TAG, "Refused enabling MITM bridge: requires CAN0 and CAN1 on the same connected bus (can0=%s, can1=%s)",
+                 logical_bus_to_str(topo.can0), logical_bus_to_str(topo.can1));
+        return false;
+    }
     g_mitm_bridge_enabled.store(enabled, std::memory_order_release);
     ESP_LOGI(TAG, "Dual-CAN MITM bridge: %s", enabled ? "ENABLED (CAN0 <-> CAN1 filtering)" : "DISABLED (Bypass)");
+    return true;
 }
 
-void can_engine_load_preferences(void) {
-    FILE* f = fopen("/spiffs/preferences.json", "r");
-    if (!f) {
-        g_mitm_bridge_enabled.store(false, std::memory_order_release);
-        return;
-    }
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (sz <= 0 || sz > 32768) {
-        fclose(f);
-        return;
-    }
-    char* buf = static_cast<char*>(malloc(sz + 1));
-    if (!buf) {
-        fclose(f);
-        return;
-    }
-    size_t nread = fread(buf, 1, sz, f);
-    buf[nread] = '\0';
-    fclose(f);
+void can_engine_apply_phy_config(bool hardware_ready) {
+    const CanTopology topo = parser_get_can_topology();
+    const bool can0_fd = resolve_port_is_fd(topo.can0, topo.phy_can0);
+    const bool can1_fd = resolve_port_is_fd(topo.can1, topo.phy_can1);
+    const bool user_lo = g_sniffer_mode.load() && g_hardware_listen_only.load();
 
-    cJSON* root = cJSON_Parse(buf);
-    free(buf);
-    if (!root) return;
+    s_mcp_target_fd[CAN_BUS_0].store(can0_fd, std::memory_order_release);
+    s_mcp_target_fd[CAN_BUS_1].store(can1_fd, std::memory_order_release);
+    s_mcp_target_listen_only[CAN_BUS_0].store(user_lo, std::memory_order_release);
+    s_mcp_target_listen_only[CAN_BUS_1].store(user_lo, std::memory_order_release);
 
+    bool twai_fd_guard = false;
+    if (hardware_ready && !dual_can_is_available(CAN_BUS_0) && can0_fd) {
+        twai_fd_guard = true;
+        ESP_LOGW(TAG, "TWAI port CAN0 is assigned FD bus '%s' (or FD PHY override) — forcing TWAI_MODE_LISTEN_ONLY to protect bus!",
+                 logical_bus_to_str(topo.can0));
+    }
+    s_twai_fd_guard_listen_only.store(twai_fd_guard, std::memory_order_release);
+
+    twai_mode_t target_twai_mode = (user_lo || twai_fd_guard) ? TWAI_MODE_LISTEN_ONLY : TWAI_MODE_NORMAL;
+    g_twai_requested_mode.store(target_twai_mode, std::memory_order_release);
+    if (hardware_ready) {
+        g_twai_reconfig_pending.store(true, std::memory_order_release);
+    }
+}
+
+void can_engine_load_preferences(bool hardware_ready) {
+    CanTopology topo;
     bool mitm_en = false;
-    cJSON* mitm_item = cJSON_GetObjectItem(root, "mitm_bridge_enabled");
-    if (cJSON_IsBool(mitm_item)) {
-        mitm_en = cJSON_IsTrue(mitm_item);
+    bool explicit_topo = false;
+
+    FILE* f = fopen("/spiffs/preferences.json", "r");
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        long sz = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (sz > 0 && sz <= 32768) {
+            char* buf = static_cast<char*>(malloc(sz + 1));
+            if (buf) {
+                size_t nread = fread(buf, 1, sz, f);
+                buf[nread] = '\0';
+                cJSON* root = cJSON_Parse(buf);
+                free(buf);
+                if (root) {
+                    cJSON* mitm_item = cJSON_GetObjectItem(root, "mitm_bridge_enabled");
+                    if (cJSON_IsBool(mitm_item)) {
+                        mitm_en = cJSON_IsTrue(mitm_item);
+                    }
+                    cJSON* topo_obj = cJSON_GetObjectItem(root, "can_topology");
+                    if (cJSON_IsObject(topo_obj)) {
+                        explicit_topo = true;
+                        cJSON* c0 = cJSON_GetObjectItem(topo_obj, "can0");
+                        cJSON* c1 = cJSON_GetObjectItem(topo_obj, "can1");
+                        cJSON* mv = cJSON_GetObjectItem(topo_obj, "mitm_vehicle_port");
+                        cJSON* phy = cJSON_GetObjectItem(topo_obj, "phy_override");
+                        topo.can0 = cJSON_IsString(c0)
+                            ? parse_logical_bus_str(c0->valuestring, LogicalBus::M_CAN, true)
+                            : LogicalBus::M_CAN;
+                        LogicalBus def_c1 = mitm_en ? LogicalBus::M_CAN : LogicalBus::NONE;
+                        topo.can1 = cJSON_IsString(c1)
+                            ? parse_logical_bus_str(c1->valuestring, def_c1, true)
+                            : def_c1;
+                        if (cJSON_IsNumber(mv)) {
+                            topo.mitm_vehicle_port = (mv->valueint == 1) ? 1 : 0;
+                        }
+                        if (cJSON_IsObject(phy)) {
+                            cJSON* p0 = cJSON_GetObjectItem(phy, "can0");
+                            cJSON* p1 = cJSON_GetObjectItem(phy, "can1");
+                            if (cJSON_IsString(p0)) topo.phy_can0 = parse_phy_override_str(p0->valuestring);
+                            if (cJSON_IsString(p1)) topo.phy_can1 = parse_phy_override_str(p1->valuestring);
+                        }
+                    } else {
+                        // Migration rule: default can0="m_can", can1=(mitm_bridge_enabled ? "m_can" : "none")
+                        topo.can0 = LogicalBus::M_CAN;
+                        topo.can1 = mitm_en ? LogicalBus::M_CAN : LogicalBus::NONE;
+                    }
+                    cJSON_Delete(root);
+                }
+            }
+        }
+        fclose(f);
     }
-    cJSON_Delete(root);
+
+    s_can_topology_explicit.store(explicit_topo, std::memory_order_release);
+    parser_set_can_topology(topo, true);
     set_mitm_bridge_enabled(mitm_en);
+    can_engine_apply_phy_config(hardware_ready);
 }
 
 void set_sniffer_mode(bool enabled, bool hardware_listen_only) {
     g_sniffer_mode.store(enabled);
     g_hardware_listen_only.store(hardware_listen_only);
-
-    twai_mode_t target_mode = (enabled && hardware_listen_only) ? TWAI_MODE_LISTEN_ONLY : TWAI_MODE_NORMAL;
-    if (target_mode != g_twai_requested_mode.load()) {
-        g_twai_requested_mode.store(target_mode);
-        g_twai_reconfig_pending.store(true);
-        ESP_LOGI(TAG, "Requesting TWAI mode switch to: %s",
-                 target_mode == TWAI_MODE_LISTEN_ONLY ? "LISTEN_ONLY (No PHY ACK)" : "NORMAL (PHY ACK)");
-    }
-    ESP_LOGI(TAG, "Sniffer mode: %s (HW listen-only=%d)", enabled ? "ACTIVE" : "OFF", hardware_listen_only ? 1 : 0);
+    can_engine_apply_phy_config(true);
+    ESP_LOGI(TAG, "Sniffer mode: %s (HW listen-only=%d, TWAI FD guard=%d)",
+             enabled ? "ACTIVE" : "OFF", hardware_listen_only ? 1 : 0,
+             s_twai_fd_guard_listen_only.load() ? 1 : 0);
 }
 
 static std::mutex s_cache_mutex;
 
 bool get_cached_can_frame(uint32_t can_id, uint8_t out_data[8], uint8_t* out_dlc, uint8_t bus, bool allow_bus_fallback) {
+    if (bus >= CAN_BUS_COUNT) {
+        return false;
+    }
     std::lock_guard<std::mutex> lock(s_cache_mutex);
     auto it = can_state_cache.find(make_bus_can_key(bus, can_id));
     if (it == can_state_cache.end()) {
@@ -2219,6 +2334,11 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
             }
         }
 
+        if (step.bus >= CAN_BUS_COUNT) {
+            ESP_LOGW(TAG, "Suppressing CAN TX for ID 0x%03lX: required vehicle bus is not wired to CAN0/CAN1",
+                     (unsigned long)tx_msg.identifier);
+            continue;
+        }
         can_bus_t target_bus = (step.bus == 1) ? CAN_BUS_1 : CAN_BUS_0;
         uint32_t frame_delay_ms = (step.delay_ms > 0) ? step.delay_ms : delay_ms;
         mitm_arm_can_id(tx_msg.identifier);
@@ -2511,11 +2631,12 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
             }
 
             ambient_anim_stop();
+            const uint8_t mcan_bus = resolve_logical_bus_port(LogicalBus::M_CAN, parser_get_can_topology());
             PsramVector<ActionStep> amb_steps;
             ActionStep s1 = {};
             s1.type = ActionType::TRANSMIT_FRAME;
             s1.can_id = AMBIENT_CAN_ID_DASH;
-            s1.bus = 0;
+            s1.bus = mcan_bus;
             s1.mask = 0xFF;
             s1.repeat = 3;
             s1.delay_ms = 25;
@@ -2530,7 +2651,7 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
             ActionStep s2 = {};
             s2.type = ActionType::TRANSMIT_FRAME;
             s2.can_id = AMBIENT_CAN_ID_DASH;
-            s2.bus = 0;
+            s2.bus = mcan_bus;
             s2.mask = 0xFF;
             s2.repeat = 3;
             s2.delay_ms = 25;
@@ -2944,7 +3065,8 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
             }
         };
         match_bucket(make_bus_can_key(frame_bus, identifier));
-        if (!is_multi_bus_active() && frame_bus == CAN_BUS_0) {
+        if (!is_multi_bus_active() && frame_bus == CAN_BUS_0 &&
+            parser_get_can_topology().can1 == LogicalBus::NONE) {
             match_bucket(make_bus_can_key(CAN_BUS_1, identifier));
         }
     }
@@ -2955,7 +3077,8 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
     }
 
     // 4. Real-time Live Cockpit Telemetry Decoders (continuous numeric formulas & non-catalog bitfields)
-    if (frame_bus != CAN_BUS_0 && is_multi_bus_active()) return;
+    const uint8_t mcan_port = resolve_logical_bus_port(LogicalBus::M_CAN, parser_get_can_topology());
+    if (mcan_port >= CAN_BUS_COUNT || frame_bus != mcan_port) return;
 
     // Road Speed (0x1AC Byte 0 = kph, or 0x0A2 Wheel Speed 16-bit LE * 0.03125, or 0x1A0 ESC Speed)
     if (identifier == 0x1AC && data_length_code >= 1) {
@@ -3339,8 +3462,17 @@ void can_rx_task(void* arg) {
                 static uint32_t s_last_dual_reconfig_ms = 0;
                 if (s_last_dual_reconfig_ms == 0 || (now_ms - s_last_dual_reconfig_ms) >= 100) {
                     s_last_dual_reconfig_ms = now_ms;
-                    bool listen_only = (g_twai_requested_mode.load() == TWAI_MODE_LISTEN_ONLY);
-                    if (dual_can_set_listen_only(listen_only) == ESP_OK) {
+                    bool all_ok = true;
+                    for (int b = 0; b < CAN_BUS_COUNT; b++) {
+                        can_bus_t bus = static_cast<can_bus_t>(b);
+                        if (!dual_can_is_available(bus)) continue;
+                        bool want_fd = s_mcp_target_fd[b].load(std::memory_order_acquire);
+                        bool want_lo = s_mcp_target_listen_only[b].load(std::memory_order_acquire);
+                        if (dual_can_configure_bus_phy(bus, want_fd, want_lo) != ESP_OK) {
+                            all_ok = false;
+                        }
+                    }
+                    if (all_ok) {
                         mcp_reconfig_done = true;
                         s_last_dual_reconfig_ms = 0;
                     }
@@ -3631,6 +3763,7 @@ void can_rx_task(void* arg) {
             // (supports both Dual-MCP2518FD and Hybrid TWAI <-> MCP2518FD)
             if (from_physical_bus &&
                 g_mitm_bridge_enabled.load(std::memory_order_relaxed) &&
+                can_engine_can_enable_mitm() &&
                 !g_sniffer_mode.load(std::memory_order_relaxed) &&
                 g_twai_requested_mode.load(std::memory_order_relaxed) != TWAI_MODE_LISTEN_ONLY &&
                 can_bus_is_available(CAN_BUS_0) &&
@@ -3792,7 +3925,7 @@ void can_rx_task(void* arg) {
 
                             for (const auto& trig : rule.triggers) {
                                 if ((trig.type == "can_rx" || trig.type == "byte_transition") && trig.can_id == rx_msg.identifier) {
-                                    if (is_multi_bus_active() && trig.bus != static_cast<uint8_t>(frame_bus)) {
+                                    if (trig.bus >= CAN_BUS_COUNT || trig.bus != static_cast<uint8_t>(frame_bus)) {
                                         continue;
                                     }
                                     if (trig.for_ms > 0 && trig.click_count <= 1) {

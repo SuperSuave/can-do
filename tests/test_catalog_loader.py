@@ -264,5 +264,39 @@ class TestMultiByteStateDecoding(unittest.TestCase):
         self.assertIsNone(decode_can_uint(payload_8, -1, 2))
 
 
+class TestCatalogBusTopologySchema(unittest.TestCase):
+    """Test suite for canonical 8-bus topology & MITM requirement schema in optimize_catalog.py."""
+
+    def test_catalog_mitm_and_dcan_annotations(self) -> None:
+        import copy
+        import json
+        from scripts.optimize_catalog import validate_catalog
+
+        cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"
+        data = json.loads(cat_path.read_text(encoding="utf-8"))
+        errors, _ = validate_catalog(data)
+        self.assertEqual(errors, [])
+
+        by_id = {c["id"]: c for c in data["commands"]}
+        self.assertEqual(by_id["battery_preconditioning"]["network"]["mitm"]["requirement"], "recommended")
+        self.assertEqual(by_id["cluster_track_popup_message"]["network"]["mitm"]["requirement"], "recommended")
+        self.assertEqual(by_id["cluster_nav_osd_countdown"]["network"]["mitm"]["requirement"], "required")
+        self.assertEqual(by_id["hud_turn_by_turn_maneuver"]["network"]["mitm"]["requirement"], "required")
+        for bms_id in (
+            "bms_hv_power_kw", "bms_hv_voltage", "bms_hv_current",
+            "bms_cell_delta_mv", "bms_display_soc", "bms_temp_min_c", "bms_temp_max_c",
+        ):
+            self.assertEqual(by_id[bms_id]["network"].get("vehicle_bus"), "d_can")
+
+        # Reject invalid vehicle_bus, empty/invalid tx_buses, and missing/invalid mitm.requirement
+        bad = copy.deepcopy(data)
+        bad["commands"][0]["network"]["vehicle_bus"] = "none"
+        bad["commands"][1]["network"]["tx_buses"] = ["invalid_bus"]
+        bad_mitm = next(c for c in bad["commands"] if c["id"] == "battery_preconditioning")
+        bad_mitm["network"]["mitm"].pop("requirement", None)
+        errs, _ = validate_catalog(bad)
+        self.assertGreaterEqual(len(errs), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,6 +16,9 @@ extern std::mutex g_automations_mutex;
 extern std::atomic<uint32_t> g_automations_gen;
 extern std::atomic<bool> g_has_mitm_rules;
 
+CanTopology parser_get_can_topology(void);
+void parser_set_can_topology(const CanTopology& topo, bool reresolve_loaded = true);
+
 void mitm_arm_entity(const std::string& entity_id, uint32_t hold_ms_override = 0);
 void mitm_arm_can_id(uint32_t can_id, uint32_t hold_ms_override = 0);
 bool mitm_should_block_bridged_frame(uint32_t can_id, uint8_t rx_bus, uint8_t dst_bus, const uint8_t* data, uint8_t dlc);

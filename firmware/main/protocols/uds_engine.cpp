@@ -192,29 +192,38 @@ static bool uds_engine_is_gate_open(const uds_config_t& cfg) {
 
 static esp_err_t send_can_frame(uint32_t id, const uint8_t* data, uint8_t dlc, TickType_t wait_ticks) {
     if (!data || dlc > 8) return ESP_ERR_INVALID_ARG;
-    twai_status_info_t info;
-    esp_err_t st_err = can_engine_get_status_info(&info);
-    if (st_err != ESP_OK) {
-        return st_err;
+    int dcan_port = can_get_dcan_bus();
+    if (dcan_port < 0 || dcan_port >= CAN_BUS_COUNT) {
+        return ESP_ERR_NOT_FOUND;
     }
-    if (info.state != TWAI_STATE_RUNNING) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    if (info.tx_error_counter >= 16) {
-        int64_t now = get_time_ms();
-        bool should_log = false;
-        {
-            std::lock_guard<std::mutex> lock(s_tec_log_mutex);
-            if (!s_has_tec_warned || (now - s_last_tec_warn_ms) >= UDS_TEC_WARN_INTERVAL_MS) {
-                s_last_tec_warn_ms = now;
-                s_has_tec_warned = true;
-                should_log = true;
+    can_bus_t target_bus = static_cast<can_bus_t>(dcan_port);
+    if (target_bus == CAN_BUS_0) {
+        twai_status_info_t info;
+        esp_err_t st_err = can_engine_get_status_info(&info);
+        if (st_err != ESP_OK) {
+            return st_err;
+        }
+        if (info.state != TWAI_STATE_RUNNING) {
+            return ESP_ERR_INVALID_STATE;
+        }
+        if (info.tx_error_counter >= 16) {
+            int64_t now = get_time_ms();
+            bool should_log = false;
+            {
+                std::lock_guard<std::mutex> lock(s_tec_log_mutex);
+                if (!s_has_tec_warned || (now - s_last_tec_warn_ms) >= UDS_TEC_WARN_INTERVAL_MS) {
+                    s_last_tec_warn_ms = now;
+                    s_has_tec_warned = true;
+                    should_log = true;
+                }
             }
+            if (should_log) {
+                ESP_LOGW(TAG, "CAN TX error counter elevated (%lu), suppressing UDS TX",
+                         (unsigned long)info.tx_error_counter);
+            }
+            return ESP_ERR_INVALID_STATE;
         }
-        if (should_log) {
-            ESP_LOGW(TAG, "CAN TX error counter elevated (%lu), suppressing UDS TX",
-                     (unsigned long)info.tx_error_counter);
-        }
+    } else if (!can_bus_is_available(target_bus)) {
         return ESP_ERR_INVALID_STATE;
     }
     twai_message_t tx_msg = {};
@@ -224,7 +233,7 @@ static esp_err_t send_can_frame(uint32_t id, const uint8_t* data, uint8_t dlc, T
     tx_msg.rtr = 0;
     tx_msg.ss = 1; // Single-Shot mode: never loop in hardware retries on un-ACKed frames, eliminating BUS_OFF
     memcpy(tx_msg.data, data, dlc);
-    return can_send(CAN_BUS_0, &tx_msg, wait_ticks);
+    return can_send(target_bus, &tx_msg, wait_ticks);
 }
 
 static bool decode_bms_payload(const uint8_t* payload, size_t len) {
@@ -308,10 +317,7 @@ static bool decode_bms_payload(const uint8_t* payload, size_t len) {
 }
 
 void uds_engine_on_can_rx(const twai_message_t* msg, can_bus_t bus, bool from_physical_bus) {
-    if (!msg) return;
-
-    // Only process real physical CAN_BUS_0 frames for passive wake tracking and BMS ISO-TP reassembly
-    if (!from_physical_bus || bus != CAN_BUS_0) return;
+    if (!msg || !from_physical_bus) return;
 
     // Filter out our own UDS traffic (0x7E4/0x7EC) and RTR frames from passive wake tracking
     // so BMS responses to our polls cannot create a self-wake feedback loop
@@ -335,6 +341,9 @@ void uds_engine_on_can_rx(const twai_message_t* msg, can_bus_t bus, bool from_ph
             notify_worker_task();
         }
     }
+
+    int dcan_port = can_get_dcan_bus();
+    if (dcan_port < 0 || static_cast<int>(bus) != dcan_port) return;
 
     // Process ISO-TP response from BMS (standard 11-bit classic CAN data frames only)
     if (msg->identifier == BMS_RESP_CAN_ID &&
@@ -608,13 +617,14 @@ static void uds_worker_task(void* arg) {
             }
         }
 
-        // 6. Schedule active UDS query if triple-gate is open and vehicle is stationary
-        if (uds_engine_is_gate_open(cfg)) {
+        // 6. Schedule active UDS query if triple-gate is open, D-CAN is wired, and vehicle is stationary
+        if (can_get_dcan_bus() >= 0 && uds_engine_is_gate_open(cfg)) {
             // Suppress active UDS queries while vehicle is in motion / driving:
             // E-GMP gateway isolates OBD-II UDS while driving, and passive broadcast frames (0x152, 0x2FC, 0x30E) stream live telemetry
             bool driving = false;
+            const uint8_t mcan_port = static_cast<uint8_t>(can_get_mcan_bus());
             uint8_t speed_frame[8];
-            if (get_cached_can_frame(0x1AC, speed_frame, nullptr, CAN_BUS_0, false)) {
+            if (get_cached_can_frame(0x1AC, speed_frame, nullptr, mcan_port, true)) {
                 // 0x1AC (CLU_01_20ms_2 / cluster_vehicle_speed): D1 (data[0]) = road speed in km/h (0..255, factor 1)
                 if (speed_frame[0] > 0) {
                     driving = true;
@@ -624,7 +634,7 @@ static void uds_worker_task(void* arg) {
             // Note: 0x038 D1 low nibble 0x04 is VCU car_ready_state (READY), not a gear selector.
             if (!driving) {
                 uint8_t gear_frame[8];
-                if (get_cached_can_frame(0x045, gear_frame, nullptr, CAN_BUS_0, false)) {
+                if (get_cached_can_frame(0x045, gear_frame, nullptr, mcan_port, true)) {
                     uint8_t gear = gear_frame[5] & 0x70;
                     if (gear == 0x50 || gear == 0x70) { // Drive (0x50) or Reverse (0x70)
                         driving = true;
@@ -633,7 +643,7 @@ static void uds_worker_task(void* arg) {
             }
             if (!driving) {
                 uint8_t gear_frame[8];
-                if (get_cached_can_frame(0x070, gear_frame, nullptr, CAN_BUS_0, false)) {
+                if (get_cached_can_frame(0x070, gear_frame, nullptr, mcan_port, true)) {
                     uint8_t gear = gear_frame[7] & 0x70;
                     if (gear == 0x50 || gear == 0x70) { // Drive (0x50) or Reverse (0x70)
                         driving = true;

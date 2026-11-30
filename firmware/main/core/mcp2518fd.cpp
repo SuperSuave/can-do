@@ -585,6 +585,7 @@ esp_err_t mcp2518fd_get_status_snapshot(mcp2518fd_t *dev, mcp2518fd_status_snaps
     }
 
     out->initialized = dev->initialized;
+    out->can_fd_enabled = dev->initialized ? dev->config.can_fd_enabled : false;
     out->listen_only = dev->initialized ? dev->config.listen_only : false;
     out->tx_fail_count = dev->initialized ? dev->tx_fail_count : 0;
     out->rx_overflow_count = dev->initialized ? dev->rx_overflow_count : 0;
@@ -629,10 +630,19 @@ static mcp2518fd_t s_can_bus[CAN_BUS_COUNT];
 static bool s_dual_can_initialized = false;
 
 esp_err_t dual_can_init(void) {
-    if (s_dual_can_initialized) return ESP_OK;
+    return dual_can_init_with_phy(false, false, false, false);
+}
+
+esp_err_t dual_can_init_with_phy(bool can0_fd, bool can1_fd, bool can0_listen_only, bool can1_listen_only) {
+    if (s_dual_can_initialized) {
+        dual_can_configure_bus_phy(CAN_BUS_0, can0_fd, can0_listen_only);
+        dual_can_configure_bus_phy(CAN_BUS_1, can1_fd, can1_listen_only);
+        return ESP_OK;
+    }
 
 #if CONFIG_IDF_TARGET_ESP32S3
-    ESP_LOGI(TAG, "Initializing MCP2518FD CAN subsystem on ESP32-S3...");
+    ESP_LOGI(TAG, "Initializing MCP2518FD CAN subsystem on ESP32-S3 (CAN0=%s, CAN1=%s)...",
+             can0_fd ? "CAN_FD" : "CLASSIC", can1_fd ? "CAN_FD" : "CLASSIC");
 
     esp_err_t ret = ESP_OK;
     esp_err_t ret0 = ESP_ERR_NOT_SUPPORTED;
@@ -676,7 +686,7 @@ esp_err_t dual_can_init(void) {
 #endif
 
 #if defined(CAN0_SPI_HOST)
-    // 3. Initialize Channel 0: Standard CAN 2.0B (500 kbps)
+    // 3. Initialize Channel 0 per configured PHY
     mcp2518fd_config_t cfg0 = {};
     cfg0.spi_host = CAN0_SPI_HOST;
     cfg0.cs_pin = CAN0_CS_PIN;
@@ -686,17 +696,18 @@ esp_err_t dual_can_init(void) {
     cfg0.spi_clock_hz = CAN0_SPI_CLOCK_HZ;
 #endif
     cfg0.nominal_kbps = 500;
-    cfg0.can_fd_enabled = false; // Classical CAN 2.0B mode
-    cfg0.listen_only = false;
+    cfg0.data_kbps = can0_fd ? 2000 : 0;
+    cfg0.can_fd_enabled = can0_fd;
+    cfg0.listen_only = can0_listen_only;
 
     ret0 = mcp2518fd_init(&s_can_bus[CAN_BUS_0], &cfg0);
     if (ret0 != ESP_OK) {
-        ESP_LOGW(TAG, "Channel 0 (MCP2518FD CAN 2.0B) failed to init (%s)", esp_err_to_name(ret0));
+        ESP_LOGW(TAG, "Channel 0 (MCP2518FD) failed to init (%s)", esp_err_to_name(ret0));
     }
 #endif
 
 #if defined(CAN1_SPI_HOST)
-    // 4. Initialize Channel 1: CAN FD (500 kbps nominal + 2 Mbps data phase)
+    // 4. Initialize Channel 1 per configured PHY
     mcp2518fd_config_t cfg1 = {};
     cfg1.spi_host = CAN1_SPI_HOST;
     cfg1.cs_pin = CAN1_CS_PIN;
@@ -706,13 +717,13 @@ esp_err_t dual_can_init(void) {
     cfg1.spi_clock_hz = CAN1_SPI_CLOCK_HZ;
 #endif
     cfg1.nominal_kbps = 500;
-    cfg1.data_kbps = 2000;
-    cfg1.can_fd_enabled = true; // CAN FD mode with BRS
-    cfg1.listen_only = false;
+    cfg1.data_kbps = can1_fd ? 2000 : 0;
+    cfg1.can_fd_enabled = can1_fd;
+    cfg1.listen_only = can1_listen_only;
 
     ret1 = mcp2518fd_init(&s_can_bus[CAN_BUS_1], &cfg1);
     if (ret1 != ESP_OK) {
-        ESP_LOGW(TAG, "Channel 1 (MCP2518FD CAN FD) failed to init (%s)", esp_err_to_name(ret1));
+        ESP_LOGW(TAG, "Channel 1 (MCP2518FD) failed to init (%s)", esp_err_to_name(ret1));
     }
 #endif
 
@@ -726,9 +737,59 @@ esp_err_t dual_can_init(void) {
 
     return ESP_FAIL;
 #else
+    (void)can0_fd;
+    (void)can1_fd;
+    (void)can0_listen_only;
+    (void)can1_listen_only;
     ESP_LOGI(TAG, "Single-CAN platform (ESP32-C3 TWAI on-chip)");
     return ESP_OK;
 #endif
+}
+
+esp_err_t dual_can_configure_bus_phy(can_bus_t bus, bool can_fd_enabled, bool listen_only) {
+    if (bus >= CAN_BUS_COUNT) return ESP_ERR_INVALID_ARG;
+    mcp2518fd_t *dev = &s_can_bus[bus];
+    SemaphoreHandle_t mtx = dev->mutex;
+    if (mtx && xSemaphoreTake(mtx, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+    if (!dev->initialized) {
+        if (mtx) xSemaphoreGive(mtx);
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    bool fd_changed = (dev->config.can_fd_enabled != can_fd_enabled);
+    bool lo_changed = (dev->config.listen_only != listen_only);
+    if (!fd_changed && !lo_changed) {
+        if (mtx) xSemaphoreGive(mtx);
+        return ESP_OK;
+    }
+
+    if (fd_changed) {
+        mcp2518fd_config_t cfg = dev->config;
+        cfg.can_fd_enabled = can_fd_enabled;
+        cfg.data_kbps = can_fd_enabled ? 2000 : 0;
+        cfg.listen_only = listen_only;
+        esp_err_t ret = mcp2518fd_init(dev, &cfg);
+        if (mtx) xSemaphoreGive(mtx);
+        if (ret == ESP_OK) {
+            ESP_LOGI(TAG, "Reconfigured MCP2518FD bus %d PHY -> %s (listen_only=%d)",
+                     (int)bus, can_fd_enabled ? "CAN_FD 500k/2M" : "CLASSIC 500k", listen_only ? 1 : 0);
+        }
+        return ret;
+    }
+
+    dev->config.listen_only = listen_only;
+    if (mtx) xSemaphoreGive(mtx);
+
+    mcp2518fd_mode_t mode = listen_only
+        ? MCP2518FD_MODE_LISTEN_ONLY
+        : (can_fd_enabled ? MCP2518FD_MODE_NORMAL : MCP2518FD_MODE_CLASSIC);
+    esp_err_t ret = mcp2518fd_set_mode(dev, mode);
+    if (ret == ESP_OK) {
+        ESP_LOGI(TAG, "Dual-CAN bus %d switched to %s", (int)bus, listen_only ? "LISTEN_ONLY" : "ACTIVE");
+    }
+    return ret;
 }
 
 bool dual_can_is_available(can_bus_t bus) {

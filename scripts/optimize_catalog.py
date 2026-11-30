@@ -32,6 +32,30 @@ ALLOWED_DOMAINS = {
 ALLOWED_ROLES = {"trigger", "condition", "state", "action", "sensor", "select"}
 ALLOWED_NET_TYPES = {"can_rx", "can_tx", "can_rx_tx", "precondition", "track_popup", "hud_nav"}
 ALLOWED_OPERATORS = {"<=", "<", ">=", ">", "=="}
+ALLOWED_VEHICLE_BUSES = {
+    "m_can", "b_can", "i_can", "d_can",
+    "c_can", "e_can", "g_can", "p_can",
+}
+DEFAULT_VEHICLE_BUS = "m_can"
+ALLOWED_MITM_MODES = {"none", "always", "on_demand"}
+ALLOWED_MITM_REQUIREMENTS = {"required", "recommended"}
+
+MITM_REQUIREMENT_DEFAULTS = {
+    "battery_preconditioning": "recommended",
+    "cluster_track_popup_message": "recommended",
+    "cluster_nav_osd_countdown": "required",
+    "hud_turn_by_turn_maneuver": "required",
+}
+
+DCAN_UDS_COMMAND_IDS = {
+    "bms_hv_power_kw",
+    "bms_hv_voltage",
+    "bms_hv_current",
+    "bms_cell_delta_mv",
+    "bms_display_soc",
+    "bms_temp_min_c",
+    "bms_temp_max_c",
+}
 
 HEX_CAN_ID_RE = re.compile(r"^0[xX][0-9A-Fa-f]{1,8}$")
 HEX_BYTE_RE = re.compile(r"^0[xX][0-9A-Fa-f]{2}$")
@@ -87,80 +111,6 @@ TAG_MAP = {
     "gv60": "genesis_gv60",
 }
 
-POWER_MIRRORS_CMD = {
-    "id": "power_mirrors",
-    "ha_metadata": {
-        "name": "Exterior Power Mirrors",
-        "domain": "cover",
-        "icon": "mdi:car-side",
-    },
-    "tags": ["all_egmp"],
-    "category": "Doors, Access & Security",
-    "subcategory": "Doors & Latches",
-    "roles": ["trigger", "condition", "state", "action"],
-    "network": {
-        "bus": 0,
-        "type": "can_rx_tx",
-        "state_can_id": "0x410",
-        "action_can_id": "0x4A2",
-        "delay_ms": 20,
-    },
-    "state_can_id": "0x410",
-    "action_can_id": "0x4A2",
-    "contributors": [
-        {
-            "name": "SuaveEV",
-            "github": "supersuave",
-            "notes": "Commands exterior power mirror fold/unfold via BCM frame 0x4A2 Byte D7 and monitors state via CGW_USM1 (0x410) Byte D3.",
-        }
-    ],
-    "options": [
-        {
-            "label": "Fold",
-            "match": {"D3": "0x00"},
-            "mask": "0x03",
-            "steps": [
-                {
-                    "payload": {
-                        "D1": "0x00", "D2": "0x00", "D3": "0xFF", "D4": "0x03",
-                        "D5": "0xFF", "D6": "0xFF", "D7": "0x10", "D8": "0x00",
-                    },
-                    "repeat": 3,
-                },
-                {
-                    "payload": {
-                        "D1": "0x00", "D2": "0x00", "D3": "0xFF", "D4": "0x03",
-                        "D5": "0xFF", "D6": "0xFF", "D7": "0x00", "D8": "0x00",
-                    },
-                    "repeat": 2,
-                },
-            ],
-            "default": True,
-        },
-        {
-            "label": "Unfold",
-            "match": {"D3": "0x02"},
-            "mask": "0x03",
-            "steps": [
-                {
-                    "payload": {
-                        "D1": "0x00", "D2": "0x00", "D3": "0xFF", "D4": "0x03",
-                        "D5": "0xFF", "D6": "0xFF", "D7": "0x20", "D8": "0x00",
-                    },
-                    "repeat": 3,
-                },
-                {
-                    "payload": {
-                        "D1": "0x00", "D2": "0x00", "D3": "0xFF", "D4": "0x03",
-                        "D5": "0xFF", "D6": "0xFF", "D7": "0x00", "D8": "0x00",
-                    },
-                    "repeat": 2,
-                },
-            ],
-        },
-    ],
-}
-
 
 def clean_network_block(cmd: Dict[str, Any]) -> None:
     """Synchronizes root & network CAN IDs, normalizes byte/mask keys, and prunes redundant variants."""
@@ -205,14 +155,54 @@ def clean_network_block(cmd: Dict[str, Any]) -> None:
         if net.get("type") in ("can_rx", "can_tx"):
             net["type"] = "can_rx_tx"
 
+    cid = cmd.get("id")
+    if cid in DCAN_UDS_COMMAND_IDS and "vehicle_bus" not in net:
+        net["vehicle_bus"] = "d_can"
+
+    if "vehicle_bus" in net and isinstance(net["vehicle_bus"], str):
+        net["vehicle_bus"] = net["vehicle_bus"].strip().lower()
+        if net["vehicle_bus"] == DEFAULT_VEHICLE_BUS:
+            # Keep default m_can implicit unless explicitly kept; leave omitted to save LittleFS bytes
+            pass
+
+    if "tx_buses" in net and isinstance(net["tx_buses"], list):
+        deduped_tx: List[str] = []
+        for b in net["tx_buses"]:
+            nb = b.strip().lower() if isinstance(b, str) else b
+            if nb not in deduped_tx:
+                deduped_tx.append(nb)
+        net["tx_buses"] = deduped_tx
+
+    if isinstance(net.get("mitm"), dict):
+        mitm = net["mitm"]
+        if isinstance(mitm.get("mode"), str):
+            mitm["mode"] = mitm["mode"].strip().lower()
+        if cid in MITM_REQUIREMENT_DEFAULTS and "requirement" not in mitm:
+            mitm["requirement"] = MITM_REQUIREMENT_DEFAULTS[cid]
+        if isinstance(mitm.get("requirement"), str):
+            mitm["requirement"] = mitm["requirement"].strip().lower()
+        for id_list_key in ("block_can_ids", "reverse_block_can_ids"):
+            if isinstance(mitm.get(id_list_key), list):
+                mitm[id_list_key] = [normalize_hex_str(x) for x in mitm[id_list_key]]
+        if "match" in mitm:
+            mitm["match"] = normalize_payload_dict(mitm["match"])
+        if isinstance(mitm.get("mask"), str):
+            mitm["mask"] = normalize_hex_str(mitm["mask"])
+
     # Prune redundant variants that are identical to the parent network block
     if "variants" in cmd:
         useful_variants = []
         for var in cmd["variants"]:
             var_net = var.get("network", {})
+            if isinstance(var_net.get("vehicle_bus"), str):
+                var_net["vehicle_bus"] = var_net["vehicle_bus"].strip().lower()
+            if isinstance(var_net.get("tx_buses"), list):
+                var_net["tx_buses"] = [
+                    x.strip().lower() if isinstance(x, str) else x for x in var_net["tx_buses"]
+                ]
             overrides_net = any(
                 var_net.get(k) != net.get(k)
-                for k in ("bus", "type", "state_can_id", "action_can_id")
+                for k in ("bus", "vehicle_bus", "tx_buses", "type", "state_can_id", "action_can_id", "mitm")
                 if k in var_net
             )
             if overrides_net or "options" in var:
@@ -389,9 +379,6 @@ def optimize_catalog(data: Dict[str, Any], shrink_linear: bool = False) -> Dict[
         clean_options(cmd, shrink_linear=shrink_linear)
         cleaned_commands.append(cmd)
 
-    if "power_mirrors" not in seen_ids:
-        cleaned_commands.append(copy.deepcopy(POWER_MIRRORS_CMD))
-
     catalog["commands"] = cleaned_commands
     fix_automations(catalog.get("automations", []))
     return catalog
@@ -473,6 +460,57 @@ def validate_catalog(catalog: Dict[str, Any]) -> Tuple[List[str], List[str]]:
         ntype = net.get("type")
         if ntype not in ALLOWED_NET_TYPES:
             errors.append(f"commands[{cid}].network: invalid type '{ntype}'")
+
+        def validate_network_topology_fields(net_obj: Dict[str, Any], net_ctx: str) -> None:
+            vbus = net_obj.get("vehicle_bus", DEFAULT_VEHICLE_BUS)
+            if not isinstance(vbus, str) or vbus not in ALLOWED_VEHICLE_BUSES:
+                errors.append(
+                    f"{net_ctx}.vehicle_bus: invalid logical bus '{vbus}' (allowed: {sorted(ALLOWED_VEHICLE_BUSES)})"
+                )
+            if "tx_buses" in net_obj:
+                txb = net_obj["tx_buses"]
+                if not isinstance(txb, list) or len(txb) == 0:
+                    errors.append(f"{net_ctx}.tx_buses: must be a non-empty list of logical vehicle buses")
+                else:
+                    for b_idx, b_val in enumerate(txb):
+                        if not isinstance(b_val, str) or b_val not in ALLOWED_VEHICLE_BUSES:
+                            errors.append(
+                                f"{net_ctx}.tx_buses[{b_idx}]: invalid logical bus '{b_val}' (allowed: {sorted(ALLOWED_VEHICLE_BUSES)})"
+                            )
+            if "mitm" in net_obj:
+                mitm = net_obj["mitm"]
+                if not isinstance(mitm, dict):
+                    errors.append(f"{net_ctx}.mitm: must be an object")
+                else:
+                    m_mode = mitm.get("mode", "none")
+                    if m_mode not in ALLOWED_MITM_MODES:
+                        errors.append(f"{net_ctx}.mitm.mode: invalid mode '{m_mode}'")
+                    if "requirement" in mitm:
+                        req_val = mitm["requirement"]
+                        if req_val not in ALLOWED_MITM_REQUIREMENTS:
+                            errors.append(
+                                f"{net_ctx}.mitm.requirement: invalid requirement '{req_val}' (must be 'required' or 'recommended')"
+                            )
+                    elif m_mode != "none":
+                        errors.append(
+                            f"{net_ctx}.mitm: active MITM rule (mode='{m_mode}') missing 'requirement' ('required' | 'recommended')"
+                        )
+                    for id_list_key in ("block_can_ids", "reverse_block_can_ids"):
+                        if id_list_key in mitm:
+                            id_list = mitm[id_list_key]
+                            if not isinstance(id_list, list) or any(
+                                not isinstance(x, str) or not HEX_CAN_ID_RE.match(x) for x in id_list
+                            ):
+                                errors.append(f"{net_ctx}.mitm.{id_list_key}: must be a list of hex CAN IDs")
+                    if "match" in mitm:
+                        validate_byte_map(mitm["match"], f"{net_ctx}.mitm.match", errors)
+                    if "mask" in mitm and (not isinstance(mitm["mask"], str) or not HEX_BYTE_RE.match(mitm["mask"])):
+                        errors.append(f"{net_ctx}.mitm.mask: invalid hex byte mask '{mitm['mask']}'")
+
+        validate_network_topology_fields(net, f"commands[{cid}].network")
+        for v_idx, var in enumerate(cmd.get("variants", [])):
+            if isinstance(var.get("network"), dict):
+                validate_network_topology_fields(var["network"], f"commands[{cid}].variants[{v_idx}].network")
 
         # Ensure root CAN IDs (if present) match network CAN IDs
         for can_key in ("state_can_id", "action_can_id"):

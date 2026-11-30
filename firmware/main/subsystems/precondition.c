@@ -228,9 +228,9 @@ static bool is_utility_request(const twai_message_t *frame) {
 #define IS_BATTERY_SOC_FRAME(frame_id) \
     ((frame_id) == 0x2FCU || (frame_id) == 0x0BC2FA02U)
 
-#define CAR_BUS CAN_BUS_0
+#define CAR_BUS (can_get_mitm_vehicle_bus())
 #if CAN_BUS_COUNT > 1
-#define HEAD_UNIT_BUS CAN_BUS_1
+#define HEAD_UNIT_BUS (can_get_mitm_module_bus())
 #else
 #define HEAD_UNIT_BUS CAN_BUS_0
 #endif

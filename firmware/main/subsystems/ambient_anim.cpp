@@ -107,11 +107,9 @@ static std::atomic<uint32_t> s_step_interval_ms{1500};
 static TaskHandle_t s_anim_task_handle = nullptr;
 
 static void send_raw_frame(uint32_t id, const uint8_t* data, uint8_t dlc) {
-    if (!can_bus_is_available(CAN_BUS_0)) {
-        twai_status_info_t info;
-        if (can_engine_get_status_info(&info) != ESP_OK || info.state != TWAI_STATE_RUNNING) {
-            return;
-        }
+    can_bus_t bus = can_get_mcan_bus();
+    if (!can_bus_is_available(bus)) {
+        return;
     }
     twai_message_t tx_msg = {};
     tx_msg.identifier = id;
@@ -120,7 +118,7 @@ static void send_raw_frame(uint32_t id, const uint8_t* data, uint8_t dlc) {
     tx_msg.rtr = 0;
     tx_msg.ss = 0; // Allow standard CAN arbitration and ACK retry on M-CAN
     memcpy(tx_msg.data, data, dlc);
-    can_send(CAN_BUS_0, &tx_msg, pdMS_TO_TICKS(20));
+    can_send(bus, &tx_msg, pdMS_TO_TICKS(20));
 }
 
 void ambient_anim_send_burst(uint32_t can_id, const uint8_t* payload_4bytes) {

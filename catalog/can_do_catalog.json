@@ -4315,7 +4315,8 @@
           "target_bus": 0,
           "block_can_ids": [
             "0x0C7"
-          ]
+          ],
+          "requirement": "recommended"
         }
       },
       "subcategory": "Preconditioning",
@@ -4452,7 +4453,8 @@
           "reverse_block_can_ids": [
             "0x6BE"
           ],
-          "hold_ms": 5000
+          "hold_ms": 5000,
+          "requirement": "recommended"
         }
       },
       "options": [
@@ -4524,7 +4526,8 @@
             "0x4E8",
             "0x4CC"
           ],
-          "hold_ms": 5000
+          "hold_ms": 5000,
+          "requirement": "required"
         }
       },
       "options": [
@@ -7704,7 +7707,8 @@
         "bus": 0,
         "type": "can_rx",
         "state_can_id": "0x7EC",
-        "unit": "kW"
+        "unit": "kW",
+        "vehicle_bus": "d_can"
       },
       "category": "High Voltage & Charging",
       "roles": [
@@ -7732,7 +7736,8 @@
         "bus": 0,
         "type": "can_rx",
         "state_can_id": "0x7EC",
-        "unit": "V"
+        "unit": "V",
+        "vehicle_bus": "d_can"
       },
       "category": "High Voltage & Charging",
       "roles": [
@@ -7760,7 +7765,8 @@
         "bus": 0,
         "type": "can_rx",
         "state_can_id": "0x7EC",
-        "unit": "A"
+        "unit": "A",
+        "vehicle_bus": "d_can"
       },
       "category": "High Voltage & Charging",
       "roles": [
@@ -7788,7 +7794,8 @@
         "bus": 0,
         "type": "can_rx",
         "state_can_id": "0x7EC",
-        "unit": "mV"
+        "unit": "mV",
+        "vehicle_bus": "d_can"
       },
       "category": "High Voltage & Charging",
       "roles": [
@@ -7816,7 +7823,8 @@
         "bus": 0,
         "type": "can_rx",
         "state_can_id": "0x7EC",
-        "unit": "%"
+        "unit": "%",
+        "vehicle_bus": "d_can"
       },
       "category": "High Voltage & Charging",
       "roles": [
@@ -7847,7 +7855,8 @@
         "bus": 0,
         "type": "can_rx",
         "state_can_id": "0x7EC",
-        "unit": "°C"
+        "unit": "°C",
+        "vehicle_bus": "d_can"
       },
       "category": "High Voltage & Charging",
       "roles": [
@@ -7878,7 +7887,8 @@
         "bus": 0,
         "type": "can_rx",
         "state_can_id": "0x7EC",
-        "unit": "°C"
+        "unit": "°C",
+        "vehicle_bus": "d_can"
       },
       "category": "High Voltage & Charging",
       "roles": [
@@ -7931,7 +7941,8 @@
           "reverse_block_can_ids": [
             "0x6C0"
           ],
-          "hold_ms": 5000
+          "hold_ms": 5000,
+          "requirement": "required"
         }
       },
       "options": [

@@ -17,10 +17,35 @@ export type CommandType =
 
 export type ByteMap = Record<string, string>;
 
+export type VehicleBusId =
+  | 'm_can'
+  | 'b_can'
+  | 'i_can'
+  | 'd_can'
+  | 'c_can'
+  | 'e_can'
+  | 'g_can'
+  | 'p_can';
+
+export type CanPortBusId = VehicleBusId | 'none';
+
+export const CANONICAL_VEHICLE_BUS_IDS: readonly VehicleBusId[] = [
+  'm_can',
+  'b_can',
+  'i_can',
+  'd_can',
+  'c_can',
+  'e_can',
+  'g_can',
+  'p_can',
+] as const;
+
 export type MitmMode = 'none' | 'always' | 'on_demand';
+export type MitmRequirement = 'required' | 'recommended';
 
 export interface CommandMitmConfig {
   mode: MitmMode;
+  requirement?: MitmRequirement;
   source_bus?: number;
   target_bus?: number;
   block_can_ids?: string[];
@@ -33,6 +58,8 @@ export interface CommandMitmConfig {
 export interface CommandNetwork {
   bus?: number;
   action_bus?: number;
+  vehicle_bus?: VehicleBusId;
+  tx_buses?: VehicleBusId[];
   type?: string;
   state_can_id?: string;
   action_can_id?: string;

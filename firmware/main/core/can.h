@@ -72,6 +72,10 @@ static inline void can_fd_to_twai(const can_fd_frame_t* fd_frame, twai_message_t
 esp_err_t can_send(can_bus_t bus, twai_message_t *message, TickType_t ticks_to_wait);
 esp_err_t can_send_fd(can_bus_t bus, const can_fd_frame_t *frame, TickType_t ticks_to_wait);
 bool can_bus_is_available(can_bus_t bus);
+can_bus_t can_get_mcan_bus(void);
+can_bus_t can_get_mitm_vehicle_bus(void);
+can_bus_t can_get_mitm_module_bus(void);
+int can_get_dcan_bus(void);
 
 #ifdef __cplusplus
 }

@@ -35,8 +35,8 @@ static const uint8_t AUTOSAR_NM_65[8] = { 0x65, 0x01, 0x00, 0x00, 0x00, 0x00, 0x
 static const uint8_t AUTOSAR_NM_63[8] = { 0x63, 0x01, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF };
 
 static void send_can_frame(uint32_t id, const uint8_t* data, uint8_t dlc) {
-    twai_status_info_t info;
-    if (can_engine_get_status_info(&info) != ESP_OK || info.state != TWAI_STATE_RUNNING || info.tx_error_counter >= 128) {
+    can_bus_t bus = can_get_mcan_bus();
+    if (!can_bus_is_available(bus)) {
         return;
     }
     twai_message_t tx_msg = {};
@@ -46,7 +46,7 @@ static void send_can_frame(uint32_t id, const uint8_t* data, uint8_t dlc) {
     tx_msg.rtr = 0;
     tx_msg.ss = 1; // Single-Shot mode: prevent infinite hardware retry loop on bus error
     memcpy(tx_msg.data, data, dlc);
-    can_send(CAN_BUS_0, &tx_msg, pdMS_TO_TICKS(20));
+    can_send(bus, &tx_msg, pdMS_TO_TICKS(20));
 }
 
 static void pack_tmu_01(uint8_t* data, bool aircon_on, float temp_c, bool defrost, uint8_t alive_cnt) {

@@ -29,6 +29,132 @@ std::mutex g_automations_mutex;
 std::atomic<uint32_t> g_automations_gen{1};
 std::atomic<bool> g_has_mitm_rules{false};
 
+static std::mutex s_topology_mutex;
+static CanTopology s_can_topology;
+
+CanTopology parser_get_can_topology(void) {
+    std::lock_guard<std::mutex> lock(s_topology_mutex);
+    return s_can_topology;
+}
+
+static void apply_topology_to_entity(CanEntity& ent, const CanTopology& topo, bool preserve_explicit_bus = false,
+                                     bool explicit_rx_bus = false, bool explicit_tx_bus = false) {
+    const uint8_t prev_action_bus = ent.action_bus;
+    if (!(preserve_explicit_bus && explicit_rx_bus)) {
+        ent.bus = resolve_logical_bus_port(ent.vehicle_bus, topo);
+    }
+    if (!(preserve_explicit_bus && explicit_tx_bus)) {
+        ent.action_bus = resolve_tx_bus_port(ent.tx_bus_primary, ent.tx_bus_fallbacks, ent.vehicle_bus, topo);
+    }
+    const uint8_t veh = (topo.mitm_vehicle_port == 1) ? 1U : 0U;
+    const uint8_t mod = veh ^ 1U;
+    ent.mitm.source_bus = (ent.mitm.cfg_source_bus == 0) ? veh : ((ent.mitm.cfg_source_bus == 1) ? mod : ent.mitm.cfg_source_bus);
+    ent.mitm.target_bus = (ent.mitm.cfg_target_bus == 0) ? veh : ((ent.mitm.cfg_target_bus == 1) ? mod : ent.mitm.cfg_target_bus);
+
+    for (auto& opt : ent.options) {
+        for (auto& cs : opt.steps) {
+            if (cs.type == ActionType::TRANSMIT_FRAME && cs.bus == prev_action_bus) {
+                cs.bus = ent.action_bus;
+            }
+        }
+    }
+}
+
+static void reresolve_condition_tree_bus(AutomationCondition& cond, const CanTopology& topo) {
+    if (cond.logical_bus != LogicalBus::NONE) {
+        cond.bus = resolve_logical_bus_port(cond.logical_bus, topo);
+        cond.has_bus = true;
+    }
+    for (auto& sub : cond.sub_conditions) {
+        reresolve_condition_tree_bus(sub, topo);
+    }
+}
+
+static void reresolve_action_steps_bus(PsramVector<ActionStep>& steps, const CanTopology& topo) {
+    for (auto& s : steps) {
+        if (s.type == ActionType::TRANSMIT_FRAME && s.logical_bus != LogicalBus::NONE) {
+            uint8_t resolved = resolve_logical_bus_port(s.logical_bus, topo);
+            s.bus = resolved;
+        }
+        for (auto& c : s.if_conditions) reresolve_condition_tree_bus(c, topo);
+        reresolve_action_steps_bus(s.then_steps, topo);
+        reresolve_action_steps_bus(s.else_steps, topo);
+        for (auto& ch : s.choices) {
+            for (auto& c : ch.conditions) reresolve_condition_tree_bus(c, topo);
+            reresolve_action_steps_bus(ch.sequence, topo);
+        }
+        reresolve_action_steps_bus(s.default_steps, topo);
+        reresolve_condition_tree_bus(s.condition, topo);
+        reresolve_action_steps_bus(s.sequence, topo);
+    }
+}
+
+static LogicalBus lookup_entity_vehicle_bus(const char* entity_id) {
+    if (!entity_id || entity_id[0] == '\0') return LogicalBus::NONE;
+    std::lock_guard<std::mutex> lock(g_catalog_mutex);
+    for (const auto& ent : global_catalog) {
+        if (ent.id == entity_id) return ent.vehicle_bus;
+    }
+    for (const auto& ent : s_dynamic_entities) {
+        if (ent.id == entity_id) return ent.vehicle_bus;
+    }
+    return LogicalBus::NONE;
+}
+
+static void resolve_json_item_bus(cJSON* obj, const CanTopology& topo,
+                                  uint8_t& out_bus, LogicalBus& out_logical_bus, bool* out_has_bus = nullptr) {
+    cJSON* vbus_item = cJSON_GetObjectItem(obj, "vehicle_bus");
+    cJSON* bus_item = cJSON_GetObjectItem(obj, "bus");
+    if (cJSON_IsString(vbus_item) && vbus_item->valuestring && vbus_item->valuestring[0] != '\0') {
+        out_logical_bus = parse_logical_bus_str(vbus_item->valuestring, LogicalBus::M_CAN);
+        out_bus = resolve_logical_bus_port(out_logical_bus, topo);
+        if (out_has_bus) *out_has_bus = true;
+        return;
+    }
+    if (cJSON_IsString(bus_item) && bus_item->valuestring && bus_item->valuestring[0] != '\0') {
+        if (isdigit(static_cast<unsigned char>(bus_item->valuestring[0]))) {
+            unsigned long num = strtoul(bus_item->valuestring, nullptr, 10);
+            if (num == 1) {
+                out_logical_bus = LogicalBus::NONE;
+                out_bus = 1;
+                if (out_has_bus) *out_has_bus = true;
+                return;
+            }
+        } else {
+            out_logical_bus = parse_logical_bus_str(bus_item->valuestring, LogicalBus::M_CAN);
+            out_bus = resolve_logical_bus_port(out_logical_bus, topo);
+            if (out_has_bus) *out_has_bus = true;
+            return;
+        }
+    }
+    cJSON* ref = cJSON_GetObjectItem(obj, "source_command_id");
+    if (!ref) ref = cJSON_GetObjectItem(obj, "target_command_id");
+    if (!ref) ref = cJSON_GetObjectItem(obj, "entity_id");
+    if (!ref) ref = cJSON_GetObjectItem(obj, "entity");
+    if (cJSON_IsString(ref) && ref->valuestring && ref->valuestring[0] != '\0') {
+        LogicalBus found_bus = lookup_entity_vehicle_bus(ref->valuestring);
+        out_logical_bus = (found_bus != LogicalBus::NONE) ? found_bus : LogicalBus::M_CAN;
+        out_bus = resolve_logical_bus_port(out_logical_bus, topo);
+        if (out_has_bus) *out_has_bus = true;
+        return;
+    }
+    if (cJSON_IsNumber(bus_item)) {
+        int raw_b = bus_item->valueint;
+        if (raw_b == 1) {
+            out_logical_bus = LogicalBus::NONE;
+            out_bus = 1;
+            if (out_has_bus) *out_has_bus = true;
+            return;
+        }
+        out_logical_bus = LogicalBus::M_CAN;
+        out_bus = resolve_logical_bus_port(LogicalBus::M_CAN, topo);
+        if (out_has_bus) *out_has_bus = true;
+        return;
+    }
+    out_logical_bus = LogicalBus::M_CAN;
+    out_bus = resolve_logical_bus_port(LogicalBus::M_CAN, topo);
+}
+
 struct CompiledMitmRule {
     std::string entity_id;
     EntityMitmConfig cfg;
@@ -110,6 +236,45 @@ static void rebuild_catalog_can_id_index_locked(void) {
         }
     }
     rebuild_mitm_rules_locked();
+}
+
+void parser_set_can_topology(const CanTopology& topo, bool reresolve_loaded) {
+    bool changed = false;
+    {
+        std::lock_guard<std::mutex> lock(s_topology_mutex);
+        if (s_can_topology != topo) {
+            s_can_topology = topo;
+            changed = true;
+        }
+    }
+    if (!reresolve_loaded || !changed) return;
+
+    std::lock_guard<std::mutex> cat_lock(g_catalog_mutex);
+    std::lock_guard<std::mutex> auto_lock(g_automations_mutex);
+    for (auto& ent : global_catalog) {
+        apply_topology_to_entity(ent, topo);
+    }
+    for (auto& ent : s_dynamic_entities) {
+        apply_topology_to_entity(ent, topo);
+    }
+    if (!global_catalog.empty() || !s_dynamic_entities.empty()) {
+        rebuild_catalog_can_id_index_locked();
+    }
+    for (auto& rule : global_automations) {
+        for (auto& tr : rule.triggers) {
+            if (tr.logical_bus != LogicalBus::NONE) {
+                uint8_t resolved = resolve_logical_bus_port(tr.logical_bus, topo);
+                tr.bus = resolved;
+            }
+        }
+        for (auto& c : rule.conditions) {
+            reresolve_condition_tree_bus(c, topo);
+        }
+        reresolve_action_steps_bus(rule.actions, topo);
+    }
+    if (!global_automations.empty()) {
+        g_automations_gen.fetch_add(1, std::memory_order_release);
+    }
 }
 
 void mitm_arm_entity(const std::string& entity_id, uint32_t hold_ms_override) {
@@ -720,11 +885,8 @@ bool parse_single_condition(cJSON* c_item, AutomationCondition& cond, int depth)
         return false;
     }
 
-    cJSON* bus = cJSON_GetObjectItem(c_item, "bus");
-    if (cJSON_IsNumber(bus)) {
-        cond.bus = clamp_bus(bus, cond.bus);
-        cond.has_bus = true;
-    }
+    const CanTopology cur_topo = parser_get_can_topology();
+    resolve_json_item_bus(c_item, cur_topo, cond.bus, cond.logical_bus, &cond.has_bus);
 
     cJSON* match_obj = cJSON_GetObjectItem(c_item, "match");
     if (!match_obj) match_obj = cJSON_GetObjectItem(c_item, "match_payload");
@@ -752,6 +914,7 @@ bool parse_single_condition(cJSON* c_item, AutomationCondition& cond, int depth)
                 sub.type = "can_state";
                 sub.can_id = cond.can_id;
                 sub.bus = cond.bus;
+                sub.logical_bus = cond.logical_bus;
                 sub.has_bus = cond.has_bus;
                 sub.byte_index = static_cast<uint8_t>(idx);
                 sub.op = base_op;
@@ -1246,8 +1409,8 @@ bool parse_action_step(cJSON* a_item, ActionStep& step, int depth) {
             ESP_LOGW(TAG, "Invalid can_id in transmit action step");
         }
 
-        cJSON* bus = cJSON_GetObjectItem(a_item, "bus");
-        if (cJSON_IsNumber(bus)) step.bus = clamp_bus(bus, step.bus);
+        const CanTopology cur_topo = parser_get_can_topology();
+        resolve_json_item_bus(a_item, cur_topo, step.bus, step.logical_bus);
 
         cJSON* rep = cJSON_GetObjectItem(a_item, "repeat");
         if (cJSON_IsNumber(rep)) {
@@ -1410,16 +1573,43 @@ bool parse_entity(cJSON* entity_json, CanEntity& out_entity, bool include_discov
     }
 
     // Network configuration
+    const CanTopology cur_topo = parser_get_can_topology();
+    bool explicit_rx_bus = false;
+    bool explicit_tx_bus = false;
     cJSON* network = cJSON_GetObjectItem(entity_json, "network");
     if (network) {
-        cJSON* bus_item = cJSON_GetObjectItem(network, "bus");
-        if (cJSON_IsNumber(bus_item)) {
-            out_entity.bus = clamp_bus(bus_item, out_entity.bus);
+        cJSON* vbus_item = cJSON_GetObjectItem(network, "vehicle_bus");
+        bool has_vbus = cJSON_IsString(vbus_item) && vbus_item->valuestring && vbus_item->valuestring[0] != '\0';
+        if (has_vbus) {
+            out_entity.vehicle_bus = parse_logical_bus_str(vbus_item->valuestring, LogicalBus::M_CAN);
         }
-        out_entity.action_bus = out_entity.bus;
+        cJSON* tx_buses_arr = cJSON_GetObjectItem(network, "tx_buses");
+        bool has_tx_buses = false;
+        if (cJSON_IsArray(tx_buses_arr)) {
+            cJSON* txb = nullptr;
+            cJSON_ArrayForEach(txb, tx_buses_arr) {
+                if (cJSON_IsString(txb) && txb->valuestring && txb->valuestring[0] != '\0') {
+                    LogicalBus lb = parse_logical_bus_str(txb->valuestring, LogicalBus::NONE);
+                    if (lb != LogicalBus::NONE) {
+                        if (!has_tx_buses) {
+                            out_entity.tx_bus_primary = lb;
+                            has_tx_buses = true;
+                        } else {
+                            out_entity.tx_bus_fallbacks |= logical_bus_bit(lb);
+                        }
+                    }
+                }
+            }
+        }
+        cJSON* bus_item = cJSON_GetObjectItem(network, "bus");
+        if (!has_vbus && cJSON_IsNumber(bus_item) && bus_item->valueint == 1) {
+            out_entity.bus = 1;
+            explicit_rx_bus = true;
+        }
         cJSON* action_bus_item = cJSON_GetObjectItem(network, "action_bus");
-        if (cJSON_IsNumber(action_bus_item)) {
+        if (!has_tx_buses && !has_vbus && cJSON_IsNumber(action_bus_item)) {
             out_entity.action_bus = clamp_bus(action_bus_item, out_entity.action_bus);
+            explicit_tx_bus = true;
         }
         cJSON* state_can_id = cJSON_GetObjectItem(network, "state_can_id");
         cJSON* action_can_id = cJSON_GetObjectItem(network, "action_can_id");
@@ -1480,11 +1670,11 @@ bool parse_entity(cJSON* entity_json, CanEntity& out_entity, bool include_discov
             }
             cJSON* src_bus = cJSON_GetObjectItem(mitm_obj, "source_bus");
             if (cJSON_IsNumber(src_bus)) {
-                out_entity.mitm.source_bus = clamp_bus(src_bus, out_entity.mitm.source_bus);
+                out_entity.mitm.cfg_source_bus = clamp_bus(src_bus, out_entity.mitm.cfg_source_bus);
             }
             cJSON* dst_bus = cJSON_GetObjectItem(mitm_obj, "target_bus");
             if (cJSON_IsNumber(dst_bus)) {
-                out_entity.mitm.target_bus = clamp_bus(dst_bus, out_entity.mitm.target_bus);
+                out_entity.mitm.cfg_target_bus = clamp_bus(dst_bus, out_entity.mitm.cfg_target_bus);
             }
             auto parse_id_array = [](cJSON* arr, PsramVector<uint32_t>& out_ids) {
                 if (!cJSON_IsArray(arr)) return;
@@ -1512,6 +1702,7 @@ bool parse_entity(cJSON* entity_json, CanEntity& out_entity, bool include_discov
             }
         }
     }
+    apply_topology_to_entity(out_entity, cur_topo, true, explicit_rx_bus, explicit_tx_bus);
 
     cJSON* entity_type_item = cJSON_GetObjectItem(entity_json, "type");
     const char* ent_type = cJSON_IsString(entity_type_item) ? entity_type_item->valuestring : "";
@@ -1759,8 +1950,8 @@ bool parse_automation(cJSON* auto_json, AutomationRule& out_rule) {
                 } else if (cid && !cJSON_IsNull(cid)) {
                     ESP_LOGW(TAG, "Invalid can_id in automation trigger");
                 }
-                cJSON* bus = cJSON_GetObjectItem(t_item, "bus");
-                if (cJSON_IsNumber(bus)) tr.bus = clamp_bus(bus, tr.bus);
+                const CanTopology cur_topo = parser_get_can_topology();
+                resolve_json_item_bus(t_item, cur_topo, tr.bus, tr.logical_bus);
 
                 uint8_t dummy_invert = 0;
                 parse_byte_match(cJSON_GetObjectItem(t_item, "match"), tr.match_payload, tr.match_mask, dummy_invert, tr.byte_masks, cJSON_GetObjectItem(t_item, "mask"));

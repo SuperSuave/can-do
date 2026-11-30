@@ -212,6 +212,140 @@ export default defineConfig(() => {
               return;
             }
 
+            // Local development mock for /api/system/status and /api/system/control
+            if (cleanUrl === '/api/system/status' && method === 'GET') {
+              const prefFile = path.resolve(__dirname, '../firmware/data/preferences.json');
+              let prefs: any = {};
+              if (fs.existsSync(prefFile)) {
+                try {
+                  prefs = JSON.parse(fs.readFileSync(prefFile, 'utf-8'));
+                } catch {}
+              }
+              const rawMitm = Boolean(prefs.mitm_bridge_enabled);
+              const topo = prefs.can_topology || {
+                can0: 'm_can',
+                can1: rawMitm ? 'm_can' : 'none',
+                mitm_vehicle_port: 0,
+                phy_override: { can0: 'auto', can1: 'auto' },
+              };
+              const fdBuses = new Set(['c_can', 'e_can', 'g_can', 'p_can']);
+              const resolveMode = (bus: string, ovr?: string) => {
+                if (ovr === 'can_fd_500k_2m') return 'can_fd_500k_2m';
+                if (ovr === 'classic_500k') return 'classic_500k';
+                return fdBuses.has(bus) ? 'can_fd_500k_2m' : 'classic_500k';
+              };
+              const can0Bus = topo.can0 || 'm_can';
+              const can1Bus = topo.can1 || (rawMitm ? 'm_can' : 'none');
+              const can0TwaiGuard = fdBuses.has(can0Bus) || topo.phy_override?.can0 === 'can_fd_500k_2m';
+              const mitmAllowed = can0Bus !== 'none' && can0Bus === can1Bus;
+
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              res.statusCode = 200;
+              return res.end(JSON.stringify({
+                device: 'WiCAN-EB-S3 (Dual CAN FD)',
+                target: 'esp32s3',
+                dual_can: true,
+                device_id: 'can-do-dev',
+                can_do_version: appVersion,
+                automations_enabled: true,
+                sniffer_mode: false,
+                hardware_listen_only: false,
+                mitm_bridge_enabled: rawMitm && mitmAllowed,
+                gvret_clients: 0,
+                power_tier: 'active',
+                low_vbat_cutoff_volts: 11.8,
+                vbat_volts: 12.6,
+                free_heap: 1850000,
+                internal_free_heap: 92000,
+                uptime_sec: 3600,
+                time_synced: true,
+                system_time: new Date().toLocaleString(),
+                epoch_time: Math.floor(Date.now() / 1000),
+                ntp_server: 'pool.ntp.org',
+                timezone: prefs.timezone || 'America/Los_Angeles',
+                twai_state: 'running',
+                tx_error_counter: 0,
+                rx_error_counter: 0,
+                rx_missed_count: 0,
+                rx_overrun_count: 0,
+                bus_error_count: 0,
+                can0: {
+                  online: true,
+                  driver: 'twai',
+                  fd_capable: false,
+                  assigned_bus: can0Bus,
+                  mode: 'classic_500k',
+                  listen_only: can0TwaiGuard,
+                  tec: 0,
+                  rec: 0,
+                  bus_off: false,
+                  tx_fail: 0,
+                  rx_overflow: 0,
+                  last_rx_age_ms: can0Bus === 'none' ? null : 42,
+                },
+                can1: {
+                  online: true,
+                  driver: 'mcp2518fd',
+                  fd_capable: true,
+                  assigned_bus: can1Bus,
+                  mode: resolveMode(can1Bus, topo.phy_override?.can1),
+                  listen_only: false,
+                  tec: 0,
+                  rec: 0,
+                  bus_off: false,
+                  tx_fail: 0,
+                  rx_overflow: 0,
+                  last_rx_age_ms: can1Bus === 'none' ? null : 42,
+                },
+              }));
+            }
+
+            if (cleanUrl === '/api/system/control' && method === 'POST') {
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              let body = '';
+              req.on('data', chunk => {
+                body += chunk;
+              });
+              req.on('end', () => {
+                try {
+                  const parsed = JSON.parse(body || '{}');
+                  const prefFile = path.resolve(__dirname, '../firmware/data/preferences.json');
+                  let prefs: any = {};
+                  if (fs.existsSync(prefFile)) {
+                    try {
+                      prefs = JSON.parse(fs.readFileSync(prefFile, 'utf-8'));
+                    } catch {}
+                  }
+                  const wantMitm =
+                    parsed?.action === 'toggle_mitm_bridge'
+                      ? (typeof parsed.mitm_bridge_enabled === 'boolean' ? parsed.mitm_bridge_enabled : !prefs.mitm_bridge_enabled)
+                      : (typeof parsed?.mitm_bridge_enabled === 'boolean' ? parsed.mitm_bridge_enabled : undefined);
+                  if (wantMitm === true) {
+                    const topo = prefs.can_topology || {
+                      can0: 'm_can',
+                      can1: prefs.mitm_bridge_enabled ? 'm_can' : 'none',
+                    };
+                    if (!topo.can0 || topo.can0 === 'none' || topo.can0 !== topo.can1) {
+                      res.statusCode = 400;
+                      return res.end(JSON.stringify({
+                        status: 'error',
+                        error: 'MITM bridge requires both CAN 0 and CAN 1 assigned to the same connected vehicle bus.',
+                        message: 'MITM bridge requires both CAN 0 and CAN 1 assigned to the same connected vehicle bus.',
+                      }));
+                    }
+                  }
+                  res.statusCode = 200;
+                  return res.end(JSON.stringify({ status: 'ok' }));
+                } catch (err: any) {
+                  res.statusCode = 400;
+                  return res.end(JSON.stringify({ error: err.message || 'Invalid JSON' }));
+                }
+              });
+              return;
+            }
+
             // Local development mock for /api/wifi/status
             if (cleanUrl === '/api/wifi/status') {
               res.setHeader('Content-Type', 'application/json');

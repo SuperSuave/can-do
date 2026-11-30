@@ -64,6 +64,8 @@ import { STANDARD_TIMEZONES, detectBrowserTimezone, getTimezoneLabel } from '../
 export interface CanBusStatus {
   online: boolean;
   driver: string;
+  fd_capable?: boolean;
+  assigned_bus?: string;
   mode?: string;
   listen_only?: boolean;
   tec: number;
@@ -71,6 +73,7 @@ export interface CanBusStatus {
   bus_off: boolean;
   tx_fail?: number;
   rx_overflow?: number;
+  last_rx_age_ms?: number | null;
 }
 
 export interface SystemStatus {

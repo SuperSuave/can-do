@@ -109,6 +109,7 @@ typedef struct {
 
 typedef struct {
     bool initialized;
+    bool can_fd_enabled;
     bool listen_only;
     uint8_t tec;
     uint8_t rec;
@@ -127,8 +128,10 @@ esp_err_t mcp2518fd_get_error_counts(mcp2518fd_t *dev, uint8_t *tec, uint8_t *re
 esp_err_t mcp2518fd_get_status_snapshot(mcp2518fd_t *dev, mcp2518fd_status_snapshot_t *out);
 esp_err_t mcp2518fd_recover(mcp2518fd_t *dev);
 
-// Dual-CAN Manager: Handles Channel 0 (Standard CAN) and Channel 1 (CAN FD)
+// Dual-CAN Manager: Handles Channel 0 and Channel 1 with dynamic Classic 500k / CAN FD 500k+2M PHY
 esp_err_t dual_can_init(void);
+esp_err_t dual_can_init_with_phy(bool can0_fd, bool can1_fd, bool can0_listen_only, bool can1_listen_only);
+esp_err_t dual_can_configure_bus_phy(can_bus_t bus, bool can_fd_enabled, bool listen_only);
 esp_err_t dual_can_send(can_bus_t bus, const can_fd_frame_t *frame, TickType_t wait_ticks);
 esp_err_t dual_can_send_twai(can_bus_t bus, const twai_message_t *msg, TickType_t wait_ticks);
 esp_err_t dual_can_receive(can_bus_t bus, can_fd_frame_t *frame, TickType_t wait_ticks);
