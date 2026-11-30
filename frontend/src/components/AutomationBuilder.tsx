@@ -109,6 +109,7 @@ import { TriggerNodeEditor } from './automation/TriggerNodeEditor';
 import { ConditionListEditor } from './automation/ConditionNodeEditor';
 import { ActionListEditor } from './automation/ActionNodeEditor';
 import { CanTopologyConfig } from '../types/settings';
+import { evaluateRuleCompatibility, RuleCompatibilityResult } from '../utils/ruleCompatibility';
 
 interface AutomationBuilderProps {
   catalog: Catalog;
@@ -118,6 +119,7 @@ interface AutomationBuilderProps {
   onUpdateSettings: (newSettings: AutomationSettings) => void;
   canTopology?: CanTopologyConfig;
   mitmBridgeEnabled?: boolean;
+  equippedFeatures?: Set<string>;
   onNavigateToSettings?: () => void;
 }
 
@@ -296,6 +298,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   onUpdateSettings,
   canTopology,
   mitmBridgeEnabled = false,
+  equippedFeatures,
   onNavigateToSettings
 }) => {
   const [selectedRuleId, setSelectedRuleId] = useState<string>(
@@ -1656,6 +1659,19 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   };
 
   const activeRule = rules.find(r => r.id === selectedRuleId) || rules[0];
+
+  const ruleCompatibilityMap = useMemo(() => {
+    const map = new Map<string, RuleCompatibilityResult>();
+    for (const r of rules) {
+      map.set(
+        r.id,
+        evaluateRuleCompatibility(r, catalog, canTopology, mitmBridgeEnabled, equippedFeatures)
+      );
+    }
+    return map;
+  }, [rules, catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+
+  const activeRuleCompatibility = activeRule ? ruleCompatibilityMap.get(activeRule.id) : undefined;
   const activeRuleId = activeRule?.id;
 
   const handleUpdateActiveRule = useCallback(
@@ -2329,6 +2345,53 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                   />
                 </div>
               </div>
+
+              {/* Dynamic Catalog-Derived Compatibility Strip */}
+              {activeRuleCompatibility && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-separator/70 text-[10px]">
+                  {activeRuleCompatibility.status === 'ready' ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-success-soft text-success border border-success/35">
+                      <CheckCircle2 className="w-3 h-3 shrink-0" />
+                      <span>Ready for current bus wiring & vehicle trim</span>
+                    </span>
+                  ) : (
+                    <>
+                      {activeRuleCompatibility.reasons.map((reason, rIdx) => {
+                        const canJumpSettings =
+                          onNavigateToSettings &&
+                          (reason.kind === 'bus' ||
+                            reason.kind === 'mitm_required' ||
+                            reason.kind === 'mitm_recommended');
+                        const pillCls = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold border transition ${
+                          reason.severity === 'blocked'
+                            ? 'bg-warning-soft text-warning-soft-foreground border-warning/45'
+                            : 'bg-warning-soft/60 text-warning-soft-foreground border-warning/30'
+                        } ${canJumpSettings ? 'hover:bg-warning-soft cursor-pointer' : ''}`;
+                        if (canJumpSettings) {
+                          return (
+                            <button
+                              key={`${reason.kind}-${rIdx}`}
+                              type="button"
+                              onClick={onNavigateToSettings}
+                              className={pillCls}
+                              title={`${reason.label} — click to configure Bus Wiring`}
+                            >
+                              <AlertTriangle className="w-3 h-3 shrink-0 text-warning" />
+                              <span>{reason.label}</span>
+                            </button>
+                          );
+                        }
+                        return (
+                          <span key={`${reason.kind}-${rIdx}`} className={pillCls}>
+                            <AlertTriangle className="w-3 h-3 shrink-0 text-warning" />
+                            <span>{reason.label}</span>
+                          </span>
+                        );
+                      })}
+                    </>
+                  )}
+                </div>
+              )}
 
               {/* Automation Properties Bar */}
               <div className="pt-3 border-t border-separator grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
@@ -3143,6 +3206,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     isSelected={rule.id === activeRule?.id}
                     isSelectMode={isSelectMode}
                     isCheckedForDelete={selectedRuleIdsForDelete.has(rule.id)}
+                    compatibility={ruleCompatibilityMap.get(rule.id)}
                     fireRecord={ruleFireStats[rule.id]}
                     isRecentlyFired={recentlyFiredIds.has(rule.id)}
                     nowMs={relativeTimeTick}
@@ -3183,6 +3247,10 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
           initialTab={communityModalTab}
           currentRules={rules}
           activeRule={activeRule}
+          canTopology={canTopology}
+          mitmBridgeEnabled={mitmBridgeEnabled}
+          equippedFeatures={equippedFeatures}
+          onNavigateToSettings={onNavigateToSettings}
           onInstallRule={(newRule) => {
             const decompiledRule = ensureRuleTriggerClientIds(decompileAutomationRule(newRule, catalog));
             const fallbackId = `rule_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;

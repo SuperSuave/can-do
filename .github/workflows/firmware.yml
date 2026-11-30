@@ -15,7 +15,6 @@ on:
           - "all"
           - "esp32s3"
           - "esp32s3-devkit"
-          - "esp32c3"
           - "esp32"
       idf_version:
         description: "ESP-IDF version tag"
@@ -185,9 +184,6 @@ jobs:
             if [ -n "$APP_BIN" ] && [ -f "$APP_BIN" ]; then
               cp "$APP_BIN" "release_assets/can-do-${TARGET}-${TAG}.bin"
               cp "$APP_BIN" "release_assets/can-do-${TARGET}.bin"
-              if [ "$TARGET" = "esp32c3" ]; then
-                cp "$APP_BIN" "release_assets/can-do.bin"
-              fi
             fi
 
             if [ -n "$MERGED_BIN" ] && [ -f "$MERGED_BIN" ]; then

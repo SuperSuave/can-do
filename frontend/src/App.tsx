@@ -25,8 +25,14 @@ import { VehiclesTab } from './components/VehiclesTab';
 import { GroupedCommandView } from './components/GroupedCommandView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CanDoLogo } from './components/CanDoLogo';
+import { GlobalStatusRibbon } from './components/GlobalStatusRibbon';
 import { Tabs, Button, CloseButton, Chip, Badge } from '@heroui/react';
 import type { ExportFormat } from './components/ExportModal';
+import {
+  buildVehicleWithOverrides,
+  resolveEffectiveVehicleFeatures,
+} from './utils/featureOverrides';
+import { SystemStatusSnapshot } from './utils/systemStatus';
 
 // Code-split dynamic imports for heavy tabs and secondary modals
 const AutomationBuilder = lazy(() => import('./components/AutomationBuilder').then(m => ({ default: m.AutomationBuilder })));
@@ -38,7 +44,13 @@ const CategoryManagerModal = lazy(() => import('./components/CategoryManagerModa
 const ExportModal = lazy(() => import('./components/ExportModal').then(m => ({ default: m.ExportModal })));
 const ImportModal = lazy(() => import('./components/ImportModal').then(m => ({ default: m.ImportModal })));
 const ContributeModal = lazy(() => import('./components/ContributeModal').then(m => ({ default: m.ContributeModal })));
-import { UserPreferences, getUserPreferences, saveUserPreferences, fetchDevicePreferences } from './types/settings';
+import {
+  UserPreferences,
+  FeatureOverridesConfig,
+  getUserPreferences,
+  saveUserPreferences,
+  fetchDevicePreferences,
+} from './types/settings';
 import { checkForUpdates, executeUpdateSequence } from './services/updateService';
 import { 
   AutomationRule, 
@@ -396,9 +408,13 @@ export default function App() {
     }
     return 'messages';
   });
-  const [deviceFocusSection, setDeviceFocusSection] = useState<'wiring' | null>(null);
+  const [deviceFocusSection, setDeviceFocusSection] = useState<'wiring' | 'power' | 'vehicle' | null>(null);
   const handleNavigateToBusWiring = () => {
     setDeviceFocusSection('wiring');
+    setActiveMainTab('device');
+  };
+  const handleNavigateToPowerSettings = () => {
+    setDeviceFocusSection('power');
     setActiveMainTab('device');
   };
 
@@ -445,10 +461,55 @@ export default function App() {
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isContributeOpen, setIsContributeOpen] = useState(false);
+  const [trimFeedbackVehicle, setTrimFeedbackVehicle] = useState<Vehicle | null>(null);
   const [isHealthOpen, setIsHealthOpen] = useState(false);
   const [isCategoryManagerOpen, setIsCategoryManagerOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [exportModalFormat, setExportModalFormat] = useState<ExportFormat>('dbc');
+
+  const [liveSystemStatus, setLiveSystemStatus] = useState<SystemStatusSnapshot | null>(null);
+
+  const refreshLiveSystemStatus = React.useCallback(async () => {
+    try {
+      const base = resolveDeviceBaseUrl(localStorage.getItem('cando_device_host'));
+      const res = await fetch(`${base}/api/system/status`, {
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!res.ok) {
+        setLiveSystemStatus(null);
+        return;
+      }
+      const text = await res.text();
+      if (!text.trim().startsWith('{')) {
+        setLiveSystemStatus(null);
+        return;
+      }
+      const data = JSON.parse(text);
+      if (data && typeof data === 'object') {
+        setLiveSystemStatus(data as SystemStatusSnapshot);
+      }
+    } catch {
+      setLiveSystemStatus(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshLiveSystemStatus();
+    const handleStatusChanged = () => {
+      refreshLiveSystemStatus();
+    };
+    window.addEventListener('cando:status-changed', handleStatusChanged);
+    if (!isPageVisible) {
+      return () => {
+        window.removeEventListener('cando:status-changed', handleStatusChanged);
+      };
+    }
+    const interval = window.setInterval(refreshLiveSystemStatus, 5000);
+    return () => {
+      window.removeEventListener('cando:status-changed', handleStatusChanged);
+      window.clearInterval(interval);
+    };
+  }, [isPageVisible, refreshLiveSystemStatus]);
 
   // 4b. Automation Builder state & Selected Commands
   const [automationRules, setAutomationRules] = useState<AutomationRule[]>(() => {
@@ -574,6 +635,25 @@ export default function App() {
   const selectedVehicle = useMemo(() => {
     return selectedVehicleId !== 'all' ? catalog.vehicles.find(v => v.id === selectedVehicleId) || null : null;
   }, [selectedVehicleId, catalog.vehicles]);
+
+  const activeVehicleForPrefs = useMemo(() => {
+    return selectedVehicle || catalog.vehicles.find(v => v.id === userPreferences.vehicle_id) || catalog.vehicles[0] || null;
+  }, [selectedVehicle, catalog.vehicles, userPreferences.vehicle_id]);
+
+  const effectiveEquippedFeatures = useMemo(() => {
+    const overrides =
+      activeVehicleForPrefs &&
+      (!userPreferences.vehicle_id || activeVehicleForPrefs.id === userPreferences.vehicle_id)
+        ? userPreferences.feature_overrides
+        : undefined;
+    return resolveEffectiveVehicleFeatures(activeVehicleForPrefs, overrides);
+  }, [activeVehicleForPrefs, userPreferences.vehicle_id, userPreferences.feature_overrides]);
+
+  const handleOpenContributeForTrim = (vehicle: Vehicle, overrides: FeatureOverridesConfig) => {
+    setTrimFeedbackVehicle(buildVehicleWithOverrides(vehicle, overrides));
+    setIsOnboardingOpen(false);
+    setIsContributeOpen(true);
+  };
 
   // Pull latest catalog strictly from /catalog/can_do_catalog.json (with fallback paths)
   useEffect(() => {
@@ -761,9 +841,15 @@ export default function App() {
 
     // Helper: test if a command is compatible with a vehicle specification
     const isCmdCompatible = (cmd: Command, v: Vehicle): boolean => {
-      // 1. Hardware feature check
-      if (cmd.requires_feature && !v.features.includes(cmd.requires_feature)) {
-        return false;
+      // 1. Hardware feature check (applies user trim feature overrides when matching saved vehicle)
+      if (cmd.requires_feature) {
+        const effectiveFeatures =
+          v.id === userPreferences.vehicle_id
+            ? resolveEffectiveVehicleFeatures(v, userPreferences.feature_overrides)
+            : new Set(v.features || []);
+        if (!effectiveFeatures.has(cmd.requires_feature)) {
+          return false;
+        }
       }
       // 2. Platform / Family tag check
       if (cmd.tags && cmd.tags.length > 0) {
@@ -901,7 +987,9 @@ export default function App() {
     selectedMake,
     selectedModel,
     selectedRegion,
-    selectedFeature
+    selectedFeature,
+    userPreferences.vehicle_id,
+    userPreferences.feature_overrides
   ]);
 
   // Command handlers
@@ -1061,6 +1149,7 @@ export default function App() {
     setDraftModifiedIds([]);
     setDraftAddedVehicleIds([]);
     setDraftModifiedVehicleIds([]);
+    setTrimFeedbackVehicle(null);
   };
 
   const handleSyncAutomationsToDevice = async () => {
@@ -1268,9 +1357,14 @@ export default function App() {
     c => draftModifiedIds.includes(c.id) && !draftAddedIds.includes(c.id)
   );
   const pendingAddedVehicles = catalog.vehicles.filter(v => draftAddedVehicleIds.includes(v.id));
-  const pendingModifiedVehicles = catalog.vehicles.filter(
-    v => draftModifiedVehicleIds.includes(v.id) && !draftAddedVehicleIds.includes(v.id)
-  );
+  const pendingModifiedVehicles = useMemo(() => {
+    const base = catalog.vehicles.filter(
+      v => draftModifiedVehicleIds.includes(v.id) && !draftAddedVehicleIds.includes(v.id)
+    );
+    if (!trimFeedbackVehicle) return base;
+    const withoutDup = base.filter(v => v.id !== trimFeedbackVehicle.id);
+    return [trimFeedbackVehicle, ...withoutDup];
+  }, [catalog.vehicles, draftModifiedVehicleIds, draftAddedVehicleIds, trimFeedbackVehicle]);
 
   const totalPendingCount =
     pendingAddedCommands.length +
@@ -1431,6 +1525,15 @@ export default function App() {
       >
         {renderHeaderBar('Quick Navigation Tabs')}
       </div>
+
+      {/* Global Blocking-Mode Status Ribbon (visible across all tabs only when blocking states are active) */}
+      <GlobalStatusRibbon
+        status={liveSystemStatus}
+        canTopology={userPreferences.can_topology}
+        min12vGateVoltage={userPreferences.min_12v_gate_voltage ?? 12.2}
+        onRefreshStatus={refreshLiveSystemStatus}
+        onNavigateToPowerSettings={handleNavigateToPowerSettings}
+      />
 
       {/* Main App Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 min-w-0">
@@ -1670,6 +1773,7 @@ export default function App() {
         onUpdateSettings={setAutomationSettings}
         canTopology={userPreferences.can_topology}
         mitmBridgeEnabled={Boolean(userPreferences.mitm_bridge_enabled)}
+        equippedFeatures={effectiveEquippedFeatures}
         onNavigateToSettings={handleNavigateToBusWiring}
       />
     ) : activeMainTab === 'dashboard' ? (
@@ -1687,6 +1791,7 @@ export default function App() {
             ? catalog.vehicles.find(v => v.id === selectedVehicleId)
             : catalog.vehicles[0]
         }
+        featureOverrides={userPreferences.feature_overrides}
         onSelectVehicle={vId => setSelectedVehicleId(vId)}
         onNavigateToCatalog={(searchQuery) => {
           if (searchQuery) setSearch(searchQuery);
@@ -1696,7 +1801,10 @@ export default function App() {
         onNavigateToAutomations={() => setActiveMainTab('automations')}
         canTopology={userPreferences.can_topology}
         mitmBridgeEnabled={Boolean(userPreferences.mitm_bridge_enabled)}
+        systemStatus={liveSystemStatus}
+        min12vGateVoltage={userPreferences.min_12v_gate_voltage ?? 12.2}
         onNavigateToSettings={handleNavigateToBusWiring}
+        onNavigateToPowerSettings={handleNavigateToPowerSettings}
       />
     ) : (
       /* Device Console Tab */
@@ -1714,6 +1822,8 @@ export default function App() {
           setCatalogSubTab('messages');
         }}
         onNavigateToAutomations={() => setActiveMainTab('automations')}
+        repoConfig={repoConfig}
+        onOpenContributeForTrim={handleOpenContributeForTrim}
         focusSection={deviceFocusSection}
         onClearFocusSection={() => setDeviceFocusSection(null)}
             onCreateCommandFromCanId={(canId, sampleData) => {
@@ -1922,7 +2032,10 @@ export default function App() {
         {isContributeOpen && (
           <ContributeModal
             isOpen={isContributeOpen}
-            onClose={() => setIsContributeOpen(false)}
+            onClose={() => {
+              setIsContributeOpen(false);
+              setTrimFeedbackVehicle(null);
+            }}
             catalog={catalog}
             pendingAdded={pendingAddedCommands}
             pendingModified={pendingModifiedCommands}
@@ -1968,6 +2081,8 @@ export default function App() {
             isOpen={isOnboardingOpen}
             catalog={catalog}
             initialPreferences={userPreferences}
+            repoConfig={repoConfig}
+            onOpenContributeForTrim={handleOpenContributeForTrim}
             onComplete={handleCompleteOnboarding}
             onClose={() => setIsOnboardingOpen(false)}
           />

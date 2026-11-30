@@ -20,11 +20,15 @@ import {
   AutomationAction
 } from '../types/automation';
 import { Catalog } from '../types/catalog';
+import { CanTopologyConfig } from '../types/settings';
+import { evaluateRuleCompatibility } from '../utils/ruleCompatibility';
 import {
   Sparkles,
   Search,
   Plus,
   Check,
+  CheckCircle2,
+  AlertTriangle,
   X,
   ExternalLink,
   Copy,
@@ -45,6 +49,10 @@ interface CommunityAutomationsModalProps {
   currentRules: AutomationRule[];
   activeRule?: AutomationRule | null;
   initialTab?: 'browse' | 'share';
+  canTopology?: CanTopologyConfig;
+  mitmBridgeEnabled?: boolean;
+  equippedFeatures?: Set<string> | readonly string[];
+  onNavigateToSettings?: () => void;
   onInstallRule: (rule: AutomationRule) => void;
   onClose: () => void;
 }
@@ -54,6 +62,10 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
   currentRules,
   activeRule,
   initialTab = 'browse',
+  canTopology,
+  mitmBridgeEnabled = false,
+  equippedFeatures,
+  onNavigateToSettings,
   onInstallRule,
   onClose
 }) => {
@@ -329,6 +341,14 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                   {filteredList.map(item => {
                     const isInstalled = installedIdSet.has(item.id);
                     const isJustInstalled = recentlyInstalledId === item.id;
+                    const compat = evaluateRuleCompatibility(
+                      item,
+                      catalog,
+                      canTopology,
+                      mitmBridgeEnabled,
+                      equippedFeatures
+                    );
+                    const isBlocked = compat.status === 'blocked';
 
                     return (
                       <div
@@ -336,15 +356,25 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                         className={`p-4 rounded-xl border flex flex-col justify-between transition-all duration-200 ${
                           isJustInstalled
                             ? 'bg-success-soft border-success/50 shadow-md'
+                            : isBlocked
+                            ? 'bg-surface-secondary/75 border-warning/35 opacity-85 hover:opacity-100'
                             : 'bg-surface-secondary hover:bg-surface-tertiary border-border hover:border-border-secondary'
                         }`}
                       >
                         <div className="space-y-2.5">
                           {/* Top Badges */}
-                          <div className="flex items-center justify-between gap-2">
-                            <Badge size="sm" color="accent" variant="soft" className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-accent-soft text-accent-soft-foreground border border-accent/30">
-                              {item.category || 'General'}
-                            </Badge>
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <Badge size="sm" color="accent" variant="soft" className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                                {item.category || 'General'}
+                              </Badge>
+                              {compat.status === 'ready' && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-success-soft text-success border border-success/35">
+                                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                  <span>Ready</span>
+                                </span>
+                              )}
+                            </div>
                             {item.contributor && (
                               <Badge size="sm" variant="secondary" className="flex items-center gap-1 text-[11px] text-muted font-medium bg-surface-tertiary border border-border">
                                 <Github className="w-3 h-3 text-muted mr-1" />
@@ -362,6 +392,47 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                               {item.description}
                             </p>
                           </div>
+
+                          {/* Dynamic Compatibility Reason Chips (derived from catalog) */}
+                          {compat.reasons.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {compat.reasons.map((reason, rIdx) => {
+                                const canJumpSettings =
+                                  onNavigateToSettings &&
+                                  (reason.kind === 'bus' ||
+                                    reason.kind === 'mitm_required' ||
+                                    reason.kind === 'mitm_recommended');
+                                const chipCls = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border transition ${
+                                  reason.severity === 'blocked'
+                                    ? 'bg-warning-soft text-warning-soft-foreground border-warning/45'
+                                    : 'bg-warning-soft/60 text-warning-soft-foreground border-warning/30'
+                                } ${canJumpSettings ? 'hover:bg-warning-soft cursor-pointer' : ''}`;
+                                if (canJumpSettings) {
+                                  return (
+                                    <button
+                                      key={`${reason.kind}-${rIdx}`}
+                                      type="button"
+                                      onClick={() => {
+                                        onClose();
+                                        onNavigateToSettings();
+                                      }}
+                                      className={chipCls}
+                                      title={`${reason.label} — open Bus Wiring settings`}
+                                    >
+                                      <AlertTriangle className="w-2.5 h-2.5 shrink-0 text-warning" />
+                                      <span>{reason.label}</span>
+                                    </button>
+                                  );
+                                }
+                                return (
+                                  <span key={`${reason.kind}-${rIdx}`} className={chipCls} title={reason.label}>
+                                    <AlertTriangle className="w-2.5 h-2.5 shrink-0 text-warning" />
+                                    <span>{reason.label}</span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
 
                           {/* Summary Chips */}
                           <div className="flex flex-wrap items-center gap-2 pt-2.5 text-[11px] font-mono text-muted border-t border-separator">

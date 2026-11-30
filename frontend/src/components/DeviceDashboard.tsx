@@ -48,11 +48,12 @@ import {
   Sparkles,
   Bell,
   Battery,
+  BatteryWarning,
   Moon,
   RotateCcw,
   Cable
 } from 'lucide-react';
-import { Catalog, Command } from '../types/catalog';
+import { Catalog, Command, GitHubRepoConfig, Vehicle } from '../types/catalog';
 import { AutomationRule, AutomationTrigger } from '../types/automation';
 import {
   UserPreferences,
@@ -61,6 +62,7 @@ import {
   DEFAULT_USER_PREFERENCES,
   UpdatePolicy,
   CanTopologyConfig,
+  FeatureOverridesConfig,
   normalizeCanTopology,
 } from '../types/settings';
 import { checkForUpdates, executeUpdateSequence, UpdateCheckResult, UpdateStage } from '../services/updateService';
@@ -69,55 +71,21 @@ import { BluetoothManager } from './BluetoothManager';
 import { DeviceRebootModal } from './DeviceRebootModal';
 import { MonitoredCanIdSelector } from './MonitoredCanIdSelector';
 import { CanBusWiringSection } from './CanBusWiringSection';
+import { VehicleFeatureOverridesSection } from './VehicleFeatureOverridesSection';
 import { STANDARD_TIMEZONES, detectBrowserTimezone, getTimezoneLabel } from '../utils/timezone';
 import {
   MITM_MISMATCH_LOCK_REASON,
   getChannelChipSummary,
   isMitmEligible,
 } from '../utils/busTopology';
+import {
+  evaluatePowerGateStatus,
+  SystemStatusSnapshot,
+  CanBusStatusSnapshot,
+} from '../utils/systemStatus';
 
-export interface CanBusStatus {
-  online: boolean;
-  driver: string;
-  fd_capable?: boolean;
-  assigned_bus?: string;
-  mode?: string;
-  listen_only?: boolean;
-  tec: number;
-  rec: number;
-  bus_off: boolean;
-  tx_fail?: number;
-  rx_overflow?: number;
-  last_rx_age_ms?: number | null;
-}
-
-export interface SystemStatus {
-  device?: string;
-  target?: string;
-  dual_can?: boolean;
-  can0?: CanBusStatus;
-  can1?: CanBusStatus;
-  device_id: string;
-  automations_enabled: boolean;
-  sniffer_mode: boolean;
-  hardware_listen_only: boolean;
-  mitm_bridge_enabled?: boolean;
-  gvret_clients: number;
-  twai_state: string;
-  tx_error_counter: number;
-  rx_error_counter: number;
-  rx_missed_count: number;
-  rx_overrun_count: number;
-  bus_error_count: number;
-  can_do_version?: string;
-  free_heap?: number;
-  uptime_sec?: number;
-  time_synced?: boolean;
-  system_time?: string;
-  epoch_time?: number;
-  ntp_server?: string;
-  timezone?: string;
-}
+export type CanBusStatus = CanBusStatusSnapshot;
+export type SystemStatus = SystemStatusSnapshot;
 
 export interface WifiStatus {
   sta_connected: boolean;
@@ -198,7 +166,9 @@ export interface DeviceDashboardProps {
   onCreateCommandFromCanId?: (canId: string, sampleData?: string) => void;
   onCreateAutomationFromFrame?: (canId: string, sampleData?: string) => void;
   onCreateAutomationWithTrigger?: (trigger: AutomationTrigger) => void;
-  focusSection?: 'wiring' | null;
+  repoConfig?: GitHubRepoConfig;
+  onOpenContributeForTrim?: (vehicle: Vehicle, overrides: FeatureOverridesConfig) => void;
+  focusSection?: 'wiring' | 'power' | 'vehicle' | null;
   onClearFocusSection?: () => void;
 }
 
@@ -220,6 +190,8 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
   onCreateCommandFromCanId,
   onCreateAutomationFromFrame,
   onCreateAutomationWithTrigger,
+  repoConfig,
+  onOpenContributeForTrim,
   focusSection,
   onClearFocusSection
 }) => {
@@ -346,10 +318,16 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
 
   // Jump straight to CAN Bus Wiring card when navigated from a dimmed TX control or automation warning
   useEffect(() => {
-    if (focusSection === 'wiring') {
+    if (focusSection) {
       setActiveTab('ota');
+      const targetElementId =
+        focusSection === 'power'
+          ? 'power-management-card'
+          : focusSection === 'vehicle'
+          ? 'vehicle-trim-features-card'
+          : 'can-bus-wiring-card';
       const timer = window.setTimeout(() => {
-        const el = document.getElementById('can-bus-wiring-card');
+        const el = document.getElementById(targetElementId);
         if (el) {
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
@@ -379,6 +357,41 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
     [currentTopology, effectiveMitmEnabled, status?.can0, status?.can1]
   );
 
+  const powerGate = useMemo(
+    () => evaluatePowerGateStatus(status, localPrefs.min_12v_gate_voltage ?? 12.2),
+    [status, localPrefs.min_12v_gate_voltage]
+  );
+
+  const activeVehicle = useMemo(() => {
+    const list = catalog?.vehicles || [];
+    return list.find(v => v.id === localPrefs.vehicle_id) || list[0] || null;
+  }, [catalog?.vehicles, localPrefs.vehicle_id]);
+
+  const selectedVehicleMake = activeVehicle?.make || 'Universal';
+  const selectedVehicleModel = activeVehicle?.model || '';
+
+  const availableVehicleMakes = useMemo(() => {
+    const makes = new Set((catalog?.vehicles || []).map(v => v.make || 'Universal'));
+    return Array.from(makes).sort();
+  }, [catalog?.vehicles]);
+
+  const availableVehicleModels = useMemo(() => {
+    const models = new Set(
+      (catalog?.vehicles || [])
+        .filter(v => (v.make || 'Universal') === selectedVehicleMake)
+        .map(v => v.model)
+    );
+    return Array.from(models).sort();
+  }, [catalog?.vehicles, selectedVehicleMake]);
+
+  const availableVehicleTrims = useMemo(
+    () =>
+      (catalog?.vehicles || []).filter(
+        v => (v.make || 'Universal') === selectedVehicleMake && v.model === selectedVehicleModel
+      ),
+    [catalog?.vehicles, selectedVehicleMake, selectedVehicleModel]
+  );
+
   const handleCheckForUpdates = async () => {
     setIsCheckingUpdate(true);
     try {
@@ -398,9 +411,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       const devName = (liveStatus?.device || '').toLowerCase();
       const targetDev = (liveStatus?.target === 'esp32s3-devkit' || devName.includes('devkit'))
         ? 'esp32s3-devkit'
-        : (liveStatus?.target === 'esp32s3' || devName.includes('esp32s3') || devName.includes('esp32-s3') || devName.includes('wican-eb') || devName.includes('dual can'))
-          ? 'esp32s3'
-          : 'esp32c3';
+        : 'esp32s3';
       const res = await checkForUpdates(currentCat, currentFw, currentFront, targetDev);
       setUpdateResult(res);
       if (res.has_update) {
@@ -437,6 +448,10 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
         ...localPrefs.update_components,
         firmware: localPrefs.update_components.firmware || Boolean(updateResult.components.firmware),
       };
+      const installTarget =
+        status?.target === 'esp32s3-devkit' || (status?.device || '').toLowerCase().includes('devkit')
+          ? 'esp32s3-devkit'
+          : 'esp32s3';
       await executeUpdateSequence(
         deviceHost,
         effectiveComponents,
@@ -453,7 +468,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
             setIsRebootModalOpen(true);
           }
         },
-        isS3Device ? 'esp32s3' : 'esp32c3'
+        installTarget
       );
       setUpdateStage('complete');
       setUpdateProgressPct(100);
@@ -757,6 +772,16 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
     }
   }, [activeTab]);
 
+  // Keep status synchronized when GlobalStatusRibbon executes a recovery action
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleExternalStatusChange = () => {
+      fetchStatus();
+    };
+    window.addEventListener('cando:status-changed', handleExternalStatusChange);
+    return () => window.removeEventListener('cando:status-changed', handleExternalStatusChange);
+  }, [fetchStatus]);
+
   // Controls: Master Automations Toggle
   const handleToggleAutomations = async (nextVal?: boolean) => {
     if (!status) return;
@@ -769,6 +794,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       });
       if (res.ok) {
         fetchStatus();
+        window.dispatchEvent(new CustomEvent('cando:status-changed'));
         showNotice(`Automations Engine ${target ? 'ENABLED' : 'MUTED'}`);
       }
     } catch (e: any) {
@@ -788,6 +814,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       });
       if (res.ok) {
         fetchStatus();
+        window.dispatchEvent(new CustomEvent('cando:status-changed'));
         showNotice(`Passive Sniffer ${target ? 'ACTIVATED (All Tx Blocked)' : 'DEACTIVATED (Tx Enabled)'}`);
       }
     } catch (e: any) {
@@ -810,6 +837,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       });
       if (res.ok) {
         fetchStatus();
+        window.dispatchEvent(new CustomEvent('cando:status-changed'));
         showNotice(`Hardware Listen-Only Mode ${target ? 'ENABLED (Zero PHY ACKs)' : 'DISABLED'}`);
       }
     } catch (e: any) {
@@ -1184,6 +1212,39 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
                     GVRET TCP: {status.gvret_clients}
                   </Chip>
                 </>
+              )}
+              {powerGate.hasValid12vReading && powerGate.vbatVolts !== null && (
+                <>
+                  <span>•</span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${
+                      powerGate.is12vGated
+                        ? 'bg-danger-soft text-danger border-danger/45'
+                        : 'bg-success-soft/70 text-success border-success/30'
+                    }`}
+                    title={powerGate.badgeText || `12V Aux Battery: ${powerGate.vbatVolts.toFixed(1)}V (Gate: ${powerGate.minGateVoltage.toFixed(1)}V)`}
+                  >
+                    {powerGate.is12vGated ? (
+                      <BatteryWarning className="w-3 h-3 shrink-0" />
+                    ) : (
+                      <Battery className="w-3 h-3 shrink-0" />
+                    )}
+                    <span>12V: {powerGate.vbatVolts.toFixed(1)}V</span>
+                  </span>
+                </>
+              )}
+              {status?.power_tier && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-sans font-bold uppercase tracking-wider border ${
+                    powerGate.isLowPowerTier
+                      ? 'bg-warning-soft text-warning-soft-foreground border-warning/45'
+                      : 'bg-surface-secondary text-muted border-border'
+                  }`}
+                  title={powerGate.badgeText || `Power Tier: ${powerGate.powerTierLabel}`}
+                >
+                  {powerGate.isLowPowerTier && <Moon className="w-2.5 h-2.5 shrink-0 text-warning" />}
+                  <span>{powerGate.powerTierLabel}</span>
+                </span>
               )}
             </div>
           </div>
@@ -2336,7 +2397,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
                 </span>
               </div>
               <div className="text-xs text-muted space-y-1">
-                <div>Device ID: <span className="font-mono text-foreground">{status?.device_id || 'ESP32-C3'}</span></div>
+                <div>Device ID: <span className="font-mono text-foreground">{status?.device_id || 'ESP32-S3'}</span></div>
                 {status?.can0 || status?.can1 ? (
                   <div className="truncate">
                     Dual-CAN:{' '}
@@ -2426,6 +2487,94 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
               onChangeMitmEnabled={handleToggleMitmBridge}
             />
           </div>
+
+          {/* Vehicle Trim & Equipped Feature Overrides Card */}
+          {catalog && catalog.vehicles && catalog.vehicles.length > 0 && (
+            <div id="vehicle-trim-features-card" className="p-4 sm:p-5 rounded-2xl bg-surface border border-border space-y-4 shadow-sm">
+              <div>
+                <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
+                  <Car className="w-4 h-4 text-accent" />
+                  <span>Vehicle Trim & Equipped Features</span>
+                </h4>
+                <p className="text-xs text-muted mt-0.5">
+                  Select your vehicle trim and override any factory options that differ from the catalog baseline.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted">Manufacturer</label>
+                  <select
+                    value={selectedVehicleMake}
+                    onChange={e => {
+                      const nextMake = e.target.value;
+                      const candidates = catalog.vehicles.filter(v => (v.make || 'Universal') === nextMake);
+                      if (candidates.length === 0) return;
+                      const match = candidates.find(v => v.model === selectedVehicleModel) || candidates[0];
+                      handleSavePreferences({ vehicle_id: match.id, feature_overrides: { add: [], remove: [] } });
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-surface-secondary border border-border text-xs text-foreground focus:outline-none focus:border-focus"
+                  >
+                    {availableVehicleMakes.map(m => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted">Model</label>
+                  <select
+                    value={selectedVehicleModel}
+                    onChange={e => {
+                      const nextModel = e.target.value;
+                      const candidates = catalog.vehicles.filter(
+                        v => (v.make || 'Universal') === selectedVehicleMake && v.model === nextModel
+                      );
+                      if (candidates.length === 0) return;
+                      const match = candidates.find(v => v.trim === activeVehicle?.trim) || candidates[0];
+                      handleSavePreferences({ vehicle_id: match.id, feature_overrides: { add: [], remove: [] } });
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-surface-secondary border border-border text-xs text-foreground focus:outline-none focus:border-focus"
+                  >
+                    {availableVehicleModels.map(m => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted">Trim & Region</label>
+                  <select
+                    value={activeVehicle?.id || localPrefs.vehicle_id}
+                    onChange={e => {
+                      handleSavePreferences({
+                        vehicle_id: e.target.value,
+                        feature_overrides: { add: [], remove: [] },
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-surface-secondary border border-border text-xs text-foreground focus:outline-none focus:border-focus"
+                  >
+                    {availableVehicleTrims.map(v => (
+                      <option key={v.id} value={v.id}>
+                        {v.trim} ({v.region.toUpperCase()})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <VehicleFeatureOverridesSection
+                vehicle={activeVehicle}
+                catalog={catalog}
+                overrides={localPrefs.feature_overrides}
+                onChangeOverrides={nextOverrides =>
+                  handleSavePreferences({ feature_overrides: nextOverrides })
+                }
+                repoConfig={repoConfig}
+                onOpenContributeForTrim={onOpenContributeForTrim}
+              />
+            </div>
+          )}
 
           {/* Staged Execution Progress Banner */}
           {isExecutingUpdate && (
@@ -2726,16 +2875,54 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
           </div>
 
           {/* Smart Low-Power & 12V Battery Gate */}
-          <div className="can-do-card p-4 sm:p-5 space-y-4">
-            <div>
-              <h4 className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-2">
-                <Battery className="w-4 h-4 text-success" />
-                Power Management & 12V Protection Gate
-              </h4>
-              <p className="text-[11px] text-muted mt-0.5">
-                Protect your 12V auxiliary battery, throttle Wi-Fi power when vehicle is silent, and configure quiet hours
-              </p>
+          <div id="power-management-card" className="can-do-card p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h4 className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-2">
+                  <Battery className={`w-4 h-4 ${powerGate.is12vGated ? 'text-danger' : 'text-success'}`} />
+                  Power Management & 12V Protection Gate
+                </h4>
+                <p className="text-[11px] text-muted mt-0.5">
+                  Protect your 12V auxiliary battery, throttle Wi-Fi power when vehicle is silent, and configure quiet hours
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {powerGate.hasValid12vReading && powerGate.vbatVolts !== null && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-bold border ${
+                      powerGate.is12vGated
+                        ? 'bg-danger-soft text-danger border-danger/45'
+                        : 'bg-success-soft text-success border-success/35'
+                    }`}
+                  >
+                    {powerGate.is12vGated ? <BatteryWarning className="w-3 h-3" /> : <Battery className="w-3 h-3" />}
+                    <span>{powerGate.vbatVolts.toFixed(1)}V</span>
+                  </span>
+                )}
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                    powerGate.isLowPowerTier
+                      ? 'bg-warning-soft text-warning-soft-foreground border-warning/45'
+                      : 'bg-surface-secondary text-muted border-border'
+                  }`}
+                >
+                  <span>Tier: {powerGate.powerTierLabel}</span>
+                </span>
+              </div>
             </div>
+
+            {powerGate.isGated && powerGate.badgeText && (
+              <div
+                className={`p-3 rounded-xl border flex items-center gap-2.5 text-xs font-semibold ${
+                  powerGate.is12vGated
+                    ? 'bg-danger-soft text-danger-soft-foreground border-danger/40'
+                    : 'bg-warning-soft text-warning-soft-foreground border-warning/40'
+                }`}
+              >
+                <BatteryWarning className={`w-4 h-4 shrink-0 ${powerGate.is12vGated ? 'text-danger' : 'text-warning'}`} />
+                <span>{powerGate.badgeText}</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* 12V Battery Cutoff Gate */}

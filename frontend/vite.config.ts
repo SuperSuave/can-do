@@ -70,6 +70,13 @@ export default defineConfig(() => {
       {
         name: 'serve-root-catalog',
         configureServer(server) {
+          const devSystemState = {
+            automations_enabled: true,
+            sniffer_mode: false,
+            hardware_listen_only: false,
+            gvret_clients: 0,
+          };
+
           server.middlewares.use((req, res, next) => {
             const cleanUrl = (req.url || '').split('?')[0];
             const method = req.method || 'GET';
@@ -248,11 +255,11 @@ export default defineConfig(() => {
                 dual_can: true,
                 device_id: 'can-do-dev',
                 can_do_version: appVersion,
-                automations_enabled: true,
-                sniffer_mode: false,
-                hardware_listen_only: false,
+                automations_enabled: devSystemState.automations_enabled,
+                sniffer_mode: devSystemState.sniffer_mode,
+                hardware_listen_only: devSystemState.hardware_listen_only,
                 mitm_bridge_enabled: rawMitm && mitmAllowed,
-                gvret_clients: 0,
+                gvret_clients: devSystemState.gvret_clients,
                 power_tier: 'active',
                 low_vbat_cutoff_volts: 11.8,
                 vbat_volts: 12.6,
@@ -335,6 +342,26 @@ export default defineConfig(() => {
                         message: 'MITM bridge requires both CAN 0 and CAN 1 assigned to the same connected vehicle bus.',
                       }));
                     }
+                  }
+                  if (parsed?.action === 'toggle_sniffer') {
+                    if (typeof parsed.sniffer_mode === 'boolean') {
+                      devSystemState.sniffer_mode = parsed.sniffer_mode;
+                    } else {
+                      devSystemState.sniffer_mode = !devSystemState.sniffer_mode;
+                    }
+                    if (typeof parsed.hardware_listen_only === 'boolean') {
+                      devSystemState.hardware_listen_only = parsed.hardware_listen_only;
+                    }
+                  } else if (parsed?.action === 'set_hardware_listen_only') {
+                    devSystemState.hardware_listen_only = Boolean(parsed.enabled);
+                  } else if (parsed?.action === 'toggle_automations') {
+                    if (typeof parsed.automations_enabled === 'boolean') {
+                      devSystemState.automations_enabled = parsed.automations_enabled;
+                    } else {
+                      devSystemState.automations_enabled = !devSystemState.automations_enabled;
+                    }
+                  } else if (parsed?.action === 'disconnect_gvret') {
+                    devSystemState.gvret_clients = 0;
                   }
                   res.statusCode = 200;
                   return res.end(JSON.stringify({ status: 'ok' }));

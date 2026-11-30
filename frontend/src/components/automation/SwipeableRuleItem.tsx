@@ -1,10 +1,11 @@
 import React from 'react';
 import { Checkbox } from '@heroui/react';
 import { AutomationRule } from '../../types/automation';
-import { Tag, Zap } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Tag, Zap } from 'lucide-react';
 import { HaToggleSwitch } from './HaToggleSwitch';
 import { AutomationActionMenu } from './AutomationActionMenu';
 import { RuleFireRecord, formatRelativeFiredTime } from '../../utils/ruleSimulator';
+import { RuleCompatibilityResult } from '../../utils/ruleCompatibility';
 
 export interface SwipeableRuleItemProps {
   rule: AutomationRule;
@@ -12,6 +13,7 @@ export interface SwipeableRuleItemProps {
   isSelected: boolean;
   isSelectMode: boolean;
   isCheckedForDelete: boolean;
+  compatibility?: RuleCompatibilityResult;
   fireRecord?: RuleFireRecord;
   isRecentlyFired?: boolean;
   nowMs?: number;
@@ -33,6 +35,7 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
   isSelected,
   isSelectMode,
   isCheckedForDelete,
+  compatibility,
   fireRecord,
   isRecentlyFired = false,
   nowMs = Date.now(),
@@ -63,7 +66,9 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
           ? 'bg-success-soft/30 border-success ring-2 ring-success/40 shadow-sm text-foreground'
           : isSelected
             ? 'bg-surface-secondary border-accent shadow-sm text-foreground ring-1 ring-accent/30'
-            : 'bg-surface border-border text-foreground hover:bg-surface-secondary hover:border-border-secondary'
+            : compatibility?.status === 'blocked'
+              ? 'bg-surface/75 border-warning/35 text-foreground/85 hover:bg-surface-secondary hover:border-warning/50'
+              : 'bg-surface border-border text-foreground hover:bg-surface-secondary hover:border-border-secondary'
       }`}
     >
       {/* Left side: Selection Checkbox / Status Indicator + Title + Badges */}
@@ -134,6 +139,32 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
                 <span>Fired {formatRelativeFiredTime(fireRecord.lastFiredAt, nowMs)}</span>
                 {fireRecord.count > 1 && <span>({fireRecord.count}×)</span>}
               </span>
+            )}
+            {compatibility && (
+              compatibility.status === 'ready' ? (
+                <span
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-success-soft/80 text-success border border-success/30 font-sans text-[9px] font-semibold"
+                  title="All required buses, MITM settings, and vehicle features are ready"
+                >
+                  <CheckCircle2 className="w-2.5 h-2.5 flex-shrink-0" />
+                  <span>Ready</span>
+                </span>
+              ) : (
+                <span
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded font-sans text-[9px] font-semibold border max-w-[165px] ${
+                    compatibility.status === 'blocked'
+                      ? 'bg-warning-soft text-warning-soft-foreground border-warning/45'
+                      : 'bg-warning-soft/60 text-warning-soft-foreground border-warning/30'
+                  }`}
+                  title={compatibility.reasons.map(r => r.label).join(' · ')}
+                >
+                  <AlertTriangle className="w-2.5 h-2.5 flex-shrink-0 text-warning" />
+                  <span className="truncate">
+                    {compatibility.reasons[0]?.label}
+                    {compatibility.reasons.length > 1 ? ` +${compatibility.reasons.length - 1}` : ''}
+                  </span>
+                </span>
+              )
             )}
           </div>
         </div>

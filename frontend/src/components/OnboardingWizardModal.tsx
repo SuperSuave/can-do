@@ -11,19 +11,27 @@ import {
   ModalBody,
   ModalFooter
 } from '@heroui/react';
-import { Catalog, Vehicle } from '../types/catalog';
+import { Catalog, GitHubRepoConfig, Vehicle } from '../types/catalog';
 import {
   UserPreferences,
   UpdatePolicy,
   DEFAULT_USER_PREFERENCES,
   CanTopologyConfig,
+  FeatureOverridesConfig,
   normalizeCanTopology,
 } from '../types/settings';
 import { isRunningOnDevice } from '../utils/hostUtils';
 import { formatPlatformFamily } from '../utils/catalogUtils';
 import { STANDARD_TIMEZONES, detectBrowserTimezone, getTimezoneLabel } from '../utils/timezone';
 import { getChannelChipSummary, isMitmEligible } from '../utils/busTopology';
+import {
+  formatFeatureLabel,
+  getEffectiveFeatureDiff,
+  normalizeFeatureOverrides,
+  resolveEffectiveVehicleFeatures,
+} from '../utils/featureOverrides';
 import { CanBusWiringSection, CanPortHardwareInfo } from './CanBusWiringSection';
+import { VehicleFeatureOverridesSection } from './VehicleFeatureOverridesSection';
 import {
   Car,
   Cable,
@@ -48,6 +56,8 @@ interface OnboardingWizardModalProps {
   isOpen: boolean;
   catalog: Catalog;
   initialPreferences?: UserPreferences;
+  repoConfig?: GitHubRepoConfig;
+  onOpenContributeForTrim?: (vehicle: Vehicle, overrides: FeatureOverridesConfig) => void;
   onComplete: (preferences: UserPreferences) => void;
   onClose: () => void;
 }
@@ -56,11 +66,16 @@ export function OnboardingWizardModal({
   isOpen,
   catalog,
   initialPreferences = DEFAULT_USER_PREFERENCES,
+  repoConfig,
+  onOpenContributeForTrim,
   onComplete,
   onClose,
 }: OnboardingWizardModalProps) {
   const [step, setStep] = useState<number>(1);
   const [vehicleId, setVehicleId] = useState<string>(initialPreferences.vehicle_id || 'ev6_gtline');
+  const [featureOverrides, setFeatureOverrides] = useState<FeatureOverridesConfig>(() =>
+    normalizeFeatureOverrides(initialPreferences.feature_overrides)
+  );
   const [unitSystem, setUnitSystem] = useState<'imperial' | 'metric'>(initialPreferences.unit_system || 'imperial');
   const [timezone, setTimezone] = useState<string>(initialPreferences.timezone || detectBrowserTimezone());
 
@@ -160,11 +175,18 @@ export function OnboardingWizardModal({
     );
   }, [catalog.vehicles, selectedMake, selectedModel]);
 
+  const handleSelectVehicleId = (nextId: string) => {
+    if (nextId !== vehicleId) {
+      setVehicleId(nextId);
+      setFeatureOverrides({ add: [], remove: [] });
+    }
+  };
+
   const handleMakeChange = (newMake: string) => {
     const candidates = catalog.vehicles?.filter(v => (v.make || 'Universal') === newMake) || [];
     if (candidates.length === 0) return;
     const matchingModel = candidates.find(v => v.model === selectedModel);
-    setVehicleId((matchingModel || candidates[0]).id);
+    handleSelectVehicleId((matchingModel || candidates[0]).id);
   };
 
   const handleModelChange = (newModel: string) => {
@@ -173,8 +195,18 @@ export function OnboardingWizardModal({
     ) || [];
     if (candidates.length === 0) return;
     const matchingTrim = candidates.find(v => v.trim === selectedVehicle?.trim);
-    setVehicleId((matchingTrim || candidates[0]).id);
+    handleSelectVehicleId((matchingTrim || candidates[0]).id);
   };
+
+  const effectiveFeatureList = useMemo(
+    () => Array.from(resolveEffectiveVehicleFeatures(selectedVehicle, featureOverrides)),
+    [selectedVehicle, featureOverrides]
+  );
+
+  const featureDiff = useMemo(
+    () => getEffectiveFeatureDiff(selectedVehicle, featureOverrides),
+    [selectedVehicle, featureOverrides]
+  );
 
   if (!isOpen) return null;
 
@@ -184,6 +216,7 @@ export function OnboardingWizardModal({
       ...initialPreferences,
       onboarding_completed: true,
       vehicle_id: vehicleId,
+      feature_overrides: normalizeFeatureOverrides(featureOverrides),
       unit_system: unitSystem,
       timezone: timezone,
       can_topology: canTopology,
@@ -381,7 +414,7 @@ export function OnboardingWizardModal({
                         <label className="text-[11px] font-medium text-muted">Trim & Region</label>
                         <select
                           value={vehicleId}
-                          onChange={(e) => setVehicleId(e.target.value)}
+                          onChange={(e) => handleSelectVehicleId(e.target.value)}
                           className="w-full px-3 py-2.5 rounded-xl bg-surface-secondary border border-border text-xs sm:text-sm text-foreground focus:outline-none focus:border-focus transition"
                         >
                           {availableTrims.map((v) => (
@@ -396,33 +429,44 @@ export function OnboardingWizardModal({
 
                   {/* Vehicle Badge & Features Preview */}
                   {selectedVehicle && (
-                    <div className="p-4 rounded-2xl bg-surface-secondary border border-border flex flex-col sm:flex-row items-center gap-4">
-                      <div className="w-full sm:w-28 h-20 flex flex-col items-center justify-center bg-surface-tertiary rounded-xl p-2 border border-border text-accent gap-1.5 shrink-0">
-                        <Car className="w-8 h-8" />
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-muted font-mono">
-                          {selectedVehicle.make}
-                        </span>
+                    <div className="space-y-3">
+                      <div className="p-4 rounded-2xl bg-surface-secondary border border-border flex flex-col sm:flex-row items-center gap-4">
+                        <div className="w-full sm:w-28 h-20 flex flex-col items-center justify-center bg-surface-tertiary rounded-xl p-2 border border-border text-accent gap-1.5 shrink-0">
+                          <Car className="w-8 h-8" />
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-muted font-mono">
+                            {selectedVehicle.make}
+                          </span>
+                        </div>
+                        <div className="space-y-1.5 text-center sm:text-left flex-1 min-w-0">
+                          <div className="text-xs font-bold text-foreground uppercase tracking-wider">
+                            {selectedVehicle.make} {selectedVehicle.model} {selectedVehicle.trim}
+                          </div>
+                          <div className="text-[11px] text-muted">
+                            Platform: <span className="font-mono text-accent" title={selectedVehicle.family}>{formatPlatformFamily(selectedVehicle.family)}</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1 justify-center sm:justify-start pt-1">
+                            {effectiveFeatureList.slice(0, 4).map((f) => (
+                              <span key={f} className="px-2 py-0.5 rounded-full text-[10px] bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                                {formatFeatureLabel(f)}
+                              </span>
+                            ))}
+                            {effectiveFeatureList.length > 4 && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] bg-surface-tertiary text-muted border border-border">
+                                +{effectiveFeatureList.length - 4} more
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <div className="space-y-1.5 text-center sm:text-left flex-1 min-w-0">
-                        <div className="text-xs font-bold text-foreground uppercase tracking-wider">
-                          {selectedVehicle.make} {selectedVehicle.model} {selectedVehicle.trim}
-                        </div>
-                        <div className="text-[11px] text-muted">
-                          Platform: <span className="font-mono text-accent" title={selectedVehicle.family}>{formatPlatformFamily(selectedVehicle.family)}</span>
-                        </div>
-                        <div className="flex flex-wrap gap-1 justify-center sm:justify-start pt-1">
-                          {selectedVehicle.features.slice(0, 4).map((f) => (
-                            <span key={f} className="px-2 py-0.5 rounded-full text-[10px] bg-accent-soft text-accent-soft-foreground border border-accent/30">
-                              {f.replace(/_/g, ' ')}
-                            </span>
-                          ))}
-                          {selectedVehicle.features.length > 4 && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] bg-surface-tertiary text-muted border border-border">
-                              +{selectedVehicle.features.length - 4} more
-                            </span>
-                          )}
-                        </div>
-                      </div>
+
+                      <VehicleFeatureOverridesSection
+                        vehicle={selectedVehicle}
+                        catalog={catalog}
+                        overrides={featureOverrides}
+                        onChangeOverrides={setFeatureOverrides}
+                        repoConfig={repoConfig}
+                        onOpenContributeForTrim={onOpenContributeForTrim}
+                      />
                     </div>
                   )}
 
@@ -875,6 +919,14 @@ export function OnboardingWizardModal({
                         {selectedVehicle?.make} {selectedVehicle?.model} ({selectedVehicle?.trim})
                       </span>
                     </div>
+                    {featureDiff.hasChanges && (
+                      <div className="flex justify-between gap-2 border-b border-separator pb-2">
+                        <span className="text-muted">Feature Overrides:</span>
+                        <span className="font-mono text-[11px] font-semibold text-accent text-right">
+                          {featureDiff.summaryText}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between gap-2 border-b border-separator pb-2">
                       <span className="text-muted">CAN Wiring:</span>
                       <span className="font-mono font-semibold text-foreground text-right">

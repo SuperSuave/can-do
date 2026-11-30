@@ -1,0 +1,281 @@
+import { CanTopologyConfig } from '../types/settings';
+import { getEffectiveTopology } from './busTopology';
+
+export interface CanBusStatusSnapshot {
+  online: boolean;
+  driver: string;
+  fd_capable?: boolean;
+  assigned_bus?: string;
+  mode?: string;
+  listen_only?: boolean;
+  tec: number;
+  rec: number;
+  bus_off: boolean;
+  tx_fail?: number;
+  rx_overflow?: number;
+  last_rx_age_ms?: number | null;
+}
+
+export interface SystemStatusSnapshot {
+  device?: string;
+  target?: string;
+  dual_can?: boolean;
+  can0?: CanBusStatusSnapshot;
+  can1?: CanBusStatusSnapshot;
+  device_id: string;
+  automations_enabled: boolean;
+  sniffer_mode: boolean;
+  hardware_listen_only: boolean;
+  mitm_bridge_enabled?: boolean;
+  gvret_clients: number;
+  power_tier?: 'active' | 'standby' | 'deep_sleep' | string;
+  low_vbat_cutoff_volts?: number;
+  vbat_volts?: number;
+  car_on_volts?: number;
+  car_on_active?: boolean;
+  twai_state: string;
+  tx_error_counter: number;
+  rx_error_counter: number;
+  rx_missed_count: number;
+  rx_overrun_count: number;
+  bus_error_count: number;
+  can_do_version?: string;
+  free_heap?: number;
+  internal_free_heap?: number;
+  psram_free_heap?: number;
+  uptime_sec?: number;
+  time_synced?: boolean;
+  system_time?: string;
+  epoch_time?: number;
+  ntp_server?: string;
+  timezone?: string;
+}
+
+/**
+ * Threshold (ms) after which a connected CAN bus with no RX frames is treated as asleep.
+ */
+export const BUS_ASLEEP_STALE_MS = 15_000;
+
+/**
+ * Minimum voltage reading considered a real vehicle 12V battery measurement
+ * (matches firmware uds_engine.cpp guard `vbat > 5.0f` so USB-powered bench units at ~0V aren't falsely flagged).
+ */
+export const MIN_VALID_VBAT_READING_VOLTS = 5.0;
+
+export type PowerTierNormalized = 'active' | 'standby' | 'deep_sleep';
+
+export interface PowerGateStatus {
+  vbatVolts: number | null;
+  hasValid12vReading: boolean;
+  minGateVoltage: number;
+  is12vGated: boolean;
+  powerTier: PowerTierNormalized;
+  powerTierLabel: string;
+  isLowPowerTier: boolean;
+  isGated: boolean;
+  badgeText: string | null;
+  shortBadgeText: string | null;
+}
+
+export function normalizePowerTier(tier?: string | null): PowerTierNormalized {
+  const lower = (tier || '').toLowerCase();
+  if (lower === 'deep_sleep' || lower === 'deepsleep') return 'deep_sleep';
+  if (lower === 'standby' || lower === 'sleep' || lower === 'modem_sleep') return 'standby';
+  return 'active';
+}
+
+export function getPowerTierLabel(tier: PowerTierNormalized): string {
+  switch (tier) {
+    case 'deep_sleep':
+      return 'Deep Sleep';
+    case 'standby':
+      return 'Standby';
+    default:
+      return 'Active';
+  }
+}
+
+export function evaluatePowerGateStatus(
+  status?: Pick<SystemStatusSnapshot, 'vbat_volts' | 'power_tier' | 'low_vbat_cutoff_volts'> | null,
+  min12vGateVoltage = 12.2,
+  fallbackAux12v?: number | null
+): PowerGateStatus {
+  const gateCutoff =
+    typeof min12vGateVoltage === 'number' && Number.isFinite(min12vGateVoltage)
+      ? min12vGateVoltage
+      : 12.2;
+
+  const statusVbat =
+    typeof status?.vbat_volts === 'number' && Number.isFinite(status.vbat_volts)
+      ? status.vbat_volts
+      : null;
+
+  const auxFallback =
+    typeof fallbackAux12v === 'number' && Number.isFinite(fallbackAux12v)
+      ? fallbackAux12v
+      : null;
+
+  const vbatVolts =
+    statusVbat !== null && statusVbat > MIN_VALID_VBAT_READING_VOLTS
+      ? statusVbat
+      : auxFallback !== null && auxFallback > MIN_VALID_VBAT_READING_VOLTS
+      ? auxFallback
+      : statusVbat;
+
+  const hasValid12vReading = vbatVolts !== null && vbatVolts > MIN_VALID_VBAT_READING_VOLTS;
+  const is12vGated = hasValid12vReading && vbatVolts < gateCutoff;
+
+  const powerTier = normalizePowerTier(status?.power_tier);
+  const powerTierLabel = getPowerTierLabel(powerTier);
+  const isLowPowerTier = powerTier !== 'active';
+  const isGated = is12vGated || isLowPowerTier;
+
+  let badgeText: string | null = null;
+  let shortBadgeText: string | null = null;
+
+  if (is12vGated && vbatVolts !== null) {
+    badgeText = `Paused — 12V at ${vbatVolts.toFixed(1)}V, below ${gateCutoff.toFixed(1)}V cutoff`;
+    shortBadgeText = `12V Gate (${vbatVolts.toFixed(1)}V < ${gateCutoff.toFixed(1)}V)`;
+  } else if (isLowPowerTier) {
+    badgeText =
+      powerTier === 'deep_sleep'
+        ? 'Deep Sleep — UDS & Remote Climate paused'
+        : 'Low-Power Standby — UDS & Remote Climate paused';
+    shortBadgeText = `${powerTierLabel} — TX/UDS Paused`;
+  }
+
+  return {
+    vbatVolts,
+    hasValid12vReading,
+    minGateVoltage: gateCutoff,
+    is12vGated,
+    powerTier,
+    powerTierLabel,
+    isLowPowerTier,
+    isGated,
+    badgeText,
+    shortBadgeText,
+  };
+}
+
+export type BlockingBannerKind =
+  | 'listen_only'
+  | 'gvret'
+  | 'automations_paused'
+  | 'vbat_gate'
+  | 'bus_asleep';
+
+export interface GlobalBlockingBannerItem {
+  kind: BlockingBannerKind;
+  severity: 'danger' | 'warning' | 'info';
+  message: string;
+  actionLabel?: string;
+}
+
+/**
+ * Check if all connected CAN channels reported in `/api/system/status` have stale/missing RX timestamps.
+ */
+export function isAllConnectedBusesAsleep(
+  status?: SystemStatusSnapshot | null,
+  topology?: CanTopologyConfig | null,
+  staleThresholdMs = BUS_ASLEEP_STALE_MS
+): boolean {
+  if (!status) return false;
+  const topo = getEffectiveTopology(topology, status.mitm_bridge_enabled);
+
+  const channels: Array<{ ch?: CanBusStatusSnapshot; fallbackBus: string }> = [
+    { ch: status.can0, fallbackBus: topo.can0 },
+    { ch: status.can1, fallbackBus: topo.can1 },
+  ];
+
+  const connectedChannels = channels.filter(({ ch, fallbackBus }) => {
+    if (!ch) return false;
+    const assigned = ch.assigned_bus || fallbackBus;
+    return assigned !== 'none' && ch.online !== false;
+  });
+
+  if (connectedChannels.length === 0) {
+    // Fallback if firmware only reports power_tier without per-channel RX age
+    return normalizePowerTier(status.power_tier) !== 'active';
+  }
+
+  const allStale = connectedChannels.every(({ ch }) => {
+    const age = ch?.last_rx_age_ms;
+    return age === null || age === undefined || age > staleThresholdMs;
+  });
+
+  return allStale;
+}
+
+/**
+ * Derive all currently active blocking/advisory items for the Global Status Ribbon.
+ * Returns an empty array when offline (`status === null`) or when all systems are normal.
+ */
+export function deriveGlobalBlockingStates(
+  status?: SystemStatusSnapshot | null,
+  topology?: CanTopologyConfig | null,
+  min12vGateVoltage = 12.2
+): GlobalBlockingBannerItem[] {
+  if (!status) return [];
+
+  const items: GlobalBlockingBannerItem[] = [];
+
+  // 1. Listen-Only / Sniffer mode active
+  if (status.sniffer_mode || status.hardware_listen_only) {
+    const label =
+      status.hardware_listen_only && status.sniffer_mode
+        ? 'Listen-Only & Sniffer mode active — outgoing CAN transmit is silenced'
+        : status.hardware_listen_only
+        ? 'Hardware Listen-Only mode active — outgoing CAN transmit is silenced'
+        : 'Passive Sniffer mode active — outgoing CAN transmit is silenced';
+    items.push({
+      kind: 'listen_only',
+      severity: 'warning',
+      message: label,
+      actionLabel: 'Disable',
+    });
+  }
+
+  // 2. SavvyCAN (GVRET) connected
+  const gvretCount = typeof status.gvret_clients === 'number' ? status.gvret_clients : 0;
+  if (gvretCount > 0) {
+    items.push({
+      kind: 'gvret',
+      severity: 'warning',
+      message: `SavvyCAN (GVRET) connected (${gvretCount}) — automations paused`,
+      actionLabel: 'Disconnect',
+    });
+  }
+
+  // 3. Automations master switch OFF (only if not already paused by GVRET)
+  if (status.automations_enabled === false && gvretCount === 0) {
+    items.push({
+      kind: 'automations_paused',
+      severity: 'warning',
+      message: 'Automations engine is paused — rules will not trigger',
+      actionLabel: 'Resume',
+    });
+  }
+
+  // 4. 12V safety-gate triggered
+  const powerGate = evaluatePowerGateStatus(status, min12vGateVoltage);
+  if (powerGate.is12vGated && powerGate.badgeText) {
+    items.push({
+      kind: 'vbat_gate',
+      severity: 'danger',
+      message: powerGate.badgeText,
+      actionLabel: 'Power Settings',
+    });
+  }
+
+  // 5. CAN bus asleep
+  if (isAllConnectedBusesAsleep(status, topology)) {
+    items.push({
+      kind: 'bus_asleep',
+      severity: 'info',
+      message: 'Vehicle bus asleep — wake car to send commands',
+    });
+  }
+
+  return items;
+}

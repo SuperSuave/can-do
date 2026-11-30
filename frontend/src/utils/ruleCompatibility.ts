@@ -1,0 +1,457 @@
+import {
+  AutomationAction,
+  AutomationCondition,
+  AutomationRule,
+  AutomationTrigger,
+} from '../types/automation';
+import { Catalog, Command, VehicleBusId } from '../types/catalog';
+import { CanTopologyConfig } from '../types/settings';
+import {
+  EGMP_BUSES,
+  findCommandById,
+  getBusLabel,
+  getCommandTxBuses,
+  getCommandVehicleBus,
+  getConnectedBuses,
+  isMitmActiveForBus,
+  resolveCatalogCommandForAutomationAction,
+} from './busTopology';
+import { formatFeatureLabel } from './featureOverrides';
+
+export interface RuleRequirements {
+  requiredBuses: VehicleBusId[];
+  mitmRequiredBuses: VehicleBusId[];
+  mitmRecommendedBuses: VehicleBusId[];
+  requiredFeatures: string[];
+  matchedCommandIds: string[];
+}
+
+export type CompatibilityReasonKind = 'bus' | 'mitm_required' | 'mitm_recommended' | 'feature';
+
+export interface RuleCompatibilityReason {
+  kind: CompatibilityReasonKind;
+  severity: 'blocked' | 'warning';
+  label: string;
+  bus?: VehicleBusId;
+  feature?: string;
+}
+
+export interface RuleCompatibilityResult {
+  status: 'ready' | 'warning' | 'blocked';
+  ready: boolean;
+  missingBuses: VehicleBusId[];
+  missingMitmRequiredBuses: VehicleBusId[];
+  missingMitmRecommendedBuses: VehicleBusId[];
+  missingFeatures: string[];
+  reasons: RuleCompatibilityReason[];
+  requirements: RuleRequirements;
+}
+
+const BUS_ORDER = new Map<VehicleBusId, number>(
+  EGMP_BUSES.map((b, idx) => [b.id, idx])
+);
+
+function sortBuses(buses: Iterable<VehicleBusId>): VehicleBusId[] {
+  return Array.from(new Set(buses)).sort(
+    (a, b) => (BUS_ORDER.get(a) ?? 99) - (BUS_ORDER.get(b) ?? 99)
+  );
+}
+
+function normalizeCanId(id?: string | number | null): string {
+  if (id === undefined || id === null) return '';
+  if (typeof id === 'number') return `0x${id.toString(16).toUpperCase()}`;
+  const trimmed = String(id).trim();
+  if (!trimmed) return '';
+  const cleaned = trimmed.replace(/^0x/i, '');
+  const parsed = parseInt(cleaned, 16);
+  if (Number.isNaN(parsed)) return trimmed.toUpperCase();
+  return `0x${parsed.toString(16).toUpperCase()}`;
+}
+
+function findCommandByCanId(
+  catalog: Catalog | null | undefined,
+  canId?: string | number | null
+): Command | undefined {
+  if (!catalog || !canId) return undefined;
+  const target = normalizeCanId(canId);
+  if (!target) return undefined;
+  return catalog.commands.find(cmd => {
+    const stateHex = normalizeCanId(cmd.network?.state_can_id || cmd.state_can_id || cmd.can_id);
+    const actionHex = normalizeCanId(cmd.network?.action_can_id || cmd.action_can_id);
+    return stateHex === target || actionHex === target;
+  });
+}
+
+function collectOptionFeature(
+  cmd: Command,
+  labels: (string | undefined | null)[],
+  featureSet: Set<string>
+): void {
+  if (!Array.isArray(cmd.options) || cmd.options.length === 0) return;
+  const normalizedLabels = labels
+    .filter((l): l is string => typeof l === 'string' && l.trim().length > 0)
+    .map(l => l.trim().toLowerCase());
+  if (normalizedLabels.length === 0) return;
+
+  for (const opt of cmd.options) {
+    if (!opt.requires_feature) continue;
+    const optLabel = (opt.label || '').trim().toLowerCase();
+    const optState = opt.state_value !== undefined ? String(opt.state_value).trim().toLowerCase() : '';
+    if (
+      (optLabel && normalizedLabels.includes(optLabel)) ||
+      (optState && normalizedLabels.includes(optState))
+    ) {
+      featureSet.add(opt.requires_feature);
+    }
+  }
+}
+
+const NON_CAN_TRIGGER_SOURCES = new Set(['time', 'voltage', 'mqtt', 'ble', 'wifi']);
+const NON_CAN_CONDITION_TYPES = new Set([
+  'time',
+  'time_condition',
+  'voltage',
+  'triggered_by',
+  'trigger',
+  'device_state',
+  'wifi',
+  'wifi_condition',
+  'ble_button',
+  'ble_key',
+  'ble_device',
+  'ble_beacon',
+  'beacon',
+  'ble_presence',
+  'ble',
+]);
+
+/**
+ * Dynamically derive required buses, MITM requirements, and required vehicle features
+ * for an AutomationRule strictly by inspecting referenced commands in `can_do_catalog.json`.
+ * Zero manual compatibility flags are stored on automations.
+ */
+export function deriveRuleRequirements(
+  rule: AutomationRule,
+  catalog: Catalog | null | undefined
+): RuleRequirements {
+  const busSet = new Set<VehicleBusId>();
+  const mitmReqSet = new Set<VehicleBusId>();
+  const mitmRecSet = new Set<VehicleBusId>();
+  const featureSet = new Set<string>();
+  const matchedCmdSet = new Set<string>();
+
+  const recordReadCommand = (
+    cmd: Command | undefined,
+    optionLabels: (string | undefined | null)[] = []
+  ) => {
+    if (!cmd) return;
+    matchedCmdSet.add(cmd.id);
+    busSet.add(getCommandVehicleBus(cmd));
+    if (cmd.requires_feature) {
+      featureSet.add(cmd.requires_feature);
+    }
+    collectOptionFeature(cmd, optionLabels, featureSet);
+  };
+
+  const recordTxCommand = (
+    cmd: Command | undefined,
+    optionLabels: (string | undefined | null)[] = []
+  ) => {
+    if (!cmd) return;
+    matchedCmdSet.add(cmd.id);
+    const vehicleBus = getCommandVehicleBus(cmd);
+    const txBuses = getCommandTxBuses(cmd);
+    for (const b of txBuses) {
+      busSet.add(b);
+    }
+    const mitmReq = cmd.network?.mitm?.requirement;
+    if (mitmReq === 'required') {
+      mitmReqSet.add(vehicleBus);
+    } else if (mitmReq === 'recommended') {
+      mitmRecSet.add(vehicleBus);
+    }
+    if (cmd.requires_feature) {
+      featureSet.add(cmd.requires_feature);
+    }
+    collectOptionFeature(cmd, optionLabels, featureSet);
+  };
+
+  // 1. Walk Triggers
+  const walkTrigger = (trig: AutomationTrigger) => {
+    if (!trig) return;
+    const cmdById = findCommandById(catalog, trig.source_command_id || trig.target_entity_id);
+    if (cmdById) {
+      recordReadCommand(cmdById, [trig.option_label]);
+      return;
+    }
+    if (trig.source && NON_CAN_TRIGGER_SOURCES.has(trig.source)) {
+      return;
+    }
+    if (trig.can_id) {
+      const cmdByCan = findCommandByCanId(catalog, trig.can_id);
+      if (cmdByCan) {
+        recordReadCommand(cmdByCan, [trig.option_label]);
+      } else {
+        // Fallback: unrecognized raw CAN trigger defaults to M-CAN
+        busSet.add('m_can');
+      }
+    }
+  };
+
+  for (const trig of rule.triggers || []) {
+    walkTrigger(trig);
+  }
+
+  // 2. Walk Conditions (recursively across logical groups)
+  const walkCondition = (cond?: AutomationCondition | null) => {
+    if (!cond) return;
+
+    if (Array.isArray(cond.conditions)) {
+      for (const child of cond.conditions) walkCondition(child);
+    }
+    if (Array.isArray(cond.and)) {
+      for (const child of cond.and) walkCondition(child);
+    }
+    if (Array.isArray(cond.or)) {
+      for (const child of cond.or) walkCondition(child);
+    }
+    if (cond.not) {
+      if (Array.isArray(cond.not)) {
+        for (const child of cond.not) walkCondition(child);
+      } else {
+        walkCondition(cond.not);
+      }
+    }
+
+    if (cond.type && NON_CAN_CONDITION_TYPES.has(cond.type)) {
+      return;
+    }
+
+    const optionLabels = [
+      cond.option_label,
+      ...(Array.isArray(cond.selected_options) ? cond.selected_options : []),
+    ];
+
+    const cmdById = findCommandById(catalog, cond.source_command_id);
+    if (cmdById) {
+      recordReadCommand(cmdById, optionLabels);
+      return;
+    }
+
+    if (cond.can_id) {
+      const cmdByCan = findCommandByCanId(catalog, cond.can_id);
+      if (cmdByCan) {
+        recordReadCommand(cmdByCan, optionLabels);
+      } else {
+        busSet.add('m_can');
+      }
+    }
+  };
+
+  for (const cond of rule.conditions || []) {
+    walkCondition(cond);
+  }
+
+  // 3. Walk Actions (recursively across control-flow blocks + off_actions)
+  const walkAction = (act?: AutomationAction | null) => {
+    if (!act) return;
+
+    // Control flow branches & embedded conditions
+    if (Array.isArray(act.conditions)) {
+      for (const c of act.conditions) walkCondition(c);
+    }
+    if (act.condition) {
+      walkCondition(act.condition);
+    }
+    if (Array.isArray(act.then)) {
+      for (const child of act.then) walkAction(child);
+    }
+    if (Array.isArray(act.else)) {
+      for (const child of act.else) walkAction(child);
+    }
+    if (Array.isArray(act.choices)) {
+      for (const branch of act.choices) {
+        if (Array.isArray(branch.conditions)) {
+          for (const c of branch.conditions) walkCondition(c);
+        }
+        if (Array.isArray(branch.sequence)) {
+          for (const child of branch.sequence) walkAction(child);
+        }
+      }
+    }
+    if (Array.isArray(act.default)) {
+      for (const child of act.default) walkAction(child);
+    }
+    if (Array.isArray(act.sequence)) {
+      for (const child of act.sequence) walkAction(child);
+    }
+
+    if (
+      act.type === 'delay' ||
+      act.type === 'wait_for' ||
+      act.type === 'if_then' ||
+      act.type === 'choose' ||
+      act.type === 'repeat_until' ||
+      act.type === 'webhook'
+    ) {
+      return;
+    }
+
+    const optionLabels = [
+      act.option_label,
+      act.command,
+      ...(Array.isArray(act.states) ? act.states : []),
+    ];
+
+    const matchedCmd = resolveCatalogCommandForAutomationAction(act, catalog);
+    if (matchedCmd) {
+      recordTxCommand(matchedCmd, optionLabels);
+      return;
+    }
+
+    // Check inline multi-step CAN payloads if present
+    if (Array.isArray(act.steps) && act.steps.length > 0) {
+      let matchedAnyStep = false;
+      for (const step of act.steps) {
+        if (step.type === 'delay') continue;
+        const stepCmd = findCommandByCanId(catalog, step.action_can_id || step.can_id);
+        if (stepCmd) {
+          recordTxCommand(stepCmd);
+          matchedAnyStep = true;
+        }
+      }
+      if (matchedAnyStep) return;
+    }
+
+    // Built-in action fallbacks when catalog hasn't loaded yet
+    if (act.type === 'hud_nav' || act.type === 'nav') {
+      busSet.add('m_can');
+      mitmReqSet.add('m_can');
+    } else if (act.type === 'track_popup' || act.type === 'popup' || act.type === 'precondition') {
+      busSet.add('m_can');
+      mitmRecSet.add('m_can');
+    } else if (act.type === 'climate_target' || act.type === 'remote_climate') {
+      busSet.add('m_can');
+    } else if (act.type === 'can_tx' || act.type === 'transmit' || act.type === 'entity_command') {
+      busSet.add('m_can');
+    }
+  };
+
+  for (const act of rule.actions || []) {
+    walkAction(act);
+  }
+  for (const act of rule.off_actions || []) {
+    walkAction(act);
+  }
+
+  // If a bus already requires MITM, don't duplicate it in recommended
+  for (const b of mitmReqSet) {
+    mitmRecSet.delete(b);
+  }
+
+  return {
+    requiredBuses: sortBuses(busSet),
+    mitmRequiredBuses: sortBuses(mitmReqSet),
+    mitmRecommendedBuses: sortBuses(mitmRecSet),
+    requiredFeatures: Array.from(featureSet).sort(),
+    matchedCommandIds: Array.from(matchedCmdSet),
+  };
+}
+
+function normalizeFeatureSet(
+  equippedFeatures?: Set<string> | readonly string[] | null
+): Set<string> | null {
+  if (!equippedFeatures) return null;
+  if (equippedFeatures instanceof Set) return equippedFeatures;
+  return new Set(equippedFeatures);
+}
+
+/**
+ * Evaluate whether a rule is Ready, has Warnings (e.g., MITM recommended), or is Blocked
+ * (missing wired bus, missing required MITM bridge, or missing equipped vehicle feature).
+ */
+export function evaluateRuleCompatibility(
+  rule: AutomationRule,
+  catalog: Catalog | null | undefined,
+  topology?: CanTopologyConfig | null,
+  mitmEnabled = false,
+  equippedFeatures?: Set<string> | readonly string[] | null
+): RuleCompatibilityResult {
+  const requirements = deriveRuleRequirements(rule, catalog);
+  const connectedBuses = getConnectedBuses(topology);
+  const featureSet = normalizeFeatureSet(equippedFeatures);
+
+  const missingBuses = requirements.requiredBuses.filter(b => !connectedBuses.has(b));
+  const missingMitmRequiredBuses = requirements.mitmRequiredBuses.filter(
+    b => !isMitmActiveForBus(b, topology, mitmEnabled)
+  );
+  const missingMitmRecommendedBuses = requirements.mitmRecommendedBuses.filter(
+    b => !isMitmActiveForBus(b, topology, mitmEnabled)
+  );
+  const missingFeatures = featureSet
+    ? requirements.requiredFeatures.filter(f => !featureSet.has(f))
+    : [];
+
+  const reasons: RuleCompatibilityReason[] = [];
+  const missingBusSet = new Set(missingBuses);
+
+  for (const bus of missingBuses) {
+    const alsoNeedsMitm = missingMitmRequiredBuses.includes(bus);
+    reasons.push({
+      kind: alsoNeedsMitm ? 'mitm_required' : 'bus',
+      severity: 'blocked',
+      label: alsoNeedsMitm
+        ? `Requires ${getBusLabel(bus, true)} MITM`
+        : `Requires ${getBusLabel(bus, true)}`,
+      bus,
+    });
+  }
+
+  for (const bus of missingMitmRequiredBuses) {
+    if (missingBusSet.has(bus)) continue;
+    reasons.push({
+      kind: 'mitm_required',
+      severity: 'blocked',
+      label: `Requires ${getBusLabel(bus, true)} MITM`,
+      bus,
+    });
+  }
+
+  for (const feat of missingFeatures) {
+    reasons.push({
+      kind: 'feature',
+      severity: 'blocked',
+      label: `Requires ${formatFeatureLabel(feat)}`,
+      feature: feat,
+    });
+  }
+
+  for (const bus of missingMitmRecommendedBuses) {
+    if (missingBusSet.has(bus)) continue;
+    reasons.push({
+      kind: 'mitm_recommended',
+      severity: 'warning',
+      label: `${getBusLabel(bus, true)} MITM recommended`,
+      bus,
+    });
+  }
+
+  const hasBlockers = reasons.some(r => r.severity === 'blocked');
+  const hasWarnings = reasons.some(r => r.severity === 'warning');
+  const status: RuleCompatibilityResult['status'] = hasBlockers
+    ? 'blocked'
+    : hasWarnings
+    ? 'warning'
+    : 'ready';
+
+  return {
+    status,
+    ready: status === 'ready',
+    missingBuses,
+    missingMitmRequiredBuses,
+    missingMitmRecommendedBuses,
+    missingFeatures,
+    reasons,
+    requirements,
+  };
+}

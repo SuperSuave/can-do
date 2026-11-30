@@ -14,10 +14,12 @@ import {
   ModalFooter
 } from '@heroui/react';
 import { Catalog, Command, Vehicle } from '../types/catalog';
-import { CanTopologyConfig } from '../types/settings';
+import { CanTopologyConfig, FeatureOverridesConfig } from '../types/settings';
 import { isRunningOnDevice, resolveDeviceBaseUrl } from '../utils/hostUtils';
 import { resolveDashboardCommandRequest } from '../utils/dashboardCommands';
 import { CommandAvailability, getCommandAvailability } from '../utils/busTopology';
+import { resolveEffectiveVehicleFeatures } from '../utils/featureOverrides';
+import { evaluatePowerGateStatus, SystemStatusSnapshot } from '../utils/systemStatus';
 import {
   decodeAirflowEntityState,
   decodeRearSeatEntityUpdate,
@@ -42,6 +44,7 @@ import {
 import { deviceWs } from '../services/deviceWs';
 import {
   BatteryCharging,
+  BatteryWarning,
   Fan,
   Wind,
   Flame,
@@ -80,6 +83,7 @@ import {
 export interface VehicleDashboardProps {
   catalog: Catalog;
   activeVehicle?: Vehicle;
+  featureOverrides?: FeatureOverridesConfig;
   unitSystem?: 'imperial' | 'metric';
   demoTelemetryEnabled?: boolean;
   ambientColor?: string | null;
@@ -91,7 +95,10 @@ export interface VehicleDashboardProps {
   onNavigateToAutomations?: () => void;
   canTopology?: CanTopologyConfig;
   mitmBridgeEnabled?: boolean;
+  systemStatus?: SystemStatusSnapshot | null;
+  min12vGateVoltage?: number;
   onNavigateToSettings?: () => void;
+  onNavigateToPowerSettings?: () => void;
 }
 
 // Seat comfort level
@@ -129,6 +136,7 @@ function getSeatCoolLevel(state: SeatLevel | null): number {
 export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   catalog,
   activeVehicle,
+  featureOverrides,
   unitSystem = 'imperial',
   demoTelemetryEnabled = false,
   ambientColor: externalAmbientColor,
@@ -139,7 +147,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   onNavigateToAutomations,
   canTopology,
   mitmBridgeEnabled = false,
-  onNavigateToSettings
+  systemStatus = null,
+  min12vGateVoltage = 12.2,
+  onNavigateToSettings,
+  onNavigateToPowerSettings
 }) => {
   // 0. Model Architecture
   const [selectedModel, setSelectedModel] = useState<EgmpModel>(() => detectEgmpModel(activeVehicle));
@@ -606,13 +617,17 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     return Math.round((soc / 100) * baseRangeMiles);
   }, [soc, unitSystem, activeVehicle]);
 
-  // Dynamically resolve equipped vehicle features from active onboard vehicle
-  const equippedFeatures = useMemo(() => {
-    if (activeVehicle && Array.isArray(activeVehicle.features)) {
-      return new Set(activeVehicle.features);
-    }
-    return new Set(['heated_seats', 'ventilated_seats', 'heated_wheel', 'power_tailgate', 'camera_360', 'sunroof', 'preconditioning']);
-  }, [activeVehicle]);
+  // Dynamically resolve effective vehicle features: (trim.features ∪ overrides.add) \ overrides.remove
+  const equippedFeatures = useMemo(
+    () => resolveEffectiveVehicleFeatures(activeVehicle, featureOverrides),
+    [activeVehicle, featureOverrides]
+  );
+
+  // Evaluate 12V safety-gate & power-tier gating for UDS / Remote Climate
+  const powerGate = useMemo(
+    () => evaluatePowerGateStatus(systemStatus, min12vGateVoltage, aux12V),
+    [systemStatus, min12vGateVoltage, aux12V]
+  );
 
   // Resolve dynamic ambient light effects from active catalog definitions
   const ambientLightEffects = useMemo(() => {
@@ -714,7 +729,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     }
   };
 
-  // Resolve per-entity TX availability from catalog bus/MITM metadata + active wiring topology
+  // Resolve per-entity TX availability from catalog bus/MITM/feature metadata + active wiring topology
   const getEntityAvailability = (entityId: string): CommandAvailability => {
     const cmds = catalog?.commands || [];
     const aliasIds =
@@ -724,18 +739,18 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
         ? ['remote_climate_tmu', 'remote_climate']
         : [entityId];
     const matchedCmd = cmds.find(c => aliasIds.includes(c.id));
-    return getCommandAvailability(matchedCmd, canTopology, mitmBridgeEnabled);
+    return getCommandAvailability(matchedCmd, canTopology, mitmBridgeEnabled, equippedFeatures);
   };
 
-  const doorLocksAvail = useMemo(() => getEntityAvailability('door_locks'), [catalog, canTopology, mitmBridgeEnabled]);
-  const remoteClimateAvail = useMemo(() => getEntityAvailability('remote_climate_tmu'), [catalog, canTopology, mitmBridgeEnabled]);
-  const trunkAvail = useMemo(() => getEntityAvailability('telematics_remote_tailgate'), [catalog, canTopology, mitmBridgeEnabled]);
-  const chargePortAvail = useMemo(() => getEntityAvailability('charge_port'), [catalog, canTopology, mitmBridgeEnabled]);
-  const driverTempAvail = useMemo(() => getEntityAvailability('climate_driver_temp'), [catalog, canTopology, mitmBridgeEnabled]);
-  const acChargeAvail = useMemo(() => getEntityAvailability('ac_charging_limit'), [catalog, canTopology, mitmBridgeEnabled]);
-  const dcChargeAvail = useMemo(() => getEntityAvailability('dc_charging_limit'), [catalog, canTopology, mitmBridgeEnabled]);
-  const ambientBrightnessAvail = useMemo(() => getEntityAvailability('ambient_light_brightness'), [catalog, canTopology, mitmBridgeEnabled]);
-  const ambientColorAvail = useMemo(() => getEntityAvailability('ambient_light_colors'), [catalog, canTopology, mitmBridgeEnabled]);
+  const doorLocksAvail = useMemo(() => getEntityAvailability('door_locks'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const remoteClimateAvail = useMemo(() => getEntityAvailability('remote_climate_tmu'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const trunkAvail = useMemo(() => getEntityAvailability('telematics_remote_tailgate'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const chargePortAvail = useMemo(() => getEntityAvailability('charge_port'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const driverTempAvail = useMemo(() => getEntityAvailability('climate_driver_temp'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const acChargeAvail = useMemo(() => getEntityAvailability('ac_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const dcChargeAvail = useMemo(() => getEntityAvailability('dc_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const ambientBrightnessAvail = useMemo(() => getEntityAvailability('ambient_light_brightness'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const ambientColorAvail = useMemo(() => getEntityAvailability('ambient_light_colors'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
 
   const renderAvailabilityPill = (avail: CommandAvailability, compact = false) => {
     if (!avail.available && avail.dimmedReason) {
@@ -1961,6 +1976,24 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                             : 'Hold Climate'}
                     </span>
                     {renderAvailabilityPill(remoteClimateAvail, true)}
+                    {powerGate.isGated && powerGate.shortBadgeText && (
+                      <button
+                        type="button"
+                        onClick={e => {
+                          e.stopPropagation();
+                          (onNavigateToPowerSettings || onNavigateToSettings)?.();
+                        }}
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] leading-tight font-semibold border transition cursor-pointer ${
+                          powerGate.is12vGated
+                            ? 'bg-danger-soft text-danger border-danger/45 hover:bg-danger/20'
+                            : 'bg-warning-soft text-warning-soft-foreground border-warning/45 hover:bg-warning/20'
+                        }`}
+                        title={powerGate.badgeText || powerGate.shortBadgeText}
+                      >
+                        <BatteryWarning className="w-2.5 h-2.5 shrink-0" />
+                        <span className="truncate max-w-[125px]">{powerGate.shortBadgeText}</span>
+                      </button>
+                    )}
                   </div>
 
                   {/* 3. Liftgate / Trunk */}
@@ -2141,6 +2174,19 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       .filter(Boolean)
                       .join(' · ')}
                   </p>
+                  {powerGate.isGated && powerGate.badgeText && (
+                    <div
+                      className={`mt-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold border max-w-full ${
+                        powerGate.is12vGated
+                          ? 'bg-danger-soft text-danger border-danger/40'
+                          : 'bg-warning-soft text-warning-soft-foreground border-warning/40'
+                      }`}
+                      title={powerGate.badgeText}
+                    >
+                      <BatteryWarning className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{powerGate.badgeText}</span>
+                    </div>
+                  )}
                 </div>
               </button>
 
@@ -2322,8 +2368,16 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         </div>
                         <div>
                           <span className="text-muted block">12V Aux</span>
-                          <span className="text-base font-bold font-mono tabular-nums text-foreground mt-0.5 block">
-                            {aux12V !== null ? `${aux12V.toFixed(1)}V` : '--V'}
+                          <span
+                            className={`text-base font-bold font-mono tabular-nums mt-0.5 block ${
+                              powerGate.is12vGated ? 'text-danger' : 'text-foreground'
+                            }`}
+                          >
+                            {powerGate.vbatVolts !== null && powerGate.hasValid12vReading
+                              ? `${powerGate.vbatVolts.toFixed(1)}V`
+                              : aux12V !== null
+                              ? `${aux12V.toFixed(1)}V`
+                              : '--V'}
                           </span>
                         </div>
                         <div>
@@ -2345,6 +2399,33 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           </span>
                         </div>
                       </div>
+
+                      {powerGate.isGated && powerGate.badgeText && (
+                        <div
+                          className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                            powerGate.is12vGated
+                              ? 'bg-danger-soft text-danger-soft-foreground border-danger/40'
+                              : 'bg-warning-soft text-warning-soft-foreground border-warning/40'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <BatteryWarning className={`w-4 h-4 shrink-0 ${powerGate.is12vGated ? 'text-danger' : 'text-warning'}`} />
+                            <span className="font-semibold">{powerGate.badgeText}</span>
+                          </div>
+                          {(onNavigateToPowerSettings || onNavigateToSettings) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveOverlay(null);
+                                (onNavigateToPowerSettings || onNavigateToSettings)?.();
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-surface hover:bg-surface-secondary text-foreground border border-border text-[11px] font-semibold transition cursor-pointer shrink-0"
+                            >
+                              Power Settings
+                            </button>
+                          )}
+                        </div>
+                      )}
 
                       {/* Direct 1-Tap AC & DC Charge Limit Selectors (Replaces 5-click cycling) */}
                       <div className="space-y-3 text-xs">
