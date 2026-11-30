@@ -156,11 +156,13 @@ struct ws_msg_t {
     std::string payload;
 };
 
+static constexpr size_t kLwipHttpdSocketCap =
+    (CONFIG_LWIP_MAX_SOCKETS > 3) ? static_cast<size_t>(CONFIG_LWIP_MAX_SOCKETS - 3) : 1;
 #if CONFIG_SPIRAM
-static constexpr size_t kHttpdMaxOpenSockets = 12;
+static constexpr size_t kHttpdMaxOpenSockets = (kLwipHttpdSocketCap < 8) ? kLwipHttpdSocketCap : 8;
 static constexpr int kMaxPendingWsMsgs = 96;
 #else
-static constexpr size_t kHttpdMaxOpenSockets = 7;
+static constexpr size_t kHttpdMaxOpenSockets = (kLwipHttpdSocketCap < 7) ? kLwipHttpdSocketCap : 7;
 static constexpr int kMaxPendingWsMsgs = 32;
 #endif
 static std::atomic<int> s_pending_ws_msgs{0};

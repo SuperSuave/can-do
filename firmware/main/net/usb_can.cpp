@@ -25,8 +25,8 @@ static void usb_can_task(void* pvParameters) {
     usb_serial_jtag_vfs_set_rx_line_endings(ESP_LINE_ENDINGS_LF);
 #endif
 
-    uint8_t rx_buf[256];
-    uint8_t accum[1024];
+    static uint8_t rx_buf[256];
+    static uint8_t accum[1024];
     size_t accum_len = 0;
 
     ESP_LOGI(TAG, "USB Serial CAN ingestion & CLI task started (SLCAN, GVRET & CLI on COM/USB)");
@@ -143,7 +143,7 @@ static void usb_can_task(void* pvParameters) {
 
                 if (!handled_slcan) {
                     // Text command or JSON
-                    char line_buf[256];
+                    static char line_buf[256];
                     size_t line_len = eol - idx;
                     if (line_len >= sizeof(line_buf)) line_len = sizeof(line_buf) - 1;
                     memcpy(line_buf, accum + idx, line_len);
@@ -172,6 +172,10 @@ static void usb_can_task(void* pvParameters) {
 }
 
 esp_err_t usb_can_init(void) {
-    BaseType_t res = xTaskCreate(usb_can_task, "USB_CAN", 4096, nullptr, 3, nullptr);
-    return (res == pdPASS) ? ESP_OK : ESP_FAIL;
+    BaseType_t res = xTaskCreate(usb_can_task, "USB_CAN", 6144, nullptr, 3, nullptr);
+    if (res != pdPASS) {
+        ESP_LOGE(TAG, "Failed to create USB_CAN task");
+        return ESP_FAIL;
+    }
+    return ESP_OK;
 }
