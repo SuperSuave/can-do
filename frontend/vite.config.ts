@@ -219,6 +219,87 @@ export default defineConfig(() => {
               return;
             }
 
+            // Local development mock for /api/automations/diagnostics
+            if (cleanUrl === '/api/automations/diagnostics' && method === 'GET') {
+              const autoDataFile = path.resolve(__dirname, '../firmware/data/automations.json');
+              const autoRepoFile = path.resolve(__dirname, '../firmware/automations.json');
+              let rulesList: any[] = [];
+              const sourceFile = fs.existsSync(autoDataFile)
+                ? autoDataFile
+                : fs.existsSync(autoRepoFile)
+                  ? autoRepoFile
+                  : null;
+              if (sourceFile) {
+                try {
+                  const parsed = JSON.parse(fs.readFileSync(sourceFile, 'utf-8'));
+                  rulesList = Array.isArray(parsed?.rules) ? parsed.rules : [];
+                } catch {}
+              }
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              res.statusCode = 200;
+              return res.end(JSON.stringify({
+                automations_enabled: devSystemState.automations_enabled,
+                rules: rulesList.map((r: any, idx: number) => ({
+                  id: r.id,
+                  name: r.name || r.id,
+                  enabled: r.enabled !== false,
+                  last_exec_ms: idx === 0 ? 120000 : 0,
+                  last_exec_age_ms: idx === 0 ? 45000 : null,
+                  last_exec_sec_ago: idx === 0 ? 45 : -1,
+                  all_conditions_passed: (r.conditions || []).length === 0,
+                  conditions: (r.conditions || []).map((c: any, cIdx: number) => ({
+                    type: c.type || 'can_state',
+                    passed: cIdx % 2 === 0,
+                    can_id: c.can_id,
+                    frame_seen: true,
+                    current_byte: '0x00',
+                  })),
+                })),
+              }));
+            }
+
+            // Local development mock for /api/can/bus_probe
+            if (cleanUrl === '/api/can/bus_probe' && method === 'GET') {
+              const prefFile = path.resolve(__dirname, '../firmware/data/preferences.json');
+              let prefs: any = {};
+              if (fs.existsSync(prefFile)) {
+                try {
+                  prefs = JSON.parse(fs.readFileSync(prefFile, 'utf-8'));
+                } catch {}
+              }
+              const rawMitm = Boolean(prefs.mitm_bridge_enabled);
+              const topo = prefs.can_topology || {
+                can0: 'm_can',
+                can1: rawMitm ? 'm_can' : 'none',
+              };
+              const can0Bus = topo.can0 || 'm_can';
+              const can1Bus = topo.can1 || (rawMitm ? 'm_can' : 'none');
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              res.statusCode = 200;
+              return res.end(JSON.stringify({
+                window_ms: 5000,
+                mitm_bridge_enabled: rawMitm && can0Bus !== 'none' && can0Bus === can1Bus,
+                can0: {
+                  online: true,
+                  fd_capable: false,
+                  assigned_bus: can0Bus,
+                  last_rx_age_ms: can0Bus === 'none' ? null : 42,
+                  recent_frames: can0Bus === 'none' ? 0 : 240,
+                  recent_ids: can0Bus === 'none' ? [] : ['0x130', '0x1AC', '0x386', '0x448', '0x593'],
+                },
+                can1: {
+                  online: true,
+                  fd_capable: true,
+                  assigned_bus: can1Bus,
+                  last_rx_age_ms: can1Bus === 'none' ? null : 58,
+                  recent_frames: can1Bus === 'none' ? 0 : 120,
+                  recent_ids: can1Bus === 'none' ? [] : (can1Bus === 'm_can' ? ['0x130', '0x448', '0x593'] : []),
+                },
+              }));
+            }
+
             // Local development mock for /api/system/status and /api/system/control
             if (cleanUrl === '/api/system/status' && method === 'GET') {
               const prefFile = path.resolve(__dirname, '../firmware/data/preferences.json');

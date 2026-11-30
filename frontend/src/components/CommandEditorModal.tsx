@@ -11,11 +11,12 @@ import {
   ModalBody,
   ModalFooter
 } from '@heroui/react';
-import { Command, CommandRole, CommandNetwork, CommandMitmConfig, MitmMode, Catalog, CommandOption, CommandStep, ContributorInfo, getCommandContributors, ByteMap } from '../types/catalog';
+import { Command, CommandRole, CommandNetwork, CommandMitmConfig, MitmMode, MitmDirection, MitmRequirement, VehicleBusId, Catalog, CommandOption, CommandStep, ContributorInfo, getCommandContributors, ByteMap } from '../types/catalog';
 import { validateCommand, getAllKnownFeatures } from '../utils/canValidator';
 import { parseCanCaptureNote } from '../utils/canCaptureParser';
 import { compileToByteMap } from '../utils/automationConverters';
 import { cleanMitmConfig, isRangeCommand, physicalToRawByte, rawByteToPhysical, getDefaultPhysicalValue } from '../utils/catalogUtils';
+import { EGMP_BUSES, getCommandRxBuses, getCommandTxBuses, getCommandMitmBus, getBusLabel } from '../utils/busTopology';
 import { PayloadByteVisualizer } from './PayloadByteVisualizer';
 import { PayloadByteEditor } from './PayloadByteEditor';
 import { StateDefinitionsEditor } from './StateDefinitionsEditor';
@@ -229,6 +230,22 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
       const stateCan = initialCommand.state_can_id || initialCommand.network?.state_can_id || initialCommand.can_id || '';
       const actionCan = initialCommand.action_can_id || initialCommand.network?.action_can_id || '';
       const resolvedIcon = initialCommand.icon || initialCommand.mdi || initialCommand.ha_metadata?.icon || 'mdi:steering';
+      const hydratedRxBuses = getCommandRxBuses(initialCommand);
+      const hydratedTxBuses = getCommandTxBuses(initialCommand);
+      const existingMitm = initialCommand.network?.mitm;
+      const hydratedMitm: CommandMitmConfig | undefined =
+        existingMitm && existingMitm.mode && existingMitm.mode !== 'none'
+          ? {
+              ...existingMitm,
+              bus: existingMitm.bus ?? getCommandMitmBus(initialCommand),
+              direction:
+                existingMitm.direction ??
+                (existingMitm.source_bus === 0 && existingMitm.target_bus === 1
+                  ? 'vehicle_to_module'
+                  : 'module_to_vehicle'),
+              requirement: existingMitm.requirement ?? 'none',
+            }
+          : undefined;
       setFormData({
         ...initialCommand,
         name: initialCommand.name || initialCommand.ha_metadata?.name || '',
@@ -238,8 +255,14 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
         device_class: initialCommand.device_class || (initialCommand.ha_metadata as any)?.device_class || '',
         state_can_id: stateCan,
         action_can_id: actionCan,
-        bus: initialCommand.bus ?? initialCommand.network?.bus ?? 0,
+        bus: initialCommand.bus ?? initialCommand.network?.bus,
         action_bus: initialCommand.action_bus ?? initialCommand.network?.action_bus,
+        network: {
+          ...(initialCommand.network || {}),
+          rx_buses: hydratedRxBuses,
+          ...(hydratedTxBuses.length > 0 ? { tx_buses: hydratedTxBuses } : {}),
+          ...(hydratedMitm ? { mitm: hydratedMitm } : {}),
+        },
       });
       setIsIdManuallyEdited(true);
       setTagsInput(initialCommand.tags?.join(', ') || '');
@@ -293,9 +316,11 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
         category: 'Steering Wheel',
         roles: ['trigger'],
         state_can_id: '0x',
-        bus: 0,
+        bus: undefined,
         action_bus: undefined,
-        network: undefined,
+        network: {
+          rx_buses: ['m_can'],
+        },
         from_payload: '* * * * * 0*',
         to_payload: '* * * * * 1*',
         match_payload: '',
@@ -543,26 +568,50 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
     // Range helper: update network fields cleanly
     const isRange = activePayloadMode === 'range' || cleaned.type === 'param_range';
 
-    // Ensure network structure is preserved and synchronized
-    const resolvedActionBus = formData.action_bus ?? formData.network?.action_bus;
+    // Ensure network structure is preserved and synchronized with logical buses
+    const isTxCapable = Boolean(
+      cleaned.roles?.includes('action') ||
+      cleaned.action_can_id ||
+      (cleaned.steps && cleaned.steps.length > 0) ||
+      cleaned.options?.some(o => (o.steps && o.steps.length > 0) || o.payload)
+    );
+    const rxBuses =
+      formData.network?.rx_buses && formData.network.rx_buses.length > 0
+        ? Array.from(new Set(formData.network.rx_buses))
+        : getCommandRxBuses(cleaned);
+    const txBuses = isTxCapable
+      ? (formData.network?.tx_buses && formData.network.tx_buses.length > 0
+          ? Array.from(new Set(formData.network.tx_buses))
+          : rxBuses.length > 0
+            ? [rxBuses[0]]
+            : (['m_can'] as VehicleBusId[]))
+      : [];
+
     const normalizedMitm = cleanMitmConfig(formData.network?.mitm);
-    cleaned.network = {
+    const nextNetwork: CommandNetwork = {
       ...(formData.network || {}),
-      bus: cleaned.bus ?? 0,
-      ...(resolvedActionBus !== undefined ? { action_bus: resolvedActionBus } : {}),
       type: isRange
         ? (cleaned.action_can_id ? (cleaned.state_can_id ? 'can_rx_tx' : 'can_tx') : 'can_rx')
         : (cleaned.type || formData.network?.type || (cleaned.action_can_id ? 'can_rx_tx' : 'can_rx')),
       ...(cleaned.state_can_id ? { state_can_id: cleaned.state_can_id } : {}),
       ...(cleaned.action_can_id ? { action_can_id: cleaned.action_can_id } : {}),
+      ...(rxBuses.length > 0 ? { rx_buses: rxBuses } : {}),
       ...(normalizedMitm ? { mitm: normalizedMitm } : {}),
     };
-    if (resolvedActionBus === undefined) {
-      delete cleaned.network.action_bus;
+    if (isTxCapable && txBuses.length > 0) {
+      nextNetwork.tx_buses = txBuses;
+    } else {
+      delete nextNetwork.tx_buses;
     }
+    delete nextNetwork.bus;
+    delete nextNetwork.action_bus;
+    delete nextNetwork.vehicle_bus;
+    delete cleaned.bus;
+    delete cleaned.action_bus;
     if (!normalizedMitm) {
-      delete cleaned.network.mitm;
+      delete nextNetwork.mitm;
     }
+    cleaned.network = nextNetwork;
 
     if (isRange) {
       cleaned.type = 'param_range';
@@ -948,9 +997,9 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                   </div>
                 </div>
 
-                {/* Row 3: CAN ID, Bus, Type, Action CAN ID */}
+                {/* Row 3: CAN ID, Command Type, Logical Rx/Tx Buses */}
                 <div className="space-y-3 p-4 rounded-[12px] bg-surface-secondary border border-border">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-semibold text-foreground mb-1">
                         {formData.action_can_id ? 'State / Rx CAN ID' : 'CAN ID (Hex)'}
@@ -970,23 +1019,6 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                           </span>
                         )}
                       </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-foreground mb-1">
-                        CAN Bus Index
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        max="4"
-                        value={formData.bus ?? 0}
-                        onChange={e => setFormData({ ...formData, bus: parseInt(e.target.value) || 0 })}
-                        className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border font-mono text-sm text-foreground focus:outline-none focus:border-focus"
-                      />
-                      <span className="text-[10px] text-muted mt-1 block">
-                        0 = Primary CAN (C-CAN / E-CAN)
-                      </span>
                     </div>
 
                     <div>
@@ -1028,9 +1060,53 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Action CAN ID (Tx) row when action role is enabled or action_can_id is set */}
+                  {/* Logical Rx Buses (Readable On) */}
+                  <div className="pt-2 border-t border-separator space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-semibold text-foreground">
+                        Rx Buses (Readable On)
+                      </label>
+                      <span className="text-[10px] text-muted">
+                        Select every E-GMP bus where this state/trigger frame can be observed
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {EGMP_BUSES.map(bus => {
+                        const selectedRx = formData.network?.rx_buses ?? [];
+                        const isSelected = selectedRx.includes(bus.id);
+                        return (
+                          <button
+                            key={bus.id}
+                            type="button"
+                            onClick={() => {
+                              const nextRx = isSelected
+                                ? selectedRx.filter(id => id !== bus.id)
+                                : [...selectedRx, bus.id];
+                              setFormData(prev => ({
+                                ...prev,
+                                network: {
+                                  ...(prev.network || {}),
+                                  rx_buses: nextRx,
+                                },
+                              }));
+                            }}
+                            title={`${bus.label} — ${bus.notes}`}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold border transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-accent-soft text-accent-soft-foreground border-accent'
+                                : 'bg-surface-tertiary text-muted border-border hover:text-foreground'
+                            }`}
+                          >
+                            <span>{bus.shortLabel}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Action CAN ID & Logical Tx Buses when action role is enabled or action_can_id is set */}
                   {(formData.roles?.includes('action') || formData.action_can_id) && (
-                    <div className="pt-3 border-t border-separator grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="pt-3 border-t border-separator space-y-3">
                       <div>
                         <label className="block text-xs font-semibold text-success mb-1 flex items-center justify-between">
                           <span>Action / Tx CAN ID (Hex)</span>
@@ -1048,27 +1124,81 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         </span>
                       </div>
 
-                      <div>
-                        <label className="block text-xs font-semibold text-success mb-1">
-                          Action Bus Index
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          max="4"
-                          placeholder="Same as primary"
-                          value={formData.action_bus !== undefined ? formData.action_bus : ''}
-                          onChange={e =>
-                            setFormData({
-                              ...formData,
-                              action_bus: e.target.value === '' ? undefined : parseInt(e.target.value)
-                            })
-                          }
-                          className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-success/40 font-mono text-sm text-foreground focus:outline-none focus:border-success"
-                        />
-                        <span className="text-[10px] text-muted mt-1 block">
-                          Defaults to primary bus ({formData.bus ?? 0}) if empty.
-                        </span>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="block text-xs font-semibold text-success">
+                            Tx Buses (Transmittable On)
+                          </label>
+                          <span className="text-[10px] text-muted">
+                            First selected bus is preferred; click a fallback chip below to promote it
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {EGMP_BUSES.map(bus => {
+                            const selectedTx = formData.network?.tx_buses ?? [];
+                            const idx = selectedTx.indexOf(bus.id);
+                            const isSelected = idx !== -1;
+                            return (
+                              <button
+                                key={bus.id}
+                                type="button"
+                                onClick={() => {
+                                  const nextTx = isSelected
+                                    ? selectedTx.filter(id => id !== bus.id)
+                                    : [...selectedTx, bus.id];
+                                  setFormData(prev => ({
+                                    ...prev,
+                                    network: {
+                                      ...(prev.network || {}),
+                                      tx_buses: nextTx,
+                                    },
+                                  }));
+                                }}
+                                title={`${bus.label} — ${bus.notes}`}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold border transition cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-success-soft text-success-soft-foreground border-success'
+                                    : 'bg-surface-tertiary text-muted border-border hover:text-foreground'
+                                }`}
+                              >
+                                <span>{bus.shortLabel}</span>
+                                {idx === 0 && selectedTx.length > 1 && (
+                                  <span className="text-[9px] px-1 rounded bg-success/20 text-success font-sans font-bold">
+                                    1st
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {(formData.network?.tx_buses?.length ?? 0) > 1 && (
+                          <div className="flex items-center gap-1.5 flex-wrap text-[10px] text-muted pt-0.5">
+                            <span>TX priority order:</span>
+                            {(formData.network?.tx_buses ?? []).map((busId, idx) => (
+                              <button
+                                key={busId}
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => {
+                                  const current = formData.network?.tx_buses ?? [];
+                                  const reordered = [busId, ...current.filter(id => id !== busId)];
+                                  setFormData(prev => ({
+                                    ...prev,
+                                    network: { ...(prev.network || {}), tx_buses: reordered },
+                                  }));
+                                }}
+                                title={idx === 0 ? 'Preferred TX bus' : 'Click to make preferred TX bus'}
+                                className={`px-1.5 py-0.5 rounded font-mono border ${
+                                  idx === 0
+                                    ? 'bg-success-soft text-success-soft-foreground border-success/40 cursor-default'
+                                    : 'bg-surface-tertiary text-foreground border-border hover:border-success cursor-pointer'
+                                }`}
+                              >
+                                {idx + 1}. {getBusLabel(busId, true)}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1081,7 +1211,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                           Dual-CAN MITM Bridge Blocking
                         </label>
                         <span className="text-[10px] text-muted block">
-                          Suppresses stock ECU/Head-Unit frames across the CAN0 &lt;-&gt; CAN1 gateway bridge when active.
+                          Suppresses stock ECU/Head-Unit frames across the inline MITM bridge when active.
                         </span>
                       </div>
                       <select
@@ -1093,10 +1223,16 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                           if (mode === 'none') {
                             delete nextNet.mitm;
                           } else {
+                            const defaultBus =
+                              prevMitm?.bus ??
+                              nextNet.tx_buses?.[0] ??
+                              nextNet.rx_buses?.[0] ??
+                              'm_can';
                             nextNet.mitm = {
                               mode,
-                              source_bus: prevMitm?.source_bus ?? 1,
-                              target_bus: prevMitm?.target_bus ?? 0,
+                              bus: defaultBus,
+                              direction: prevMitm?.direction ?? 'module_to_vehicle',
+                              requirement: prevMitm?.requirement ?? 'none',
                               ...(prevMitm?.block_can_ids ? { block_can_ids: prevMitm.block_can_ids } : {}),
                               ...(prevMitm?.reverse_block_can_ids ? { reverse_block_can_ids: prevMitm.reverse_block_can_ids } : {}),
                               ...(prevMitm?.match ? { match: prevMitm.match } : {}),
@@ -1116,62 +1252,95 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
 
                     {formData.network?.mitm && formData.network.mitm.mode !== 'none' && (
                       <div className="space-y-3 p-3 rounded-[10px] bg-surface-tertiary/60 border border-border">
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                           <div>
                             <label className="block text-[11px] font-semibold text-foreground mb-1">
-                              Source Bus (Rx)
+                              MITM Bus
                             </label>
-                            <input
-                              type="number"
-                              min="0"
-                              max="4"
-                              value={formData.network.mitm.source_bus ?? 1}
+                            <select
+                              value={formData.network.mitm.bus || getCommandMitmBus(formData as Command)}
                               onChange={e => {
-                                const val = parseInt(e.target.value, 10);
+                                const bus = e.target.value as VehicleBusId;
                                 setFormData({
                                   ...formData,
                                   network: {
                                     ...(formData.network || {}),
                                     mitm: {
                                       ...formData.network!.mitm!,
-                                      source_bus: Number.isNaN(val) ? 1 : val,
+                                      bus,
                                     }
                                   }
                                 });
                               }}
                               className="w-full px-2.5 py-1.5 rounded-[8px] bg-surface border border-border font-mono text-xs text-foreground focus:outline-none focus:border-focus"
-                            />
+                            >
+                              {EGMP_BUSES.map(b => (
+                                <option key={b.id} value={b.id}>
+                                  {b.shortLabel}
+                                </option>
+                              ))}
+                            </select>
                             <span className="text-[10px] text-muted mt-0.5 block">
-                              e.g. 1 (Head Unit / CAN1)
+                              Logical bus bridged inline
                             </span>
                           </div>
 
                           <div>
                             <label className="block text-[11px] font-semibold text-foreground mb-1">
-                              Target Bus (Blocked To)
+                              Blocked Direction
                             </label>
-                            <input
-                              type="number"
-                              min="0"
-                              max="4"
-                              value={formData.network.mitm.target_bus ?? 0}
+                            <select
+                              value={formData.network.mitm.direction || 'module_to_vehicle'}
                               onChange={e => {
-                                const val = parseInt(e.target.value, 10);
+                                const direction = e.target.value as MitmDirection;
+                                const nextMitm: CommandMitmConfig = {
+                                  ...formData.network!.mitm!,
+                                  direction,
+                                };
+                                delete nextMitm.source_bus;
+                                delete nextMitm.target_bus;
+                                setFormData({
+                                  ...formData,
+                                  network: { ...(formData.network || {}), mitm: nextMitm }
+                                });
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-[8px] bg-surface border border-border text-xs text-foreground focus:outline-none focus:border-focus"
+                            >
+                              <option value="module_to_vehicle">Module -&gt; Vehicle</option>
+                              <option value="vehicle_to_module">Vehicle -&gt; Module</option>
+                            </select>
+                            <span className="text-[10px] text-muted mt-0.5 block">
+                              Mapped via Vehicle/Module side
+                            </span>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-foreground mb-1">
+                              MITM Requirement
+                            </label>
+                            <select
+                              value={formData.network.mitm.requirement || 'none'}
+                              onChange={e => {
+                                const requirement = e.target.value as MitmRequirement;
                                 setFormData({
                                   ...formData,
                                   network: {
                                     ...(formData.network || {}),
                                     mitm: {
                                       ...formData.network!.mitm!,
-                                      target_bus: Number.isNaN(val) ? 0 : val,
+                                      requirement,
                                     }
                                   }
                                 });
                               }}
-                              className="w-full px-2.5 py-1.5 rounded-[8px] bg-surface border border-border font-mono text-xs text-foreground focus:outline-none focus:border-focus"
-                            />
+                              className="w-full px-2.5 py-1.5 rounded-[8px] bg-surface border border-border text-xs text-foreground focus:outline-none focus:border-focus"
+                            >
+                              <option value="none">None (Optional)</option>
+                              <option value="recommended">Recommended</option>
+                              <option value="required">Required</option>
+                            </select>
                             <span className="text-[10px] text-muted mt-0.5 block">
-                              e.g. 0 (Vehicle / Cluster CAN0)
+                              Controls UI gating badge
                             </span>
                           </div>
 
@@ -1203,7 +1372,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                               className="w-full px-2.5 py-1.5 rounded-[8px] bg-surface border border-border font-mono text-xs text-foreground focus:outline-none focus:border-focus disabled:opacity-50"
                             />
                             <span className="text-[10px] text-muted mt-0.5 block">
-                              {formData.network.mitm.mode === 'always' ? 'Active whenever bridge is enabled' : 'Duration after command triggers (e.g. 5000)'}
+                              {formData.network.mitm.mode === 'always' ? 'Active whenever bridge is enabled' : 'Duration after trigger (e.g. 5000)'}
                             </span>
                           </div>
                         </div>

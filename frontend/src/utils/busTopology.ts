@@ -267,29 +267,157 @@ export function getChannelChipSummary(
   };
 }
 
+export function isCommandTxCapable(cmd?: Command | null): boolean {
+  if (!cmd) return false;
+  if (Array.isArray(cmd.roles) && cmd.roles.includes('action')) return true;
+  if (cmd.network?.action_can_id || cmd.action_can_id) return true;
+  if (Array.isArray(cmd.network?.tx_buses) && cmd.network.tx_buses.length > 0) return true;
+  const nt = cmd.network?.type;
+  return (
+    nt === 'can_tx' ||
+    nt === 'can_rx_tx' ||
+    nt === 'hud_nav' ||
+    nt === 'track_popup' ||
+    nt === 'precondition'
+  );
+}
+
+export function isCommandRxCapable(cmd?: Command | null): boolean {
+  if (!cmd) return false;
+  if (Array.isArray(cmd.network?.rx_buses) && cmd.network.rx_buses.length > 0) return true;
+  if (cmd.network?.state_can_id || cmd.state_can_id || (cmd as any).can_id) return true;
+  if (
+    Array.isArray(cmd.roles) &&
+    cmd.roles.some(r => r === 'trigger' || r === 'condition' || (r as string) === 'state' || (r as string) === 'sensor')
+  ) {
+    return true;
+  }
+  const nt = cmd.network?.type;
+  if (nt === 'can_rx' || nt === 'can_rx_tx') return true;
+  return !isCommandTxCapable(cmd);
+}
+
 export function getCommandVehicleBus(cmd?: Command | null): VehicleBusId {
+  const rxArr = cmd?.network?.rx_buses;
+  if (Array.isArray(rxArr)) {
+    const firstRx = rxArr.find((b): b is VehicleBusId => isVehicleBusId(b));
+    if (firstRx) return firstRx;
+  }
   const raw = cmd?.network?.vehicle_bus;
   if (isVehicleBusId(raw)) return raw;
+  const txArr = cmd?.network?.tx_buses;
+  if (Array.isArray(txArr)) {
+    const firstTx = txArr.find((b): b is VehicleBusId => isVehicleBusId(b));
+    if (firstTx) return firstTx;
+  }
   return 'm_can';
 }
 
-export function getCommandTxBuses(cmd?: Command | null): VehicleBusId[] {
-  const txBuses = cmd?.network?.tx_buses;
-  if (Array.isArray(txBuses) && txBuses.length > 0) {
-    const valid = txBuses.filter((b): b is VehicleBusId => isVehicleBusId(b));
+export function getCommandRxBuses(cmd?: Command | null): VehicleBusId[] {
+  const rxBuses = cmd?.network?.rx_buses;
+  if (Array.isArray(rxBuses) && rxBuses.length > 0) {
+    const valid = rxBuses.filter((b): b is VehicleBusId => isVehicleBusId(b));
     if (valid.length > 0) return Array.from(new Set(valid));
+  }
+  if (cmd && !isCommandRxCapable(cmd)) {
+    return [];
   }
   return [getCommandVehicleBus(cmd)];
 }
 
+export function getCommandTxBuses(cmd?: Command | null): VehicleBusId[] {
+  const txBuses = cmd?.network?.tx_buses;
+  if (Array.isArray(txBuses)) {
+    if (txBuses.length === 0) return [];
+    const valid = txBuses.filter((b): b is VehicleBusId => isVehicleBusId(b));
+    if (valid.length > 0) return Array.from(new Set(valid));
+    return [];
+  }
+  if (cmd && !isCommandTxCapable(cmd)) {
+    return [];
+  }
+  return [getCommandVehicleBus(cmd)];
+}
+
+export function getCommandMitmBus(cmd?: Command | null): VehicleBusId {
+  const rawMitmBus = cmd?.network?.mitm?.bus;
+  if (isVehicleBusId(rawMitmBus)) return rawMitmBus;
+  const tx = getCommandTxBuses(cmd);
+  if (tx.length > 0) return tx[0];
+  const rx = getCommandRxBuses(cmd);
+  if (rx.length > 0) return rx[0];
+  return getCommandVehicleBus(cmd);
+}
+
+export function formatBusListLabel(buses: readonly VehicleBusId[], separator = ' / '): string {
+  if (!buses || buses.length === 0) return '—';
+  return buses.map(b => getBusLabel(b, true)).join(separator);
+}
+
+export function areBusListsEqual(a: readonly VehicleBusId[], b: readonly VehicleBusId[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((v, idx) => v === b[idx]);
+}
+
+export type CatalogBusFilterValue = 'all' | 'connected' | VehicleBusId;
+
+/**
+ * Role-aware Catalog bus filter matcher:
+ * - Trigger / Condition -> checks `rx_buses`
+ * - Action -> checks `tx_buses`
+ * - All -> checks `rx_buses ∪ tx_buses`
+ */
+export function commandMatchesBusFilter(
+  cmd: Command,
+  busFilter: CatalogBusFilterValue,
+  role: 'all' | 'trigger' | 'condition' | 'action',
+  topology?: CanTopologyConfig | null
+): boolean {
+  if (!busFilter || busFilter === 'all') return true;
+  const rx = getCommandRxBuses(cmd);
+  const tx = getCommandTxBuses(cmd);
+  const relevant: VehicleBusId[] =
+    role === 'trigger' || role === 'condition'
+      ? rx
+      : role === 'action'
+      ? tx
+      : Array.from(new Set([...rx, ...tx]));
+
+  if (relevant.length === 0) return false;
+
+  if (busFilter === 'connected') {
+    const connected = getConnectedBuses(topology);
+    return relevant.some(b => connected.has(b));
+  }
+  return relevant.includes(busFilter);
+}
+
 export interface CommandAvailability {
+  /** Backward-compatible overall availability (txAvailable when TX-capable, else rxAvailable). */
   available: boolean;
+  /** Role-aware availability for RX roles (live sensors, Triggers, Conditions). */
+  rxAvailable: boolean;
+  /** Role-aware availability for TX roles (Actions, Dashboard controls). */
+  txAvailable: boolean;
+  /** First wired logical bus matching `rx_buses` (undefined if unwired or TX-only). */
+  matchedRxBus?: VehicleBusId;
+  /** First wired logical bus matching `tx_buses` (undefined if unwired or RX-only). */
+  matchedTxBus?: VehicleBusId;
+  /** All logical buses where state/RX frames are readable. */
+  rxBuses: VehicleBusId[];
+  /** Ordered logical buses where action/TX frames are accepted (empty for RX-only). */
+  txBuses: VehicleBusId[];
   dimmedReason?: string;
+  rxDimmedReason?: string;
+  txDimmedReason?: string;
   warningBadge?: string;
   requiredBus: VehicleBusId;
   requiredBuses: VehicleBusId[];
   busWired: boolean;
+  rxBusWired: boolean;
+  txBusWired: boolean;
   missingBuses: VehicleBusId[];
+  mitmBus?: VehicleBusId;
   mitmRequirement?: MitmRequirement;
   mitmSatisfied: boolean;
   reasonKind?: 'bus' | 'mitm' | 'feature';
@@ -303,94 +431,110 @@ function normalizeFeatureSet(
   return new Set(equippedFeatures);
 }
 
+function formatPrettyFeature(reqFeature: string): string {
+  return reqFeature
+    .split('_')
+    .map(part => (part.length <= 3 ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1)))
+    .join(' ');
+}
+
 export function getCommandAvailability(
   cmd: Command | null | undefined,
   topology?: CanTopologyConfig | null,
   mitmEnabled = false,
   equippedFeatures?: Set<string> | readonly string[] | null
 ): CommandAvailability {
-  const requiredBus = getCommandVehicleBus(cmd);
-  const requiredBuses = getCommandTxBuses(cmd);
+  const rxBuses = getCommandRxBuses(cmd);
+  const txBuses = getCommandTxBuses(cmd);
+  const isTxCapable = txBuses.length > 0;
+  const isRxCapable = rxBuses.length > 0;
+  const requiredBus = txBuses[0] ?? rxBuses[0] ?? getCommandVehicleBus(cmd);
+  const requiredBuses = isTxCapable ? txBuses : rxBuses;
+
   const connected = getConnectedBuses(topology);
-  const missingBuses = requiredBuses.filter(bus => !connected.has(bus));
-  const busWired = missingBuses.length === 0;
+  const matchedRxBus = rxBuses.find(b => connected.has(b));
+  const matchedTxBus = txBuses.find(b => connected.has(b));
+  const rxBusWired = isRxCapable ? Boolean(matchedRxBus) : true;
+  const txBusWired = isTxCapable ? Boolean(matchedTxBus) : false;
+  const busWired = isTxCapable ? txBusWired : rxBusWired;
+  const missingBuses = busWired ? [] : requiredBuses.filter(b => !connected.has(b));
 
-  const mitmRequirement: MitmRequirement | undefined = cmd?.network?.mitm?.requirement;
-  const mitmSatisfied = !mitmRequirement || isMitmActiveForBus(requiredBus, topology, mitmEnabled);
+  const rawMitmReq = cmd?.network?.mitm?.requirement;
+  const mitmRequirement: MitmRequirement | undefined =
+    rawMitmReq === 'required' || rawMitmReq === 'recommended' ? rawMitmReq : undefined;
+  const mitmBus = mitmRequirement ? getCommandMitmBus(cmd) : undefined;
+  const mitmSatisfied = !mitmRequirement || !mitmBus || isMitmActiveForBus(mitmBus, topology, mitmEnabled);
 
-  // 1. Optional equipped-feature check (used when vehicle trim features are supplied)
   const featureSet = normalizeFeatureSet(equippedFeatures);
   const reqFeature = cmd?.requires_feature;
-  if (reqFeature && featureSet && !featureSet.has(reqFeature)) {
-    const prettyFeature = reqFeature
-      .split('_')
-      .map(part => (part.length <= 3 ? part.toUpperCase() : part[0].toUpperCase() + part.slice(1)))
-      .join(' ');
-    return {
-      available: false,
-      dimmedReason: `Requires ${prettyFeature}`,
-      requiredBus,
-      requiredBuses,
-      busWired,
-      missingBuses,
-      mitmRequirement,
-      mitmSatisfied,
-      reasonKind: 'feature',
-    };
+  const featureMissing = Boolean(reqFeature && featureSet && !featureSet.has(reqFeature));
+  const featureReason = featureMissing && reqFeature ? `Requires ${formatPrettyFeature(reqFeature)}` : undefined;
+
+  const rxAvailable = !featureMissing && isRxCapable && rxBusWired;
+  const txAvailable =
+    !featureMissing &&
+    isTxCapable &&
+    txBusWired &&
+    !(mitmRequirement === 'required' && !mitmSatisfied);
+
+  let rxDimmedReason: string | undefined;
+  if (featureReason) {
+    rxDimmedReason = featureReason;
+  } else if (isRxCapable && !rxBusWired) {
+    rxDimmedReason = `Requires ${formatBusListLabel(rxBuses, ' or ')}`;
   }
 
-  // 2. Bus wiring check
-  if (!busWired) {
-    const missingLabel = missingBuses.map(b => getBusLabel(b, true)).join(' + ');
-    return {
-      available: false,
-      dimmedReason: `Requires ${missingLabel}`,
-      requiredBus,
-      requiredBuses,
-      busWired: false,
-      missingBuses,
-      mitmRequirement,
-      mitmSatisfied,
-      reasonKind: 'bus',
-    };
+  let txDimmedReason: string | undefined;
+  let txReasonKind: CommandAvailability['reasonKind'] | undefined;
+  if (featureReason) {
+    txDimmedReason = featureReason;
+    txReasonKind = 'feature';
+  } else if (isTxCapable && !txBusWired) {
+    const label = formatBusListLabel(txBuses, ' or ');
+    txDimmedReason = isRxCapable && rxBusWired ? `TX requires ${label}` : `Requires ${label}`;
+    txReasonKind = 'bus';
+  } else if (isTxCapable && mitmRequirement === 'required' && !mitmSatisfied && mitmBus) {
+    txDimmedReason = `Requires ${getBusLabel(mitmBus, true)} MITM`;
+    txReasonKind = 'mitm';
   }
 
-  // 3. MITM requirement check
-  if (mitmRequirement === 'required' && !mitmSatisfied) {
-    return {
-      available: false,
-      dimmedReason: `Requires ${getBusLabel(requiredBus, true)} MITM`,
-      requiredBus,
-      requiredBuses,
-      busWired: true,
-      missingBuses: [],
-      mitmRequirement,
-      mitmSatisfied: false,
-      reasonKind: 'mitm',
-    };
-  }
+  const warningBadge =
+    isTxCapable && txAvailable && mitmRequirement === 'recommended' && !mitmSatisfied && mitmBus
+      ? `${getBusLabel(mitmBus, true)} MITM recommended`
+      : undefined;
 
-  if (mitmRequirement === 'recommended' && !mitmSatisfied) {
-    return {
-      available: true,
-      warningBadge: `${getBusLabel(requiredBus, true)} MITM recommended`,
-      requiredBus,
-      requiredBuses,
-      busWired: true,
-      missingBuses: [],
-      mitmRequirement,
-      mitmSatisfied: false,
-    };
-  }
+  const available = isTxCapable ? txAvailable : rxAvailable;
+  const dimmedReason = isTxCapable ? txDimmedReason : rxDimmedReason;
+  const reasonKind: CommandAvailability['reasonKind'] | undefined = isTxCapable
+    ? txReasonKind
+    : featureMissing
+    ? 'feature'
+    : !rxBusWired
+    ? 'bus'
+    : undefined;
 
   return {
-    available: true,
+    available,
+    rxAvailable,
+    txAvailable,
+    matchedRxBus,
+    matchedTxBus,
+    rxBuses,
+    txBuses,
+    dimmedReason,
+    rxDimmedReason,
+    txDimmedReason,
+    warningBadge,
     requiredBus,
     requiredBuses,
-    busWired: true,
-    missingBuses: [],
+    busWired,
+    rxBusWired,
+    txBusWired,
+    missingBuses,
+    mitmBus,
     mitmRequirement,
     mitmSatisfied,
+    reasonKind,
   };
 }
 
@@ -466,6 +610,120 @@ export function resolveCatalogCommandForAutomationAction(
   return undefined;
 }
 
+export interface AutomationReadLike {
+  source?: string;
+  type?: string;
+  source_command_id?: string;
+  target_entity_id?: string;
+  can_id?: string | number;
+  bus?: number;
+}
+
+const NON_CAN_READ_SOURCES = new Set(['time', 'voltage', 'mqtt', 'ble', 'wifi', 'device']);
+const NON_CAN_READ_TYPES = new Set([
+  'time',
+  'time_condition',
+  'time_schedule',
+  'voltage',
+  'triggered_by',
+  'trigger',
+  'device_state',
+  'wifi',
+  'wifi_condition',
+  'wifi_event',
+  'ble_button',
+  'ble_key',
+  'ble_device',
+  'ble_beacon',
+  'beacon',
+  'ble_presence',
+  'ble',
+  'mqtt',
+  'and',
+  'or',
+  'not',
+]);
+
+/**
+ * Role-aware RX availability resolver for Automation Triggers & Conditions.
+ * Evaluates strictly against `rx_buses` (never blocked by unwired `tx_buses` or TX MITM requirements).
+ */
+export function getAutomationReadAvailability(
+  item: AutomationReadLike | null | undefined,
+  catalog: Catalog | null | undefined,
+  topology?: CanTopologyConfig | null,
+  equippedFeatures?: Set<string> | readonly string[] | null
+): CommandAvailability | null {
+  if (!item) return null;
+  if (item.source && NON_CAN_READ_SOURCES.has(item.source)) return null;
+  if (item.type && NON_CAN_READ_TYPES.has(item.type)) return null;
+
+  let matchedCmd = findCommandById(catalog, item.source_command_id || item.target_entity_id);
+  if (!matchedCmd && item.can_id && catalog) {
+    const targetHex = normalizeCanIdForLookup(item.can_id);
+    if (targetHex) {
+      matchedCmd = catalog.commands.find(cmd => {
+        const stateHex = normalizeCanIdForLookup(cmd.network?.state_can_id || cmd.state_can_id || (cmd as any).can_id);
+        return stateHex === targetHex;
+      });
+    }
+  }
+
+  if (matchedCmd) {
+    const avail = getCommandAvailability(matchedCmd, topology, false, equippedFeatures);
+    return {
+      ...avail,
+      available: avail.rxAvailable,
+      dimmedReason: avail.rxDimmedReason,
+      busWired: avail.rxBusWired,
+      reasonKind: avail.rxAvailable ? undefined : avail.reasonKind === 'feature' ? 'feature' : 'bus',
+    };
+  }
+
+  if (item.can_id) {
+    const topo = getEffectiveTopology(topology);
+    const busPort = item.bus ?? 0;
+    const assigned = busPort === 1 ? topo.can1 : topo.can0;
+    if (assigned === 'none') {
+      return {
+        available: false,
+        rxAvailable: false,
+        txAvailable: false,
+        rxBuses: ['m_can'],
+        txBuses: [],
+        dimmedReason: `CAN ${busPort} is not connected`,
+        rxDimmedReason: `CAN ${busPort} is not connected`,
+        requiredBus: 'm_can',
+        requiredBuses: ['m_can'],
+        busWired: false,
+        rxBusWired: false,
+        txBusWired: false,
+        missingBuses: ['m_can'],
+        mitmSatisfied: true,
+        reasonKind: 'bus',
+      };
+    }
+    const resolvedBus: VehicleBusId = isVehicleBusId(assigned) ? assigned : 'm_can';
+    return {
+      available: true,
+      rxAvailable: true,
+      txAvailable: false,
+      matchedRxBus: resolvedBus,
+      rxBuses: [resolvedBus],
+      txBuses: [],
+      requiredBus: resolvedBus,
+      requiredBuses: [resolvedBus],
+      busWired: true,
+      rxBusWired: true,
+      txBusWired: false,
+      missingBuses: [],
+      mitmSatisfied: true,
+    };
+  }
+
+  return null;
+}
+
 const NON_TX_ACTION_TYPES = new Set([
   'delay',
   'wait_for',
@@ -499,11 +757,11 @@ export function getAutomationActionAvailability(
       type: 'action',
       roles: ['action'],
       network: {
-        vehicle_bus: 'm_can',
+        tx_buses: ['m_can'],
         ...(builtInId === 'hud_turn_by_turn_maneuver'
-          ? { mitm: { mode: 'on_demand', requirement: 'required' as MitmRequirement } }
+          ? { mitm: { mode: 'on_demand', bus: 'm_can', direction: 'module_to_vehicle', requirement: 'required' as MitmRequirement } }
           : builtInId === 'cluster_track_popup_message' || builtInId === 'battery_preconditioning'
-          ? { mitm: { mode: 'on_demand', requirement: 'recommended' as MitmRequirement } }
+          ? { mitm: { mode: 'on_demand', bus: 'm_can', direction: 'module_to_vehicle', requirement: 'recommended' as MitmRequirement } }
           : {}),
       },
     };
@@ -517,10 +775,17 @@ export function getAutomationActionAvailability(
     if (busPort === 0 && topo.can0 === 'none') {
       return {
         available: false,
+        rxAvailable: false,
+        txAvailable: false,
+        rxBuses: [],
+        txBuses: ['m_can'],
         dimmedReason: 'CAN 0 is not connected',
+        txDimmedReason: 'CAN 0 is not connected',
         requiredBus: 'm_can',
         requiredBuses: ['m_can'],
         busWired: false,
+        rxBusWired: false,
+        txBusWired: false,
         missingBuses: ['m_can'],
         mitmSatisfied: true,
         reasonKind: 'bus',
@@ -529,10 +794,17 @@ export function getAutomationActionAvailability(
     if (busPort === 1 && topo.can1 === 'none') {
       return {
         available: false,
+        rxAvailable: false,
+        txAvailable: false,
+        rxBuses: [],
+        txBuses: ['m_can'],
         dimmedReason: 'CAN 1 is not connected',
+        txDimmedReason: 'CAN 1 is not connected',
         requiredBus: 'm_can',
         requiredBuses: ['m_can'],
         busWired: false,
+        rxBusWired: false,
+        txBusWired: false,
         missingBuses: ['m_can'],
         mitmSatisfied: true,
         reasonKind: 'bus',
@@ -542,9 +814,16 @@ export function getAutomationActionAvailability(
     const resolvedBus: VehicleBusId = isVehicleBusId(assigned) ? assigned : 'm_can';
     return {
       available: true,
+      rxAvailable: false,
+      txAvailable: true,
+      matchedTxBus: resolvedBus,
+      rxBuses: [],
+      txBuses: [resolvedBus],
       requiredBus: resolvedBus,
       requiredBuses: [resolvedBus],
       busWired: true,
+      rxBusWired: false,
+      txBusWired: true,
       missingBuses: [],
       mitmSatisfied: true,
     };

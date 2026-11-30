@@ -4,10 +4,17 @@ import {
   CLASSIC_EGMP_BUSES,
   EGMP_BUSES,
   FD_EGMP_BUSES,
+  areBusListsEqual,
+  commandMatchesBusFilter,
+  formatBusListLabel,
   getAutomationActionAvailability,
+  getAutomationReadAvailability,
   getBusLabel,
   getChannelChipSummary,
   getCommandAvailability,
+  getCommandMitmBus,
+  getCommandRxBuses,
+  getCommandTxBuses,
   hasTwaiFdConflict,
   isFdBus,
   isMitmActive,
@@ -82,9 +89,10 @@ describe('busTopology registry and availability resolver', () => {
     assert.equal(mitmSwapped.mitmBannerLabel, 'C0 · M-CAN (Module) ⇄ C1 · M-CAN (Vehicle)');
   });
 
-  it('resolves command availability across bus wiring, MITM required/recommended, and features', () => {
+  it('resolves command availability across bus wiring, MITM required/recommended/none, and features', () => {
     const topoMOnly: CanTopologyConfig = { can0: 'm_can', can1: 'none', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
     const topoMitmM: CanTopologyConfig = { can0: 'm_can', can1: 'm_can', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
+    const topoMitmB: CanTopologyConfig = { can0: 'b_can', can1: 'b_can', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
 
     const bCanCmd: Command = {
       id: 'body_cmd',
@@ -104,11 +112,20 @@ describe('busTopology registry and availability resolver', () => {
       category: 'cluster',
       type: 'action',
       roles: ['action'],
-      network: { vehicle_bus: 'm_can', mitm: { mode: 'on_demand', requirement: 'required' } },
+      network: {
+        rx_buses: ['m_can'],
+        tx_buses: ['m_can'],
+        mitm: { mode: 'on_demand', bus: 'm_can', direction: 'module_to_vehicle', requirement: 'required' },
+      },
     };
     const resHudNoMitm = getCommandAvailability(hudCmd, topoMOnly, false);
     assert.equal(resHudNoMitm.available, false);
     assert.equal(resHudNoMitm.dimmedReason, 'Requires M-CAN MITM');
+
+    // MITM active on B-CAN must NOT satisfy an M-CAN MITM requirement
+    const resHudWrongMitmBus = getCommandAvailability(hudCmd, topoMitmB, true);
+    assert.equal(resHudWrongMitmBus.txAvailable, false);
+    assert.equal(resHudWrongMitmBus.mitmSatisfied, false);
 
     const resHudWithMitm = getCommandAvailability(hudCmd, topoMitmM, true);
     assert.equal(resHudWithMitm.available, true);
@@ -126,6 +143,19 @@ describe('busTopology registry and availability resolver', () => {
     assert.equal(resPopup.available, true);
     assert.equal(resPopup.warningBadge, 'M-CAN MITM recommended');
 
+    // requirement: 'none' should not dim or warn
+    const optMitmCmd: Command = {
+      id: 'optional_mitm_cmd',
+      name: 'Optional MITM',
+      category: 'cluster',
+      type: 'action',
+      roles: ['action'],
+      network: { rx_buses: ['m_can'], tx_buses: ['m_can'], mitm: { mode: 'on_demand', bus: 'm_can', requirement: 'none' } },
+    };
+    const resOptMitm = getCommandAvailability(optMitmCmd, topoMOnly, false);
+    assert.equal(resOptMitm.txAvailable, true);
+    assert.equal(resOptMitm.warningBadge, undefined);
+
     const featureCmd: Command = {
       id: 'hud_cmd',
       name: 'HUD',
@@ -140,7 +170,108 @@ describe('busTopology registry and availability resolver', () => {
     assert.equal(resNoFeat.dimmedReason, 'Requires HUD');
   });
 
-  it('evaluates automation action availability for built-in and catalog actions', () => {
+  it('handles asymmetric rx_buses/tx_buses, RX-only tx_buses: [], and first-wired-match resolution', () => {
+    const topoMOnly: CanTopologyConfig = { can0: 'm_can', can1: 'none', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
+    const topoBOnly: CanTopologyConfig = { can0: 'b_can', can1: 'none', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
+    const topoBoth: CanTopologyConfig = { can0: 'm_can', can1: 'b_can', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
+
+    // Hybrid command: readable on M-CAN & B-CAN, transmittable ONLY on B-CAN
+    const hybridCmd: Command = {
+      id: 'door_locks',
+      name: 'Door Locks',
+      category: 'body',
+      type: 'can_rx_tx',
+      roles: ['trigger', 'condition', 'action'],
+      network: {
+        state_can_id: '0x381',
+        action_can_id: '0x381',
+        rx_buses: ['m_can', 'b_can'],
+        tx_buses: ['b_can'],
+      },
+    };
+    assert.deepEqual(getCommandRxBuses(hybridCmd), ['m_can', 'b_can']);
+    assert.deepEqual(getCommandTxBuses(hybridCmd), ['b_can']);
+    assert.equal(areBusListsEqual(getCommandRxBuses(hybridCmd), getCommandTxBuses(hybridCmd)), false);
+    assert.equal(formatBusListLabel(getCommandRxBuses(hybridCmd)), 'M-CAN / B-CAN');
+    assert.equal(getCommandMitmBus(hybridCmd), 'b_can');
+
+    // On M-CAN only: RX works, TX dimmed with "TX requires B-CAN"
+    const mOnlyAvail = getCommandAvailability(hybridCmd, topoMOnly, false);
+    assert.equal(mOnlyAvail.rxAvailable, true);
+    assert.equal(mOnlyAvail.matchedRxBus, 'm_can');
+    assert.equal(mOnlyAvail.txAvailable, false);
+    assert.equal(mOnlyAvail.txDimmedReason, 'TX requires B-CAN');
+    assert.equal(mOnlyAvail.available, false);
+    assert.equal(mOnlyAvail.dimmedReason, 'TX requires B-CAN');
+
+    // On M-CAN + B-CAN: both RX and TX available
+    const bothAvail = getCommandAvailability(hybridCmd, topoBoth, false);
+    assert.equal(bothAvail.rxAvailable, true);
+    assert.equal(bothAvail.matchedRxBus, 'm_can');
+    assert.equal(bothAvail.txAvailable, true);
+    assert.equal(bothAvail.matchedTxBus, 'b_can');
+
+    // Multi-bus TX fallback prefers first wired bus in tx_buses order
+    const multiTxCmd: Command = {
+      id: 'multi_tx',
+      name: 'Multi TX',
+      category: 'body',
+      roles: ['action'],
+      network: {
+        rx_buses: ['m_can', 'b_can'],
+        tx_buses: ['m_can', 'b_can'],
+      },
+    };
+    const bFallback = getCommandAvailability(multiTxCmd, topoBOnly, false);
+    assert.equal(bFallback.txAvailable, true);
+    assert.equal(bFallback.matchedTxBus, 'b_can');
+
+    // RX-only command returns empty tx_buses even if tx_buses is omitted or []
+    const rxOnlyOmitted: Command = {
+      id: 'wheel_speed',
+      name: 'Wheel Speed',
+      category: 'telemetry',
+      roles: ['trigger', 'condition'],
+      network: { rx_buses: ['m_can', 'c_can'] },
+    };
+    assert.deepEqual(getCommandTxBuses(rxOnlyOmitted), []);
+    const rxOnlyExplicitEmpty: Command = {
+      ...rxOnlyOmitted,
+      network: { rx_buses: ['m_can', 'c_can'], tx_buses: [] },
+    };
+    assert.deepEqual(getCommandTxBuses(rxOnlyExplicitEmpty), []);
+    const rxOnlyAvail = getCommandAvailability(rxOnlyOmitted, topoMOnly, false);
+    assert.equal(rxOnlyAvail.rxAvailable, true);
+    assert.equal(rxOnlyAvail.txAvailable, false);
+  });
+
+  it('filters catalog commands by bus in a role-aware manner', () => {
+    const topoMOnly: CanTopologyConfig = { can0: 'm_can', can1: 'none', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
+    const hybridCmd: Command = {
+      id: 'door_locks',
+      name: 'Door Locks',
+      category: 'body',
+      roles: ['trigger', 'condition', 'action'],
+      network: { rx_buses: ['m_can'], tx_buses: ['b_can'] },
+    };
+
+    assert.equal(commandMatchesBusFilter(hybridCmd, 'all', 'all', topoMOnly), true);
+    assert.equal(commandMatchesBusFilter(hybridCmd, 'm_can', 'all', topoMOnly), true);
+    assert.equal(commandMatchesBusFilter(hybridCmd, 'b_can', 'all', topoMOnly), true);
+    assert.equal(commandMatchesBusFilter(hybridCmd, 'c_can', 'all', topoMOnly), false);
+
+    // Role = trigger / condition checks rx_buses only
+    assert.equal(commandMatchesBusFilter(hybridCmd, 'm_can', 'trigger', topoMOnly), true);
+    assert.equal(commandMatchesBusFilter(hybridCmd, 'b_can', 'trigger', topoMOnly), false);
+    assert.equal(commandMatchesBusFilter(hybridCmd, 'connected', 'condition', topoMOnly), true);
+
+    // Role = action checks tx_buses only
+    assert.equal(commandMatchesBusFilter(hybridCmd, 'b_can', 'action', topoMOnly), true);
+    assert.equal(commandMatchesBusFilter(hybridCmd, 'm_can', 'action', topoMOnly), false);
+    assert.equal(commandMatchesBusFilter(hybridCmd, 'connected', 'action', topoMOnly), false);
+  });
+
+  it('evaluates automation read and action availability for built-in and catalog items', () => {
     const catalog: Catalog = {
       can_do_version: '1.0.0',
       vehicles: [],
@@ -161,10 +292,18 @@ describe('busTopology registry and availability resolver', () => {
           roles: ['action'],
           network: { vehicle_bus: 'd_can' },
         },
+        {
+          id: 'b_can_sensor',
+          name: 'B-CAN Sensor',
+          category: 'body',
+          roles: ['trigger', 'condition'],
+          network: { rx_buses: ['b_can'], state_can_id: '0x501' },
+        },
       ],
     };
 
     const topoMOnly: CanTopologyConfig = { can0: 'm_can', can1: 'none', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
+    const topoMAndB: CanTopologyConfig = { can0: 'm_can', can1: 'b_can', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
 
     const delayRes = getAutomationActionAvailability({ type: 'delay', delay_ms: 500 }, catalog, topoMOnly, false);
     assert.equal(delayRes, null);
@@ -181,5 +320,25 @@ describe('busTopology registry and availability resolver', () => {
     );
     assert.equal(bmsRes?.available, false);
     assert.equal(bmsRes?.dimmedReason, 'Requires D-CAN');
+
+    // Read availability for non-CAN triggers returns null
+    const bleRead = getAutomationReadAvailability({ type: 'ble_button' }, catalog, topoMOnly);
+    assert.equal(bleRead, null);
+
+    // Read availability for unwired B-CAN trigger/condition reports Requires B-CAN
+    const bReadBlocked = getAutomationReadAvailability(
+      { source: 'can', source_command_id: 'b_can_sensor' },
+      catalog,
+      topoMOnly
+    );
+    assert.equal(bReadBlocked?.available, false);
+    assert.equal(bReadBlocked?.dimmedReason, 'Requires B-CAN');
+
+    const bReadWired = getAutomationReadAvailability(
+      { source: 'can', source_command_id: 'b_can_sensor' },
+      catalog,
+      topoMAndB
+    );
+    assert.equal(bReadWired?.available, true);
   });
 });

@@ -1,7 +1,14 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { Tabs, SearchField, Select, ListBox, ListBoxItem } from '@heroui/react';
 import { CommandRole, Catalog, Vehicle } from '../types/catalog';
+import { CanTopologyConfig } from '../types/settings';
 import { getAllKnownFeatures } from '../utils/canValidator';
+import {
+  CatalogBusFilterValue,
+  EGMP_BUSES,
+  getBusLabel,
+  getConnectedBuses,
+} from '../utils/busTopology';
 import {
   Search,
   Plus,
@@ -46,6 +53,9 @@ interface CommandFilterProps {
   onRegionChange?: (region: string) => void;
   selectedFeature?: string;
   onFeatureChange?: (feat: string) => void;
+  selectedBus?: CatalogBusFilterValue;
+  onBusChange?: (bus: CatalogBusFilterValue) => void;
+  canTopology?: CanTopologyConfig;
   onOpenCreateModal: () => void;
   onOpenCategoryManager?: () => void;
   onOpenCanCapture?: () => void;
@@ -82,6 +92,9 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
   onRegionChange = (_val: string) => { },
   selectedFeature = 'all',
   onFeatureChange = (_val: string) => { },
+  selectedBus = 'all',
+  onBusChange = (_bus: CatalogBusFilterValue) => { },
+  canTopology,
   onOpenCreateModal,
   onOpenCategoryManager,
   onOpenCanCapture,
@@ -210,12 +223,18 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
     selectedRegion !== 'all' ||
     selectedFeature !== 'all';
 
+  const wiredBusLabels = useMemo(() => {
+    const wired = Array.from(getConnectedBuses(canTopology));
+    return wired.length > 0 ? wired.map(b => getBusLabel(b, true)).join(' + ') : 'None';
+  }, [canTopology]);
+
   const isFiltered =
     search !== '' ||
     selectedRole !== 'all' ||
     selectedCategory !== 'all' ||
     selectedSubcategory !== 'all' ||
     selectedSubcategories.length > 0 ||
+    selectedBus !== 'all' ||
     isVehicleFiltered;
 
   const handleResetVehicleFilters = () => {
@@ -232,6 +251,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
     onCategoryChange('all');
     onSubcategoryChange?.('all');
     onSubcategoriesChange?.([]);
+    onBusChange('all');
     handleResetVehicleFilters();
   };
 
@@ -652,8 +672,60 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
             </div>
           </div>
 
-          {/* Right: Category Dropdown, Subsystems Multi-Select, View Mode & Result Metrics */}
+          {/* Right: CAN Bus Filter, Category Dropdown, Subsystems Multi-Select, View Mode & Result Metrics */}
           <div className="flex flex-wrap items-center justify-between sm:justify-start lg:justify-end gap-2 text-xs w-full lg:w-auto min-w-0">
+            {/* CAN Bus Filter Dropdown */}
+            <div className="relative flex-1 sm:flex-initial min-w-[140px] max-w-full">
+              <Select
+                selectedKey={selectedBus}
+                onSelectionChange={key => onBusChange(String(key) as CatalogBusFilterValue)}
+                aria-label="Filter by CAN bus"
+                className="w-full min-w-0"
+              >
+                <Select.Trigger
+                  className={`w-full h-9 px-3 rounded-xl bg-default border focus:outline-none focus:border-focus text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer transition hover:border-accent/40 ${
+                    selectedBus !== 'all'
+                      ? 'border-accent text-accent font-semibold bg-accent-soft/20'
+                      : 'border-border text-foreground'
+                  }`}
+                >
+                  <Select.Value className="truncate text-xs text-left" />
+                  <Select.Indicator className="w-3.5 h-3.5 text-muted shrink-0" />
+                </Select.Trigger>
+                <Select.Popover className="min-w-[210px] bg-overlay border border-border rounded-xl shadow-overlay z-50 p-1 max-h-72 overflow-y-auto">
+                  <ListBox className="outline-none space-y-0.5">
+                    <ListBoxItem
+                      id="all"
+                      textValue="All Buses"
+                      className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none"
+                    >
+                      All Buses
+                    </ListBoxItem>
+                    <ListBoxItem
+                      id="connected"
+                      textValue={`My Connected Buses (${wiredBusLabels})`}
+                      className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-surface-secondary text-accent font-semibold cursor-pointer outline-none"
+                    >
+                      My Connected Buses ({wiredBusLabels})
+                    </ListBoxItem>
+                    {EGMP_BUSES.map(bus => {
+                      const label = bus.shortLabel;
+                      return (
+                        <ListBoxItem
+                          key={bus.id}
+                          id={bus.id}
+                          textValue={label}
+                          className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none font-mono"
+                        >
+                          {label}
+                        </ListBoxItem>
+                      );
+                    })}
+                  </ListBox>
+                </Select.Popover>
+              </Select>
+            </div>
+
             {/* Category Dropdown */}
             <div className="relative flex-1 sm:flex-initial min-w-[130px] max-w-full">
               <Select

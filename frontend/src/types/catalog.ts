@@ -41,10 +41,13 @@ export const CANONICAL_VEHICLE_BUS_IDS: readonly VehicleBusId[] = [
 ] as const;
 
 export type MitmMode = 'none' | 'always' | 'on_demand';
-export type MitmRequirement = 'required' | 'recommended';
+export type MitmRequirement = 'none' | 'required' | 'recommended';
+export type MitmDirection = 'module_to_vehicle' | 'vehicle_to_module';
 
 export interface CommandMitmConfig {
   mode: MitmMode;
+  bus?: VehicleBusId;
+  direction?: MitmDirection;
   requirement?: MitmRequirement;
   source_bus?: number;
   target_bus?: number;
@@ -59,6 +62,7 @@ export interface CommandNetwork {
   bus?: number;
   action_bus?: number;
   vehicle_bus?: VehicleBusId;
+  rx_buses?: VehicleBusId[];
   tx_buses?: VehicleBusId[];
   type?: string;
   state_can_id?: string;

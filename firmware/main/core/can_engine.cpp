@@ -862,6 +862,106 @@ void can_engine_clear_active_ids_changed(void) {
     s_active_ids_changed.store(false, std::memory_order_release);
 }
 
+// Lightweight per-bus rolling ~5s recent CAN ID probe (static BSS, zero heap churn)
+static constexpr uint32_t kBusProbeHalfWindowMs = CAN_BUS_PROBE_WINDOW_MS / 2;
+
+struct BusProbeState {
+    uint32_t std_bits[2][64];
+    uint32_t frame_count[2];
+    uint32_t epoch_ms;
+    uint8_t  cur_bucket;
+    uint32_t ext_ids[CAN_BUS_PROBE_MAX_EXT_IDS];
+    uint32_t ext_seen_ms[CAN_BUS_PROBE_MAX_EXT_IDS];
+};
+
+static BusProbeState s_bus_probe[CAN_BUS_COUNT] = {};
+static std::mutex s_bus_probe_mutex;
+
+static void advance_bus_probe_locked(BusProbeState& st, uint32_t now_ms) {
+    if (st.epoch_ms == 0) {
+        st.epoch_ms = now_ms;
+        return;
+    }
+    uint32_t elapsed = now_ms - st.epoch_ms;
+    if (elapsed >= CAN_BUS_PROBE_WINDOW_MS) {
+        memset(st.std_bits, 0, sizeof(st.std_bits));
+        st.frame_count[0] = 0;
+        st.frame_count[1] = 0;
+        st.cur_bucket = 0;
+        st.epoch_ms = now_ms;
+    } else if (elapsed >= kBusProbeHalfWindowMs) {
+        st.cur_bucket ^= 1U;
+        memset(st.std_bits[st.cur_bucket], 0, sizeof(st.std_bits[0]));
+        st.frame_count[st.cur_bucket] = 0;
+        st.epoch_ms = now_ms;
+    }
+}
+
+void can_engine_record_bus_probe_id(can_bus_t bus, uint32_t can_id, uint32_t now_ms) {
+    if (bus >= CAN_BUS_COUNT) return;
+    if (now_ms == 0) now_ms = 1U;
+    std::lock_guard<std::mutex> lock(s_bus_probe_mutex);
+    BusProbeState& st = s_bus_probe[bus];
+    advance_bus_probe_locked(st, now_ms);
+    st.frame_count[st.cur_bucket]++;
+
+    if (can_id < 2048U) {
+        st.std_bits[st.cur_bucket][can_id >> 5] |= (1UL << (can_id & 31U));
+    } else {
+        size_t replace_idx = 0;
+        uint32_t oldest_age = 0;
+        bool found_slot = false;
+        for (size_t i = 0; i < CAN_BUS_PROBE_MAX_EXT_IDS; ++i) {
+            if (st.ext_seen_ms[i] != 0 && st.ext_ids[i] == can_id) {
+                st.ext_seen_ms[i] = now_ms;
+                return;
+            }
+            if (!found_slot && st.ext_seen_ms[i] == 0) {
+                replace_idx = i;
+                found_slot = true;
+            } else if (!found_slot) {
+                uint32_t age = now_ms - st.ext_seen_ms[i];
+                if (age >= oldest_age) {
+                    oldest_age = age;
+                    replace_idx = i;
+                }
+            }
+        }
+        st.ext_ids[replace_idx] = can_id;
+        st.ext_seen_ms[replace_idx] = now_ms;
+    }
+}
+
+void can_engine_get_bus_probe(can_bus_t bus, BusProbeSnapshot* out_snap) {
+    if (!out_snap) return;
+    memset(out_snap, 0, sizeof(*out_snap));
+    if (bus >= CAN_BUS_COUNT) return;
+
+    uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
+    if (now_ms == 0) now_ms = 1U;
+    {
+        std::lock_guard<std::mutex> lock(s_bus_probe_mutex);
+        BusProbeState& st = s_bus_probe[bus];
+        advance_bus_probe_locked(st, now_ms);
+        for (size_t i = 0; i < 64; ++i) {
+            out_snap->std_bits[i] = st.std_bits[0][i] | st.std_bits[1][i];
+        }
+        out_snap->recent_frames = st.frame_count[0] + st.frame_count[1];
+
+        uint8_t ext_cnt = 0;
+        for (size_t i = 0; i < CAN_BUS_PROBE_MAX_EXT_IDS; ++i) {
+            if (st.ext_seen_ms[i] != 0 && (now_ms - st.ext_seen_ms[i]) <= CAN_BUS_PROBE_WINDOW_MS) {
+                out_snap->ext_ids[ext_cnt++] = st.ext_ids[i];
+            }
+        }
+        out_snap->ext_count = ext_cnt;
+    }
+
+    if (out_snap->ext_count > 1) {
+        std::sort(out_snap->ext_ids, out_snap->ext_ids + out_snap->ext_count);
+    }
+}
+
 void rtc_clock_anchor_update(uint64_t epoch_sec) {
     if (epoch_sec < 1704067200) return; // Must be >= Jan 1, 2024
     std::lock_guard<std::mutex> lock(s_cache_mutex);
@@ -3747,6 +3847,7 @@ void can_rx_task(void* arg) {
                 s_last_can_rx_ms.store(now_ms, std::memory_order_relaxed);
                 if (frame_bus < CAN_BUS_COUNT) {
                     s_last_bus_rx_ms[frame_bus].store(now_ms, std::memory_order_relaxed);
+                    can_engine_record_bus_probe_id(frame_bus, rx_msg.identifier, now_ms);
                 }
             }
             s_can_led_idle_cleared = false;

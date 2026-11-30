@@ -9,9 +9,11 @@ import { CanTopologyConfig } from '../types/settings';
 import {
   EGMP_BUSES,
   findCommandById,
+  formatBusListLabel,
   getBusLabel,
+  getCommandMitmBus,
+  getCommandRxBuses,
   getCommandTxBuses,
-  getCommandVehicleBus,
   getConnectedBuses,
   isMitmActiveForBus,
   resolveCatalogCommandForAutomationAction,
@@ -20,6 +22,8 @@ import { formatFeatureLabel } from './featureOverrides';
 
 export interface RuleRequirements {
   requiredBuses: VehicleBusId[];
+  /** Each entry is an OR-group of buses (e.g. `['m_can', 'b_can']` where ANY wired bus satisfies the step). */
+  requiredBusGroups: VehicleBusId[][];
   mitmRequiredBuses: VehicleBusId[];
   mitmRecommendedBuses: VehicleBusId[];
   requiredFeatures: string[];
@@ -135,10 +139,22 @@ export function deriveRuleRequirements(
   catalog: Catalog | null | undefined
 ): RuleRequirements {
   const busSet = new Set<VehicleBusId>();
+  const busGroupMap = new Map<string, VehicleBusId[]>();
   const mitmReqSet = new Set<VehicleBusId>();
   const mitmRecSet = new Set<VehicleBusId>();
   const featureSet = new Set<string>();
   const matchedCmdSet = new Set<string>();
+
+  const recordBusGroup = (buses: VehicleBusId[]) => {
+    const clean = Array.from(new Set(buses));
+    if (clean.length === 0) return;
+    const key = clean.join('|');
+    if (!busGroupMap.has(key)) {
+      busGroupMap.set(key, clean);
+    }
+    // Track primary bus in flat requiredBuses summary
+    busSet.add(clean[0]);
+  };
 
   const recordReadCommand = (
     cmd: Command | undefined,
@@ -146,7 +162,8 @@ export function deriveRuleRequirements(
   ) => {
     if (!cmd) return;
     matchedCmdSet.add(cmd.id);
-    busSet.add(getCommandVehicleBus(cmd));
+    const rxBuses = getCommandRxBuses(cmd);
+    recordBusGroup(rxBuses.length > 0 ? rxBuses : ['m_can']);
     if (cmd.requires_feature) {
       featureSet.add(cmd.requires_feature);
     }
@@ -159,16 +176,14 @@ export function deriveRuleRequirements(
   ) => {
     if (!cmd) return;
     matchedCmdSet.add(cmd.id);
-    const vehicleBus = getCommandVehicleBus(cmd);
     const txBuses = getCommandTxBuses(cmd);
-    for (const b of txBuses) {
-      busSet.add(b);
-    }
+    recordBusGroup(txBuses.length > 0 ? txBuses : ['m_can']);
     const mitmReq = cmd.network?.mitm?.requirement;
+    const mitmBus = getCommandMitmBus(cmd);
     if (mitmReq === 'required') {
-      mitmReqSet.add(vehicleBus);
+      mitmReqSet.add(mitmBus);
     } else if (mitmReq === 'recommended') {
-      mitmRecSet.add(vehicleBus);
+      mitmRecSet.add(mitmBus);
     }
     if (cmd.requires_feature) {
       featureSet.add(cmd.requires_feature);
@@ -193,7 +208,7 @@ export function deriveRuleRequirements(
         recordReadCommand(cmdByCan, [trig.option_label]);
       } else {
         // Fallback: unrecognized raw CAN trigger defaults to M-CAN
-        busSet.add('m_can');
+        recordBusGroup(['m_can']);
       }
     }
   };
@@ -243,7 +258,7 @@ export function deriveRuleRequirements(
       if (cmdByCan) {
         recordReadCommand(cmdByCan, optionLabels);
       } else {
-        busSet.add('m_can');
+        recordBusGroup(['m_can']);
       }
     }
   };
@@ -325,15 +340,15 @@ export function deriveRuleRequirements(
 
     // Built-in action fallbacks when catalog hasn't loaded yet
     if (act.type === 'hud_nav' || act.type === 'nav') {
-      busSet.add('m_can');
+      recordBusGroup(['m_can']);
       mitmReqSet.add('m_can');
     } else if (act.type === 'track_popup' || act.type === 'popup' || act.type === 'precondition') {
-      busSet.add('m_can');
+      recordBusGroup(['m_can']);
       mitmRecSet.add('m_can');
     } else if (act.type === 'climate_target' || act.type === 'remote_climate') {
-      busSet.add('m_can');
+      recordBusGroup(['m_can']);
     } else if (act.type === 'can_tx' || act.type === 'transmit' || act.type === 'entity_command') {
-      busSet.add('m_can');
+      recordBusGroup(['m_can']);
     }
   };
 
@@ -351,6 +366,7 @@ export function deriveRuleRequirements(
 
   return {
     requiredBuses: sortBuses(busSet),
+    requiredBusGroups: Array.from(busGroupMap.values()),
     mitmRequiredBuses: sortBuses(mitmReqSet),
     mitmRecommendedBuses: sortBuses(mitmRecSet),
     requiredFeatures: Array.from(featureSet).sort(),
@@ -381,7 +397,10 @@ export function evaluateRuleCompatibility(
   const connectedBuses = getConnectedBuses(topology);
   const featureSet = normalizeFeatureSet(equippedFeatures);
 
-  const missingBuses = requirements.requiredBuses.filter(b => !connectedBuses.has(b));
+  const unsatisfiedGroups = requirements.requiredBusGroups.filter(
+    group => !group.some(b => connectedBuses.has(b))
+  );
+  const missingBuses = sortBuses(unsatisfiedGroups.map(g => g[0]));
   const missingMitmRequiredBuses = requirements.mitmRequiredBuses.filter(
     b => !isMitmActiveForBus(b, topology, mitmEnabled)
   );
@@ -394,16 +413,21 @@ export function evaluateRuleCompatibility(
 
   const reasons: RuleCompatibilityReason[] = [];
   const missingBusSet = new Set(missingBuses);
+  const emittedGroupLabels = new Set<string>();
 
-  for (const bus of missingBuses) {
-    const alsoNeedsMitm = missingMitmRequiredBuses.includes(bus);
+  for (const group of unsatisfiedGroups) {
+    const primaryBus = group[0];
+    const alsoNeedsMitm = group.length === 1 && missingMitmRequiredBuses.includes(primaryBus);
+    const label = alsoNeedsMitm
+      ? `Requires ${getBusLabel(primaryBus, true)} MITM`
+      : `Requires ${formatBusListLabel(group, ' or ')}`;
+    if (emittedGroupLabels.has(label)) continue;
+    emittedGroupLabels.add(label);
     reasons.push({
       kind: alsoNeedsMitm ? 'mitm_required' : 'bus',
       severity: 'blocked',
-      label: alsoNeedsMitm
-        ? `Requires ${getBusLabel(bus, true)} MITM`
-        : `Requires ${getBusLabel(bus, true)}`,
-      bus,
+      label,
+      bus: primaryBus,
     });
   }
 

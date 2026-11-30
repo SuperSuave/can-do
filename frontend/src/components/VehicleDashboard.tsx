@@ -772,14 +772,14 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
             title={`${avail.dimmedReason} — click to configure CAN bus wiring`}
           >
             <AlertTriangle className="w-2.5 h-2.5 shrink-0 text-warning" />
-            <span className="truncate max-w-[120px]">{avail.dimmedReason}</span>
+            <span className="truncate max-w-[160px]">{avail.dimmedReason}</span>
           </button>
         );
       }
       return (
         <span className={pillClasses} title={avail.dimmedReason}>
           <AlertTriangle className="w-2.5 h-2.5 shrink-0 text-warning" />
-          <span className="truncate max-w-[120px]">{avail.dimmedReason}</span>
+          <span className="truncate max-w-[160px]">{avail.dimmedReason}</span>
         </span>
       );
     }

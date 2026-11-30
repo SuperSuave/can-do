@@ -140,6 +140,24 @@ constexpr inline uint8_t logical_bus_bit(LogicalBus bus) {
     return (v >= 1U && v <= 8U) ? static_cast<uint8_t>(1U << (v - 1U)) : 0U;
 }
 
+constexpr inline uint8_t resolve_rx_bus_port(LogicalBus primary_rx, uint8_t fallback_rx_mask,
+                                             LogicalBus vehicle_bus, const CanTopology& topo) {
+    if (primary_rx != LogicalBus::NONE) {
+        uint8_t p = resolve_logical_bus_port(primary_rx, topo);
+        if (p < 2U) return p;
+        if (fallback_rx_mask != 0U) {
+            if (topo.can0 != LogicalBus::NONE && (fallback_rx_mask & logical_bus_bit(topo.can0))) {
+                return (topo.can1 == topo.can0 && topo.mitm_vehicle_port == 1) ? 1U : 0U;
+            }
+            if (topo.can1 != LogicalBus::NONE && (fallback_rx_mask & logical_bus_bit(topo.can1))) {
+                return 1U;
+            }
+        }
+        return CAN_PORT_UNASSIGNED;
+    }
+    return resolve_logical_bus_port(vehicle_bus, topo);
+}
+
 constexpr inline uint8_t resolve_tx_bus_port(LogicalBus primary_tx, uint8_t fallback_tx_mask,
                                              LogicalBus vehicle_bus, const CanTopology& topo) {
     if (primary_tx != LogicalBus::NONE) {
@@ -207,6 +225,7 @@ struct AutomationCondition {
     uint16_t end_time_min = 1439;
     uint8_t weekdays_mask = 0x7F; // Default all 7 days (bits 0..6: Sun..Sat)
     LogicalBus logical_bus = LogicalBus::NONE;
+    uint8_t logical_bus_fallbacks = 0;
 
     // ESP32 Device / Wi-Fi evaluation fields
     std::string device_property; // "wifi_ssid", "wifi_connected", "wifi_mode", "wifi_rssi", "ap_client_connected", "ap_client_rssi", "ble_connected", "ble_rssi"
@@ -258,6 +277,7 @@ struct ActionStep {
     uint8_t mask = 0;
     uint8_t repeat = 1;
     LogicalBus logical_bus = LogicalBus::NONE;
+    uint8_t logical_bus_fallbacks = 0;
     uint32_t delay_ms = 0;
     std::string entity_id;
     std::string command;
@@ -362,12 +382,21 @@ enum class MitmMode {
     ON_DEMAND = 2
 };
 
+enum class MitmDirection : uint8_t {
+    LEGACY_RAW        = 0, // Resolve from cfg_source_bus / cfg_target_bus
+    MODULE_TO_VEHICLE = 1, // Block frames from module side -> vehicle side
+    VEHICLE_TO_MODULE = 2  // Block frames from vehicle side -> module side
+};
+
 struct EntityMitmConfig {
     MitmMode mode = MitmMode::NONE;
     uint8_t source_bus = 1;
     uint8_t target_bus = 0;
     uint8_t cfg_source_bus = 1;
     uint8_t cfg_target_bus = 0;
+    LogicalBus bus = LogicalBus::NONE; // Logical MITM bus (defaults to entity's primary bus)
+    MitmDirection direction = MitmDirection::LEGACY_RAW;
+    bool topology_active = false; // True only when active topology has MITM inline on this logical bus
     PsramVector<uint32_t> block_can_ids;
     PsramVector<uint32_t> reverse_block_can_ids;
     bool has_match = false;
@@ -393,6 +422,8 @@ struct CanEntity {
     uint8_t state_byte_length = 1; // 1 (default) or 2 (16-bit unsigned)
     bool state_big_endian = false; // false = "little" (default), true = "big"
     LogicalBus vehicle_bus = LogicalBus::M_CAN;
+    LogicalBus rx_bus_primary = LogicalBus::NONE;
+    uint8_t rx_bus_fallbacks = 0;
     LogicalBus tx_bus_primary = LogicalBus::NONE;
     uint8_t tx_bus_fallbacks = 0;
     EntityMitmConfig mitm;
@@ -408,6 +439,7 @@ struct AutomationTrigger {
     uint32_t can_id = 0;
     uint8_t bus = 0;
     LogicalBus logical_bus = LogicalBus::NONE;
+    uint8_t logical_bus_fallbacks = 0;
     int byte_index = -1;
     uint8_t byte_mask = 0xFF; // Bitmask for specific byte/nibble (e.g. 0xF0)
     bool has_from_value = false;

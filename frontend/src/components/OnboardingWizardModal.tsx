@@ -590,6 +590,7 @@ export function OnboardingWizardModal({
                     mitmEnabled={mitmBridgeEnabled}
                     can0Status={can0Status}
                     can1Status={can1Status}
+                    catalog={catalog}
                     onChangeTopology={setCanTopology}
                     onChangeMitmEnabled={setMitmBridgeEnabled}
                   />

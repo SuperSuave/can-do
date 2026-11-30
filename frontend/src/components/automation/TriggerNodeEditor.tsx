@@ -13,10 +13,13 @@ import {
   Wifi,
   Radio,
   Sliders,
-  GripVertical
+  GripVertical,
+  AlertTriangle
 } from 'lucide-react';
 import { AutomationTrigger, AutomationAction, AutomationCondition } from '../../types/automation';
 import { Catalog, CommandOption } from '../../types/catalog';
+import { CanTopologyConfig } from '../../types/settings';
+import { getAutomationReadAvailability } from '../../utils/busTopology';
 import { compileToByteMap, resolveCatalogCommandForTrigger, applyOptionToTrigger, formatDefaultTriggerName } from '../../utils/automationConverters';
 import { formatTriggerSummary } from '../../utils/ruleSummaries';
 import { groupOptionsIntoGridRows, OptionGridGroup, LiveWifiStatus, LiveBleItem } from './liveEvaluator';
@@ -51,6 +54,11 @@ export interface TriggerNodeEditorProps {
   isFirst?: boolean;
   isLast?: boolean;
   dragConfig?: NodeDragConfig;
+  isLearning?: boolean;
+  learnSecondsLeft?: number;
+  onToggleLearn?: (mode: 'can' | 'ble') => void;
+  canTopology?: CanTopologyConfig;
+  onNavigateToSettings?: () => void;
 }
 
 export function TriggerNodeEditor({
@@ -67,6 +75,11 @@ export function TriggerNodeEditor({
   isFirst,
   isLast,
   dragConfig,
+  isLearning = false,
+  learnSecondsLeft,
+  onToggleLearn,
+  canTopology,
+  onNavigateToSettings,
 }: TriggerNodeEditorProps) {
   const [showAdvanced, setShowAdvanced] = useState(Boolean((trig as any)._showAdvanced));
   const [collapsed, setCollapsed] = useState(false);
@@ -351,8 +364,53 @@ export function TriggerNodeEditor({
               <span className="text-foreground truncate">{trig.name || 'Bluetooth Remote Button'}</span>
             </div>
           </div>
-          {actionButtons}
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+            {onToggleLearn && (
+              <button
+                type="button"
+                onClick={() => onToggleLearn('ble')}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                  isLearning
+                    ? 'bg-accent text-white border-accent shadow-sm animate-pulse'
+                    : 'bg-accent-soft/70 text-accent border-accent/35 hover:bg-accent-soft'
+                }`}
+                title={
+                  isLearning
+                    ? 'Cancel live BLE button detection'
+                    : 'Listen for 10 seconds and auto-populate from the next Bluetooth button press'
+                }
+              >
+                <Radio className="w-3 h-3 shrink-0" />
+                <span>
+                  {isLearning
+                    ? `Listening… ${learnSecondsLeft ?? 10}s`
+                    : 'Press button to detect…'}
+                </span>
+              </button>
+            )}
+            {actionButtons}
+          </div>
         </div>
+
+        {isLearning && !collapsed && (
+          <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-accent-soft/40 border border-accent/45 text-[11px] text-foreground">
+            <div className="flex items-center gap-2 min-w-0">
+              <Radio className="w-3.5 h-3.5 text-accent animate-pulse shrink-0" />
+              <span className="truncate">
+                Press any button or combo on your Bluetooth remote… ({learnSecondsLeft ?? 10}s)
+              </span>
+            </div>
+            {onToggleLearn && (
+              <button
+                type="button"
+                onClick={() => onToggleLearn('ble')}
+                className="text-[10px] font-semibold text-accent hover:underline shrink-0 cursor-pointer"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        )}
 
         {collapsed && (
           <div className="px-2.5 py-1.5 rounded-lg bg-surface-tertiary/70 border border-border/60 font-mono text-[11px] text-muted truncate">
@@ -833,6 +891,7 @@ export function TriggerNodeEditor({
     (catalogCmd?.id || '').toLowerCase().includes('star')
   );
 
+  const readAvailability = getAutomationReadAvailability(trig, catalog, canTopology);
   const triggerName =
     (trig.name && trig.name.trim()) ||
     trig.command_name ||
@@ -841,7 +900,11 @@ export function TriggerNodeEditor({
   return (
     <div
       {...cardDragProps}
-      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border border-border hover:border-border-secondary space-y-2.5 text-xs transition-all shadow-sm min-w-0 overflow-hidden ${dragClass}`}
+      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border space-y-2.5 text-xs transition-all shadow-sm min-w-0 overflow-hidden ${
+        readAvailability && !readAvailability.available
+          ? 'border-warning/60'
+          : 'border-border hover:border-border-secondary'
+      } ${dragClass}`}
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -862,7 +925,30 @@ export function TriggerNodeEditor({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0 ml-auto sm:ml-0">
+        <div className="flex items-center gap-1.5 shrink-0 ml-auto sm:ml-0 flex-wrap justify-end">
+          {onToggleLearn && (
+            <button
+              type="button"
+              onClick={() => onToggleLearn('can')}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                isLearning
+                  ? 'bg-warning text-warning-foreground border-warning shadow-sm animate-pulse'
+                  : 'bg-warning-soft/75 text-warning-soft-foreground border-warning/40 hover:bg-warning-soft'
+              }`}
+              title={
+                isLearning
+                  ? 'Cancel live CAN button detection'
+                  : 'Listen for 10 seconds and auto-populate from the next car button or trigger event'
+              }
+            >
+              <Radio className="w-3 h-3 shrink-0" />
+              <span>
+                {isLearning
+                  ? `Listening… ${learnSecondsLeft ?? 10}s`
+                  : 'Press button to detect…'}
+              </span>
+            </button>
+          )}
           {(hasOptions || isRangeEntity) && !collapsed && (
             <button
               type="button"
@@ -881,6 +967,48 @@ export function TriggerNodeEditor({
           {actionButtons}
         </div>
       </div>
+
+      {/* Non-destructive warning banner when a saved CAN trigger's RX bus is unavailable */}
+      {readAvailability && !readAvailability.available && (
+        <div className="p-2.5 rounded-lg bg-warning-soft/50 border border-warning/45 text-warning-soft-foreground text-[11px] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5" />
+            <span className="leading-snug">
+              <strong className="font-semibold">Unavailable with current wiring ({readAvailability.dimmedReason}):</strong>{' '}
+              Saved trigger is preserved, but it will not fire until bus wiring is configured.
+            </span>
+          </div>
+          {onNavigateToSettings && (
+            <button
+              type="button"
+              onClick={onNavigateToSettings}
+              className="px-2 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-warning/45 text-[10px] font-semibold cursor-pointer transition shrink-0"
+            >
+              Bus Settings
+            </button>
+          )}
+        </div>
+      )}
+
+      {isLearning && !collapsed && (
+        <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-warning-soft/45 border border-warning/45 text-[11px] text-foreground">
+          <div className="flex items-center gap-2 min-w-0">
+            <Radio className="w-3.5 h-3.5 text-warning animate-pulse shrink-0" />
+            <span className="truncate">
+              Press a steering wheel, dash, or stalk button in your vehicle… ({learnSecondsLeft ?? 10}s)
+            </span>
+          </div>
+          {onToggleLearn && (
+            <button
+              type="button"
+              onClick={() => onToggleLearn('can')}
+              className="text-[10px] font-semibold text-warning hover:underline shrink-0 cursor-pointer"
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
 
       {collapsed && (
         <div className="px-2.5 py-1.5 rounded-lg bg-surface-tertiary/70 border border-border/60 font-mono text-[11px] text-muted truncate">

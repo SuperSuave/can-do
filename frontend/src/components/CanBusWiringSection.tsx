@@ -1,9 +1,14 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   ArrowLeftRight,
   Cable,
+  CheckCircle2,
+  HelpCircle,
   Lock,
+  Radio,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Zap,
@@ -14,10 +19,17 @@ import {
   ListBox,
   ListBoxItem,
   Select,
+  Spinner,
   Switch,
 } from '@heroui/react';
-import { CanPortBusId } from '../types/catalog';
+import { CanPortBusId, Catalog } from '../types/catalog';
 import { CanTopologyConfig } from '../types/settings';
+import {
+  BusProbeResponse,
+  PortWiringVerification,
+  evaluateBusProbeResponse,
+} from '../utils/busProbe';
+import { resolveDeviceBaseUrl } from '../utils/hostUtils';
 import {
   CLASSIC_EGMP_BUSES,
   FD_EGMP_BUSES,
@@ -49,6 +61,8 @@ export interface CanBusWiringSectionProps {
   can1Status?: CanPortHardwareInfo | null;
   mitmLockedBySniffer?: boolean;
   saving?: boolean;
+  catalog?: Catalog | null;
+  getApiUrl?: (endpoint: string) => string;
   onChangeTopology: (next: CanTopologyConfig) => void;
   onChangeMitmEnabled: (enabled: boolean) => void;
   compact?: boolean;
@@ -95,6 +109,8 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
   can1Status,
   mitmLockedBySniffer = false,
   saving = false,
+  catalog,
+  getApiUrl,
   onChangeTopology,
   onChangeMitmEnabled,
   compact = false,
@@ -102,6 +118,63 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
   const mitmEligible = isMitmEligible(topology);
   const effectiveMitmEnabled = Boolean(mitmEnabled) && mitmEligible;
   const vehiclePort: 0 | 1 = topology.mitm_vehicle_port === 1 ? 1 : 0;
+
+  const [verifyingWiring, setVerifyingWiring] = useState(false);
+  const [lastProbeData, setLastProbeData] = useState<BusProbeResponse | null>(null);
+  const [probeError, setProbeError] = useState<string | null>(null);
+
+  const verificationReport = useMemo(() => {
+    if (!lastProbeData) return null;
+    return evaluateBusProbeResponse(lastProbeData, topology, catalog);
+  }, [lastProbeData, topology, catalog]);
+
+  const resolveProbeEndpoint = (): string => {
+    if (getApiUrl) return getApiUrl('/api/can/bus_probe');
+    try {
+      const savedHost =
+        typeof localStorage !== 'undefined' ? localStorage.getItem('cando_device_host') : null;
+      if (savedHost && savedHost.trim() && savedHost.trim() !== 'auto') {
+        const base = resolveDeviceBaseUrl(savedHost).replace(/\/+$/, '');
+        return `${base}/api/can/bus_probe`;
+      }
+    } catch {}
+    return '/api/can/bus_probe';
+  };
+
+  const handleVerifyWiring = async () => {
+    setVerifyingWiring(true);
+    setProbeError(null);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 3500);
+    try {
+      const res = await fetch(resolveProbeEndpoint(), {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        if (res.status === 404) {
+          throw new Error('Bus probe endpoint not available on this firmware version.');
+        }
+        throw new Error(`Device responded with HTTP ${res.status}`);
+      }
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        throw new Error('Device not reachable (offline preview mode).');
+      }
+      const data = (await res.json()) as BusProbeResponse;
+      setLastProbeData(data);
+    } catch (err: any) {
+      const msg =
+        err?.name === 'AbortError'
+          ? 'Timed out waiting for CAN Do device — ensure you are connected to the device.'
+          : err?.message || 'Unable to reach device to probe CAN buses.';
+      setProbeError(msg);
+      setLastProbeData(null);
+    } finally {
+      window.clearTimeout(timer);
+      setVerifyingWiring(false);
+    }
+  };
 
   const handlePortChange = (port: 0 | 1, nextBus: CanPortBusId) => {
     const nextTopology: CanTopologyConfig = {
@@ -469,6 +542,115 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
           </Switch>
         </div>
       )}
+
+      {/* Passive Bus Wiring Verification */}
+      <div className="rounded-xl border border-border bg-surface-secondary/50 p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <Activity className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-foreground">Verify Bus Wiring</div>
+              <p className="text-[11px] text-muted leading-relaxed">
+                Passively compares live CAN IDs heard on CAN 0 &amp; CAN 1 (last 5s) against catalog bus signatures.
+              </p>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            isDisabled={verifyingWiring || saving}
+            onPress={handleVerifyWiring}
+            className="h-8 px-3 text-xs font-semibold shrink-0 inline-flex items-center gap-1.5"
+          >
+            {verifyingWiring ? (
+              <>
+                <Spinner size="sm" />
+                <span>Probing…</span>
+              </>
+            ) : (
+              <>
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{verificationReport ? 'Re-verify Wiring' : 'Verify Wiring'}</span>
+              </>
+            )}
+          </Button>
+        </div>
+
+        {probeError && (
+          <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-warning-soft/45 border border-warning/35 text-[11px] text-warning-soft-foreground">
+            <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5" />
+            <span>{probeError}</span>
+          </div>
+        )}
+
+        {verificationReport && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {([verificationReport.can0, verificationReport.can1] as PortWiringVerification[]).map(res => {
+              const portStatus = res.port === 0 ? can0Status : can1Status;
+              const canApplyDetected =
+                res.status === 'mismatch' &&
+                Boolean(res.detectedBus) &&
+                !hasTwaiFdConflict(res.detectedBus, portStatus?.fd_capable);
+
+              const cardStyle =
+                res.status === 'match'
+                  ? 'border-success/45 bg-success-soft/20'
+                  : res.status === 'mismatch'
+                  ? 'border-warning/55 bg-warning-soft/25'
+                  : res.status === 'no_traffic'
+                  ? 'border-warning/35 bg-surface'
+                  : res.status === 'offline'
+                  ? 'border-danger/40 bg-danger-soft/15'
+                  : res.status === 'traffic_unknown'
+                  ? 'border-accent/40 bg-accent-soft/15'
+                  : 'border-border bg-surface/60';
+
+              const icon =
+                res.status === 'match' ? (
+                  <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />
+                ) : res.status === 'mismatch' || res.status === 'offline' ? (
+                  <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
+                ) : res.status === 'traffic_unknown' ? (
+                  <HelpCircle className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                ) : (
+                  <Radio className="w-4 h-4 text-muted shrink-0 mt-0.5" />
+                );
+
+              return (
+                <div key={res.port} className={`rounded-lg border p-2.5 space-y-1.5 ${cardStyle}`}>
+                  <div className="flex items-start gap-2">
+                    {icon}
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="text-[11px] font-bold text-foreground leading-snug">
+                        {res.headline}
+                      </div>
+                      <p className="text-[10px] text-muted leading-relaxed">{res.detail}</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <span className="text-[10px] font-mono text-muted">
+                      {res.totalRecentIds > 0
+                        ? `${res.totalRecentIds} ID${res.totalRecentIds !== 1 ? 's' : ''} · ${res.recentFrames} frames / ${Math.round(verificationReport.windowMs / 1000)}s`
+                        : `0 frames / ${Math.round(verificationReport.windowMs / 1000)}s`}
+                    </span>
+                    {canApplyDetected && res.detectedBus && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        isDisabled={saving}
+                        onPress={() => handlePortChange(res.port, res.detectedBus!)}
+                        className="h-6 px-2 text-[10px] font-semibold"
+                      >
+                        Switch CAN {res.port} to {getBusLabel(res.detectedBus, true)}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

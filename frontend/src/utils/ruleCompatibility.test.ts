@@ -215,4 +215,41 @@ describe('ruleCompatibility dynamic catalog derivation', () => {
       assert.equal(res.missingFeatures.length, 0);
     }
   });
+
+  it('satisfies gateway-mirrored multi-bus rx_buses when ANY bus in the group is wired', () => {
+    const multiBusCatalog: Catalog = {
+      can_do_version: '2026.9.6',
+      vehicles: [],
+      commands: [
+        {
+          id: 'mirrored_door',
+          name: 'Mirrored Door Lock',
+          category: 'body',
+          roles: ['trigger', 'condition', 'action'],
+          network: {
+            state_can_id: '0x381',
+            action_can_id: '0x381',
+            rx_buses: ['m_can', 'b_can'],
+            tx_buses: ['b_can'],
+          },
+        },
+      ],
+    };
+
+    // Condition only -> satisfied by M-CAN alone (any bus in rx_buses)
+    const condOnlyRule = makeBaseRule({
+      conditions: [{ id: 'c1', type: 'can_state', source_command_id: 'mirrored_door' }],
+    });
+    const condEval = evaluateRuleCompatibility(condOnlyRule, multiBusCatalog, TOPO_M_ONLY, false);
+    assert.equal(condEval.status, 'ready');
+    assert.equal(condEval.missingBuses.length, 0);
+
+    // Action -> requires B-CAN, so blocked on M-CAN only
+    const actRule = makeBaseRule({
+      actions: [{ id: 'a1', type: 'can_tx', source_command_id: 'mirrored_door' }],
+    });
+    const actEval = evaluateRuleCompatibility(actRule, multiBusCatalog, TOPO_M_ONLY, false);
+    assert.equal(actEval.status, 'blocked');
+    assert.deepEqual(actEval.missingBuses, ['b_can']);
+  });
 });

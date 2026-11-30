@@ -97,6 +97,20 @@ std::vector<uint32_t> can_engine_get_active_ids(void);
 bool can_engine_has_active_ids_changed(void);
 void can_engine_clear_active_ids_changed(void);
 
+// Lightweight per-bus recent CAN ID probe (rolling 5s window, zero heap churn)
+constexpr uint32_t CAN_BUS_PROBE_WINDOW_MS = 5000;
+constexpr size_t CAN_BUS_PROBE_MAX_EXT_IDS = 8;
+
+struct BusProbeSnapshot {
+    uint32_t std_bits[64]; // 2048 standard 11-bit IDs (256 bytes)
+    uint32_t ext_ids[CAN_BUS_PROBE_MAX_EXT_IDS];
+    uint8_t  ext_count;
+    uint32_t recent_frames;
+};
+
+void can_engine_record_bus_probe_id(can_bus_t bus, uint32_t can_id, uint32_t now_ms);
+void can_engine_get_bus_probe(can_bus_t bus, BusProbeSnapshot* out_snap);
+
 struct RtcCrashInfo {
     uint32_t magic;
     uint32_t can_id;

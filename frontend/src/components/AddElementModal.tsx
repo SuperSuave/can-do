@@ -10,6 +10,7 @@ import { CanTopologyConfig } from '../types/settings';
 import { resolveVariant } from '../utils/catalogUtils';
 import {
   CommandAvailability,
+  formatBusListLabel,
   getAutomationActionAvailability,
   getBusLabel,
   getCommandAvailability,
@@ -534,10 +535,17 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
       if (wired.size === 0) {
         return {
           available: false,
+          rxAvailable: false,
+          txAvailable: false,
+          rxBuses: [],
+          txBuses: ['m_can'],
           dimmedReason: 'No CAN bus connected',
+          txDimmedReason: 'No CAN bus connected',
           requiredBus: 'm_can',
           requiredBuses: ['m_can'],
           busWired: false,
+          rxBusWired: false,
+          txBusWired: false,
           missingBuses: ['m_can'],
           mitmSatisfied: true,
           reasonKind: 'bus',
@@ -576,10 +584,9 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
   };
 
   const handleSelectCatalogItem = (cmd: Command, opt?: CommandOption) => {
-    if (target.type === 'action') {
-      const avail = getCommandAvailability(cmd, canTopology, mitmBridgeEnabled);
-      if (!avail.available) return;
-    }
+    const avail = getCommandAvailability(cmd, canTopology, mitmBridgeEnabled);
+    if (target.type === 'action' && !avail.txAvailable) return;
+    if ((target.type === 'trigger' || target.type === 'condition') && !avail.rxAvailable) return;
     if (target.type === 'trigger') {
       target.onAdd(commandToTrigger(cmd, opt));
     } else if (target.type === 'condition') {
@@ -809,13 +816,19 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                     const cmd = resolveVariant(rawCmd, null);
                     const hasOptions = cmd.options && cmd.options.length > 0;
                     const avail = getCommandAvailability(cmd, canTopology, mitmBridgeEnabled);
-                    const busLabel = getBusLabel(avail.requiredBus, true);
-                    const isActionBlocked = target.type === 'action' && !avail.available;
+                    const isActionTarget = target.type === 'action';
+                    const roleBuses = isActionTarget ? avail.txBuses : avail.rxBuses;
+                    const busLabel = roleBuses.length > 0
+                      ? formatBusListLabel(roleBuses)
+                      : getBusLabel(avail.requiredBus, true);
+                    const isRoleWired = isActionTarget ? avail.txAvailable : avail.rxAvailable;
+                    const isRoleBlocked = !isRoleWired;
+                    const roleDimmedReason = isActionTarget ? avail.txDimmedReason : avail.rxDimmedReason;
                     return (
                       <div
                         key={cmd.id}
                         className={`p-3 rounded-xl bg-surface-secondary border transition flex flex-col gap-2 ${
-                          isActionBlocked
+                          isRoleBlocked
                             ? 'opacity-55 border-warning/35'
                             : 'border-border hover:border-border-secondary'
                         }`}
@@ -831,25 +844,25 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                               </span>
                               <span
                                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
-                                  avail.busWired
+                                  isRoleWired
                                     ? 'bg-surface-tertiary text-foreground border-border'
                                     : 'bg-warning-soft/60 text-warning-soft-foreground border-warning/40'
                                 }`}
                               >
                                 <span
                                   className={`w-1.5 h-1.5 rounded-full ${
-                                    avail.busWired ? 'bg-success' : 'bg-warning'
+                                    isRoleWired ? 'bg-success' : 'bg-warning'
                                   }`}
                                 />
                                 <span>{busLabel}</span>
                               </span>
-                              {isActionBlocked && avail.dimmedReason && (
+                              {isRoleBlocked && roleDimmedReason && (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-warning-soft/75 text-warning-soft-foreground border border-warning/45">
                                   <AlertTriangle className="w-2.5 h-2.5 text-warning shrink-0" />
-                                  <span>{avail.dimmedReason}</span>
+                                  <span>{roleDimmedReason}</span>
                                 </span>
                               )}
-                              {!isActionBlocked && target.type === 'action' && avail.warningBadge && (
+                              {!isRoleBlocked && isActionTarget && avail.warningBadge && (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-warning-soft/55 text-warning-soft-foreground border border-warning/35">
                                   <span>{avail.warningBadge}</span>
                                 </span>
@@ -866,7 +879,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0">
-                            {isActionBlocked && onNavigateToSettings && (
+                            {isRoleBlocked && onNavigateToSettings && (
                               <button
                                 type="button"
                                 onClick={handleGoToBusSettings}
@@ -877,10 +890,10 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                             )}
                             <button
                               type="button"
-                              disabled={isActionBlocked}
+                              disabled={isRoleBlocked}
                               onClick={() => handleSelectCatalogItem(cmd)}
                               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
-                                isActionBlocked
+                                isRoleBlocked
                                   ? 'bg-surface-tertiary text-muted border border-border cursor-not-allowed'
                                   : 'bg-accent text-accent-foreground hover:bg-accent-hover cursor-pointer'
                               }`}
@@ -892,13 +905,13 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
 
                         {/* Direct Option/State selection */}
                         {hasOptions && (
-                          <div className={`pt-2 border-t border-separator flex items-center gap-1.5 flex-wrap ${isActionBlocked ? 'pointer-events-none' : ''}`}>
+                          <div className={`pt-2 border-t border-separator flex items-center gap-1.5 flex-wrap ${isRoleBlocked ? 'pointer-events-none' : ''}`}>
                             <span className="text-[10px] text-muted font-medium">Or pick state:</span>
                             {cmd.options!.map((opt, optIdx) => (
                               <button
                                 key={optIdx}
                                 type="button"
-                                disabled={isActionBlocked}
+                                disabled={isRoleBlocked}
                                 onClick={() => handleSelectCatalogItem(cmd, opt)}
                                 className="px-2 py-0.5 rounded text-[10px] font-mono text-accent bg-surface-tertiary hover:bg-accent-soft hover:text-accent-soft-foreground border border-border hover:border-accent/40 transition"
                               >

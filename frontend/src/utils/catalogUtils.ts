@@ -482,11 +482,18 @@ export function cleanMitmConfig(mitm: CommandNetwork['mitm']): CommandMitmConfig
   const cleanMask = mitm.mask && typeof mitm.mask === 'string' && mitm.mask.trim()
     ? `0x${mitm.mask.trim().replace(/^0x/i, '').toUpperCase().padStart(2, '0')}`
     : undefined;
+  const cleanRequirement =
+    mitm.requirement === 'required' || mitm.requirement === 'recommended'
+      ? mitm.requirement
+      : undefined;
 
   return {
     mode,
-    ...(mitm.source_bus !== undefined ? { source_bus: mitm.source_bus } : {}),
-    ...(mitm.target_bus !== undefined ? { target_bus: mitm.target_bus } : {}),
+    ...(mitm.bus ? { bus: mitm.bus } : {}),
+    ...(mitm.direction ? { direction: mitm.direction } : {}),
+    ...(cleanRequirement ? { requirement: cleanRequirement } : {}),
+    ...(!mitm.direction && mitm.source_bus !== undefined ? { source_bus: mitm.source_bus } : {}),
+    ...(!mitm.direction && mitm.target_bus !== undefined ? { target_bus: mitm.target_bus } : {}),
     ...(blockIds.length > 0 ? { block_can_ids: blockIds } : {}),
     ...(reverseBlockIds.length > 0 ? { reverse_block_can_ids: reverseBlockIds } : {}),
     ...(cleanMatch && Object.keys(cleanMatch).length > 0 ? { match: cleanMatch } : {}),
@@ -509,17 +516,31 @@ export function formatCommandForCatalog(cmd: Command): Command {
     icon
   };
 
-  const bus = cmd.network?.bus ?? cmd.bus ?? 0;
-  const actionBus = cmd.network?.action_bus ?? cmd.action_bus;
   const stateCanId = cmd.network?.state_can_id || cmd.state_can_id;
   const actionCanId = cmd.network?.action_can_id || cmd.action_can_id;
+  const isTxCapable = cmd.roles.includes('action') || Boolean(actionCanId);
+  const rxBuses = Array.isArray(cmd.network?.rx_buses) && cmd.network!.rx_buses!.length > 0
+    ? Array.from(new Set(cmd.network!.rx_buses!))
+    : undefined;
+  const txBuses = isTxCapable && Array.isArray(cmd.network?.tx_buses) && cmd.network!.tx_buses!.length > 0
+    ? Array.from(new Set(cmd.network!.tx_buses!))
+    : undefined;
+  const vehicleBus = !rxBuses && cmd.network?.vehicle_bus && cmd.network.vehicle_bus !== 'm_can'
+    ? cmd.network.vehicle_bus
+    : undefined;
+  const hasLogicalBuses = Boolean(rxBuses || txBuses || vehicleBus);
+  const bus = cmd.network?.bus ?? cmd.bus;
+  const actionBus = cmd.network?.action_bus ?? cmd.action_bus;
   const delayMs = cmd.network?.delay_ms ?? cmd.delay_ms;
-  const netType = cmd.network?.type || (actionCanId && !stateCanId ? 'can_tx' : 'can_rx');
+  const netType = cmd.network?.type || (actionCanId && stateCanId ? 'can_rx_tx' : actionCanId && !stateCanId ? 'can_tx' : 'can_rx');
   const cleanMitm = cleanMitmConfig(cmd.network?.mitm);
 
   const network: any = {
-    bus,
-    ...(actionBus !== undefined ? { action_bus: actionBus } : {}),
+    ...(!hasLogicalBuses && bus !== undefined ? { bus } : {}),
+    ...(!hasLogicalBuses && actionBus !== undefined ? { action_bus: actionBus } : {}),
+    ...(vehicleBus ? { vehicle_bus: vehicleBus } : {}),
+    ...(rxBuses ? { rx_buses: rxBuses } : {}),
+    ...(txBuses ? { tx_buses: txBuses } : {}),
     type: netType,
     ...(stateCanId ? { state_can_id: stateCanId } : {}),
     ...(actionCanId ? { action_can_id: actionCanId } : {}),

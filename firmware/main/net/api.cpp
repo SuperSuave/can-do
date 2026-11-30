@@ -731,21 +731,44 @@ static esp_err_t api_command_handler(httpd_req_t *req) {
         cid = (uint32_t)target_can_id->valuedouble;
     }
 
+    cJSON *tx_buses_item = cJSON_GetObjectItem(root, "tx_buses");
     cJSON *vbus_item = cJSON_GetObjectItem(root, "vehicle_bus");
     cJSON *bus_item = cJSON_GetObjectItem(root, "bus");
-    uint8_t top_bus = resolve_logical_bus_port(LogicalBus::M_CAN, can_engine_get_topology());
+    const CanTopology cur_topo = can_engine_get_topology();
+    uint8_t top_bus = resolve_logical_bus_port(LogicalBus::M_CAN, cur_topo);
     if (top_bus >= CAN_BUS_COUNT) top_bus = 0;
-    if (cJSON_IsString(vbus_item) && vbus_item->valuestring && vbus_item->valuestring[0] != '\0') {
-        LogicalBus lb = parse_logical_bus_str(vbus_item->valuestring, LogicalBus::M_CAN);
-        top_bus = resolve_logical_bus_port(lb, can_engine_get_topology());
-    } else if (cJSON_IsNumber(bus_item)) {
-        top_bus = (uint8_t)bus_item->valuedouble;
-    } else if (cJSON_IsString(bus_item) && bus_item->valuestring) {
-        if (isdigit((unsigned char)bus_item->valuestring[0])) {
-            top_bus = (uint8_t)strtoul(bus_item->valuestring, nullptr, 0);
-        } else {
-            LogicalBus lb = parse_logical_bus_str(bus_item->valuestring, LogicalBus::M_CAN);
-            top_bus = resolve_logical_bus_port(lb, can_engine_get_topology());
+    bool resolved_tx_buses = false;
+    if (cJSON_IsArray(tx_buses_item)) {
+        LogicalBus prim = LogicalBus::NONE;
+        uint8_t fallbacks = 0;
+        cJSON *tb = nullptr;
+        cJSON_ArrayForEach(tb, tx_buses_item) {
+            if (cJSON_IsString(tb) && tb->valuestring && tb->valuestring[0] != '\0') {
+                LogicalBus lb = parse_logical_bus_str(tb->valuestring, LogicalBus::NONE);
+                if (lb != LogicalBus::NONE) {
+                    if (prim == LogicalBus::NONE) prim = lb;
+                    else fallbacks |= logical_bus_bit(lb);
+                }
+            }
+        }
+        if (prim != LogicalBus::NONE) {
+            top_bus = resolve_tx_bus_port(prim, fallbacks, LogicalBus::M_CAN, cur_topo);
+            resolved_tx_buses = true;
+        }
+    }
+    if (!resolved_tx_buses) {
+        if (cJSON_IsString(vbus_item) && vbus_item->valuestring && vbus_item->valuestring[0] != '\0') {
+            LogicalBus lb = parse_logical_bus_str(vbus_item->valuestring, LogicalBus::M_CAN);
+            top_bus = resolve_logical_bus_port(lb, cur_topo);
+        } else if (cJSON_IsNumber(bus_item)) {
+            top_bus = (uint8_t)bus_item->valuedouble;
+        } else if (cJSON_IsString(bus_item) && bus_item->valuestring) {
+            if (isdigit((unsigned char)bus_item->valuestring[0])) {
+                top_bus = (uint8_t)strtoul(bus_item->valuestring, nullptr, 0);
+            } else {
+                LogicalBus lb = parse_logical_bus_str(bus_item->valuestring, LogicalBus::M_CAN);
+                top_bus = resolve_logical_bus_port(lb, cur_topo);
+            }
         }
     }
 
@@ -1298,8 +1321,11 @@ static esp_err_t api_automations_diagnostics_handler(httpd_req_t *req) {
         cJSON_AddNumberToObject(rule_obj, "cooldown_ms", rule.cooldown_ms);
         cJSON_AddNumberToObject(rule_obj, "last_exec_ms", rule.last_exec_time_ms);
         if (rule.last_exec_time_ms > 0 && now_ms >= rule.last_exec_time_ms) {
-            cJSON_AddNumberToObject(rule_obj, "last_exec_sec_ago", (now_ms - rule.last_exec_time_ms) / 1000);
+            uint32_t age_ms = now_ms - rule.last_exec_time_ms;
+            cJSON_AddNumberToObject(rule_obj, "last_exec_age_ms", static_cast<double>(age_ms));
+            cJSON_AddNumberToObject(rule_obj, "last_exec_sec_ago", static_cast<double>(age_ms / 1000));
         } else {
+            cJSON_AddNullToObject(rule_obj, "last_exec_age_ms");
             cJSON_AddNumberToObject(rule_obj, "last_exec_sec_ago", -1);
         }
 
@@ -3536,6 +3562,93 @@ static esp_err_t api_can_active_ids_get_handler(httpd_req_t *req) {
     return send_cjson_response(req, root);
 }
 
+static esp_err_t api_can_bus_probe_get_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+
+    const CanTopology topo = can_engine_get_topology();
+    cJSON *root = cJSON_CreateObject();
+    if (!root) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OOM");
+        return ESP_OK;
+    }
+
+    cJSON_AddNumberToObject(root, "window_ms", static_cast<double>(CAN_BUS_PROBE_WINDOW_MS));
+    cJSON_AddBoolToObject(root, "mitm_bridge_enabled", g_mitm_bridge_enabled.load());
+
+    auto build_port_probe = [&](can_bus_t bus, LogicalBus assigned, bool online, bool fd_capable) -> cJSON* {
+        BusProbeSnapshot snap = {};
+        can_engine_get_bus_probe(bus, &snap);
+
+        cJSON *pobj = cJSON_CreateObject();
+        cJSON_AddBoolToObject(pobj, "online", online);
+        cJSON_AddBoolToObject(pobj, "fd_capable", fd_capable);
+        cJSON_AddStringToObject(pobj, "assigned_bus", logical_bus_to_str(assigned));
+
+        int64_t age_ms = can_engine_get_bus_last_rx_age_ms(bus);
+        if (age_ms >= 0) {
+            cJSON_AddNumberToObject(pobj, "last_rx_age_ms", static_cast<double>(age_ms));
+        } else {
+            cJSON_AddNullToObject(pobj, "last_rx_age_ms");
+        }
+
+        cJSON_AddNumberToObject(pobj, "recent_frames", static_cast<double>(snap.recent_frames));
+
+        cJSON *ids_arr = cJSON_CreateArray();
+        for (size_t word_idx = 0; word_idx < 64; ++word_idx) {
+            uint32_t word = snap.std_bits[word_idx];
+            while (word != 0U) {
+                uint32_t bit = static_cast<uint32_t>(__builtin_ctz(word));
+                uint32_t can_id = static_cast<uint32_t>(word_idx * 32U + bit);
+                char hex[16];
+                snprintf(hex, sizeof(hex), "0x%03lX", (unsigned long)can_id);
+                cJSON_AddItemToArray(ids_arr, cJSON_CreateString(hex));
+                word &= (word - 1U);
+            }
+        }
+        for (uint8_t i = 0; i < snap.ext_count; ++i) {
+            char hex[16];
+            snprintf(hex, sizeof(hex), "0x%03lX", (unsigned long)snap.ext_ids[i]);
+            cJSON_AddItemToArray(ids_arr, cJSON_CreateString(hex));
+        }
+        cJSON_AddItemToObject(pobj, "recent_ids", ids_arr);
+        return pobj;
+    };
+
+    bool can0_online = false;
+    bool can0_fd = false;
+    bool can1_online = false;
+    bool can1_fd = false;
+
+#if CONFIG_IDF_TARGET_ESP32S3
+    if (dual_can_is_available(CAN_BUS_0)) {
+        mcp2518fd_status_snapshot_t st0 = {};
+        dual_can_get_status_snapshot(CAN_BUS_0, &st0);
+        can0_online = st0.initialized;
+        can0_fd = st0.initialized;
+    } else {
+        twai_status_info_t twai_st = {};
+        can0_online = (can_engine_get_status_info(&twai_st) == ESP_OK) && (twai_st.state == TWAI_STATE_RUNNING);
+        can0_fd = false;
+    }
+    {
+        mcp2518fd_status_snapshot_t st1 = {};
+        dual_can_get_status_snapshot(CAN_BUS_1, &st1);
+        can1_online = st1.initialized;
+        can1_fd = st1.initialized;
+    }
+#else
+    {
+        twai_status_info_t twai_st = {};
+        can0_online = (can_engine_get_status_info(&twai_st) == ESP_OK) && (twai_st.state == TWAI_STATE_RUNNING);
+        can0_fd = false;
+    }
+#endif
+
+    cJSON_AddItemToObject(root, "can0", build_port_probe(CAN_BUS_0, topo.can0, can0_online, can0_fd));
+    cJSON_AddItemToObject(root, "can1", build_port_probe(CAN_BUS_1, topo.can1, can1_online, can1_fd));
+    return send_cjson_response(req, root);
+}
+
 static esp_err_t api_notify_handler(httpd_req_t *req) {
     set_cors_headers(req);
     std::string body;
@@ -4071,6 +4184,7 @@ httpd_handle_t start_webserver(void) {
         reg_uri("/api/can/monitored_ids", HTTP_POST, api_can_monitored_ids_post_handler);
         reg_uri("/api/can/monitored_ids/reset", HTTP_POST, api_can_monitored_ids_reset_handler);
         reg_uri("/api/can/active_ids", HTTP_GET, api_can_active_ids_get_handler);
+        reg_uri("/api/can/bus_probe", HTTP_GET, api_can_bus_probe_get_handler);
         reg_uri("/api/upload", HTTP_POST, api_file_upload_handler);
         reg_uri("/api/ota", HTTP_POST, api_ota_handler);
         reg_uri("/api/ota/cloud_pull", HTTP_POST, api_ota_cloud_pull_handler);

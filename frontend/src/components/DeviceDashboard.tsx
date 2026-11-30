@@ -146,6 +146,7 @@ export interface AutomationDiag {
   trigger_window_ms?: number;
   cooldown_ms?: number;
   last_exec_ms?: number;
+  last_exec_age_ms?: number | null;
   last_exec_sec_ago?: number;
   triggers?: any[];
   conditions?: any[];
@@ -2483,6 +2484,8 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
               can1Status={status?.can1}
               mitmLockedBySniffer={Boolean(status?.sniffer_mode || status?.hardware_listen_only)}
               saving={wiringSaving}
+              catalog={catalog}
+              getApiUrl={getApiUrl}
               onChangeTopology={handleUpdateCanTopology}
               onChangeMitmEnabled={handleToggleMitmBridge}
             />

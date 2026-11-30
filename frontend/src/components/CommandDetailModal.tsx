@@ -16,6 +16,13 @@ import {
   Table
 } from '@heroui/react';
 import { Command, CommandRole, CommandOption, Catalog, getCommandContributors } from '../types/catalog';
+import { CanTopologyConfig } from '../types/settings';
+import {
+  getCommandAvailability,
+  getBusLabel,
+  getPortsForBus,
+  getCommandMitmBus
+} from '../utils/busTopology';
 import { PayloadByteVisualizer } from './PayloadByteVisualizer';
 import { validateCommand } from '../utils/canValidator';
 import { exportCommandToDbcSnippet } from '../utils/dbcConverter';
@@ -56,6 +63,8 @@ interface CommandDetailModalProps {
   onToggleAutomationQueue?: (cmd: Command, role?: CommandRole, option?: CommandOption) => void;
   onBuildFromAutomationQueue?: () => void;
   onClearAutomationQueue?: () => void;
+  canTopology?: CanTopologyConfig;
+  mitmBridgeEnabled?: boolean;
 }
 
 export const getAutomationQueueKey = (
@@ -201,7 +210,9 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
   queuedAutomationCount = 0,
   onToggleAutomationQueue,
   onBuildFromAutomationQueue,
-  onClearAutomationQueue
+  onClearAutomationQueue,
+  canTopology,
+  mitmBridgeEnabled = false
 }) => {
   const [copied, setCopied] = useState(false);
   const [copiedDbc, setCopiedDbc] = useState(false);
@@ -216,12 +227,22 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
 
   const commandName = command.name || command.ha_metadata?.name || command.id || 'Unnamed Command';
   const dbcSnippet = exportCommandToDbcSnippet(command);
+  const availability = getCommandAvailability(command, canTopology, mitmBridgeEnabled);
 
   const haYamlSnippet = (() => {
     const domain = command.ha_domain || 'sensor';
     const iconStr = command.icon || command.mdi || 'mdi:car-info';
     const rxCan = command.state_can_id || command.network?.state_can_id || command.can_id;
     const txCan = command.action_can_id || command.network?.action_can_id;
+    const resolvedRxPort = availability.matchedRxBus
+      ? getPortsForBus(availability.matchedRxBus, canTopology)[0]
+      : undefined;
+    const resolvedTxPort = availability.matchedTxBus
+      ? getPortsForBus(availability.matchedTxBus, canTopology)[0]
+      : undefined;
+    const effectiveRxBusNum = command.bus ?? command.network?.bus ?? resolvedRxPort ?? 0;
+    const effectiveTxBusNum =
+      command.action_bus ?? command.network?.action_bus ?? resolvedTxPort ?? effectiveRxBusNum;
     const lines: string[] = [
       `# Home Assistant Entity Configuration for CAN-Do`,
       `# Domain: ${domain}`,
@@ -236,11 +257,17 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
     }
     if (rxCan) {
       lines.push(`    can_id: "${rxCan}"`);
-      lines.push(`    bus: ${command.bus ?? command.network?.bus ?? 0}`);
+      if (availability.rxBuses.length > 0) {
+        lines.push(`    rx_buses: [${availability.rxBuses.map(b => `"${b}"`).join(', ')}]`);
+      }
+      lines.push(`    bus: ${effectiveRxBusNum}`);
     }
     if (txCan) {
       lines.push(`    action_can_id: "${txCan}"`);
-      lines.push(`    action_bus: ${command.action_bus ?? command.network?.bus ?? command.bus ?? 0}`);
+      if (availability.txBuses.length > 0) {
+        lines.push(`    tx_buses: [${availability.txBuses.map(b => `"${b}"`).join(', ')}]`);
+      }
+      lines.push(`    action_bus: ${effectiveTxBusNum}`);
     }
     if (command.from_payload) lines.push(`    from_payload: "${formatPayloadDisplay(command.from_payload)}"`);
     if (command.to_payload) lines.push(`    to_payload: "${formatPayloadDisplay(command.to_payload)}"`);
@@ -560,6 +587,128 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                       </div>
                     );
                   })()}
+
+                  {/* Logical CAN Bus & Wiring Status */}
+                  <div className="p-3.5 rounded-xl bg-surface-secondary border border-border space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                        CAN Bus &amp; Wiring Compatibility
+                      </h4>
+                      {availability.warningBadge && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-warning-soft text-warning-soft-foreground border border-warning/35">
+                          {availability.warningBadge}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                      <div className="space-y-1">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                          Rx Buses (Readable On)
+                        </div>
+                        {availability.rxBuses.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {availability.rxBuses.map(busId => {
+                              const port = getPortsForBus(busId, canTopology)[0];
+                              const wired = port !== undefined;
+                              return (
+                                <span
+                                  key={busId}
+                                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-mono text-[11px] border ${
+                                    wired
+                                      ? 'bg-success-soft/60 text-success-soft-foreground border-success/40'
+                                      : 'bg-surface text-muted border-border'
+                                  }`}
+                                >
+                                  <span className={`w-1.5 h-1.5 rounded-full ${wired ? 'bg-success' : 'bg-warning'}`} />
+                                  <span>{getBusLabel(busId, true)}</span>
+                                  <span className="font-sans text-[10px] opacity-80">
+                                    {wired ? `(CAN ${port})` : '(Not connected)'}
+                                  </span>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-muted italic">Transmit-only (no RX state frame)</span>
+                        )}
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                          Tx Buses (Transmittable On)
+                        </div>
+                        {availability.txBuses.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {availability.txBuses.map((busId, idx) => {
+                              const port = getPortsForBus(busId, canTopology)[0];
+                              const wired = port !== undefined;
+                              return (
+                                <span
+                                  key={busId}
+                                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-mono text-[11px] border ${
+                                    wired
+                                      ? 'bg-success-soft/60 text-success-soft-foreground border-success/40'
+                                      : 'bg-warning-soft/50 text-warning-soft-foreground border-warning/40'
+                                  }`}
+                                >
+                                  <span className={`w-1.5 h-1.5 rounded-full ${wired ? 'bg-success' : 'bg-warning'}`} />
+                                  <span>{getBusLabel(busId, true)}</span>
+                                  {idx === 0 && availability.txBuses.length > 1 && (
+                                    <span className="font-sans text-[9px] font-bold uppercase opacity-80">Primary</span>
+                                  )}
+                                  <span className="font-sans text-[10px] opacity-80">
+                                    {wired ? `(CAN ${port})` : '(Not connected)'}
+                                  </span>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-muted italic">Read-only (no TX frames)</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {command.network?.mitm && command.network.mitm.mode !== 'none' && (
+                      <div className="pt-2 border-t border-separator flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-foreground">MITM Bridge:</span>
+                          <span className="font-mono px-1.5 py-0.5 rounded bg-surface border border-border text-foreground">
+                            {getBusLabel(getCommandMitmBus(command), true)}
+                          </span>
+                          <span className="text-muted">
+                            {command.network.mitm.direction === 'vehicle_to_module'
+                              ? 'Vehicle -> Module'
+                              : 'Module -> Vehicle'}
+                          </span>
+                          <span className="text-muted">•</span>
+                          <span className="text-muted">
+                            {command.network.mitm.mode === 'always'
+                              ? 'Always block'
+                              : `On-demand (${command.network.mitm.hold_ms ?? 5000} ms)`}
+                          </span>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                            availability.mitmSatisfied
+                              ? 'bg-success-soft/60 text-success-soft-foreground border-success/40'
+                              : availability.mitmRequirement === 'required'
+                                ? 'bg-danger-soft/60 text-danger-soft-foreground border-danger/40'
+                                : 'bg-warning-soft/60 text-warning-soft-foreground border-warning/40'
+                          }`}
+                        >
+                          {availability.mitmSatisfied
+                            ? 'MITM active'
+                            : availability.mitmRequirement === 'required'
+                              ? 'MITM required'
+                              : availability.mitmRequirement === 'recommended'
+                                ? 'MITM recommended'
+                                : 'MITM optional'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
 
                   {/* Payloads section */}
                   <div>

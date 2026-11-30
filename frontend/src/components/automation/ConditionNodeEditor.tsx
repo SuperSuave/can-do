@@ -19,10 +19,13 @@ import {
   Plus,
   ClipboardPaste,
   GripVertical,
-  X
+  X,
+  AlertTriangle
 } from 'lucide-react';
 import { AutomationCondition, AutomationTrigger } from '../../types/automation';
 import { Catalog, CommandOption } from '../../types/catalog';
+import { CanTopologyConfig } from '../../types/settings';
+import { getAutomationReadAvailability } from '../../utils/busTopology';
 import {
   resolveCatalogCommandForCondition,
   resolveCatalogCommandForTrigger,
@@ -74,6 +77,8 @@ export interface ConditionNodeEditorProps {
   isLast?: boolean;
   onOpenAddConditionDialog?: (onAdd: (cond: AutomationCondition) => void) => void;
   dragConfig?: NodeDragConfig;
+  canTopology?: CanTopologyConfig;
+  onNavigateToSettings?: () => void;
 }
 
 export interface ConditionListEditorProps {
@@ -90,6 +95,8 @@ export interface ConditionListEditorProps {
   liveBleMap?: Map<string, LiveBleItem>;
   onUpdate: (conditions: AutomationCondition[]) => void;
   onOpenAddConditionDialog?: (onAdd: (cond: AutomationCondition) => void) => void;
+  canTopology?: CanTopologyConfig;
+  onNavigateToSettings?: () => void;
 }
 
 export function ConditionNodeEditor({
@@ -111,7 +118,9 @@ export function ConditionNodeEditor({
   isFirst,
   isLast,
   onOpenAddConditionDialog,
-  dragConfig
+  dragConfig,
+  canTopology,
+  onNavigateToSettings
 }: ConditionNodeEditorProps) {
   const { copyToClipboard } = useContext(AutomationClipboardContext);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -322,6 +331,8 @@ export function ConditionNodeEditor({
               emptyText="Empty group. Add conditions below."
               onUpdate={updatedSubs => onUpdate({ ...cond, conditions: updatedSubs })}
               onOpenAddConditionDialog={onOpenAddConditionDialog}
+              canTopology={canTopology}
+              onNavigateToSettings={onNavigateToSettings}
             />
           </div>
           <SustainedDurationInput
@@ -1112,10 +1123,16 @@ export function ConditionNodeEditor({
     ))
   );
 
+  const readAvailability = getAutomationReadAvailability(cond, catalog, canTopology);
+
   return (
     <div
       {...cardDragProps}
-      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border border-border hover:border-border-secondary space-y-2.5 text-xs transition-all shadow-sm min-w-0 overflow-hidden ${dragClass}`}
+      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border space-y-2.5 text-xs transition-all shadow-sm min-w-0 overflow-hidden ${
+        readAvailability && !readAvailability.available
+          ? 'border-warning/60'
+          : 'border-border hover:border-border-secondary'
+      } ${dragClass}`}
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1170,6 +1187,28 @@ export function ConditionNodeEditor({
           {actionButtons}
         </div>
       </div>
+
+      {/* Non-destructive warning banner when a saved CAN condition's RX bus is unavailable */}
+      {readAvailability && !readAvailability.available && (
+        <div className="p-2.5 rounded-lg bg-warning-soft/50 border border-warning/45 text-warning-soft-foreground text-[11px] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5" />
+            <span className="leading-snug">
+              <strong className="font-semibold">Unavailable with current wiring ({readAvailability.dimmedReason}):</strong>{' '}
+              Saved condition is preserved, but it cannot evaluate until bus wiring is configured.
+            </span>
+          </div>
+          {onNavigateToSettings && (
+            <button
+              type="button"
+              onClick={onNavigateToSettings}
+              className="px-2 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-warning/45 text-[10px] font-semibold cursor-pointer transition shrink-0"
+            >
+              Bus Settings
+            </button>
+          )}
+        </div>
+      )}
 
       {collapsed && (
         <div className="px-2.5 py-1.5 rounded-lg bg-surface-tertiary/70 border border-border/60 font-mono text-[11px] text-muted truncate">
@@ -1404,7 +1443,9 @@ export function ConditionListEditor({
   liveWifiStatus,
   liveBleMap,
   onUpdate,
-  onOpenAddConditionDialog
+  onOpenAddConditionDialog,
+  canTopology,
+  onNavigateToSettings
 }: ConditionListEditorProps) {
   const { clipboard, pasteFromClipboard } = useContext(AutomationClipboardContext);
   const listId = useId();
@@ -1464,6 +1505,8 @@ export function ConditionListEditor({
                         lastFiredTriggerId={lastFiredTriggerId}
                         liveWifiStatus={liveWifiStatus}
                         liveBleMap={liveBleMap}
+                        canTopology={canTopology}
+                        onNavigateToSettings={onNavigateToSettings}
                         onUpdate={updated => {
                           const next = [...conditions];
                           next[idx] = { ...updated, _clientId: stableKey };

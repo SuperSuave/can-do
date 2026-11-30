@@ -1,11 +1,23 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Checkbox } from '@heroui/react';
 import { AutomationRule } from '../../types/automation';
-import { AlertTriangle, CheckCircle2, Tag, Zap } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  CircleDashed,
+  Clock,
+  Tag,
+  XCircle,
+  Zap,
+} from 'lucide-react';
 import { HaToggleSwitch } from './HaToggleSwitch';
 import { AutomationActionMenu } from './AutomationActionMenu';
-import { RuleFireRecord, formatRelativeFiredTime } from '../../utils/ruleSimulator';
+import { RuleFireRecord } from '../../utils/ruleSimulator';
 import { RuleCompatibilityResult } from '../../utils/ruleCompatibility';
+import {
+  InlineConditionChip,
+  formatLastRanCompact,
+} from '../../utils/ruleDiagnostics';
 
 export interface SwipeableRuleItemProps {
   rule: AutomationRule;
@@ -15,6 +27,8 @@ export interface SwipeableRuleItemProps {
   isCheckedForDelete: boolean;
   compatibility?: RuleCompatibilityResult;
   fireRecord?: RuleFireRecord;
+  lastRanAgeMs?: number | null;
+  conditionChips?: InlineConditionChip[];
   isRecentlyFired?: boolean;
   nowMs?: number;
   onToggleCheck: (id: string) => void;
@@ -29,6 +43,8 @@ export interface SwipeableRuleItemProps {
   onEditCategory?: (rule: AutomationRule) => void;
 }
 
+const MAX_INLINE_CONDITION_CHIPS = 2;
+
 export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
   rule,
   idx,
@@ -37,6 +53,8 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
   isCheckedForDelete,
   compatibility,
   fireRecord,
+  lastRanAgeMs,
+  conditionChips,
   isRecentlyFired = false,
   nowMs = Date.now(),
   onToggleCheck,
@@ -50,6 +68,8 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
   onEditSettings,
   onEditCategory
 }) => {
+  const [expandedConds, setExpandedConds] = useState(false);
+
   const handleClick = () => {
     if (isSelectMode) {
       onToggleCheck(rule.id);
@@ -58,10 +78,22 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
     }
   };
 
+  const effectiveAgeMs =
+    typeof lastRanAgeMs === 'number' && Number.isFinite(lastRanAgeMs) && lastRanAgeMs >= 0
+      ? lastRanAgeMs
+      : fireRecord
+      ? Math.max(0, nowMs - fireRecord.lastFiredAt)
+      : null;
+  const lastRanText = formatLastRanCompact(effectiveAgeMs);
+
+  const chips = conditionChips && conditionChips.length > 0 ? conditionChips : [];
+  const visibleChips = expandedConds ? chips : chips.slice(0, MAX_INLINE_CONDITION_CHIPS);
+  const hiddenChipCount = Math.max(0, chips.length - visibleChips.length);
+
   return (
     <div
       onClick={handleClick}
-      className={`relative z-10 p-2.5 rounded-xl cursor-pointer border text-left flex items-center justify-between gap-2.5 transition-all duration-150 select-none ${
+      className={`relative z-10 p-2.5 rounded-xl cursor-pointer border text-left flex items-start justify-between gap-2.5 transition-all duration-150 select-none ${
         isRecentlyFired
           ? 'bg-success-soft/30 border-success ring-2 ring-success/40 shadow-sm text-foreground'
           : isSelected
@@ -71,10 +103,10 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
               : 'bg-surface border-border text-foreground hover:bg-surface-secondary hover:border-border-secondary'
       }`}
     >
-      {/* Left side: Selection Checkbox / Status Indicator + Title + Badges */}
-      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+      {/* Left side: Selection Checkbox / Status Indicator + Title + Badges + Inline Diagnostics */}
+      <div className="flex items-start gap-2.5 min-w-0 flex-1">
         {isSelectMode ? (
-          <div onClick={(e) => e.stopPropagation()} className="flex items-center flex-shrink-0">
+          <div onClick={(e) => e.stopPropagation()} className="flex items-center flex-shrink-0 mt-0.5">
             <Checkbox
               isSelected={isCheckedForDelete}
               onChange={() => onToggleCheck(rule.id)}
@@ -87,7 +119,7 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
             </Checkbox>
           </div>
         ) : (
-          <span className="relative flex w-2 h-2 flex-shrink-0">
+          <span className="relative flex w-2 h-2 flex-shrink-0 mt-1.5">
             {isRecentlyFired && (
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-75" />
             )}
@@ -126,18 +158,26 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
                 {rule.cooldown_ms}ms
               </span>
             ) : null}
-            {fireRecord && (
+            {lastRanText && (
               <span
                 className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-sans font-semibold border transition-colors ${
                   isRecentlyFired
                     ? 'bg-success text-white border-success'
-                    : 'bg-success-soft text-success border-success/30'
+                    : 'bg-success-soft/80 text-success border-success/30'
                 }`}
-                title={`Last fired at ${new Date(fireRecord.lastFiredAt).toLocaleTimeString()} (${fireRecord.count} time${fireRecord.count !== 1 ? 's' : ''} this session)`}
+                title={
+                  fireRecord
+                    ? `Last ran at ${new Date(fireRecord.lastFiredAt).toLocaleTimeString()} (${fireRecord.count}× this session)`
+                    : `Last ran ${lastRanText} (from device diagnostics)`
+                }
               >
-                <Zap className="w-2.5 h-2.5 flex-shrink-0" />
-                <span>Fired {formatRelativeFiredTime(fireRecord.lastFiredAt, nowMs)}</span>
-                {fireRecord.count > 1 && <span>({fireRecord.count}×)</span>}
+                {isRecentlyFired ? (
+                  <Zap className="w-2.5 h-2.5 flex-shrink-0" />
+                ) : (
+                  <Clock className="w-2.5 h-2.5 flex-shrink-0" />
+                )}
+                <span>Last ran {lastRanText}</span>
+                {fireRecord && fireRecord.count > 1 && <span>({fireRecord.count}×)</span>}
               </span>
             )}
             {compatibility && (
@@ -167,14 +207,72 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
               )
             )}
           </div>
+
+          {/* Inline Live Condition Pass/Fail Diagnostics */}
+          {chips.length > 0 && (
+            <div
+              className="flex items-center gap-1 mt-1.5 flex-wrap"
+              onClick={e => e.stopPropagation()}
+            >
+              {visibleChips.map(chip => {
+                const chipClass =
+                  chip.status === 'pass'
+                    ? 'bg-success-soft/70 text-success border-success/35'
+                    : chip.status === 'fail'
+                    ? 'bg-danger-soft/75 text-danger border-danger/35'
+                    : 'bg-surface-tertiary text-muted border-border';
+
+                return (
+                  <span
+                    key={chip.key}
+                    title={chip.tooltip}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-sans font-medium leading-none max-w-[185px] ${chipClass}`}
+                  >
+                    {chip.status === 'pass' ? (
+                      <CheckCircle2 className="w-2.5 h-2.5 flex-shrink-0" />
+                    ) : chip.status === 'fail' ? (
+                      <XCircle className="w-2.5 h-2.5 flex-shrink-0" />
+                    ) : (
+                      <CircleDashed className="w-2.5 h-2.5 flex-shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {chip.label}
+                      {chip.actualDetail ? ` (${chip.actualDetail})` : ''}
+                    </span>
+                  </span>
+                );
+              })}
+
+              {hiddenChipCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setExpandedConds(true)}
+                  className="px-1.5 py-0.5 rounded-md border border-border bg-surface-tertiary hover:bg-default-hover text-[9px] font-sans font-semibold text-muted hover:text-foreground leading-none cursor-pointer"
+                  title="Show all condition diagnostics"
+                >
+                  +{hiddenChipCount} more
+                </button>
+              )}
+
+              {expandedConds && chips.length > MAX_INLINE_CONDITION_CHIPS && (
+                <button
+                  type="button"
+                  onClick={() => setExpandedConds(false)}
+                  className="px-1.5 py-0.5 rounded-md border border-border bg-surface-tertiary hover:bg-default-hover text-[9px] font-sans font-medium text-muted hover:text-foreground leading-none cursor-pointer"
+                >
+                  Less
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Right side: Emulate the screenshot with HaToggleSwitch + 3-dots Dropdown Menu */}
+      {/* Right side: Toggle Switch + 3-dots Dropdown Menu */}
       {!isSelectMode && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="flex items-center gap-1.5 flex-shrink-0"
+          className="flex items-center gap-1.5 flex-shrink-0 mt-0.5"
         >
           {/* Toggle Switch */}
           <HaToggleSwitch

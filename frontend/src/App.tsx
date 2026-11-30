@@ -33,6 +33,7 @@ import {
   resolveEffectiveVehicleFeatures,
 } from './utils/featureOverrides';
 import { SystemStatusSnapshot } from './utils/systemStatus';
+import { CatalogBusFilterValue, commandMatchesBusFilter } from './utils/busTopology';
 
 // Code-split dynamic imports for heavy tabs and secondary modals
 const AutomationBuilder = lazy(() => import('./components/AutomationBuilder').then(m => ({ default: m.AutomationBuilder })));
@@ -631,6 +632,7 @@ export default function App() {
   const [selectedModel, setSelectedModel] = useState<string>('all');
   const [selectedRegion, setSelectedRegion] = useState<string>('all');
   const [selectedFeature, setSelectedFeature] = useState<string>('all');
+  const [selectedBus, setSelectedBus] = useState<CatalogBusFilterValue>('all');
 
   const selectedVehicle = useMemo(() => {
     return selectedVehicleId !== 'all' ? catalog.vehicles.find(v => v.id === selectedVehicleId) || null : null;
@@ -877,6 +879,11 @@ export default function App() {
         return false;
       }
 
+      // Role-aware CAN Bus filter (All Buses, My Connected Buses, or individual bus)
+      if (!commandMatchesBusFilter(cmd, selectedBus, selectedRole, userPreferences.can_topology)) {
+        return false;
+      }
+
       // Category filter
       if (selectedCategory !== 'all' && cmd.category !== selectedCategory) {
         return false;
@@ -988,6 +995,8 @@ export default function App() {
     selectedModel,
     selectedRegion,
     selectedFeature,
+    selectedBus,
+    userPreferences.can_topology,
     userPreferences.vehicle_id,
     userPreferences.feature_overrides
   ]);
@@ -1663,6 +1672,9 @@ export default function App() {
                   onRegionChange={setSelectedRegion}
                   selectedFeature={selectedFeature}
                   onFeatureChange={setSelectedFeature}
+                  selectedBus={selectedBus}
+                  onBusChange={setSelectedBus}
+                  canTopology={userPreferences.can_topology}
                   onOpenCreateModal={() => {
                     setEditingCommand(null);
                     setIsEditorOpen(true);
@@ -1733,6 +1745,7 @@ export default function App() {
                     setSelectedModel('all');
                     setSelectedRegion('all');
                     setSelectedFeature('all');
+                    setSelectedBus('all');
                   }}
                   className="px-4 py-2 rounded-lg bg-surface-secondary hover:bg-surface-tertiary border border-border text-xs font-semibold text-foreground transition"
                 >
@@ -2002,6 +2015,8 @@ export default function App() {
               onToggleAutomationQueue={handleToggleAutomationQueueItem}
               onBuildFromAutomationQueue={handleBuildFromAutomationQueue}
               onClearAutomationQueue={() => setAutomationQueue([])}
+              canTopology={userPreferences.can_topology}
+              mitmBridgeEnabled={Boolean(userPreferences.mitm_bridge_enabled)}
             />
           </ErrorBoundary>
         )}

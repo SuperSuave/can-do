@@ -369,6 +369,8 @@ export function validateCommand(
   }
 
   const validVehicleBuses = new Set(['m_can', 'b_can', 'i_can', 'd_can', 'c_can', 'e_can', 'g_can', 'p_can']);
+  const isTxCapable = Boolean(command.roles?.includes('action') || command.network?.action_can_id || command.action_can_id);
+
   if (command.network?.vehicle_bus !== undefined && !validVehicleBuses.has(command.network.vehicle_bus)) {
     issues.push({
       type: 'error',
@@ -378,12 +380,41 @@ export function validateCommand(
     });
   }
 
+  if (command.network?.rx_buses !== undefined) {
+    if (!Array.isArray(command.network.rx_buses) || command.network.rx_buses.length === 0) {
+      issues.push({
+        type: 'error',
+        field: 'network.rx_buses',
+        message: 'network.rx_buses must be a non-empty array of vehicle bus IDs.',
+        commandId: command.id
+      });
+    } else {
+      command.network.rx_buses.forEach((b, idx) => {
+        if (!validVehicleBuses.has(b)) {
+          issues.push({
+            type: 'error',
+            field: `network.rx_buses[${idx}]`,
+            message: `Invalid rx_buses entry '${b}'.`,
+            commandId: command.id
+          });
+        }
+      });
+    }
+  }
+
   if (command.network?.tx_buses !== undefined) {
-    if (!Array.isArray(command.network.tx_buses) || command.network.tx_buses.length === 0) {
+    if (!Array.isArray(command.network.tx_buses)) {
       issues.push({
         type: 'error',
         field: 'network.tx_buses',
-        message: 'network.tx_buses must be a non-empty array of vehicle bus IDs.',
+        message: 'network.tx_buses must be an array of vehicle bus IDs.',
+        commandId: command.id
+      });
+    } else if (command.network.tx_buses.length === 0 && isTxCapable) {
+      issues.push({
+        type: 'error',
+        field: 'network.tx_buses',
+        message: 'network.tx_buses must be non-empty for TX-capable commands.',
         commandId: command.id
       });
     } else {
@@ -411,11 +442,27 @@ export function validateCommand(
         commandId: command.id
       });
     }
-    if (mitm.requirement !== undefined && !['required', 'recommended'].includes(mitm.requirement)) {
+    if (mitm.bus !== undefined && !validVehicleBuses.has(mitm.bus)) {
+      issues.push({
+        type: 'error',
+        field: 'network.mitm.bus',
+        message: `Invalid MITM bus '${mitm.bus}'. Must be one of: m_can, b_can, i_can, d_can, c_can, e_can, g_can, p_can.`,
+        commandId: command.id
+      });
+    }
+    if (mitm.direction !== undefined && !['module_to_vehicle', 'vehicle_to_module'].includes(mitm.direction)) {
+      issues.push({
+        type: 'error',
+        field: 'network.mitm.direction',
+        message: `Invalid MITM direction '${mitm.direction}'. Must be 'module_to_vehicle' or 'vehicle_to_module'.`,
+        commandId: command.id
+      });
+    }
+    if (mitm.requirement !== undefined && !['none', 'required', 'recommended'].includes(mitm.requirement)) {
       issues.push({
         type: 'error',
         field: 'network.mitm.requirement',
-        message: `Invalid MITM requirement '${mitm.requirement}'. Must be 'required' or 'recommended'.`,
+        message: `Invalid MITM requirement '${mitm.requirement}'. Must be 'none', 'required', or 'recommended'.`,
         commandId: command.id
       });
     }

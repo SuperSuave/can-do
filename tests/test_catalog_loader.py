@@ -288,14 +288,29 @@ class TestCatalogBusTopologySchema(unittest.TestCase):
         ):
             self.assertEqual(by_id[bms_id]["network"].get("vehicle_bus"), "d_can")
 
-        # Reject invalid vehicle_bus, empty/invalid tx_buses, and missing/invalid mitm.requirement
+        # Reject invalid vehicle_bus, invalid tx_buses, invalid rx_buses, and invalid mitm fields
         bad = copy.deepcopy(data)
         bad["commands"][0]["network"]["vehicle_bus"] = "none"
         bad["commands"][1]["network"]["tx_buses"] = ["invalid_bus"]
+        bad["commands"][2]["network"]["rx_buses"] = ["bogus_bus"]
         bad_mitm = next(c for c in bad["commands"] if c["id"] == "battery_preconditioning")
-        bad_mitm["network"]["mitm"].pop("requirement", None)
+        bad_mitm["network"]["mitm"]["requirement"] = "invalid_req"
+        bad_mitm["network"]["mitm"]["direction"] = "sideways"
+        bad_mitm["network"]["mitm"]["bus"] = "none"
         errs, _ = validate_catalog(bad)
-        self.assertGreaterEqual(len(errs), 3)
+        self.assertGreaterEqual(len(errs), 5)
+
+        # Accept explicit rx_buses, RX-only tx_buses: [], mitm.bus, mitm.direction, and requirement: "none"
+        good = copy.deepcopy(data)
+        rx_only = next(c for c in good["commands"] if "action" not in c.get("roles", []) and not c.get("network", {}).get("action_can_id"))
+        rx_only["network"]["rx_buses"] = ["m_can", "b_can"]
+        rx_only["network"]["tx_buses"] = []
+        opt_mitm = next(c for c in good["commands"] if c["id"] == "battery_preconditioning")
+        opt_mitm["network"]["mitm"]["bus"] = "m_can"
+        opt_mitm["network"]["mitm"]["direction"] = "module_to_vehicle"
+        opt_mitm["network"]["mitm"]["requirement"] = "none"
+        good_errs, _ = validate_catalog(good)
+        self.assertEqual(good_errs, [])
 
 
 if __name__ == "__main__":

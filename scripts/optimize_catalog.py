@@ -38,7 +38,8 @@ ALLOWED_VEHICLE_BUSES = {
 }
 DEFAULT_VEHICLE_BUS = "m_can"
 ALLOWED_MITM_MODES = {"none", "always", "on_demand"}
-ALLOWED_MITM_REQUIREMENTS = {"required", "recommended"}
+ALLOWED_MITM_REQUIREMENTS = {"none", "required", "recommended"}
+ALLOWED_MITM_DIRECTIONS = {"module_to_vehicle", "vehicle_to_module"}
 
 MITM_REQUIREMENT_DEFAULTS = {
     "battery_preconditioning": "recommended",
@@ -156,7 +157,10 @@ def clean_network_block(cmd: Dict[str, Any]) -> None:
             net["type"] = "can_rx_tx"
 
     cid = cmd.get("id")
-    if cid in DCAN_UDS_COMMAND_IDS and "vehicle_bus" not in net:
+    roles = cmd.get("roles", [])
+    is_tx_capable = ("action" in roles) or bool(net.get("action_can_id"))
+
+    if cid in DCAN_UDS_COMMAND_IDS and "rx_buses" not in net and "vehicle_bus" not in net:
         net["vehicle_bus"] = "d_can"
 
     if "vehicle_bus" in net and isinstance(net["vehicle_bus"], str):
@@ -165,22 +169,39 @@ def clean_network_block(cmd: Dict[str, Any]) -> None:
             # Keep default m_can implicit unless explicitly kept; leave omitted to save LittleFS bytes
             pass
 
+    if "rx_buses" in net and isinstance(net["rx_buses"], list):
+        deduped_rx: List[str] = []
+        for b in net["rx_buses"]:
+            nb = b.strip().lower() if isinstance(b, str) else b
+            if nb not in deduped_rx:
+                deduped_rx.append(nb)
+        net["rx_buses"] = deduped_rx
+
     if "tx_buses" in net and isinstance(net["tx_buses"], list):
         deduped_tx: List[str] = []
         for b in net["tx_buses"]:
             nb = b.strip().lower() if isinstance(b, str) else b
             if nb not in deduped_tx:
                 deduped_tx.append(nb)
-        net["tx_buses"] = deduped_tx
+        if not is_tx_capable and len(deduped_tx) == 0:
+            # Omit empty tx_buses on RX-only commands to save LittleFS flash bytes
+            net.pop("tx_buses", None)
+        else:
+            net["tx_buses"] = deduped_tx
 
-    if isinstance(net.get("mitm"), dict):
-        mitm = net["mitm"]
+    def normalize_mitm_dict(mitm: Dict[str, Any], apply_defaults: bool = False) -> None:
         if isinstance(mitm.get("mode"), str):
             mitm["mode"] = mitm["mode"].strip().lower()
-        if cid in MITM_REQUIREMENT_DEFAULTS and "requirement" not in mitm:
+        if isinstance(mitm.get("bus"), str):
+            mitm["bus"] = mitm["bus"].strip().lower()
+        if isinstance(mitm.get("direction"), str):
+            mitm["direction"] = mitm["direction"].strip().lower()
+        if apply_defaults and cid in MITM_REQUIREMENT_DEFAULTS and "requirement" not in mitm:
             mitm["requirement"] = MITM_REQUIREMENT_DEFAULTS[cid]
         if isinstance(mitm.get("requirement"), str):
             mitm["requirement"] = mitm["requirement"].strip().lower()
+            if mitm["requirement"] == "none":
+                mitm.pop("requirement", None)
         for id_list_key in ("block_can_ids", "reverse_block_can_ids"):
             if isinstance(mitm.get(id_list_key), list):
                 mitm[id_list_key] = [normalize_hex_str(x) for x in mitm[id_list_key]]
@@ -189,6 +210,9 @@ def clean_network_block(cmd: Dict[str, Any]) -> None:
         if isinstance(mitm.get("mask"), str):
             mitm["mask"] = normalize_hex_str(mitm["mask"])
 
+    if isinstance(net.get("mitm"), dict):
+        normalize_mitm_dict(net["mitm"], apply_defaults=True)
+
     # Prune redundant variants that are identical to the parent network block
     if "variants" in cmd:
         useful_variants = []
@@ -196,13 +220,28 @@ def clean_network_block(cmd: Dict[str, Any]) -> None:
             var_net = var.get("network", {})
             if isinstance(var_net.get("vehicle_bus"), str):
                 var_net["vehicle_bus"] = var_net["vehicle_bus"].strip().lower()
+            if isinstance(var_net.get("rx_buses"), list):
+                deduped_vrx: List[str] = []
+                for x in var_net["rx_buses"]:
+                    nx = x.strip().lower() if isinstance(x, str) else x
+                    if nx not in deduped_vrx:
+                        deduped_vrx.append(nx)
+                var_net["rx_buses"] = deduped_vrx
             if isinstance(var_net.get("tx_buses"), list):
-                var_net["tx_buses"] = [
-                    x.strip().lower() if isinstance(x, str) else x for x in var_net["tx_buses"]
-                ]
+                deduped_vtx: List[str] = []
+                for x in var_net["tx_buses"]:
+                    nx = x.strip().lower() if isinstance(x, str) else x
+                    if nx not in deduped_vtx:
+                        deduped_vtx.append(nx)
+                if not is_tx_capable and len(deduped_vtx) == 0:
+                    var_net.pop("tx_buses", None)
+                else:
+                    var_net["tx_buses"] = deduped_vtx
+            if isinstance(var_net.get("mitm"), dict):
+                normalize_mitm_dict(var_net["mitm"], apply_defaults=False)
             overrides_net = any(
                 var_net.get(k) != net.get(k)
-                for k in ("bus", "vehicle_bus", "tx_buses", "type", "state_can_id", "action_can_id", "mitm")
+                for k in ("bus", "vehicle_bus", "rx_buses", "tx_buses", "type", "state_can_id", "action_can_id", "mitm")
                 if k in var_net
             )
             if overrides_net or "options" in var:
@@ -461,16 +500,30 @@ def validate_catalog(catalog: Dict[str, Any]) -> Tuple[List[str], List[str]]:
         if ntype not in ALLOWED_NET_TYPES:
             errors.append(f"commands[{cid}].network: invalid type '{ntype}'")
 
+        cmd_is_tx_capable = ("action" in roles) or bool(net.get("action_can_id"))
+
         def validate_network_topology_fields(net_obj: Dict[str, Any], net_ctx: str) -> None:
             vbus = net_obj.get("vehicle_bus", DEFAULT_VEHICLE_BUS)
             if not isinstance(vbus, str) or vbus not in ALLOWED_VEHICLE_BUSES:
                 errors.append(
                     f"{net_ctx}.vehicle_bus: invalid logical bus '{vbus}' (allowed: {sorted(ALLOWED_VEHICLE_BUSES)})"
                 )
+            if "rx_buses" in net_obj:
+                rxb = net_obj["rx_buses"]
+                if not isinstance(rxb, list) or len(rxb) == 0:
+                    errors.append(f"{net_ctx}.rx_buses: must be a non-empty list of logical vehicle buses")
+                else:
+                    for b_idx, b_val in enumerate(rxb):
+                        if not isinstance(b_val, str) or b_val not in ALLOWED_VEHICLE_BUSES:
+                            errors.append(
+                                f"{net_ctx}.rx_buses[{b_idx}]: invalid logical bus '{b_val}' (allowed: {sorted(ALLOWED_VEHICLE_BUSES)})"
+                            )
             if "tx_buses" in net_obj:
                 txb = net_obj["tx_buses"]
-                if not isinstance(txb, list) or len(txb) == 0:
-                    errors.append(f"{net_ctx}.tx_buses: must be a non-empty list of logical vehicle buses")
+                if not isinstance(txb, list):
+                    errors.append(f"{net_ctx}.tx_buses: must be a list of logical vehicle buses")
+                elif len(txb) == 0 and cmd_is_tx_capable:
+                    errors.append(f"{net_ctx}.tx_buses: must be a non-empty list for TX-capable commands")
                 else:
                     for b_idx, b_val in enumerate(txb):
                         if not isinstance(b_val, str) or b_val not in ALLOWED_VEHICLE_BUSES:
@@ -485,16 +538,24 @@ def validate_catalog(catalog: Dict[str, Any]) -> Tuple[List[str], List[str]]:
                     m_mode = mitm.get("mode", "none")
                     if m_mode not in ALLOWED_MITM_MODES:
                         errors.append(f"{net_ctx}.mitm.mode: invalid mode '{m_mode}'")
+                    if "bus" in mitm:
+                        mbus = mitm["bus"]
+                        if not isinstance(mbus, str) or mbus not in ALLOWED_VEHICLE_BUSES:
+                            errors.append(
+                                f"{net_ctx}.mitm.bus: invalid logical bus '{mbus}' (allowed: {sorted(ALLOWED_VEHICLE_BUSES)})"
+                            )
+                    if "direction" in mitm:
+                        mdir = mitm["direction"]
+                        if not isinstance(mdir, str) or mdir not in ALLOWED_MITM_DIRECTIONS:
+                            errors.append(
+                                f"{net_ctx}.mitm.direction: invalid direction '{mdir}' (must be 'module_to_vehicle' or 'vehicle_to_module')"
+                            )
                     if "requirement" in mitm:
                         req_val = mitm["requirement"]
                         if req_val not in ALLOWED_MITM_REQUIREMENTS:
                             errors.append(
-                                f"{net_ctx}.mitm.requirement: invalid requirement '{req_val}' (must be 'required' or 'recommended')"
+                                f"{net_ctx}.mitm.requirement: invalid requirement '{req_val}' (must be 'none', 'required', or 'recommended')"
                             )
-                    elif m_mode != "none":
-                        errors.append(
-                            f"{net_ctx}.mitm: active MITM rule (mode='{m_mode}') missing 'requirement' ('required' | 'recommended')"
-                        )
                     for id_list_key in ("block_can_ids", "reverse_block_can_ids"):
                         if id_list_key in mitm:
                             id_list = mitm[id_list_key]

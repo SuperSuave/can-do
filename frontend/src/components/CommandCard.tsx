@@ -2,7 +2,11 @@ import React from 'react';
 import { Chip, Badge, Card, Button } from '@heroui/react';
 import { Command, CommandRole } from '../types/catalog';
 import { CanTopologyConfig } from '../types/settings';
-import { getBusLabel, getCommandAvailability } from '../utils/busTopology';
+import {
+  areBusListsEqual,
+  formatBusListLabel,
+  getCommandAvailability,
+} from '../utils/busTopology';
 import {
   Radio,
   Sliders,
@@ -92,12 +96,25 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
   const orderedRoles = ROLE_ORDER.filter(r => command.roles?.includes(r));
   const rolesToDisplay: CommandRole[] = orderedRoles.length > 0 ? orderedRoles : ['trigger'];
   const availability = getCommandAvailability(command, canTopology, mitmBridgeEnabled);
-  const busShortLabel = getBusLabel(availability.requiredBus, true);
+  const hasRx = availability.rxBuses.length > 0;
+  const hasTx = availability.txBuses.length > 0;
+  const isSplitBus = hasRx && hasTx && !areBusListsEqual(availability.rxBuses, availability.txBuses);
+
+  const rxLabel = formatBusListLabel(availability.rxBuses);
+  const txLabel = formatBusListLabel(availability.txBuses);
+  const unifiedLabel = hasRx ? rxLabel : txLabel;
+  const unifiedWired = hasRx ? availability.rxAvailable : availability.txAvailable;
+
   const isActionOnly =
     Boolean(command.roles?.includes('action')) &&
     !command.roles?.includes('trigger') &&
     !command.roles?.includes('condition');
-  const isActionDimmed = isActionOnly && !availability.available;
+  const isAddDisabled = isActionOnly
+    ? !availability.txAvailable
+    : !availability.rxAvailable && !availability.txAvailable;
+  const isCardDimmed = isActionOnly
+    ? !availability.txAvailable
+    : !availability.rxAvailable && (!hasTx || !availability.txAvailable);
 
   return (
     <Card
@@ -108,7 +125,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
           : isModified
           ? 'border-warning/50'
           : 'border-border'
-      } ${!availability.busWired || isActionDimmed ? 'opacity-75 hover:opacity-100' : ''}`}
+      } ${isCardDimmed ? 'opacity-75 hover:opacity-100' : ''}`}
     >
       {/* Dynamic multi-role split left border indicator */}
       <div
@@ -166,33 +183,50 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
         </h3>
       </div>
 
-      {/* Bottom row: Bus wiring pill + MITM status + Quick Add to Automation */}
+      {/* Bottom row: Bus wiring pill(s) + MITM status + Quick Add to Automation */}
       <div className="flex items-center justify-between gap-2 pt-1 min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-          <span
-            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border shrink-0 ${
-              availability.busWired
-                ? 'bg-surface-secondary text-foreground border-border'
-                : 'bg-warning-soft/50 text-warning-soft-foreground border-warning/40'
-            }`}
-            title={
-              availability.busWired
-                ? `${busShortLabel} is connected on your current wiring`
-                : `${busShortLabel} is not wired on CAN 0 or CAN 1`
-            }
-          >
+          {isSplitBus ? (
             <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                availability.busWired ? 'bg-success' : 'bg-warning'
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border bg-surface-secondary border-border shrink-0"
+              title={`Rx: ${rxLabel} (${availability.rxAvailable ? 'connected' : 'not connected'}) · Tx: ${txLabel} (${availability.txAvailable ? 'connected' : availability.txDimmedReason || 'not connected'})`}
+            >
+              <span className={`inline-flex items-center gap-1 ${availability.rxAvailable ? 'text-foreground' : 'text-warning-soft-foreground'}`}>
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${availability.rxAvailable ? 'bg-success' : 'bg-warning'}`} />
+                <span>Rx: {rxLabel}</span>
+              </span>
+              <span className="text-muted">·</span>
+              <span className={`inline-flex items-center gap-1 ${availability.txAvailable ? 'text-foreground' : 'text-warning-soft-foreground'}`}>
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${availability.txAvailable ? 'bg-success' : 'bg-warning'}`} />
+                <span>Tx: {txLabel}</span>
+              </span>
+            </span>
+          ) : (
+            <span
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border shrink-0 ${
+                unifiedWired
+                  ? 'bg-surface-secondary text-foreground border-border'
+                  : 'bg-warning-soft/50 text-warning-soft-foreground border-warning/40'
               }`}
-            />
-            <span>{busShortLabel}</span>
-          </span>
+              title={
+                unifiedWired
+                  ? `${unifiedLabel} is connected on your current wiring`
+                  : `${unifiedLabel} is not wired on CAN 0 or CAN 1`
+              }
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  unifiedWired ? 'bg-success' : 'bg-warning'
+                }`}
+              />
+              <span>{unifiedLabel}</span>
+            </span>
+          )}
 
           {availability.mitmRequirement === 'required' && !availability.mitmSatisfied && (
             <span
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-danger-soft/60 text-danger-soft-foreground border border-danger/35 shrink-0"
-              title={availability.dimmedReason}
+              title={availability.txDimmedReason || availability.dimmedReason}
             >
               <ShieldAlert className="w-2.5 h-2.5 shrink-0" />
               <span>MITM Req</span>
@@ -214,15 +248,15 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
             <Button
               size="sm"
               variant="secondary"
-              isDisabled={isActionDimmed}
+              isDisabled={isAddDisabled}
               onPress={() => onAddToAutomation(command)}
               aria-label={
-                isActionDimmed && availability.dimmedReason
-                  ? `${command.name} unavailable: ${availability.dimmedReason}`
+                isAddDisabled && (availability.txDimmedReason || availability.rxDimmedReason)
+                  ? `${command.name} unavailable: ${availability.txDimmedReason || availability.rxDimmedReason}`
                   : `Add ${command.name} to automation`
               }
               className={`h-7 min-w-0 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition ${
-                isActionDimmed
+                isAddDisabled
                   ? 'opacity-50 cursor-not-allowed text-muted bg-surface-secondary border border-border'
                   : 'text-accent-soft-foreground bg-accent-soft hover:bg-accent hover:text-accent-foreground border border-accent/30'
               }`}

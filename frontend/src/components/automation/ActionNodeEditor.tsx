@@ -1973,6 +1973,8 @@ export function ActionNodeEditor({
                 liveBleMap={liveBleMap}
                 onUpdate={updatedConds => onUpdate({ ...act, conditions: updatedConds })}
                 onOpenAddConditionDialog={onOpenAddConditionDialog}
+                canTopology={canTopology}
+                onNavigateToSettings={onNavigateToSettings}
               />
             </div>
 
@@ -2258,6 +2260,8 @@ export function ActionNodeEditor({
                             lastFiredTriggerId={lastFiredTriggerId}
                             liveWifiStatus={liveWifiStatus}
                             liveBleMap={liveBleMap}
+                            canTopology={canTopology}
+                            onNavigateToSettings={onNavigateToSettings}
                             onUpdate={updatedConds => {
                               const choices = [...(act.choices || [])];
                               choices[chIdx].conditions = updatedConds;
@@ -2606,6 +2610,8 @@ export function ActionNodeEditor({
                       });
                     }}
                     onOpenAddConditionDialog={onOpenAddConditionDialog}
+                    canTopology={canTopology}
+                    onNavigateToSettings={onNavigateToSettings}
                   />
                 </div>
               </div>
@@ -2733,6 +2739,8 @@ export function ActionNodeEditor({
                   });
                 }}
                 onOpenAddConditionDialog={onOpenAddConditionDialog}
+                canTopology={canTopology}
+                onNavigateToSettings={onNavigateToSettings}
               />
             </div>
           </div>

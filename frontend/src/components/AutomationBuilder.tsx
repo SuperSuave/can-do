@@ -68,7 +68,8 @@ import {
   Tag,
   Ban,
   CheckCircle2,
-  AlertTriangle
+  AlertTriangle,
+  Radio
 } from 'lucide-react';
 import { AddElementModal, AddElementTarget } from './AddElementModal';
 import { CommunityAutomationsModal } from './CommunityAutomationsModal';
@@ -110,6 +111,19 @@ import { ConditionListEditor } from './automation/ConditionNodeEditor';
 import { ActionListEditor } from './automation/ActionNodeEditor';
 import { CanTopologyConfig } from '../types/settings';
 import { evaluateRuleCompatibility, RuleCompatibilityResult } from '../utils/ruleCompatibility';
+import {
+  TRIGGER_LEARN_DURATION_MS,
+  TRIGGER_LEARN_DURATION_SEC,
+  TriggerLearnMode,
+  matchWsMessageToLearnedTrigger
+} from '../utils/triggerLearn';
+import {
+  AutomationDiagnosticsResponse,
+  RuleDiagnosticRecord,
+  buildConditionDiagnosticChips,
+  parseDiagnosticsResponse,
+  resolveEffectiveLastRunAgeMs
+} from '../utils/ruleDiagnostics';
 
 interface AutomationBuilderProps {
   catalog: Catalog;
@@ -314,8 +328,16 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   const [showSimulateModal, setShowSimulateModal] = useState(false);
   const [showCommunityModal, setShowCommunityModal] = useState(false);
   const [ruleFireStats, setRuleFireStats] = useState<Record<string, RuleFireRecord>>({});
+  const [ruleDiagnosticsMap, setRuleDiagnosticsMap] = useState<Record<string, RuleDiagnosticRecord>>({});
   const [recentlyFiredIds, setRecentlyFiredIds] = useState<Set<string>>(new Set());
   const [relativeTimeTick, setRelativeTimeTick] = useState<number>(() => Date.now());
+  const [triggerLearnSession, setTriggerLearnSession] = useState<{
+    targetKey: string;
+    ruleId: string;
+    triggerIndex: number | null;
+    mode: TriggerLearnMode;
+    secondsLeft: number;
+  } | null>(null);
   const [espIp, setEspIp] = useState<string>(() => getInitialEspIp());
   const [espIpDraft, setEspIpDraft] = useState<string>(() => getInitialEspIp());
   const espIpRef = useRef<string>(espIp);
@@ -818,13 +840,182 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   }, []);
 
   // Periodic tick to keep "Just now" -> "Xs ago" -> "Xm ago" -> "Xh ago" badges fresh
+  const hasAnyLastRan = useMemo(() => {
+    if (Object.keys(ruleFireStats).length > 0) return true;
+    return Object.values(ruleDiagnosticsMap).some(d => d.lastExecAgeMs !== null);
+  }, [ruleFireStats, ruleDiagnosticsMap]);
+
   useEffect(() => {
-    if (Object.keys(ruleFireStats).length === 0) return;
+    if (!hasAnyLastRan) return;
     const interval = setInterval(() => {
       setRelativeTimeTick(Date.now());
     }, 5000);
     return () => clearInterval(interval);
-  }, [ruleFireStats]);
+  }, [hasAnyLastRan]);
+
+  // Lazy fetch & gentle polling of /api/automations/diagnostics for inline rule card diagnostics
+  const fetchAutomationDiagnostics = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const baseUrl = resolveDeviceBaseUrl(espIpRef.current);
+      const res = await fetch(`${baseUrl}/api/automations/diagnostics`, {
+        cache: 'no-store',
+        signal,
+      });
+      if (!res.ok) return;
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) return;
+      const data = (await res.json()) as AutomationDiagnosticsResponse;
+      if (!isMountedRef.current) return;
+      const now = Date.now();
+      setRuleDiagnosticsMap(parseDiagnosticsResponse(data, now));
+      setRelativeTimeTick(now);
+    } catch {
+      // Offline / simulator mode — silently fall back to client-side live evaluation
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+    setRuleDiagnosticsMap({});
+
+    const runFetch = () => {
+      if (cancelled) return;
+      const timed = createTimedAbortSignal(controller.signal, 2500);
+      void fetchAutomationDiagnostics(timed.signal).finally(() => timed.cleanup());
+    };
+
+    runFetch();
+    const diagInterval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      runFetch();
+    }, 8000);
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      clearInterval(diagInterval);
+    };
+  }, [espIp, fetchAutomationDiagnostics]);
+
+  // 10-second Live Trigger Learn mode (/ws CAN entity transitions + BLE button events)
+  const toggleTriggerLearn = useCallback(
+    (opts: {
+      targetKey: string;
+      ruleId: string;
+      triggerIndex: number | null;
+      mode: TriggerLearnMode;
+    }) => {
+      setTriggerLearnSession(prev => {
+        if (prev && prev.targetKey === opts.targetKey && prev.ruleId === opts.ruleId) {
+          return null;
+        }
+        return {
+          ...opts,
+          secondsLeft: TRIGGER_LEARN_DURATION_SEC,
+        };
+      });
+      deviceWs.connect();
+    },
+    []
+  );
+
+  const activeLearnKey = triggerLearnSession
+    ? `${triggerLearnSession.ruleId}::${triggerLearnSession.targetKey}::${triggerLearnSession.triggerIndex ?? 'new'}::${triggerLearnSession.mode}`
+    : null;
+
+  useEffect(() => {
+    if (!triggerLearnSession) return;
+    const { ruleId, triggerIndex, mode } = triggerLearnSession;
+    const includesBle = mode === 'ble' || mode === 'any';
+    let completed = false;
+
+    if (includesBle) {
+      deviceWs.send(
+        JSON.stringify({
+          type: 'ble_learn',
+          active: true,
+          duration_ms: TRIGGER_LEARN_DURATION_MS,
+        })
+      );
+    }
+
+    const unsubscribe = deviceWs.subscribe(msg => {
+      if (completed) return;
+      const targetRule = latestRulesRef.current.find(r => r.id === ruleId);
+      const existingTrig =
+        triggerIndex !== null && targetRule ? targetRule.triggers[triggerIndex] : null;
+      const matched = matchWsMessageToLearnedTrigger(msg, mode, catalog, existingTrig);
+      if (!matched) return;
+
+      completed = true;
+      const learnedTrigger = ensureTriggerClientId(matched.trigger);
+      onUpdateRules(prev =>
+        prev.map(r => {
+          if (r.id !== ruleId) return r;
+          if (triggerIndex !== null && triggerIndex >= 0 && triggerIndex < r.triggers.length) {
+            const next = [...r.triggers];
+            const prevClientId = r.triggers[triggerIndex]?._clientId;
+            next[triggerIndex] = {
+              ...learnedTrigger,
+              _clientId: prevClientId || learnedTrigger._clientId,
+            };
+            return { ...r, triggers: next };
+          }
+          return {
+            ...r,
+            triggers: [...r.triggers, learnedTrigger],
+          };
+        })
+      );
+
+      setTriggerLearnSession(null);
+      showToast(
+        `Detected ${matched.kind === 'ble' ? 'BLE' : 'CAN'} trigger: ${matched.summary}`,
+        'success',
+        4200
+      );
+    });
+
+    const countdownInterval = setInterval(() => {
+      setTriggerLearnSession(prev => {
+        if (!prev) return null;
+        if (prev.secondsLeft <= 1) {
+          if (!completed) {
+            completed = true;
+            showToast(
+              mode === 'ble'
+                ? 'No Bluetooth button press detected within 10s.'
+                : mode === 'can'
+                ? 'No vehicle button or CAN trigger detected within 10s.'
+                : 'No CAN or BLE button press detected within 10s.',
+              'info',
+              3800
+            );
+          }
+          return null;
+        }
+        return { ...prev, secondsLeft: prev.secondsLeft - 1 };
+      });
+    }, 1000);
+
+    return () => {
+      clearInterval(countdownInterval);
+      unsubscribe();
+      if (includesBle) {
+        deviceWs.send(JSON.stringify({ type: 'ble_learn', active: false }));
+      }
+    };
+    // Re-bind only when a new learn session starts or mode/target changes (not on every 1s countdown tick)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeLearnKey, catalog, onUpdateRules, showToast]);
+
+  // Cancel any active learn session if the user switches to a different rule
+  useEffect(() => {
+    if (triggerLearnSession && triggerLearnSession.ruleId !== selectedRuleId) {
+      setTriggerLearnSession(null);
+    }
+  }, [selectedRuleId, triggerLearnSession]);
 
   // WebSocket connection & background polling for live telemetry
   useEffect(() => {
@@ -1024,6 +1215,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         const firedRuleId = String((msg as any).id || '').trim();
         if (firedRuleId) {
           recordRuleFired(firedRuleId);
+          void fetchAutomationDiagnostics();
         }
       } else if (msg.type === 'ble_beacon') {
         const raw = msg as any;
@@ -1058,7 +1250,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       unsubscribeConn();
       unsubscribeMsgs();
     };
-  }, [espIp, recordRuleFired]);
+  }, [espIp, recordRuleFired, fetchAutomationDiagnostics]);
 
   // Formats any raw payload or ByteMap into clean 8-byte space-separated hex.
   // Returns null when payload is undefined, empty, or unresolved so callers never emit an all-zero CAN frame.
@@ -2519,6 +2711,26 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                             catalog={catalog}
                             liveWifiStatus={liveWifiStatus}
                             liveBleMap={liveBleMap}
+                            canTopology={canTopology}
+                            onNavigateToSettings={onNavigateToSettings}
+                            isLearning={
+                              triggerLearnSession?.ruleId === activeRule.id &&
+                              triggerLearnSession?.targetKey === stableKey
+                            }
+                            learnSecondsLeft={
+                              triggerLearnSession?.ruleId === activeRule.id &&
+                              triggerLearnSession?.targetKey === stableKey
+                                ? triggerLearnSession.secondsLeft
+                                : undefined
+                            }
+                            onToggleLearn={mode =>
+                              toggleTriggerLearn({
+                                targetKey: stableKey,
+                                ruleId: activeRule.id,
+                                triggerIndex: tIdx,
+                                mode,
+                              })
+                            }
                             onUpdate={updated => {
                               handleUpdateActiveRule(r => {
                                 const next = [...r.triggers];
@@ -2623,6 +2835,33 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     >
                       <Plus className="w-4 h-4" />
                       <span>Add Trigger</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        toggleTriggerLearn({
+                          targetKey: '__new__',
+                          ruleId: activeRule.id,
+                          triggerIndex: null,
+                          mode: 'any',
+                        })
+                      }
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                        triggerLearnSession?.ruleId === activeRule.id &&
+                        triggerLearnSession?.targetKey === '__new__'
+                          ? 'bg-warning text-warning-foreground border-warning shadow-sm animate-pulse'
+                          : 'bg-warning-soft/75 hover:bg-warning-soft text-warning-soft-foreground border-warning/40'
+                      }`}
+                      title="Listen for 10 seconds to detect a vehicle CAN button or Bluetooth remote press"
+                    >
+                      <Radio className="w-3.5 h-3.5" />
+                      <span>
+                        {triggerLearnSession?.ruleId === activeRule.id &&
+                        triggerLearnSession?.targetKey === '__new__'
+                          ? `Listening… ${triggerLearnSession.secondsLeft}s (Cancel)`
+                          : 'Press button to detect…'}
+                      </span>
                     </button>
 
                     {clipboard?.type === 'trigger' && (
@@ -2788,6 +3027,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                   emptyText="No conditions set. Rule will always execute when triggers match."
                   onUpdate={conds => handleUpdateActiveRule({ conditions: conds })}
                   onOpenAddConditionDialog={openAddConditionDialog}
+                  canTopology={canTopology}
+                  onNavigateToSettings={onNavigateToSettings}
                 />
               )}
             </div>
@@ -3198,30 +3439,51 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     </div>
                   );
                 }
-                return filteredRules.map((rule, idx) => (
-                  <SwipeableRuleItem
-                    key={rule.id}
-                    rule={rule}
-                    idx={idx}
-                    isSelected={rule.id === activeRule?.id}
-                    isSelectMode={isSelectMode}
-                    isCheckedForDelete={selectedRuleIdsForDelete.has(rule.id)}
-                    compatibility={ruleCompatibilityMap.get(rule.id)}
-                    fireRecord={ruleFireStats[rule.id]}
-                    isRecentlyFired={recentlyFiredIds.has(rule.id)}
-                    nowMs={relativeTimeTick}
-                    onToggleCheck={handleToggleCheckForDelete}
-                    onSelect={setSelectedRuleId}
-                    onDuplicate={handleDuplicateRule}
-                    onDelete={handleDeleteRule}
-                    onToggleEnabled={(id, enabled) => handleUpdateRule(id, { enabled })}
-                    onRunActions={handleRunAllRuleActions}
-                    onShowTraces={handleSimulateRule}
-                    onMoreInfo={(r) => setMoreInfoRule(r)}
-                    onEditSettings={(r) => setEditingSettingsRule(r)}
-                    onEditCategory={(r) => setEditingCategoryRule(r)}
-                  />
-                ));
+                return filteredRules.map((rule, idx) => {
+                  const diagRecord = ruleDiagnosticsMap[rule.id];
+                  const lastRanAgeMs = resolveEffectiveLastRunAgeMs(
+                    diagRecord,
+                    ruleFireStats[rule.id]?.lastFiredAt,
+                    relativeTimeTick
+                  );
+                  const conditionChips = buildConditionDiagnosticChips(
+                    rule,
+                    diagRecord,
+                    catalog,
+                    {
+                      entityStates,
+                      liveWifiStatus,
+                      liveBleMap,
+                    }
+                  );
+
+                  return (
+                    <SwipeableRuleItem
+                      key={rule.id}
+                      rule={rule}
+                      idx={idx}
+                      isSelected={rule.id === activeRule?.id}
+                      isSelectMode={isSelectMode}
+                      isCheckedForDelete={selectedRuleIdsForDelete.has(rule.id)}
+                      compatibility={ruleCompatibilityMap.get(rule.id)}
+                      fireRecord={ruleFireStats[rule.id]}
+                      lastRanAgeMs={lastRanAgeMs}
+                      conditionChips={conditionChips}
+                      isRecentlyFired={recentlyFiredIds.has(rule.id)}
+                      nowMs={relativeTimeTick}
+                      onToggleCheck={handleToggleCheckForDelete}
+                      onSelect={setSelectedRuleId}
+                      onDuplicate={handleDuplicateRule}
+                      onDelete={handleDeleteRule}
+                      onToggleEnabled={(id, enabled) => handleUpdateRule(id, { enabled })}
+                      onRunActions={handleRunAllRuleActions}
+                      onShowTraces={handleSimulateRule}
+                      onMoreInfo={(r) => setMoreInfoRule(r)}
+                      onEditSettings={(r) => setEditingSettingsRule(r)}
+                      onEditCategory={(r) => setEditingCategoryRule(r)}
+                    />
+                  );
+                });
               })()}
             </div>
           </div>
