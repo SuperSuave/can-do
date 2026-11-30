@@ -1,0 +1,738 @@
+#include "cred_store.h"
+#include "sdkconfig.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+#include "esp_log.h"
+#include "esp_random.h"
+#include "mbedtls/sha256.h"
+#include "mbedtls/pkcs5.h"
+#include "mbedtls/gcm.h"
+#include "mbedtls/base64.h"
+#include "mbedtls/platform_util.h"
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <vector>
+
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "esp_efuse.h"
+#include "esp_efuse_table.h"
+#if CONFIG_NVS_ENCRYPTION && CONFIG_NVS_SEC_KEY_PROTECT_USING_HMAC
+#include "nvs_sec_provider.h"
+#define CANDO_HW_NVS_ENC_AVAILABLE 1
+#else
+#define CANDO_HW_NVS_ENC_AVAILABLE 0
+#endif
+#else
+#define CANDO_HW_NVS_ENC_AVAILABLE 0
+#endif
+
+static const char* TAG = "CRED_STORE";
+static constexpr const char* CRED_NVS_NS = "cando_creds";
+static constexpr const char* KEY_AP_PASS = "ap_pass";
+static constexpr const char* KEY_MQTT_PASS = "mqtt_pass";
+
+// PBKDF2-HMAC-SHA256 + AES-256-GCM vault parameters (wire-compatible with WebCrypto)
+static constexpr uint32_t kVaultDefaultIterations = 60000;
+static constexpr uint32_t kVaultMinIterations = 10000;
+static constexpr uint32_t kVaultMaxIterations = 600000;
+static constexpr size_t kVaultSaltLen = 16;
+static constexpr size_t kVaultIvLen = 12;
+static constexpr size_t kVaultTagLen = 16;
+static constexpr size_t kVaultKeyLen = 32;
+static constexpr size_t kVaultMinPassphraseLen = 8;
+static constexpr size_t kVaultMaxCiphertextBytes = 16384;
+
+static std::mutex s_cred_mutex;
+static std::atomic<bool> s_nvs_encrypted{false};
+static std::atomic<int> s_hmac_key_slot{-1};
+
+static void secure_zero_string(std::string& s) {
+    if (!s.empty()) {
+        mbedtls_platform_zeroize(&s[0], s.size());
+        s.clear();
+    }
+}
+
+// Deterministic <= 14-char NVS key for arbitrary SSID (1..32 bytes): "w_" + 12 hex chars of SHA-256
+static void make_wifi_nvs_key(const std::string& ssid, char out_key[16]) {
+    unsigned char digest[32] = {0};
+    mbedtls_sha256(reinterpret_cast<const unsigned char*>(ssid.data()), ssid.size(), digest, 0);
+    snprintf(out_key, 16, "w_%02x%02x%02x%02x%02x%02x",
+             digest[0], digest[1], digest[2], digest[3], digest[4], digest[5]);
+}
+
+#if CANDO_HW_NVS_ENC_AVAILABLE
+static esp_err_t init_encrypted_nvs_with_cfg(nvs_sec_cfg_t* sec_cfg) {
+    esp_err_t ret = nvs_flash_secure_init(sec_cfg);
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_LOGW(TAG, "Encrypted NVS partition requires erase (%s); reformatting...", esp_err_to_name(ret));
+        esp_err_t erase_err = nvs_flash_erase_partition(NVS_DEFAULT_PART_NAME);
+        if (erase_err != ESP_OK) {
+            return erase_err;
+        }
+        ret = nvs_flash_secure_init(sec_cfg);
+    }
+    return ret;
+}
+#endif
+
+esp_err_t cred_store_init_nvs(void) {
+#if CANDO_HW_NVS_ENC_AVAILABLE
+    esp_efuse_block_t hmac_block = EFUSE_BLK_KEY_MAX;
+    if (esp_efuse_find_purpose(ESP_EFUSE_KEY_PURPOSE_HMAC_UP, &hmac_block)) {
+        const int key_id_int = static_cast<int>(hmac_block) - static_cast<int>(EFUSE_BLK_KEY0);
+        if (key_id_int >= 0 && key_id_int < static_cast<int>(HMAC_KEY_MAX)) {
+            nvs_sec_config_hmac_t hmac_cfg = {};
+            hmac_cfg.hmac_key_id = static_cast<hmac_key_id_t>(key_id_int);
+
+            nvs_sec_scheme_t* scheme_handle = nullptr;
+            esp_err_t reg_err = nvs_sec_provider_register_hmac(&hmac_cfg, &scheme_handle);
+            if (reg_err == ESP_OK && scheme_handle != nullptr) {
+                nvs_sec_cfg_t sec_cfg = {};
+                esp_err_t read_err = nvs_flash_read_security_cfg_v2(scheme_handle, &sec_cfg);
+                nvs_sec_provider_deregister(scheme_handle);
+                if (read_err == ESP_OK) {
+                    esp_err_t init_err = init_encrypted_nvs_with_cfg(&sec_cfg);
+                    mbedtls_platform_zeroize(&sec_cfg, sizeof(sec_cfg));
+                    if (init_err == ESP_OK) {
+                        s_nvs_encrypted.store(true, std::memory_order_release);
+                        s_hmac_key_slot.store(key_id_int, std::memory_order_release);
+                        ESP_LOGI(TAG, "NVS initialized in hardware-encrypted mode (HMAC eFuse slot %d)", key_id_int);
+                        return ESP_OK;
+                    }
+                    ESP_LOGE(TAG, "Encrypted NVS init failed (%s); falling back to erase+secure init failed", esp_err_to_name(init_err));
+                    return init_err;
+                }
+                mbedtls_platform_zeroize(&sec_cfg, sizeof(sec_cfg));
+                ESP_LOGE(TAG, "Failed deriving NVS keys from HMAC eFuse slot %d: %s", key_id_int, esp_err_to_name(read_err));
+            } else {
+                ESP_LOGE(TAG, "Failed registering HMAC NVS security provider: %s", esp_err_to_name(reg_err));
+            }
+        }
+    }
+
+    // Default path: ZERO eFuses burned — mount default "nvs" partition unencrypted
+    esp_err_t ret = nvs_flash_init_partition(NVS_DEFAULT_PART_NAME);
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase_partition(NVS_DEFAULT_PART_NAME));
+        ret = nvs_flash_init_partition(NVS_DEFAULT_PART_NAME);
+    }
+    s_nvs_encrypted.store(false, std::memory_order_release);
+    s_hmac_key_slot.store(-1, std::memory_order_release);
+    if (ret == ESP_OK) {
+        ESP_LOGI(TAG, "NVS initialized in standard mode (0 eFuses burned; opt-in hardware encryption ready)");
+    }
+    return ret;
+#else
+    esp_err_t ret = nvs_flash_init();
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        ret = nvs_flash_init();
+    }
+    s_nvs_encrypted.store(false, std::memory_order_release);
+    s_hmac_key_slot.store(-1, std::memory_order_release);
+    return ret;
+#endif
+}
+
+bool cred_store_is_nvs_encrypted(void) {
+    return s_nvs_encrypted.load(std::memory_order_acquire);
+}
+
+bool cred_store_is_hw_encryption_supported(void) {
+#if CANDO_HW_NVS_ENC_AVAILABLE
+    return true;
+#else
+    return false;
+#endif
+}
+
+int cred_store_get_efuse_free_key_slots(void) {
+#if CONFIG_IDF_TARGET_ESP32S3
+    int free_slots = 0;
+    for (int blk = static_cast<int>(EFUSE_BLK_KEY0); blk < static_cast<int>(EFUSE_BLK_KEY_MAX); ++blk) {
+        if (esp_efuse_key_block_unused(static_cast<esp_efuse_block_t>(blk))) {
+            ++free_slots;
+        }
+    }
+    return free_slots;
+#else
+    return 0;
+#endif
+}
+
+int cred_store_get_hmac_key_slot(void) {
+    return s_hmac_key_slot.load(std::memory_order_acquire);
+}
+
+static bool cred_set_string_locked(const char* key, const std::string& val, bool erase_if_empty) {
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(CRED_NVS_NS, NVS_READWRITE, &handle);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed opening NVS namespace '%s' for write: %s", CRED_NVS_NS, esp_err_to_name(err));
+        return false;
+    }
+
+    if (erase_if_empty && val.empty()) {
+        err = nvs_erase_key(handle, key);
+        if (err == ESP_ERR_NVS_NOT_FOUND) {
+            err = ESP_OK;
+        }
+    } else {
+        err = nvs_set_str(handle, key, val.c_str());
+    }
+
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed writing credential key '%s' to NVS: %s", key, esp_err_to_name(err));
+        return false;
+    }
+    return true;
+}
+
+static bool cred_get_string_locked(const char* key, std::string& out_val) {
+    out_val.clear();
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(CRED_NVS_NS, NVS_READONLY, &handle);
+    if (err != ESP_OK) {
+        return false;
+    }
+
+    size_t required_size = 0;
+    err = nvs_get_str(handle, key, nullptr, &required_size);
+    if (err != ESP_OK || required_size == 0) {
+        nvs_close(handle);
+        return false;
+    }
+
+    std::string buf(required_size, '\0');
+    err = nvs_get_str(handle, key, &buf[0], &required_size);
+    nvs_close(handle);
+    if (err != ESP_OK) {
+        secure_zero_string(buf);
+        return false;
+    }
+
+    // Trim trailing NUL terminator written by nvs_get_str
+    if (!buf.empty() && buf.back() == '\0') {
+        buf.pop_back();
+    }
+    out_val = std::move(buf);
+    return true;
+}
+
+bool cred_store_set_wifi_password(const std::string& ssid, const std::string& password) {
+    if (ssid.empty()) return false;
+    char key[16];
+    make_wifi_nvs_key(ssid, key);
+    std::lock_guard<std::mutex> lock(s_cred_mutex);
+    return cred_set_string_locked(key, password, true);
+}
+
+bool cred_store_get_wifi_password(const std::string& ssid, std::string& out_password) {
+    out_password.clear();
+    if (ssid.empty()) return false;
+    char key[16];
+    make_wifi_nvs_key(ssid, key);
+    std::lock_guard<std::mutex> lock(s_cred_mutex);
+    return cred_get_string_locked(key, out_password);
+}
+
+bool cred_store_delete_wifi_password(const std::string& ssid) {
+    if (ssid.empty()) return false;
+    char key[16];
+    make_wifi_nvs_key(ssid, key);
+    std::lock_guard<std::mutex> lock(s_cred_mutex);
+    return cred_set_string_locked(key, "", true);
+}
+
+void cred_store_clear_wifi_passwords(void) {
+    std::lock_guard<std::mutex> lock(s_cred_mutex);
+    std::vector<std::string> keys_to_erase;
+    nvs_iterator_t it = nullptr;
+    esp_err_t res = nvs_entry_find(NVS_DEFAULT_PART_NAME, CRED_NVS_NS, NVS_TYPE_STR, &it);
+    while (res == ESP_OK) {
+        nvs_entry_info_t info;
+        nvs_entry_info(it, &info);
+        if (strncmp(info.key, "w_", 2) == 0) {
+            keys_to_erase.emplace_back(info.key);
+        }
+        res = nvs_entry_next(&it);
+    }
+    nvs_release_iterator(it);
+
+    if (keys_to_erase.empty()) return;
+
+    nvs_handle_t handle;
+    if (nvs_open(CRED_NVS_NS, NVS_READWRITE, &handle) == ESP_OK) {
+        for (const auto& k : keys_to_erase) {
+            nvs_erase_key(handle, k.c_str());
+        }
+        nvs_commit(handle);
+        nvs_close(handle);
+    }
+}
+
+bool cred_store_set_ap_password(const std::string& password) {
+    std::lock_guard<std::mutex> lock(s_cred_mutex);
+    // Do NOT erase when empty so an explicit open SoftAP persists instead of reverting to default
+    return cred_set_string_locked(KEY_AP_PASS, password, false);
+}
+
+bool cred_store_get_ap_password(std::string& out_password) {
+    std::lock_guard<std::mutex> lock(s_cred_mutex);
+    return cred_get_string_locked(KEY_AP_PASS, out_password);
+}
+
+bool cred_store_set_mqtt_password(const std::string& password) {
+    std::lock_guard<std::mutex> lock(s_cred_mutex);
+    return cred_set_string_locked(KEY_MQTT_PASS, password, true);
+}
+
+bool cred_store_get_mqtt_password(std::string& out_password) {
+    std::lock_guard<std::mutex> lock(s_cred_mutex);
+    return cred_get_string_locked(KEY_MQTT_PASS, out_password);
+}
+
+// ---------------------------------------------------------------------------
+// Opt-in Hardware NVS Encryption (ESP32-S3 HMAC eFuse)
+// ---------------------------------------------------------------------------
+
+#if CANDO_HW_NVS_ENC_AVAILABLE
+struct NvsSnapshotItem {
+    std::string ns;
+    std::string key;
+    nvs_type_t type = NVS_TYPE_ANY;
+    uint64_t num_val = 0;
+    std::string str_val;
+    std::vector<uint8_t> blob_val;
+
+    NvsSnapshotItem() = default;
+    NvsSnapshotItem(NvsSnapshotItem&&) noexcept = default;
+    NvsSnapshotItem& operator=(NvsSnapshotItem&&) noexcept = default;
+    NvsSnapshotItem(const NvsSnapshotItem&) = delete;
+    NvsSnapshotItem& operator=(const NvsSnapshotItem&) = delete;
+
+    ~NvsSnapshotItem() {
+        if (!str_val.empty()) {
+            mbedtls_platform_zeroize(&str_val[0], str_val.size());
+        }
+        if (!blob_val.empty()) {
+            mbedtls_platform_zeroize(blob_val.data(), blob_val.size());
+        }
+    }
+};
+
+static void snapshot_nvs_namespace(const char* ns, std::vector<NvsSnapshotItem>& out) {
+    nvs_handle_t handle;
+    if (nvs_open(ns, NVS_READONLY, &handle) != ESP_OK) {
+        return;
+    }
+
+    nvs_iterator_t it = nullptr;
+    esp_err_t res = nvs_entry_find(NVS_DEFAULT_PART_NAME, ns, NVS_TYPE_ANY, &it);
+    while (res == ESP_OK) {
+        nvs_entry_info_t info;
+        nvs_entry_info(it, &info);
+
+        NvsSnapshotItem item;
+        item.ns = ns;
+        item.key = info.key;
+        item.type = info.type;
+        bool ok = false;
+
+        switch (info.type) {
+            case NVS_TYPE_U8: { uint8_t v = 0; ok = (nvs_get_u8(handle, info.key, &v) == ESP_OK); item.num_val = v; break; }
+            case NVS_TYPE_I8: { int8_t v = 0; ok = (nvs_get_i8(handle, info.key, &v) == ESP_OK); item.num_val = static_cast<uint8_t>(v); break; }
+            case NVS_TYPE_U16: { uint16_t v = 0; ok = (nvs_get_u16(handle, info.key, &v) == ESP_OK); item.num_val = v; break; }
+            case NVS_TYPE_I16: { int16_t v = 0; ok = (nvs_get_i16(handle, info.key, &v) == ESP_OK); item.num_val = static_cast<uint16_t>(v); break; }
+            case NVS_TYPE_U32: { uint32_t v = 0; ok = (nvs_get_u32(handle, info.key, &v) == ESP_OK); item.num_val = v; break; }
+            case NVS_TYPE_I32: { int32_t v = 0; ok = (nvs_get_i32(handle, info.key, &v) == ESP_OK); item.num_val = static_cast<uint32_t>(v); break; }
+            case NVS_TYPE_U64: { uint64_t v = 0; ok = (nvs_get_u64(handle, info.key, &v) == ESP_OK); item.num_val = v; break; }
+            case NVS_TYPE_I64: { int64_t v = 0; ok = (nvs_get_i64(handle, info.key, &v) == ESP_OK); item.num_val = static_cast<uint64_t>(v); break; }
+            case NVS_TYPE_STR: {
+                size_t sz = 0;
+                if (nvs_get_str(handle, info.key, nullptr, &sz) == ESP_OK && sz > 0) {
+                    item.str_val.resize(sz, '\0');
+                    if (nvs_get_str(handle, info.key, &item.str_val[0], &sz) == ESP_OK) {
+                        if (!item.str_val.empty() && item.str_val.back() == '\0') {
+                            item.str_val.pop_back();
+                        }
+                        ok = true;
+                    }
+                }
+                break;
+            }
+            case NVS_TYPE_BLOB: {
+                size_t sz = 0;
+                if (nvs_get_blob(handle, info.key, nullptr, &sz) == ESP_OK && sz > 0) {
+                    item.blob_val.resize(sz);
+                    if (nvs_get_blob(handle, info.key, item.blob_val.data(), &sz) == ESP_OK) {
+                        ok = true;
+                    }
+                }
+                break;
+            }
+            default:
+                break;
+        }
+
+        if (ok) {
+            out.push_back(std::move(item));
+        }
+        res = nvs_entry_next(&it);
+    }
+    nvs_release_iterator(it);
+    nvs_close(handle);
+}
+
+static bool restore_nvs_snapshot(const std::vector<NvsSnapshotItem>& items) {
+    bool all_ok = true;
+    for (const auto& item : items) {
+        nvs_handle_t handle;
+        if (nvs_open(item.ns.c_str(), NVS_READWRITE, &handle) != ESP_OK) {
+            all_ok = false;
+            continue;
+        }
+        esp_err_t err = ESP_FAIL;
+        switch (item.type) {
+            case NVS_TYPE_U8: err = nvs_set_u8(handle, item.key.c_str(), static_cast<uint8_t>(item.num_val)); break;
+            case NVS_TYPE_I8: err = nvs_set_i8(handle, item.key.c_str(), static_cast<int8_t>(item.num_val)); break;
+            case NVS_TYPE_U16: err = nvs_set_u16(handle, item.key.c_str(), static_cast<uint16_t>(item.num_val)); break;
+            case NVS_TYPE_I16: err = nvs_set_i16(handle, item.key.c_str(), static_cast<int16_t>(item.num_val)); break;
+            case NVS_TYPE_U32: err = nvs_set_u32(handle, item.key.c_str(), static_cast<uint32_t>(item.num_val)); break;
+            case NVS_TYPE_I32: err = nvs_set_i32(handle, item.key.c_str(), static_cast<int32_t>(item.num_val)); break;
+            case NVS_TYPE_U64: err = nvs_set_u64(handle, item.key.c_str(), item.num_val); break;
+            case NVS_TYPE_I64: err = nvs_set_i64(handle, item.key.c_str(), static_cast<int64_t>(item.num_val)); break;
+            case NVS_TYPE_STR: err = nvs_set_str(handle, item.key.c_str(), item.str_val.c_str()); break;
+            case NVS_TYPE_BLOB: err = nvs_set_blob(handle, item.key.c_str(), item.blob_val.data(), item.blob_val.size()); break;
+            default: break;
+        }
+        if (err == ESP_OK) {
+            err = nvs_commit(handle);
+        }
+        nvs_close(handle);
+        if (err != ESP_OK) {
+            all_ok = false;
+            ESP_LOGW(TAG, "Failed restoring NVS entry %s/%s: %s", item.ns.c_str(), item.key.c_str(), esp_err_to_name(err));
+        }
+    }
+    return all_ok;
+}
+#endif
+
+bool cred_store_enable_hw_encryption(std::string& error_out, int* out_slot) {
+    error_out.clear();
+#if !CANDO_HW_NVS_ENC_AVAILABLE
+    (void)out_slot;
+    error_out = "Hardware NVS encryption requires ESP32-S3 firmware built with HMAC NVS encryption support.";
+    return false;
+#else
+    std::lock_guard<std::mutex> lock(s_cred_mutex);
+    if (s_nvs_encrypted.load(std::memory_order_acquire)) {
+        if (out_slot) *out_slot = s_hmac_key_slot.load(std::memory_order_acquire);
+        return true;
+    }
+
+    // 1. Locate existing HMAC_UP eFuse slot or allocate an unused eFuse key block BEFORE modifying NVS
+    esp_efuse_block_t target_block = EFUSE_BLK_KEY_MAX;
+    bool already_burned = esp_efuse_find_purpose(ESP_EFUSE_KEY_PURPOSE_HMAC_UP, &target_block);
+    if (!already_burned) {
+        target_block = esp_efuse_find_unused_key_block();
+        if (target_block == EFUSE_BLK_KEY_MAX) {
+            error_out = "No unused eFuse key slots available on this ESP32-S3 (0 of 6 free).";
+            return false;
+        }
+    }
+
+    const int key_id_int = static_cast<int>(target_block) - static_cast<int>(EFUSE_BLK_KEY0);
+    if (key_id_int < 0 || key_id_int >= static_cast<int>(HMAC_KEY_MAX)) {
+        error_out = "Resolved eFuse key slot index is out of range.";
+        return false;
+    }
+
+    // 2. Snapshot app NVS namespaces to RAM (automatically zeroized when vector goes out of scope)
+    std::vector<NvsSnapshotItem> snapshot;
+    snapshot_nvs_namespace(CRED_NVS_NS, snapshot);
+    snapshot_nvs_namespace("cando_cfg", snapshot);
+    snapshot_nvs_namespace("ble_cfg", snapshot);
+    ESP_LOGI(TAG, "Snapshotted %u NVS entries before enabling hardware NVS encryption", (unsigned)snapshot.size());
+
+    // 3. Register HMAC NVS security provider and derive (or generate+burn) key
+    nvs_sec_config_hmac_t hmac_cfg = {};
+    hmac_cfg.hmac_key_id = static_cast<hmac_key_id_t>(key_id_int);
+    nvs_sec_scheme_t* scheme_handle = nullptr;
+    esp_err_t err = nvs_sec_provider_register_hmac(&hmac_cfg, &scheme_handle);
+    if (err != ESP_OK || scheme_handle == nullptr) {
+        error_out = std::string("Failed to register HMAC security provider: ") + esp_err_to_name(err);
+        return false;
+    }
+
+    nvs_sec_cfg_t sec_cfg = {};
+    if (already_burned) {
+        err = nvs_flash_read_security_cfg_v2(scheme_handle, &sec_cfg);
+    } else {
+        ESP_LOGW(TAG, "Burning 1 eFuse key slot (KEY%d) with HMAC_UP purpose for hardware NVS encryption...", key_id_int);
+        err = nvs_flash_generate_keys_v2(scheme_handle, &sec_cfg);
+    }
+    nvs_sec_provider_deregister(scheme_handle);
+
+    if (err != ESP_OK) {
+        mbedtls_platform_zeroize(&sec_cfg, sizeof(sec_cfg));
+        error_out = std::string("Failed to provision HMAC eFuse key: ") + esp_err_to_name(err);
+        return false;
+    }
+
+    // 4. Reformat default NVS partition in encrypted mode and restore snapshotted entries
+    nvs_flash_deinit_partition(NVS_DEFAULT_PART_NAME);
+    err = nvs_flash_erase_partition(NVS_DEFAULT_PART_NAME);
+    if (err != ESP_OK) {
+        mbedtls_platform_zeroize(&sec_cfg, sizeof(sec_cfg));
+        error_out = std::string("Failed erasing NVS partition for encryption migration: ") + esp_err_to_name(err);
+        return false;
+    }
+
+    err = nvs_flash_secure_init(&sec_cfg);
+    mbedtls_platform_zeroize(&sec_cfg, sizeof(sec_cfg));
+    if (err != ESP_OK) {
+        error_out = std::string("Failed initializing encrypted NVS partition: ") + esp_err_to_name(err);
+        return false;
+    }
+
+    if (!restore_nvs_snapshot(snapshot)) {
+        ESP_LOGW(TAG, "One or more NVS entries could not be restored after enabling encryption");
+    }
+
+    s_nvs_encrypted.store(true, std::memory_order_release);
+    s_hmac_key_slot.store(key_id_int, std::memory_order_release);
+    if (out_slot) *out_slot = key_id_int;
+    ESP_LOGI(TAG, "Hardware NVS encryption enabled (HMAC eFuse slot %d); restored %u entries", key_id_int, (unsigned)snapshot.size());
+    return true;
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Passphrase-Encrypted Backup Vault (PBKDF2-HMAC-SHA256 + AES-256-GCM)
+// ---------------------------------------------------------------------------
+
+static bool base64_encode_str(const uint8_t* data, size_t len, std::string& out) {
+    size_t olen = 0;
+    mbedtls_base64_encode(nullptr, 0, &olen, data, len);
+    if (olen == 0) return false;
+    std::string buf(olen, '\0');
+    if (mbedtls_base64_encode(reinterpret_cast<unsigned char*>(&buf[0]), buf.size(), &olen, data, len) != 0) {
+        return false;
+    }
+    buf.resize(olen);
+    out = std::move(buf);
+    return true;
+}
+
+static bool base64_decode_vec(const char* b64, std::vector<uint8_t>& out, size_t max_bytes) {
+    if (!b64) return false;
+    size_t in_len = strlen(b64);
+    if (in_len == 0) return false;
+    size_t olen = 0;
+    int ret = mbedtls_base64_decode(nullptr, 0, &olen, reinterpret_cast<const unsigned char*>(b64), in_len);
+    if (ret != MBEDTLS_ERR_BASE64_BUFFER_TOO_SMALL && ret != 0) {
+        return false;
+    }
+    if (olen == 0 || olen > max_bytes) {
+        return false;
+    }
+    out.resize(olen);
+    ret = mbedtls_base64_decode(out.data(), out.size(), &olen, reinterpret_cast<const unsigned char*>(b64), in_len);
+    if (ret != 0) {
+        out.clear();
+        return false;
+    }
+    out.resize(olen);
+    return true;
+}
+
+cJSON* cred_store_encrypt_vault(const std::string& passphrase,
+                                const std::string& plaintext_json,
+                                std::string& error_out) {
+    error_out.clear();
+    if (passphrase.size() < kVaultMinPassphraseLen) {
+        error_out = "Passphrase must be at least 8 characters.";
+        return nullptr;
+    }
+    if (plaintext_json.empty() || plaintext_json.size() > kVaultMaxCiphertextBytes - kVaultTagLen) {
+        error_out = "Credentials payload size is out of bounds.";
+        return nullptr;
+    }
+
+    uint8_t salt[kVaultSaltLen];
+    uint8_t iv[kVaultIvLen];
+    uint8_t key[kVaultKeyLen];
+    esp_fill_random(salt, sizeof(salt));
+    esp_fill_random(iv, sizeof(iv));
+
+    int ret = mbedtls_pkcs5_pbkdf2_hmac_ext(
+        MBEDTLS_MD_SHA256,
+        reinterpret_cast<const unsigned char*>(passphrase.data()), passphrase.size(),
+        salt, sizeof(salt),
+        kVaultDefaultIterations,
+        sizeof(key),
+        key
+    );
+    if (ret != 0) {
+        mbedtls_platform_zeroize(key, sizeof(key));
+        error_out = "Failed to derive vault encryption key.";
+        return nullptr;
+    }
+
+    // Store ciphertext || 16-byte GCM authentication tag (standard WebCrypto AES-GCM layout)
+    std::vector<uint8_t> ct_and_tag(plaintext_json.size() + kVaultTagLen, 0);
+    mbedtls_gcm_context gcm;
+    mbedtls_gcm_init(&gcm);
+    ret = mbedtls_gcm_setkey(&gcm, MBEDTLS_CIPHER_ID_AES, key, 256);
+    if (ret == 0) {
+        ret = mbedtls_gcm_crypt_and_tag(
+            &gcm,
+            MBEDTLS_GCM_ENCRYPT,
+            plaintext_json.size(),
+            iv, sizeof(iv),
+            nullptr, 0,
+            reinterpret_cast<const unsigned char*>(plaintext_json.data()),
+            ct_and_tag.data(),
+            kVaultTagLen,
+            ct_and_tag.data() + plaintext_json.size()
+        );
+    }
+    mbedtls_gcm_free(&gcm);
+    mbedtls_platform_zeroize(key, sizeof(key));
+
+    if (ret != 0) {
+        error_out = "AES-256-GCM encryption failed.";
+        return nullptr;
+    }
+
+    std::string salt_b64, iv_b64, ct_b64;
+    if (!base64_encode_str(salt, sizeof(salt), salt_b64) ||
+        !base64_encode_str(iv, sizeof(iv), iv_b64) ||
+        !base64_encode_str(ct_and_tag.data(), ct_and_tag.size(), ct_b64)) {
+        error_out = "Base64 encoding of encrypted vault failed.";
+        return nullptr;
+    }
+
+    cJSON* vault = cJSON_CreateObject();
+    if (!vault) {
+        error_out = "Out of memory allocating vault JSON.";
+        return nullptr;
+    }
+    cJSON_AddNumberToObject(vault, "v", 1);
+    cJSON_AddStringToObject(vault, "kdf", "PBKDF2-SHA256");
+    cJSON_AddNumberToObject(vault, "iterations", kVaultDefaultIterations);
+    cJSON_AddStringToObject(vault, "cipher", "AES-256-GCM");
+    cJSON_AddStringToObject(vault, "salt_b64", salt_b64.c_str());
+    cJSON_AddStringToObject(vault, "iv_b64", iv_b64.c_str());
+    cJSON_AddStringToObject(vault, "ciphertext_b64", ct_b64.c_str());
+    return vault;
+}
+
+bool cred_store_decrypt_vault(const std::string& passphrase,
+                              const cJSON* vault_obj,
+                              std::string& out_plaintext_json,
+                              std::string& error_out) {
+    out_plaintext_json.clear();
+    error_out.clear();
+
+    if (passphrase.empty()) {
+        error_out = "Vault passphrase is required.";
+        return false;
+    }
+    if (!vault_obj || !cJSON_IsObject(vault_obj)) {
+        error_out = "Missing or invalid encrypted vault object.";
+        return false;
+    }
+
+    const cJSON* ver_item = cJSON_GetObjectItemCaseSensitive(vault_obj, "v");
+    if (ver_item != nullptr && (!cJSON_IsNumber(ver_item) || ver_item->valueint != 1)) {
+        error_out = "Unsupported credentials vault version.";
+        return false;
+    }
+
+    const cJSON* kdf_item = cJSON_GetObjectItemCaseSensitive(vault_obj, "kdf");
+    const cJSON* cipher_item = cJSON_GetObjectItemCaseSensitive(vault_obj, "cipher");
+    const cJSON* iter_item = cJSON_GetObjectItemCaseSensitive(vault_obj, "iterations");
+    const cJSON* salt_item = cJSON_GetObjectItemCaseSensitive(vault_obj, "salt_b64");
+    const cJSON* iv_item = cJSON_GetObjectItemCaseSensitive(vault_obj, "iv_b64");
+    const cJSON* ct_item = cJSON_GetObjectItemCaseSensitive(vault_obj, "ciphertext_b64");
+
+    if (!cJSON_IsString(kdf_item) || strcmp(kdf_item->valuestring, "PBKDF2-SHA256") != 0 ||
+        !cJSON_IsString(cipher_item) || strcmp(cipher_item->valuestring, "AES-256-GCM") != 0 ||
+        !cJSON_IsNumber(iter_item) || !cJSON_IsString(salt_item) ||
+        !cJSON_IsString(iv_item) || !cJSON_IsString(ct_item)) {
+        error_out = "Unsupported or malformed credentials vault format.";
+        return false;
+    }
+
+    double iter_d = iter_item->valuedouble;
+    if (iter_d < static_cast<double>(kVaultMinIterations) || iter_d > static_cast<double>(kVaultMaxIterations)) {
+        error_out = "Vault PBKDF2 iteration count is outside allowed bounds.";
+        return false;
+    }
+    uint32_t iterations = static_cast<uint32_t>(iter_d);
+
+    std::vector<uint8_t> salt, iv, ct_and_tag;
+    if (!base64_decode_vec(salt_item->valuestring, salt, 64) || salt.size() != kVaultSaltLen ||
+        !base64_decode_vec(iv_item->valuestring, iv, 32) || iv.size() != kVaultIvLen ||
+        !base64_decode_vec(ct_item->valuestring, ct_and_tag, kVaultMaxCiphertextBytes) ||
+        ct_and_tag.size() <= kVaultTagLen) {
+        error_out = "Invalid base64 salt, IV, or ciphertext in encrypted vault.";
+        return false;
+    }
+
+    uint8_t key[kVaultKeyLen];
+    int ret = mbedtls_pkcs5_pbkdf2_hmac_ext(
+        MBEDTLS_MD_SHA256,
+        reinterpret_cast<const unsigned char*>(passphrase.data()), passphrase.size(),
+        salt.data(), salt.size(),
+        iterations,
+        sizeof(key),
+        key
+    );
+    if (ret != 0) {
+        mbedtls_platform_zeroize(key, sizeof(key));
+        error_out = "Failed deriving key for vault decryption.";
+        return false;
+    }
+
+    const size_t ct_len = ct_and_tag.size() - kVaultTagLen;
+    const uint8_t* tag_ptr = ct_and_tag.data() + ct_len;
+    std::string plaintext(ct_len, '\0');
+
+    mbedtls_gcm_context gcm;
+    mbedtls_gcm_init(&gcm);
+    ret = mbedtls_gcm_setkey(&gcm, MBEDTLS_CIPHER_ID_AES, key, 256);
+    if (ret == 0) {
+        ret = mbedtls_gcm_auth_decrypt(
+            &gcm,
+            ct_len,
+            iv.data(), iv.size(),
+            nullptr, 0,
+            tag_ptr, kVaultTagLen,
+            ct_and_tag.data(),
+            reinterpret_cast<unsigned char*>(&plaintext[0])
+        );
+    }
+    mbedtls_gcm_free(&gcm);
+    mbedtls_platform_zeroize(key, sizeof(key));
+
+    if (ret != 0) {
+        secure_zero_string(plaintext);
+        error_out = "Incorrect passphrase or corrupted credentials vault.";
+        return false;
+    }
+
+    out_plaintext_json = std::move(plaintext);
+    return true;
+}

@@ -12,6 +12,10 @@ if(IDF_TARGET STREQUAL "esp32s3" OR IDF_TARGET STREQUAL "esp32")
     list(APPEND EXTRA_COMPONENTS "bt" "h2zero__esp-nimble-cpp")
 endif()
 
+if(IDF_TARGET STREQUAL "esp32s3")
+    list(APPEND EXTRA_COMPONENTS "nvs_sec_provider")
+endif()
+
 idf_component_register(
     SRCS 
         "main.cpp"
@@ -26,6 +30,7 @@ idf_component_register(
         "net/network_mgr.cpp"
         "net/usb_can.cpp"
         "net/serial_cli.cpp"
+        "platform/cred_store.cpp"
         "platform/persistent_settings.c"
         "platform/power_mgr.cpp"
         "platform/timezone_mgr.cpp"
@@ -64,6 +69,8 @@ idf_component_register(
         "espressif__mdns"
         "esp_adc"
         "esp_http_client"
+        "efuse"
+        "mbedtls"
         ${EXTRA_COMPONENTS}
 )
 

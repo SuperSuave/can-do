@@ -49,6 +49,10 @@ export interface SystemStatusSnapshot {
   epoch_time?: number;
   ntp_server?: string;
   timezone?: string;
+  nvs_encrypted?: boolean;
+  nvs_hw_encryption_supported?: boolean;
+  efuse_free_key_slots?: number;
+  nvs_hmac_key_slot?: number | null;
 }
 
 /**

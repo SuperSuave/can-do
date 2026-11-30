@@ -37,6 +37,7 @@ struct NetworkStatusInfo {
     std::string ap_ip;
     int ap_clients;
     ApFallbackMode ap_mode;
+    bool has_ap_password;
 };
 
 // Lifecycle & Control
@@ -46,7 +47,7 @@ NetworkStatusInfo network_mgr_get_status(void);
 
 // Known Networks Management
 std::vector<KnownNetwork> network_mgr_get_known_networks(void);
-bool network_mgr_add_known_network(const std::string& ssid, const std::string& password, int priority);
+bool network_mgr_add_known_network(const std::string& ssid, const std::string& password, int priority, bool keep_existing_password = false);
 bool network_mgr_remove_known_network(const std::string& ssid);
 void network_mgr_clear_known_networks(void);
 void network_mgr_trigger_roam(void);
@@ -54,7 +55,8 @@ void network_mgr_trigger_roam(void);
 // AP Settings
 void network_mgr_set_ap_mode(ApFallbackMode mode);
 ApFallbackMode network_mgr_get_ap_mode(void);
-void network_mgr_set_ap_credentials(const std::string& ssid, const std::string& password);
+void network_mgr_set_ap_credentials(const std::string& ssid, const std::string& password, bool keep_existing_password = false);
+std::string network_mgr_get_ap_password(void);
 
 // Asynchronous Wi-Fi Scanning
 bool network_mgr_start_scan(void);

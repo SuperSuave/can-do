@@ -72,6 +72,7 @@ import { DeviceRebootModal } from './DeviceRebootModal';
 import { MonitoredCanIdSelector } from './MonitoredCanIdSelector';
 import { CanBusWiringSection } from './CanBusWiringSection';
 import { VehicleFeatureOverridesSection } from './VehicleFeatureOverridesSection';
+import { DeviceSecurityBackupSection } from './DeviceSecurityBackupSection';
 import { STANDARD_TIMEZONES, detectBrowserTimezone, getTimezoneLabel } from '../utils/timezone';
 import {
   MITM_MISMATCH_LOCK_REASON,
@@ -99,12 +100,14 @@ export interface WifiStatus {
   ap_ip: string;
   ap_clients: number;
   ap_mode: 'auto' | 'always_on' | 'disabled';
+  has_ap_password?: boolean;
 }
 
 export interface KnownNetwork {
   ssid: string;
   password?: string;
   priority: number;
+  has_password?: boolean;
 }
 
 export interface WifiScanResult {
@@ -2221,17 +2224,35 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
             <div className="divide-y divide-separator rounded-xl border border-border bg-surface-secondary">
               {(!Array.isArray(networks) || networks.length === 0) ? (
                 <div className="p-4 text-center text-xs text-muted">
-                  No known roaming networks configured on device LittleFS.
+                  No known roaming networks configured on device.
                 </div>
               ) : (
                 networks.map((net) => (
                   <div key={net.ssid} className="p-3 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2.5 flex-wrap">
                       <Wifi className="w-4 h-4 text-accent" />
                       <span className="font-bold text-foreground">{net.ssid}</span>
                       <span className="text-[11px] px-2 py-0.5 rounded-full bg-surface-tertiary text-foreground border border-border font-mono">
                         Priority: {net.priority}
                       </span>
+                      {net.has_password !== undefined && (
+                        <span
+                          className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-surface-tertiary text-muted border border-border"
+                          title={net.has_password ? 'Password stored in NVS (cando_creds)' : 'Open Wi-Fi network'}
+                        >
+                          {net.has_password ? (
+                            <>
+                              <Lock className="w-2.5 h-2.5 text-success" />
+                              <span>NVS Protected</span>
+                            </>
+                          ) : (
+                            <>
+                              <Unlock className="w-2.5 h-2.5 text-muted" />
+                              <span>Open</span>
+                            </>
+                          )}
+                        </span>
+                      )}
                     </div>
                     <Button
                       variant="danger-soft"
@@ -3165,6 +3186,29 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
               </Switch>
             </div>
           </div>
+
+          {/* Credential Security (Hardware NVS Encryption) & One-Click Setup Backup/Restore */}
+          <DeviceSecurityBackupSection
+            status={status}
+            connected={connected}
+            getApiUrl={getApiUrl}
+            preferences={localPrefs}
+            automationRules={automationRules}
+            onUpdatePreferences={(updated) => {
+              const next = saveUserPreferences(updated);
+              setLocalPrefs(next);
+              if (onUpdatePreferences) onUpdatePreferences(updated);
+            }}
+            onPullAutomationsFromDevice={onPullAutomationsFromDevice}
+            onRefreshDevice={async () => {
+              await Promise.all([fetchStatus(), fetchWifi(), fetchMqtt()]);
+            }}
+            onTriggerReboot={(title, message) => {
+              setRebootModalInfo({ title, message });
+              setIsRebootModalOpen(true);
+            }}
+            showNotice={showNotice}
+          />
 
           {/* Manual Binary Upload */}
           <div className="can-do-card p-4 sm:p-5 space-y-4">

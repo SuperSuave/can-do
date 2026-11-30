@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import fs from 'fs';
 import zlib from 'zlib';
+import crypto from 'crypto';
 import { defineConfig } from 'vite';
 
 export default defineConfig(() => {
@@ -75,6 +76,28 @@ export default defineConfig(() => {
             sniffer_mode: false,
             hardware_listen_only: false,
             gvret_clients: 0,
+            nvs_encrypted: false,
+            nvs_hw_encryption_supported: true,
+            efuse_free_key_slots: 6,
+            nvs_hmac_key_slot: null as number | null,
+          };
+
+          const devWifiState = {
+            ap_mode: 'auto',
+            ap_ssid: 'CAN-Do-Setup',
+            ap_password: 'candorules',
+            known_networks: [
+              { ssid: 'DevWiFi', password: 'dev-password', priority: 90 },
+            ],
+          };
+
+          const devMqttState = {
+            enabled: true,
+            ha_discovery: true,
+            broker_url: 'mqtt://homeassistant.local:1883',
+            username: 'cando',
+            password: 'dev-mqtt-password',
+            connected: false,
           };
 
           server.middlewares.use((req, res, next) => {
@@ -347,6 +370,10 @@ export default defineConfig(() => {
                 free_heap: 1850000,
                 internal_free_heap: 92000,
                 uptime_sec: 3600,
+                nvs_encrypted: devSystemState.nvs_encrypted,
+                nvs_hw_encryption_supported: devSystemState.nvs_hw_encryption_supported,
+                efuse_free_key_slots: devSystemState.efuse_free_key_slots,
+                nvs_hmac_key_slot: devSystemState.nvs_hmac_key_slot,
                 time_synced: true,
                 system_time: new Date().toLocaleString(),
                 epoch_time: Math.floor(Date.now() / 1000),
@@ -454,6 +481,39 @@ export default defineConfig(() => {
               return;
             }
 
+            // Local development mock for /api/system/nvs_encrypt
+            if (cleanUrl === '/api/system/nvs_encrypt' && method === 'POST') {
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              let body = '';
+              req.on('data', chunk => { body += chunk; });
+              req.on('end', () => {
+                try {
+                  const parsed = JSON.parse(body || '{}');
+                  if (parsed?.confirm !== true) {
+                    res.statusCode = 400;
+                    return res.end(JSON.stringify({ status: 'error', message: 'Explicit confirm:true is required' }));
+                  }
+                  if (!devSystemState.nvs_encrypted) {
+                    devSystemState.nvs_encrypted = true;
+                    devSystemState.nvs_hmac_key_slot = 0;
+                    devSystemState.efuse_free_key_slots = Math.max(0, devSystemState.efuse_free_key_slots - 1);
+                  }
+                  res.statusCode = 200;
+                  return res.end(JSON.stringify({
+                    status: 'ok',
+                    nvs_encrypted: true,
+                    hmac_key_slot: devSystemState.nvs_hmac_key_slot,
+                    message: 'Hardware NVS encryption enabled. Rebooting...',
+                  }));
+                } catch (err: any) {
+                  res.statusCode = 400;
+                  return res.end(JSON.stringify({ status: 'error', message: err.message || 'Invalid JSON' }));
+                }
+              });
+              return;
+            }
+
             // Local development mock for /api/wifi/status
             if (cleanUrl === '/api/wifi/status') {
               res.setHeader('Content-Type', 'application/json');
@@ -461,17 +521,263 @@ export default defineConfig(() => {
               res.statusCode = 200;
               return res.end(JSON.stringify({
                 sta_connected: true,
-                sta_ssid: 'DevWiFi',
+                sta_ssid: devWifiState.known_networks[0]?.ssid || 'DevWiFi',
                 sta_ip: '127.0.0.1',
                 sta_gw: '127.0.0.1',
                 sta_mask: '255.255.255.0',
                 sta_rssi: -55,
-                ap_active: false,
-                ap_ssid: 'CAN-Do-Setup',
+                ap_active: devWifiState.ap_mode === 'always_on',
+                ap_ssid: devWifiState.ap_ssid,
                 ap_ip: '192.168.4.1',
                 ap_clients: 0,
-                ap_mode: 'auto'
+                ap_mode: devWifiState.ap_mode,
+                has_ap_password: devWifiState.ap_password.length > 0,
               }));
+            }
+
+            // Local development mock for /api/wifi/networks (GET/POST/DELETE)
+            if (cleanUrl === '/api/wifi/networks') {
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              if (method === 'GET') {
+                res.statusCode = 200;
+                return res.end(JSON.stringify(devWifiState.known_networks.map(n => ({
+                  ssid: n.ssid,
+                  priority: n.priority,
+                  has_password: n.password.length > 0,
+                }))));
+              }
+              let body = '';
+              req.on('data', chunk => { body += chunk; });
+              req.on('end', () => {
+                try {
+                  const parsed = body ? JSON.parse(body) : {};
+                  if (method === 'POST') {
+                    const ssid = String(parsed.ssid || '').trim();
+                    if (!ssid) {
+                      res.statusCode = 400;
+                      return res.end(JSON.stringify({ status: 'error', message: 'Missing SSID' }));
+                    }
+                    const prio = Math.max(1, Math.min(100, Number(parsed.priority) || 50));
+                    const existing = devWifiState.known_networks.find(n => n.ssid === ssid);
+                    if (existing) {
+                      existing.priority = prio;
+                      if (!(parsed.keep_password && !parsed.password)) {
+                        existing.password = typeof parsed.password === 'string' ? parsed.password : '';
+                      }
+                    } else {
+                      devWifiState.known_networks.push({
+                        ssid,
+                        password: typeof parsed.password === 'string' ? parsed.password : '',
+                        priority: prio,
+                      });
+                    }
+                    res.statusCode = 200;
+                    return res.end(JSON.stringify({ status: 'ok', message: 'Network saved' }));
+                  }
+                  if (method === 'DELETE') {
+                    const urlObj = new URL(req.url || '', 'http://localhost');
+                    const ssid = parsed.ssid || urlObj.searchParams.get('ssid') || '';
+                    devWifiState.known_networks = devWifiState.known_networks.filter(n => n.ssid !== ssid);
+                    res.statusCode = 200;
+                    return res.end(JSON.stringify({ status: 'ok' }));
+                  }
+                } catch (err: any) {
+                  res.statusCode = 400;
+                  return res.end(JSON.stringify({ status: 'error', message: err.message || 'Invalid JSON' }));
+                }
+              });
+              return;
+            }
+
+            // Local development mock for /api/wifi/ap
+            if (cleanUrl === '/api/wifi/ap' && method === 'POST') {
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              let body = '';
+              req.on('data', chunk => { body += chunk; });
+              req.on('end', () => {
+                try {
+                  const parsed = JSON.parse(body || '{}');
+                  if (parsed.ap_mode === 'always_on' || parsed.ap_mode === 'disabled' || parsed.ap_mode === 'auto') {
+                    devWifiState.ap_mode = parsed.ap_mode;
+                  }
+                  if (typeof parsed.ap_ssid === 'string' && parsed.ap_ssid.trim()) {
+                    devWifiState.ap_ssid = parsed.ap_ssid.trim().slice(0, 32);
+                  }
+                  if (typeof parsed.ap_password === 'string' && !(parsed.keep_password && !parsed.ap_password)) {
+                    devWifiState.ap_password = parsed.ap_password;
+                  }
+                  res.statusCode = 200;
+                  return res.end(JSON.stringify({ status: 'ok', message: 'SoftAP settings saved' }));
+                } catch (err: any) {
+                  res.statusCode = 400;
+                  return res.end(JSON.stringify({ status: 'error', message: err.message || 'Invalid JSON' }));
+                }
+              });
+              return;
+            }
+
+            // Local development mock for /api/mqtt (GET/POST)
+            if (cleanUrl === '/api/mqtt') {
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              if (method === 'GET') {
+                res.statusCode = 200;
+                return res.end(JSON.stringify({
+                  enabled: devMqttState.enabled,
+                  ha_discovery: devMqttState.ha_discovery,
+                  broker_url: devMqttState.broker_url,
+                  username: devMqttState.username,
+                  has_password: devMqttState.password.length > 0,
+                  connected: devMqttState.connected,
+                }));
+              }
+              if (method === 'POST') {
+                let body = '';
+                req.on('data', chunk => { body += chunk; });
+                req.on('end', () => {
+                  try {
+                    const parsed = JSON.parse(body || '{}');
+                    if (typeof parsed.enabled === 'boolean') devMqttState.enabled = parsed.enabled;
+                    if (typeof parsed.ha_discovery === 'boolean') devMqttState.ha_discovery = parsed.ha_discovery;
+                    if (typeof parsed.broker_url === 'string' && parsed.broker_url) devMqttState.broker_url = parsed.broker_url;
+                    if (typeof parsed.username === 'string') devMqttState.username = parsed.username;
+                    if (typeof parsed.password === 'string' && (parsed.password.length > 0 || !parsed.keep_password)) {
+                      devMqttState.password = parsed.password;
+                    }
+                    res.statusCode = 200;
+                    return res.end(JSON.stringify({ status: 'ok', message: 'MQTT settings saved' }));
+                  } catch (err: any) {
+                    res.statusCode = 400;
+                    return res.end(JSON.stringify({ status: 'error', message: err.message || 'Invalid JSON' }));
+                  }
+                });
+                return;
+              }
+            }
+
+            // Local development mock for /api/backup/vault (AES-256-GCM + PBKDF2-SHA256)
+            if (cleanUrl === '/api/backup/vault' && method === 'POST') {
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              let body = '';
+              req.on('data', chunk => { body += chunk; });
+              req.on('end', () => {
+                try {
+                  const parsed = JSON.parse(body || '{}');
+                  const passphrase = typeof parsed.passphrase === 'string' ? parsed.passphrase : '';
+                  if (passphrase.length < 8 || passphrase.length > 128) {
+                    res.statusCode = 400;
+                    return res.end(JSON.stringify({ status: 'error', message: 'Passphrase must be 8 to 128 characters' }));
+                  }
+                  const wifiPasswords: Record<string, string> = {};
+                  for (const n of devWifiState.known_networks) {
+                    if (n.password) wifiPasswords[n.ssid] = n.password;
+                  }
+                  const plaintext = JSON.stringify({
+                    wifi_passwords: wifiPasswords,
+                    ap_password: devWifiState.ap_password,
+                    mqtt_password: devMqttState.password,
+                  });
+                  const salt = crypto.randomBytes(16);
+                  const iv = crypto.randomBytes(12);
+                  const iterations = 60_000;
+                  const key = crypto.pbkdf2Sync(passphrase, salt, iterations, 32, 'sha256');
+                  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+                  const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+                  const tag = cipher.getAuthTag();
+                  res.statusCode = 200;
+                  return res.end(JSON.stringify({
+                    status: 'ok',
+                    vault: {
+                      v: 1,
+                      kdf: 'PBKDF2-SHA256',
+                      iterations,
+                      cipher: 'AES-256-GCM',
+                      salt_b64: salt.toString('base64'),
+                      iv_b64: iv.toString('base64'),
+                      ciphertext_b64: Buffer.concat([ct, tag]).toString('base64'),
+                    },
+                  }));
+                } catch (err: any) {
+                  res.statusCode = 400;
+                  return res.end(JSON.stringify({ status: 'error', message: err.message || 'Vault export failed' }));
+                }
+              });
+              return;
+            }
+
+            // Local development mock for /api/backup/vault/apply
+            if (cleanUrl === '/api/backup/vault/apply' && method === 'POST') {
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              let body = '';
+              req.on('data', chunk => { body += chunk; });
+              req.on('end', () => {
+                try {
+                  const parsed = JSON.parse(body || '{}');
+                  const passphrase = typeof parsed.passphrase === 'string' ? parsed.passphrase : '';
+                  const vault = parsed.vault;
+                  if (!passphrase || !vault) {
+                    res.statusCode = 400;
+                    return res.end(JSON.stringify({ status: 'error', message: 'Missing passphrase or vault' }));
+                  }
+                  const salt = Buffer.from(String(vault.salt_b64 || ''), 'base64');
+                  const iv = Buffer.from(String(vault.iv_b64 || ''), 'base64');
+                  const combined = Buffer.from(String(vault.ciphertext_b64 || ''), 'base64');
+                  const ct = combined.subarray(0, combined.length - 16);
+                  const tag = combined.subarray(combined.length - 16);
+                  const key = crypto.pbkdf2Sync(passphrase, salt, Number(vault.iterations) || 60_000, 32, 'sha256');
+                  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+                  decipher.setAuthTag(tag);
+                  const plain = Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
+                  const secrets = JSON.parse(plain);
+
+                  let restoredWifi = 0;
+                  let restoredAp = false;
+                  let restoredMqtt = false;
+
+                  if (parsed.restore_wifi !== false && parsed.wifi) {
+                    if (parsed.wifi.ap_mode) devWifiState.ap_mode = parsed.wifi.ap_mode;
+                    if (parsed.wifi.ap_ssid) {
+                      devWifiState.ap_ssid = parsed.wifi.ap_ssid;
+                      if (typeof secrets.ap_password === 'string') devWifiState.ap_password = secrets.ap_password;
+                      restoredAp = true;
+                    }
+                    for (const net of parsed.wifi.known_networks || []) {
+                      const pw = secrets.wifi_passwords?.[net.ssid] ?? '';
+                      const existing = devWifiState.known_networks.find(n => n.ssid === net.ssid);
+                      if (existing) {
+                        existing.priority = net.priority || 50;
+                        existing.password = pw;
+                      } else {
+                        devWifiState.known_networks.push({ ssid: net.ssid, password: pw, priority: net.priority || 50 });
+                      }
+                      restoredWifi++;
+                    }
+                  }
+                  if (parsed.restore_mqtt !== false && parsed.mqtt) {
+                    devMqttState.enabled = Boolean(parsed.mqtt.enabled);
+                    devMqttState.ha_discovery = Boolean(parsed.mqtt.ha_discovery);
+                    if (parsed.mqtt.broker_url) devMqttState.broker_url = parsed.mqtt.broker_url;
+                    if (typeof parsed.mqtt.username === 'string') devMqttState.username = parsed.mqtt.username;
+                    if (typeof secrets.mqtt_password === 'string') devMqttState.password = secrets.mqtt_password;
+                    restoredMqtt = true;
+                  }
+                  res.statusCode = 200;
+                  return res.end(JSON.stringify({
+                    status: 'ok',
+                    restored_wifi: restoredWifi,
+                    restored_ap: restoredAp,
+                    restored_mqtt: restoredMqtt,
+                  }));
+                } catch {
+                  res.statusCode = 400;
+                  return res.end(JSON.stringify({ status: 'error', message: 'Invalid passphrase or corrupted credentials vault' }));
+                }
+              });
+              return;
             }
 
             // Local development mock for /api/command

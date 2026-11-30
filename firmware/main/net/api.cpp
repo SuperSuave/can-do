@@ -15,6 +15,8 @@
 #include "vbat_sensor.h"
 #include "uds_engine.h"
 #include "power_mgr.h"
+#include "cred_store.h"
+#include "mbedtls/platform_util.h"
 #include "cJSON.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -2772,6 +2774,17 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
     }
     cJSON_AddNumberToObject(root, "uptime_sec", (uint32_t)(esp_timer_get_time() / 1000000ULL));
 
+    // Hardware NVS encryption status (Option A opt-in via ESP32-S3 HMAC eFuse)
+    cJSON_AddBoolToObject(root, "nvs_encrypted", cred_store_is_nvs_encrypted());
+    cJSON_AddBoolToObject(root, "nvs_hw_encryption_supported", cred_store_is_hw_encryption_supported());
+    cJSON_AddNumberToObject(root, "efuse_free_key_slots", cred_store_get_efuse_free_key_slots());
+    int hmac_slot = cred_store_get_hmac_key_slot();
+    if (hmac_slot >= 0) {
+        cJSON_AddNumberToObject(root, "nvs_hmac_key_slot", hmac_slot);
+    } else {
+        cJSON_AddNullToObject(root, "nvs_hmac_key_slot");
+    }
+
     // Device system time & NTP synchronization status
     time_t now = time(nullptr);
     bool time_synced = (sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) || (now >= 1704067200);
@@ -3254,6 +3267,7 @@ static esp_err_t api_wifi_status_handler(httpd_req_t *req) {
     cJSON_AddStringToObject(root, "ap_ssid", st.ap_ssid.c_str());
     cJSON_AddStringToObject(root, "ap_ip", st.ap_ip.c_str());
     cJSON_AddNumberToObject(root, "ap_clients", st.ap_clients);
+    cJSON_AddBoolToObject(root, "has_ap_password", st.has_ap_password);
 
     const char* ap_mode_str = "auto";
     if (st.ap_mode == AP_MODE_ALWAYS_ON) ap_mode_str = "always_on";
@@ -3267,10 +3281,14 @@ static esp_err_t api_wifi_get_networks_handler(httpd_req_t *req) {
     set_cors_headers(req);
     auto list = network_mgr_get_known_networks();
     cJSON *root = cJSON_CreateArray();
-    for (const auto& net : list) {
+    for (auto& net : list) {
         cJSON *item = cJSON_CreateObject();
         cJSON_AddStringToObject(item, "ssid", net.ssid.c_str());
         cJSON_AddNumberToObject(item, "priority", net.priority);
+        cJSON_AddBoolToObject(item, "has_password", !net.password.empty());
+        if (!net.password.empty()) {
+            mbedtls_platform_zeroize(&net.password[0], net.password.size());
+        }
         cJSON_AddItemToArray(root, item);
     }
     return send_cjson_response(req, root);
@@ -3285,6 +3303,9 @@ static esp_err_t api_wifi_post_networks_handler(httpd_req_t *req) {
     }
 
     cJSON *root = cJSON_Parse(body.c_str());
+    if (!body.empty()) {
+        mbedtls_platform_zeroize(&body[0], body.size());
+    }
     if (!root) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
         return ESP_OK;
@@ -3293,12 +3314,34 @@ static esp_err_t api_wifi_post_networks_handler(httpd_req_t *req) {
     cJSON *ssid = cJSON_GetObjectItem(root, "ssid");
     cJSON *pass = cJSON_GetObjectItem(root, "password");
     cJSON *prio = cJSON_GetObjectItem(root, "priority");
+    cJSON *keep = cJSON_GetObjectItem(root, "keep_password");
 
     if (cJSON_IsString(ssid) && strlen(ssid->valuestring) > 0) {
+        std::string ssid_str = ssid->valuestring;
         std::string password = cJSON_IsString(pass) ? pass->valuestring : "";
+        bool keep_existing = cJSON_IsBool(keep) && cJSON_IsTrue(keep);
         int priority = cJSON_IsNumber(prio) ? prio->valueint : 50;
-        network_mgr_add_known_network(ssid->valuestring, password, priority);
+        if (priority < 1) priority = 1;
+        if (priority > 100) priority = 100;
+
+        if (ssid_str.size() > 32 || password.size() > 64) {
+            if (!password.empty()) mbedtls_platform_zeroize(&password[0], password.size());
+            cJSON_Delete(root);
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "SSID or password exceeds Wi-Fi length limits");
+            return ESP_OK;
+        }
+
+        bool saved = network_mgr_add_known_network(ssid_str, password, priority, keep_existing);
+        if (!password.empty()) {
+            mbedtls_platform_zeroize(&password[0], password.size());
+        }
         cJSON_Delete(root);
+        if (!saved) {
+            httpd_resp_set_status(req, "500 Internal Server Error");
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Failed to persist Wi-Fi credentials\"}");
+            return ESP_OK;
+        }
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, "{\"status\":\"ok\",\"message\":\"Network saved\"}");
         return ESP_OK;
@@ -3306,6 +3349,80 @@ static esp_err_t api_wifi_post_networks_handler(httpd_req_t *req) {
 
     cJSON_Delete(root);
     httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing SSID");
+    return ESP_OK;
+}
+
+static esp_err_t api_wifi_post_ap_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    std::string body;
+    esp_err_t body_err = ESP_OK;
+    if (!read_req_body(req, 512, body, &body_err)) {
+        return body_err;
+    }
+
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (!body.empty()) {
+        mbedtls_platform_zeroize(&body[0], body.size());
+    }
+    if (!root || !cJSON_IsObject(root)) {
+        if (root) cJSON_Delete(root);
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+        return ESP_OK;
+    }
+
+    cJSON *mode_item = cJSON_GetObjectItem(root, "ap_mode");
+    cJSON *ssid_item = cJSON_GetObjectItem(root, "ap_ssid");
+    cJSON *pass_item = cJSON_GetObjectItem(root, "ap_password");
+    cJSON *keep_item = cJSON_GetObjectItem(root, "keep_password");
+
+    std::string ap_ssid;
+    std::string ap_pass;
+    bool has_ssid = cJSON_IsString(ssid_item) && strlen(ssid_item->valuestring) > 0;
+    bool has_pass = cJSON_IsString(pass_item);
+    bool keep_existing = cJSON_IsBool(keep_item) && cJSON_IsTrue(keep_item);
+
+    if (has_ssid) {
+        ap_ssid = ssid_item->valuestring;
+        if (ap_ssid.size() > 32) {
+            cJSON_Delete(root);
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "AP SSID exceeds 32 bytes");
+            return ESP_OK;
+        }
+    }
+    if (has_pass) {
+        ap_pass = pass_item->valuestring;
+        if (!ap_pass.empty() && (ap_pass.size() < 8 || ap_pass.size() > 64)) {
+            mbedtls_platform_zeroize(&ap_pass[0], ap_pass.size());
+            cJSON_Delete(root);
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "AP password must be empty (open) or 8-64 characters");
+            return ESP_OK;
+        }
+    }
+
+    if (cJSON_IsString(mode_item)) {
+        if (strcmp(mode_item->valuestring, "always_on") == 0) {
+            network_mgr_set_ap_mode(AP_MODE_ALWAYS_ON);
+        } else if (strcmp(mode_item->valuestring, "disabled") == 0) {
+            network_mgr_set_ap_mode(AP_MODE_DISABLED);
+        } else {
+            network_mgr_set_ap_mode(AP_MODE_AUTO);
+        }
+    }
+
+    if (has_ssid || has_pass) {
+        NetworkStatusInfo cur = network_mgr_get_status();
+        std::string target_ssid = has_ssid ? ap_ssid : cur.ap_ssid;
+        bool effective_keep = keep_existing || !has_pass;
+        network_mgr_set_ap_credentials(target_ssid, ap_pass, effective_keep);
+    }
+
+    if (!ap_pass.empty()) {
+        mbedtls_platform_zeroize(&ap_pass[0], ap_pass.size());
+    }
+    cJSON_Delete(root);
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, "{\"status\":\"ok\",\"message\":\"SoftAP settings saved\"}");
     return ESP_OK;
 }
 
@@ -3434,6 +3551,9 @@ static esp_err_t api_mqtt_post_handler(httpd_req_t *req) {
     }
 
     cJSON *root = cJSON_Parse(body.c_str());
+    if (!body.empty()) {
+        mbedtls_platform_zeroize(&body[0], body.size());
+    }
     if (!root) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
         return ESP_OK;
@@ -3453,17 +3573,35 @@ static esp_err_t api_mqtt_post_handler(httpd_req_t *req) {
 
     cJSON *url_item = cJSON_GetObjectItem(root, "broker_url");
     if (cJSON_IsString(url_item) && strlen(url_item->valuestring) > 0) {
+        if (strlen(url_item->valuestring) > 256) {
+            if (!cfg.password.empty()) mbedtls_platform_zeroize(&cfg.password[0], cfg.password.size());
+            cJSON_Delete(root);
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Broker URL too long");
+            return ESP_OK;
+        }
         cfg.broker_url = url_item->valuestring;
     }
 
     cJSON *user_item = cJSON_GetObjectItem(root, "username");
     if (cJSON_IsString(user_item)) {
+        if (strlen(user_item->valuestring) > 128) {
+            if (!cfg.password.empty()) mbedtls_platform_zeroize(&cfg.password[0], cfg.password.size());
+            cJSON_Delete(root);
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Username too long");
+            return ESP_OK;
+        }
         cfg.username = user_item->valuestring;
     }
 
     cJSON *pass_item = cJSON_GetObjectItem(root, "password");
     cJSON *keep_item = cJSON_GetObjectItem(root, "keep_password");
     if (cJSON_IsString(pass_item)) {
+        if (strlen(pass_item->valuestring) > 128) {
+            if (!cfg.password.empty()) mbedtls_platform_zeroize(&cfg.password[0], cfg.password.size());
+            cJSON_Delete(root);
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Password too long");
+            return ESP_OK;
+        }
         if (strlen(pass_item->valuestring) > 0 || (keep_item && !cJSON_IsTrue(keep_item))) {
             cfg.password = pass_item->valuestring;
         }
@@ -3471,11 +3609,331 @@ static esp_err_t api_mqtt_post_handler(httpd_req_t *req) {
 
     cJSON_Delete(root);
 
-    mqtt_mgr_save_config(cfg);
+    bool saved = mqtt_mgr_save_config(cfg);
+    if (!cfg.password.empty()) {
+        mbedtls_platform_zeroize(&cfg.password[0], cfg.password.size());
+    }
+    if (!saved) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Failed to persist MQTT settings\"}");
+        return ESP_OK;
+    }
 
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, "{\"status\":\"ok\",\"message\":\"MQTT settings saved\"}");
     return ESP_OK;
+}
+
+static esp_err_t api_system_nvs_encrypt_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    std::string body;
+    esp_err_t body_err = ESP_OK;
+    if (!read_req_body(req, 256, body, &body_err)) {
+        return body_err;
+    }
+
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (!root || !cJSON_IsObject(root)) {
+        if (root) cJSON_Delete(root);
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Invalid JSON payload\"}");
+        return ESP_OK;
+    }
+
+    cJSON *confirm_item = cJSON_GetObjectItem(root, "confirm");
+    bool confirmed = cJSON_IsBool(confirm_item) && cJSON_IsTrue(confirm_item);
+    cJSON_Delete(root);
+
+    if (!confirmed) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Explicit confirm:true is required to burn an eFuse slot\"}");
+        return ESP_OK;
+    }
+
+    std::string err_msg;
+    int slot = -1;
+    if (!cred_store_enable_hw_encryption(err_msg, &slot)) {
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddStringToObject(resp, "status", "error");
+        cJSON_AddStringToObject(resp, "message", err_msg.empty() ? "Failed to enable Hardware NVS Encryption" : err_msg.c_str());
+        httpd_resp_set_status(req, cred_store_is_hw_encryption_supported() ? "500 Internal Server Error" : "400 Bad Request");
+        return send_cjson_response(req, resp);
+    }
+
+    cJSON *resp = cJSON_CreateObject();
+    cJSON_AddStringToObject(resp, "status", "ok");
+    cJSON_AddBoolToObject(resp, "nvs_encrypted", true);
+    if (slot >= 0) {
+        cJSON_AddNumberToObject(resp, "hmac_key_slot", slot);
+    }
+    cJSON_AddStringToObject(resp, "message", "Hardware NVS encryption enabled. Rebooting...");
+    char *rendered = cJSON_PrintUnformatted(resp);
+    cJSON_Delete(resp);
+    if (!rendered) {
+        return send_reboot_json_response(req, "{\"status\":\"ok\",\"nvs_encrypted\":true,\"message\":\"Hardware NVS encryption enabled. Rebooting...\"}");
+    }
+    esp_err_t res = send_reboot_json_response(req, rendered);
+    free(rendered);
+    return res;
+}
+
+static esp_err_t api_backup_vault_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    std::string body;
+    esp_err_t body_err = ESP_OK;
+    if (!read_req_body(req, 512, body, &body_err)) {
+        return body_err;
+    }
+
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (!body.empty()) {
+        mbedtls_platform_zeroize(&body[0], body.size());
+    }
+    if (!root || !cJSON_IsObject(root)) {
+        if (root) cJSON_Delete(root);
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Invalid JSON payload\"}");
+        return ESP_OK;
+    }
+
+    cJSON *pass_item = cJSON_GetObjectItem(root, "passphrase");
+    std::string passphrase = cJSON_IsString(pass_item) ? pass_item->valuestring : "";
+    cJSON_Delete(root);
+
+    if (passphrase.size() < 8 || passphrase.size() > 128) {
+        if (!passphrase.empty()) mbedtls_platform_zeroize(&passphrase[0], passphrase.size());
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Passphrase must be 8 to 128 characters\"}");
+        return ESP_OK;
+    }
+
+    // Build secrets payload directly on ESP32 so plaintext passwords never cross HTTP
+    auto networks = network_mgr_get_known_networks();
+    std::string ap_pass = network_mgr_get_ap_password();
+    MqttConfig mqtt_cfg = mqtt_mgr_get_config();
+
+    cJSON *secrets = cJSON_CreateObject();
+    if (!secrets) {
+        mbedtls_platform_zeroize(&passphrase[0], passphrase.size());
+        if (!ap_pass.empty()) mbedtls_platform_zeroize(&ap_pass[0], ap_pass.size());
+        if (!mqtt_cfg.password.empty()) mbedtls_platform_zeroize(&mqtt_cfg.password[0], mqtt_cfg.password.size());
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Out of memory\"}");
+        return ESP_OK;
+    }
+
+    cJSON *wifi_map = cJSON_AddObjectToObject(secrets, "wifi_passwords");
+    for (auto& net : networks) {
+        if (!net.ssid.empty() && !net.password.empty()) {
+            cJSON_AddStringToObject(wifi_map, net.ssid.c_str(), net.password.c_str());
+        }
+        if (!net.password.empty()) {
+            mbedtls_platform_zeroize(&net.password[0], net.password.size());
+        }
+    }
+    cJSON_AddStringToObject(secrets, "ap_password", ap_pass.c_str());
+    cJSON_AddStringToObject(secrets, "mqtt_password", mqtt_cfg.password.c_str());
+
+    if (!ap_pass.empty()) mbedtls_platform_zeroize(&ap_pass[0], ap_pass.size());
+    if (!mqtt_cfg.password.empty()) mbedtls_platform_zeroize(&mqtt_cfg.password[0], mqtt_cfg.password.size());
+
+    char *plain_str = cJSON_PrintUnformatted(secrets);
+    cJSON_Delete(secrets);
+    if (!plain_str) {
+        mbedtls_platform_zeroize(&passphrase[0], passphrase.size());
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Failed to serialize secrets\"}");
+        return ESP_OK;
+    }
+
+    std::string plaintext_json(plain_str);
+    mbedtls_platform_zeroize(plain_str, strlen(plain_str));
+    free(plain_str);
+
+    std::string err_msg;
+    cJSON *vault = cred_store_encrypt_vault(passphrase, plaintext_json, err_msg);
+    mbedtls_platform_zeroize(&passphrase[0], passphrase.size());
+    if (!plaintext_json.empty()) {
+        mbedtls_platform_zeroize(&plaintext_json[0], plaintext_json.size());
+    }
+
+    if (!vault) {
+        cJSON *err_resp = cJSON_CreateObject();
+        cJSON_AddStringToObject(err_resp, "status", "error");
+        cJSON_AddStringToObject(err_resp, "message", err_msg.empty() ? "Vault encryption failed" : err_msg.c_str());
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        return send_cjson_response(req, err_resp);
+    }
+
+    cJSON *resp = cJSON_CreateObject();
+    cJSON_AddStringToObject(resp, "status", "ok");
+    cJSON_AddItemToObject(resp, "vault", vault);
+    return send_cjson_response(req, resp);
+}
+
+static esp_err_t api_backup_vault_apply_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    std::string body;
+    esp_err_t body_err = ESP_OK;
+    if (!read_req_body(req, 24576, body, &body_err)) {
+        return body_err;
+    }
+
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (!body.empty()) {
+        mbedtls_platform_zeroize(&body[0], body.size());
+    }
+    if (!root || !cJSON_IsObject(root)) {
+        if (root) cJSON_Delete(root);
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Invalid JSON payload\"}");
+        return ESP_OK;
+    }
+
+    cJSON *pass_item = cJSON_GetObjectItem(root, "passphrase");
+    cJSON *vault_item = cJSON_GetObjectItem(root, "vault");
+    if (!cJSON_IsString(pass_item) || !cJSON_IsObject(vault_item)) {
+        cJSON_Delete(root);
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Missing passphrase or encrypted vault\"}");
+        return ESP_OK;
+    }
+
+    std::string passphrase = pass_item->valuestring;
+    std::string plaintext_json;
+    std::string err_msg;
+    bool decrypted = cred_store_decrypt_vault(passphrase, vault_item, plaintext_json, err_msg);
+    if (!passphrase.empty()) {
+        mbedtls_platform_zeroize(&passphrase[0], passphrase.size());
+    }
+    if (!decrypted) {
+        cJSON_Delete(root);
+        cJSON *err_resp = cJSON_CreateObject();
+        cJSON_AddStringToObject(err_resp, "status", "error");
+        cJSON_AddStringToObject(err_resp, "message", err_msg.empty() ? "Invalid passphrase or corrupted vault" : err_msg.c_str());
+        httpd_resp_set_status(req, "400 Bad Request");
+        return send_cjson_response(req, err_resp);
+    }
+
+    cJSON *secrets = cJSON_Parse(plaintext_json.c_str());
+    if (!plaintext_json.empty()) {
+        mbedtls_platform_zeroize(&plaintext_json[0], plaintext_json.size());
+    }
+    if (!secrets || !cJSON_IsObject(secrets)) {
+        if (secrets) cJSON_Delete(secrets);
+        cJSON_Delete(root);
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Decrypted vault payload is malformed\"}");
+        return ESP_OK;
+    }
+
+    cJSON *restore_wifi_item = cJSON_GetObjectItem(root, "restore_wifi");
+    cJSON *restore_mqtt_item = cJSON_GetObjectItem(root, "restore_mqtt");
+    bool restore_wifi = !cJSON_IsBool(restore_wifi_item) || cJSON_IsTrue(restore_wifi_item);
+    bool restore_mqtt = !cJSON_IsBool(restore_mqtt_item) || cJSON_IsTrue(restore_mqtt_item);
+
+    int restored_wifi = 0;
+    bool restored_ap = false;
+    bool restored_mqtt = false;
+
+    cJSON *wifi_obj = cJSON_GetObjectItem(root, "wifi");
+    if (restore_wifi && cJSON_IsObject(wifi_obj)) {
+        cJSON *ap_mode_item = cJSON_GetObjectItem(wifi_obj, "ap_mode");
+        if (cJSON_IsString(ap_mode_item)) {
+            if (strcmp(ap_mode_item->valuestring, "always_on") == 0) network_mgr_set_ap_mode(AP_MODE_ALWAYS_ON);
+            else if (strcmp(ap_mode_item->valuestring, "disabled") == 0) network_mgr_set_ap_mode(AP_MODE_DISABLED);
+            else network_mgr_set_ap_mode(AP_MODE_AUTO);
+        }
+
+        cJSON *ap_ssid_item = cJSON_GetObjectItem(wifi_obj, "ap_ssid");
+        cJSON *ap_pass_item = cJSON_GetObjectItem(secrets, "ap_password");
+        if (cJSON_IsString(ap_ssid_item) && strlen(ap_ssid_item->valuestring) > 0 && strlen(ap_ssid_item->valuestring) <= 32) {
+            std::string ap_pass = cJSON_IsString(ap_pass_item) ? ap_pass_item->valuestring : "";
+            bool has_valid_ap_pass = cJSON_IsString(ap_pass_item) &&
+                (ap_pass.empty() || (ap_pass.size() >= 8 && ap_pass.size() <= 64));
+            network_mgr_set_ap_credentials(ap_ssid_item->valuestring, has_valid_ap_pass ? ap_pass : "", !has_valid_ap_pass);
+            if (!ap_pass.empty()) mbedtls_platform_zeroize(&ap_pass[0], ap_pass.size());
+            restored_ap = true;
+        }
+
+        cJSON *known_arr = cJSON_GetObjectItem(wifi_obj, "known_networks");
+        cJSON *wifi_passwords = cJSON_GetObjectItem(secrets, "wifi_passwords");
+        if (cJSON_IsArray(known_arr)) {
+            int count = cJSON_GetArraySize(known_arr);
+            if (count > 32) count = 32;
+            for (int i = 0; i < count; i++) {
+                cJSON *net = cJSON_GetArrayItem(known_arr, i);
+                if (!cJSON_IsObject(net)) continue;
+                cJSON *ssid_item = cJSON_GetObjectItem(net, "ssid");
+                cJSON *prio_item = cJSON_GetObjectItem(net, "priority");
+                if (!cJSON_IsString(ssid_item) || strlen(ssid_item->valuestring) == 0 || strlen(ssid_item->valuestring) > 32) {
+                    continue;
+                }
+                int prio = cJSON_IsNumber(prio_item) ? prio_item->valueint : 50;
+                if (prio < 1) prio = 1;
+                if (prio > 100) prio = 100;
+
+                std::string pw;
+                bool keep_existing = true;
+                if (cJSON_IsObject(wifi_passwords)) {
+                    cJSON *pw_item = cJSON_GetObjectItemCaseSensitive(wifi_passwords, ssid_item->valuestring);
+                    if (cJSON_IsString(pw_item) && strlen(pw_item->valuestring) <= 64) {
+                        pw = pw_item->valuestring;
+                        keep_existing = false;
+                    }
+                }
+                if (network_mgr_add_known_network(ssid_item->valuestring, pw, prio, keep_existing)) {
+                    restored_wifi++;
+                }
+                if (!pw.empty()) mbedtls_platform_zeroize(&pw[0], pw.size());
+            }
+        }
+    }
+
+    cJSON *mqtt_obj = cJSON_GetObjectItem(root, "mqtt");
+    if (restore_mqtt && cJSON_IsObject(mqtt_obj)) {
+        MqttConfig cfg = mqtt_mgr_get_config();
+        cJSON *en_item = cJSON_GetObjectItem(mqtt_obj, "enabled");
+        if (cJSON_IsBool(en_item)) cfg.enabled = cJSON_IsTrue(en_item);
+        cJSON *disco_item = cJSON_GetObjectItem(mqtt_obj, "ha_discovery");
+        if (cJSON_IsBool(disco_item)) cfg.ha_discovery_enabled = cJSON_IsTrue(disco_item);
+        cJSON *url_item = cJSON_GetObjectItem(mqtt_obj, "broker_url");
+        if (cJSON_IsString(url_item) && strlen(url_item->valuestring) > 0 && strlen(url_item->valuestring) <= 256) {
+            cfg.broker_url = url_item->valuestring;
+        }
+        cJSON *user_item = cJSON_GetObjectItem(mqtt_obj, "username");
+        if (cJSON_IsString(user_item) && strlen(user_item->valuestring) <= 128) {
+            cfg.username = user_item->valuestring;
+        }
+        cJSON *mqtt_pass_item = cJSON_GetObjectItem(secrets, "mqtt_password");
+        if (cJSON_IsString(mqtt_pass_item) && strlen(mqtt_pass_item->valuestring) <= 128) {
+            cfg.password = mqtt_pass_item->valuestring;
+        }
+        restored_mqtt = mqtt_mgr_save_config(cfg);
+        if (!cfg.password.empty()) {
+            mbedtls_platform_zeroize(&cfg.password[0], cfg.password.size());
+        }
+    }
+
+    cJSON_Delete(secrets);
+    cJSON_Delete(root);
+
+    cJSON *resp = cJSON_CreateObject();
+    cJSON_AddStringToObject(resp, "status", "ok");
+    cJSON_AddNumberToObject(resp, "restored_wifi", restored_wifi);
+    cJSON_AddBoolToObject(resp, "restored_ap", restored_ap);
+    cJSON_AddBoolToObject(resp, "restored_mqtt", restored_mqtt);
+    return send_cjson_response(req, resp);
 }
 
 static esp_err_t api_can_monitored_ids_get_handler(httpd_req_t *req) {
@@ -4129,7 +4587,7 @@ httpd_handle_t start_webserver(void) {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 8192;
     config.uri_match_fn = httpd_uri_match_wildcard;
-    config.max_uri_handlers = 48;
+    config.max_uri_handlers = 56;
     config.lru_purge_enable = true;
     config.keep_alive_enable = true;
     config.keep_alive_idle = 10;
@@ -4165,11 +4623,15 @@ httpd_handle_t start_webserver(void) {
         reg_uri("/api/system/status", HTTP_GET, api_system_status_handler);
         reg_uri("/api/system/control", HTTP_POST, api_system_control_handler);
         reg_uri("/api/system/time", HTTP_POST, api_system_set_time_handler);
+        reg_uri("/api/system/nvs_encrypt", HTTP_POST, api_system_nvs_encrypt_handler);
         reg_uri("/api/wifi/status", HTTP_GET, api_wifi_status_handler);
         reg_uri("/api/wifi/networks", HTTP_GET, api_wifi_get_networks_handler);
         reg_uri("/api/wifi/networks", HTTP_POST, api_wifi_post_networks_handler);
         reg_uri("/api/wifi/networks", HTTP_DELETE, api_wifi_delete_networks_handler);
+        reg_uri("/api/wifi/ap", HTTP_POST, api_wifi_post_ap_handler);
         reg_uri("/api/wifi/scan", HTTP_GET, api_wifi_scan_handler);
+        reg_uri("/api/backup/vault", HTTP_POST, api_backup_vault_handler);
+        reg_uri("/api/backup/vault/apply", HTTP_POST, api_backup_vault_apply_handler);
         reg_uri("/api/ble/status", HTTP_GET, api_ble_status_handler);
         reg_uri("/api/ble/scan", HTTP_POST, api_ble_scan_handler);
         reg_uri("/api/ble/pair", HTTP_POST, api_ble_pair_handler);

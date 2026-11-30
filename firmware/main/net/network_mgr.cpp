@@ -2,11 +2,13 @@
 #include "mqtt_mgr.h"
 #include "can_engine.h"
 #include "uds_engine.h"
+#include "cred_store.h"
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
 #include <mutex>
 #include <atomic>
+#include <sys/unistd.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
@@ -21,6 +23,7 @@
 
 static const char* TAG = "NET_MGR";
 static const char* NETWORKS_FILE = "/spiffs/networks.json";
+static const char* NETWORKS_TMP_FILE = "/spiffs/networks.json.tmp";
 
 extern std::string g_device_id;
 
@@ -74,86 +77,139 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t e
 static void network_roam_task(void* pvParameters);
 
 static void load_settings_from_fs(void) {
-    std::lock_guard<std::mutex> lock(s_net_mutex);
-    s_known_networks.clear();
+    bool needs_scrub = false;
+    bool migration_ok = true;
+    int migrated_wifi_count = 0;
+    bool migrated_ap_pass = false;
 
-    FILE* f = fopen(NETWORKS_FILE, "r");
-    if (!f) {
-        ESP_LOGI(TAG, "No networks.json found, creating defaults");
-#ifdef CONFIG_CAN_DO_WIFI_SSID
-        if (strlen(CONFIG_CAN_DO_WIFI_SSID) > 0) {
-            KnownNetwork def;
-            def.ssid = CONFIG_CAN_DO_WIFI_SSID;
-#ifdef CONFIG_CAN_DO_WIFI_PASSWORD
-            def.password = CONFIG_CAN_DO_WIFI_PASSWORD;
-#else
-            def.password = "";
-#endif
-            def.priority = 50;
-            s_known_networks.push_back(def);
+    {
+        std::lock_guard<std::mutex> lock(s_net_mutex);
+        s_known_networks.clear();
+
+        // Check if an AP password is already stored in NVS (falls back to default "candorules")
+        std::string nvs_ap_pass;
+        if (cred_store_get_ap_password(nvs_ap_pass)) {
+            s_ap_pass = nvs_ap_pass;
         }
+
+        FILE* f = fopen(NETWORKS_FILE, "r");
+        if (!f) {
+            ESP_LOGI(TAG, "No networks.json found, creating defaults");
+#ifdef CONFIG_CAN_DO_WIFI_SSID
+            if (strlen(CONFIG_CAN_DO_WIFI_SSID) > 0) {
+                KnownNetwork def;
+                def.ssid = CONFIG_CAN_DO_WIFI_SSID;
+                if (!cred_store_get_wifi_password(def.ssid, def.password)) {
+#ifdef CONFIG_CAN_DO_WIFI_PASSWORD
+                    def.password = CONFIG_CAN_DO_WIFI_PASSWORD;
+#else
+                    def.password = "";
 #endif
-        return;
-    }
+                }
+                def.priority = 50;
+                s_known_networks.push_back(def);
+            }
+#endif
+            return;
+        }
 
-    fseek(f, 0, SEEK_END);
-    long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
+        fseek(f, 0, SEEK_END);
+        long len = ftell(f);
+        fseek(f, 0, SEEK_SET);
 
-    if (len <= 0) {
+        if (len <= 0 || len > 16384) {
+            fclose(f);
+            return;
+        }
+
+        std::string content(static_cast<size_t>(len), '\0');
+        size_t nread = fread(&content[0], 1, static_cast<size_t>(len), f);
         fclose(f);
-        return;
-    }
+        content.resize(nread);
 
-    std::string content(len, '\0');
-    fread(&content[0], 1, len, f);
-    fclose(f);
+        cJSON* root = cJSON_Parse(content.c_str());
+        if (!root) return;
 
-    cJSON* root = cJSON_Parse(content.c_str());
-    if (!root) return;
+        cJSON* ap_mode_item = cJSON_GetObjectItem(root, "ap_mode");
+        if (cJSON_IsString(ap_mode_item)) {
+            if (strcmp(ap_mode_item->valuestring, "always_on") == 0) s_ap_mode = AP_MODE_ALWAYS_ON;
+            else if (strcmp(ap_mode_item->valuestring, "disabled") == 0) s_ap_mode = AP_MODE_DISABLED;
+            else s_ap_mode = AP_MODE_AUTO;
+        }
 
-    cJSON* ap_mode_item = cJSON_GetObjectItem(root, "ap_mode");
-    if (cJSON_IsString(ap_mode_item)) {
-        if (strcmp(ap_mode_item->valuestring, "always_on") == 0) s_ap_mode = AP_MODE_ALWAYS_ON;
-        else if (strcmp(ap_mode_item->valuestring, "disabled") == 0) s_ap_mode = AP_MODE_DISABLED;
-        else s_ap_mode = AP_MODE_AUTO;
-    }
+        cJSON* ap_ssid_item = cJSON_GetObjectItem(root, "ap_ssid");
+        if (cJSON_IsString(ap_ssid_item) && strlen(ap_ssid_item->valuestring) > 0) {
+            s_ap_ssid = ap_ssid_item->valuestring;
+        }
 
-    cJSON* ap_ssid_item = cJSON_GetObjectItem(root, "ap_ssid");
-    if (cJSON_IsString(ap_ssid_item) && strlen(ap_ssid_item->valuestring) > 0) {
-        s_ap_ssid = ap_ssid_item->valuestring;
-    }
-
-    cJSON* ap_pass_item = cJSON_GetObjectItem(root, "ap_password");
-    if (cJSON_IsString(ap_pass_item)) {
-        s_ap_pass = ap_pass_item->valuestring;
-    }
-
-    cJSON* networks_arr = cJSON_GetObjectItem(root, "known_networks");
-    if (cJSON_IsArray(networks_arr)) {
-        int count = cJSON_GetArraySize(networks_arr);
-        for (int i = 0; i < count; i++) {
-            cJSON* net_item = cJSON_GetArrayItem(networks_arr, i);
-            cJSON* ssid = cJSON_GetObjectItem(net_item, "ssid");
-            cJSON* pass = cJSON_GetObjectItem(net_item, "password");
-            cJSON* prio = cJSON_GetObjectItem(net_item, "priority");
-
-            if (cJSON_IsString(ssid) && strlen(ssid->valuestring) > 0) {
-                KnownNetwork kn;
-                kn.ssid = ssid->valuestring;
-                kn.password = cJSON_IsString(pass) ? pass->valuestring : "";
-                kn.priority = cJSON_IsNumber(prio) ? prio->valueint : 50;
-                s_known_networks.push_back(kn);
+        // One-time migration: move legacy plaintext ap_password out of LittleFS into NVS
+        cJSON* ap_pass_item = cJSON_GetObjectItem(root, "ap_password");
+        if (ap_pass_item != nullptr) {
+            needs_scrub = true;
+            if (cJSON_IsString(ap_pass_item)) {
+                s_ap_pass = ap_pass_item->valuestring;
+                if (cred_store_set_ap_password(s_ap_pass)) {
+                    migrated_ap_pass = true;
+                } else {
+                    migration_ok = false;
+                    ESP_LOGE(TAG, "Failed migrating AP password to NVS; retaining networks.json until retry");
+                }
             }
         }
+
+        cJSON* networks_arr = cJSON_GetObjectItem(root, "known_networks");
+        if (cJSON_IsArray(networks_arr)) {
+            int count = cJSON_GetArraySize(networks_arr);
+            for (int i = 0; i < count; i++) {
+                cJSON* net_item = cJSON_GetArrayItem(networks_arr, i);
+                if (!cJSON_IsObject(net_item)) continue;
+                cJSON* ssid = cJSON_GetObjectItem(net_item, "ssid");
+                cJSON* pass = cJSON_GetObjectItem(net_item, "password");
+                cJSON* prio = cJSON_GetObjectItem(net_item, "priority");
+
+                if (cJSON_IsString(ssid) && strlen(ssid->valuestring) > 0) {
+                    KnownNetwork kn;
+                    kn.ssid = ssid->valuestring;
+                    kn.priority = cJSON_IsNumber(prio) ? prio->valueint : 50;
+
+                    if (pass != nullptr) {
+                        // Legacy plaintext password field present in LittleFS -> migrate to NVS
+                        needs_scrub = true;
+                        if (cJSON_IsString(pass)) {
+                            kn.password = pass->valuestring;
+                            if (cred_store_set_wifi_password(kn.ssid, kn.password)) {
+                                migrated_wifi_count++;
+                            } else {
+                                migration_ok = false;
+                                ESP_LOGE(TAG, "Failed migrating Wi-Fi password for '%s' to NVS", kn.ssid.c_str());
+                            }
+                        } else {
+                            cred_store_get_wifi_password(kn.ssid, kn.password);
+                        }
+                    } else {
+                        // Load credential from NVS (cando_creds)
+                        cred_store_get_wifi_password(kn.ssid, kn.password);
+                    }
+                    s_known_networks.push_back(kn);
+                }
+            }
+        }
+
+        cJSON_Delete(root);
+        ESP_LOGI(TAG, "Loaded %d known networks from %s (AP mode=%d)",
+                 (int)s_known_networks.size(), NETWORKS_FILE, (int)s_ap_mode);
     }
 
-    cJSON_Delete(root);
-    ESP_LOGI(TAG, "Loaded %d known networks from %s (AP mode=%d)", (int)s_known_networks.size(), NETWORKS_FILE, (int)s_ap_mode);
+    if (needs_scrub && migration_ok) {
+        save_settings_to_fs();
+        ESP_LOGI(TAG, "Migrated %d Wi-Fi password(s)%s to NVS (cando_creds) and scrubbed plaintext from %s",
+                 migrated_wifi_count, migrated_ap_pass ? " + AP password" : "", NETWORKS_FILE);
+    }
 }
 
 static void save_settings_to_fs(void) {
     cJSON* root = cJSON_CreateObject();
+    if (!root) return;
     {
         std::lock_guard<std::mutex> lock(s_net_mutex);
         const char* ap_mode_str = "auto";
@@ -161,13 +217,12 @@ static void save_settings_to_fs(void) {
         else if (s_ap_mode == AP_MODE_DISABLED) ap_mode_str = "disabled";
         cJSON_AddStringToObject(root, "ap_mode", ap_mode_str);
         cJSON_AddStringToObject(root, "ap_ssid", s_ap_ssid.c_str());
-        cJSON_AddStringToObject(root, "ap_password", s_ap_pass.c_str());
+        // Passwords are stored exclusively in NVS namespace "cando_creds", NEVER in LittleFS JSON.
 
         cJSON* arr = cJSON_AddArrayToObject(root, "known_networks");
         for (const auto& net : s_known_networks) {
             cJSON* item = cJSON_CreateObject();
             cJSON_AddStringToObject(item, "ssid", net.ssid.c_str());
-            cJSON_AddStringToObject(item, "password", net.password.c_str());
             cJSON_AddNumberToObject(item, "priority", net.priority);
             cJSON_AddItemToArray(arr, item);
         }
@@ -178,13 +233,21 @@ static void save_settings_to_fs(void) {
 
     if (!rendered) return;
 
-    FILE* f = fopen(NETWORKS_FILE, "w");
+    const size_t len = strlen(rendered);
+    FILE* f = fopen(NETWORKS_TMP_FILE, "w");
     if (f) {
-        fputs(rendered, f);
-        fclose(f);
-        ESP_LOGI(TAG, "Saved network settings to %s", NETWORKS_FILE);
+        size_t written = fwrite(rendered, 1, len, f);
+        bool write_ok = (written == len) && (ferror(f) == 0);
+        bool flush_ok = write_ok && (fflush(f) == 0);
+        bool close_ok = (fclose(f) == 0);
+        if (write_ok && flush_ok && close_ok && rename(NETWORKS_TMP_FILE, NETWORKS_FILE) == 0) {
+            ESP_LOGI(TAG, "Saved non-secret network metadata to %s", NETWORKS_FILE);
+        } else {
+            unlink(NETWORKS_TMP_FILE);
+            ESP_LOGE(TAG, "Failed atomic write to %s", NETWORKS_FILE);
+        }
     } else {
-        ESP_LOGE(TAG, "Failed to open %s for write", NETWORKS_FILE);
+        ESP_LOGE(TAG, "Failed to open %s for write", NETWORKS_TMP_FILE);
     }
     free(rendered);
 }
@@ -734,6 +797,7 @@ NetworkStatusInfo network_mgr_get_status(void) {
         info.sta_mask = s_cur_sta_mask;
         info.ap_ssid = s_ap_ssid;
         info.ap_mode = s_ap_mode;
+        info.has_ap_password = !s_ap_pass.empty();
     }
     info.sta_rssi = s_cur_sta_rssi.load();
     info.ap_active = s_ap_active.load();
@@ -754,21 +818,37 @@ std::vector<KnownNetwork> network_mgr_get_known_networks(void) {
     return s_known_networks;
 }
 
-bool network_mgr_add_known_network(const std::string& ssid, const std::string& password, int priority) {
-    if (ssid.empty()) return false;
+bool network_mgr_add_known_network(const std::string& ssid, const std::string& password, int priority, bool keep_existing_password) {
+    if (ssid.empty() || ssid.size() > 32 || password.size() > 64) return false;
+    if (priority < 1) priority = 1;
+    if (priority > 100) priority = 100;
+
+    std::string effective_password = password;
+    bool update_nvs_password = true;
     {
         std::lock_guard<std::mutex> lock(s_net_mutex);
         bool found = false;
         for (auto& kn : s_known_networks) {
             if (kn.ssid == ssid) {
-                kn.password = password;
+                if (keep_existing_password && password.empty()) {
+                    effective_password = kn.password;
+                    update_nvs_password = false;
+                } else {
+                    kn.password = password;
+                }
                 kn.priority = priority;
                 found = true;
                 break;
             }
         }
         if (!found) {
-            s_known_networks.push_back({ssid, password, priority});
+            s_known_networks.push_back({ssid, effective_password, priority});
+        }
+    }
+    if (update_nvs_password) {
+        if (!cred_store_set_wifi_password(ssid, effective_password)) {
+            ESP_LOGE(TAG, "Failed persisting Wi-Fi password for '%s' to NVS", ssid.c_str());
+            return false;
         }
     }
     save_settings_to_fs();
@@ -792,6 +872,7 @@ bool network_mgr_remove_known_network(const std::string& ssid) {
         }
     }
     if (removed) {
+        cred_store_delete_wifi_password(ssid);
         save_settings_to_fs();
         if (is_current) {
             ESP_LOGI(TAG, "Active network '%s' removed; disconnecting STA", ssid.c_str());
@@ -819,17 +900,34 @@ ApFallbackMode network_mgr_get_ap_mode(void) {
     return s_ap_mode;
 }
 
-void network_mgr_set_ap_credentials(const std::string& ssid, const std::string& password) {
-    if (ssid.empty()) return;
+void network_mgr_set_ap_credentials(const std::string& ssid, const std::string& password, bool keep_existing_password) {
+    if (ssid.empty() || ssid.size() > 32 || password.size() > 64) return;
+    bool update_nvs_password = true;
+    std::string effective_password = password;
     {
         std::lock_guard<std::mutex> lock(s_net_mutex);
         s_ap_ssid = ssid;
-        s_ap_pass = password;
+        if (keep_existing_password && password.empty()) {
+            effective_password = s_ap_pass;
+            update_nvs_password = false;
+        } else {
+            s_ap_pass = password;
+        }
+    }
+    if (update_nvs_password) {
+        if (!cred_store_set_ap_password(effective_password)) {
+            ESP_LOGE(TAG, "Failed persisting AP password to NVS");
+        }
     }
     save_settings_to_fs();
     if (s_ap_active) {
         start_softap();
     }
+}
+
+std::string network_mgr_get_ap_password(void) {
+    std::lock_guard<std::mutex> lock(s_net_mutex);
+    return s_ap_pass;
 }
 
 bool network_mgr_start_scan(void) {
@@ -912,6 +1010,7 @@ void network_mgr_clear_known_networks(void) {
         std::lock_guard<std::mutex> lock(s_net_mutex);
         s_known_networks.clear();
     }
+    cred_store_clear_wifi_passwords();
     save_settings_to_fs();
     if (s_sta_connected) {
         esp_wifi_disconnect();

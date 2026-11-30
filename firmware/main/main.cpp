@@ -22,6 +22,7 @@
 #include "beep.h"
 #include "config_server.h"
 #include "persistent_settings.h"
+#include "cred_store.h"
 #include "track_popup.h"
 #include "precondition.h"
 #include "board_pins.h"
@@ -204,13 +205,8 @@ extern "C" void app_main(void) {
 
     ESP_LOGI(TAG, "CAN Do ESP32 Firmware starting (Device ID: %s)...", g_device_id.c_str());
 
-    // 2. NVS flash
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        ret = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(ret);
+    // 2. NVS flash (uses hardware HMAC encryption only if already opted-in; never burns eFuses by default)
+    ESP_ERROR_CHECK(cred_store_init_nvs());
 
     // 3. Mount LittleFS, check/persist crash diagnostics, and initialize system timezone
     init_fs();

@@ -5,6 +5,7 @@
 #include "track_popup.h"
 #include "hud_nav.h"
 #include "power_mgr.h"
+#include "cred_store.h"
 #include "cJSON.h"
 #include "esp_log.h"
 #include <algorithm>
@@ -1669,6 +1670,10 @@ static void load_settings_from_fs_locked(void) {
 
     FILE* f = fopen(MQTT_CONFIG_FILE, "r");
     if (!f) {
+        std::string nvs_pass;
+        if (cred_store_get_mqtt_password(nvs_pass)) {
+            s_mqtt_cfg.password = nvs_pass;
+        }
         s_mqtt_initialized = true;
         return;
     }
@@ -1682,6 +1687,10 @@ static void load_settings_from_fs_locked(void) {
             ESP_LOGW(TAG, "Ignoring oversized %s (%ld > %zu bytes)", MQTT_CONFIG_FILE, len, kMaxMqttConfigFileBytes);
         }
         fclose(f);
+        std::string nvs_pass;
+        if (cred_store_get_mqtt_password(nvs_pass)) {
+            s_mqtt_cfg.password = nvs_pass;
+        }
         s_mqtt_initialized = true;
         return;
     }
@@ -1690,6 +1699,10 @@ static void load_settings_from_fs_locked(void) {
     if (!content) {
         ESP_LOGE(TAG, "Failed to allocate %ld bytes for %s", len + 1, MQTT_CONFIG_FILE);
         fclose(f);
+        std::string nvs_pass;
+        if (cred_store_get_mqtt_password(nvs_pass)) {
+            s_mqtt_cfg.password = nvs_pass;
+        }
         s_mqtt_initialized = true;
         return;
     }
@@ -1700,6 +1713,10 @@ static void load_settings_from_fs_locked(void) {
     cJSON* root = cJSON_ParseWithLength(content, nread);
     free(content);
     if (!root) {
+        std::string nvs_pass;
+        if (cred_store_get_mqtt_password(nvs_pass)) {
+            s_mqtt_cfg.password = nvs_pass;
+        }
         s_mqtt_initialized = true;
         return;
     }
@@ -1716,10 +1733,53 @@ static void load_settings_from_fs_locked(void) {
     cJSON* user_item = cJSON_GetObjectItem(root, "username");
     if (cJSON_IsString(user_item)) s_mqtt_cfg.username = user_item->valuestring;
 
+    // One-time migration: move legacy plaintext password out of /spiffs/mqtt.json into NVS
+    bool needs_scrub = false;
+    bool migration_ok = true;
     cJSON* pass_item = cJSON_GetObjectItem(root, "password");
-    if (cJSON_IsString(pass_item)) s_mqtt_cfg.password = pass_item->valuestring;
+    if (pass_item != nullptr) {
+        needs_scrub = true;
+        if (cJSON_IsString(pass_item)) {
+            s_mqtt_cfg.password = pass_item->valuestring;
+            if (!cred_store_set_mqtt_password(s_mqtt_cfg.password)) {
+                migration_ok = false;
+                ESP_LOGE(TAG, "Failed migrating MQTT password to NVS; retaining %s until retry", MQTT_CONFIG_FILE);
+            }
+        } else {
+            std::string nvs_pass;
+            if (cred_store_get_mqtt_password(nvs_pass)) {
+                s_mqtt_cfg.password = nvs_pass;
+            }
+        }
+    } else {
+        std::string nvs_pass;
+        if (cred_store_get_mqtt_password(nvs_pass)) {
+            s_mqtt_cfg.password = nvs_pass;
+        }
+    }
 
     cJSON_Delete(root);
+
+    if (needs_scrub && migration_ok) {
+        cJSON* clean = cJSON_CreateObject();
+        if (clean) {
+            if (cJSON_AddBoolToObject(clean, "enabled", s_mqtt_cfg.enabled) &&
+                cJSON_AddBoolToObject(clean, "ha_discovery", s_mqtt_cfg.ha_discovery_enabled) &&
+                cJSON_AddStringToObject(clean, "broker_url", s_mqtt_cfg.broker_url.c_str()) &&
+                cJSON_AddStringToObject(clean, "username", s_mqtt_cfg.username.c_str())) {
+                char* rendered = cJSON_Print(clean);
+                if (rendered) {
+                    if (atomic_write_text_file(MQTT_CONFIG_FILE, MQTT_CONFIG_TMP_FILE, rendered, strlen(rendered))) {
+                        ESP_LOGI(TAG, "Migrated MQTT password to NVS (cando_creds) and scrubbed plaintext from %s",
+                                 MQTT_CONFIG_FILE);
+                    }
+                    free(rendered);
+                }
+            }
+            cJSON_Delete(clean);
+        }
+    }
+
     s_mqtt_initialized = true;
 }
 
@@ -1948,6 +2008,12 @@ bool mqtt_mgr_save_config(const MqttConfig& cfg) {
     bool persisted = false;
     {
         std::lock_guard<std::mutex> lock(s_mqtt_mutex);
+        // Store MQTT password exclusively in NVS namespace "cando_creds", NEVER in LittleFS JSON.
+        if (!cred_store_set_mqtt_password(cfg.password)) {
+            ESP_LOGE(TAG, "Failed persisting MQTT password to NVS");
+            return false;
+        }
+
         cJSON* root = cJSON_CreateObject();
         if (!root) {
             ESP_LOGE(TAG, "Failed to allocate JSON object for %s", MQTT_CONFIG_FILE);
@@ -1956,8 +2022,7 @@ bool mqtt_mgr_save_config(const MqttConfig& cfg) {
         if (!cJSON_AddBoolToObject(root, "enabled", cfg.enabled) ||
             !cJSON_AddBoolToObject(root, "ha_discovery", cfg.ha_discovery_enabled) ||
             !cJSON_AddStringToObject(root, "broker_url", cfg.broker_url.c_str()) ||
-            !cJSON_AddStringToObject(root, "username", cfg.username.c_str()) ||
-            !cJSON_AddStringToObject(root, "password", cfg.password.c_str())) {
+            !cJSON_AddStringToObject(root, "username", cfg.username.c_str())) {
             cJSON_Delete(root);
             ESP_LOGE(TAG, "Failed to populate JSON object for %s", MQTT_CONFIG_FILE);
             return false;
