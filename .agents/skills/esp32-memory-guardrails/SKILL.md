@@ -9,10 +9,10 @@ description: >-
 
 # ESP32 Internal DRAM & PSRAM Memory Guardrails
 
-## Why This Matters (`ALWAYSINTERNAL=4096` Trap)
+## Why This Matters (`ALWAYSINTERNAL=1024` Trap)
 
-On ESP32-S3 (`sdkconfig.defaults.esp32s3`):
-- `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096` routes **every** standard `malloc()` / `new` `<= 4096` bytes into **internal SRAM** until free internal SRAM drops to `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768`.
+On ESP32-S3 (`sdkconfig.defaults.esp32s3` / `sdkconfig.defaults.s3_devkit`):
+- `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024` routes **every** standard `malloc()` / `new` `<= 1024` bytes into **internal SRAM** until free internal SRAM drops to `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768`.
 - `esp_get_free_heap_size()` sums internal DRAM + 2 MB PSRAM (~1.5 MB+), so checking only `esp_get_free_heap_size()` hides complete internal DRAM starvation.
 - When small C++ containers (`std::vector`, `std::unordered_map`, `std::string` > 15 chars, oversized structs like `ActionStep`) fill internal DRAM down to the 32 KB reserve, FreeRTOS task stacks and SPI/Wi-Fi DMA drain the reserve, causing:
   - `mqtt_client: Error create mqtt task` (MQTT stays `connected: false` permanently)

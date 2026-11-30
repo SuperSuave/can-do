@@ -131,10 +131,10 @@ struct PendingBeaconDispatch {
 };
 
 static constexpr size_t BLE_MAX_PENDING_EVENTS = 16;
-static constexpr size_t MAX_PAIRED_DEVICES = 5;
-static constexpr size_t MAX_BEACON_TARGETS = 8;
+static constexpr size_t MAX_PAIRED_DEVICES = 8;
+static constexpr size_t MAX_BEACON_TARGETS = 16;
 static constexpr size_t MAX_DISCOVERED_DEVICES = 32;
-static constexpr size_t MAX_DISCOVERED_BEACONS = 10;
+static constexpr size_t MAX_DISCOVERED_BEACONS = 32;
 static constexpr size_t MAX_RECENT_BLE_EVENTS = 30;
 static constexpr size_t MAX_BLE_NVS_JSON_LEN = 4096;
 
