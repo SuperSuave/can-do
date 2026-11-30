@@ -43,7 +43,11 @@ static constexpr const char* MQTT_CONFIG_TMP_FILE = "/spiffs/mqtt.json.tmp";
 static constexpr const char* MQTT_AUTOMATIONS_STAGE_FILE = "/spiffs/automations.json.mqtt.stage";
 static constexpr const char* MQTT_AUTOMATIONS_PENDING_FILE = "/spiffs/automations.json.mqtt.pending";
 static constexpr const char* MQTT_AUTOMATIONS_WORK_FILE = "/spiffs/automations.json.mqtt.work";
+#if CONFIG_SPIRAM
+static constexpr size_t kMaxMqttAutomationsBytes = 256 * 1024;
+#else
 static constexpr size_t kMaxMqttAutomationsBytes = 128 * 1024;
+#endif
 static constexpr size_t kMaxMonitoredIdsFileBytes = 16 * 1024;
 static constexpr size_t kMaxMqttConfigFileBytes = 4 * 1024;
 static constexpr uint32_t kMaxCanId = 0x1FFFFFFFUL;

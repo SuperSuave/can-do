@@ -2697,7 +2697,7 @@ export function compileAutomationRule(
   };
 }
 
-export const MAX_AUTOMATIONS_PAYLOAD_BYTES = 131072; // 128 KB firmware limit
+export const MAX_AUTOMATIONS_PAYLOAD_BYTES = 262144; // 256 KB firmware limit
 
 export function getPayloadByteLength(payload: string): number {
   if (typeof TextEncoder !== 'undefined') {

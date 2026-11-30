@@ -1846,8 +1846,13 @@ bool parse_automation(cJSON* auto_json, AutomationRule& out_rule) {
 }
 
 static constexpr size_t MAX_STREAM_KEY_LEN = 64;
+#if CONFIG_SPIRAM
+static constexpr size_t MAX_STREAM_OBJ_LEN = 131072; // 128 KB per streamed JSON object in PSRAM
+static constexpr long MAX_AUTOMATIONS_FILE_SIZE = 256L * 1024L;
+#else
 static constexpr size_t MAX_STREAM_OBJ_LEN = 32768; // 32 KB cap per streamed JSON object (accommodates ~20 KB ambient_light_colors while preventing OOM on corrupt JSON)
 static constexpr long MAX_AUTOMATIONS_FILE_SIZE = 128L * 1024L;
+#endif
 
 static void* psram_prefer_malloc(size_t size) {
     if (size == 0) return nullptr;

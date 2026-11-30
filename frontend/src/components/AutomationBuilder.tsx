@@ -1906,8 +1906,9 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     const bytes = getPayloadByteLength(payload);
     if (bytes > MAX_AUTOMATIONS_PAYLOAD_BYTES) {
       const kb = (bytes / 1024).toFixed(1);
+      const maxKb = Math.round(MAX_AUTOMATIONS_PAYLOAD_BYTES / 1024);
       showSyncStatus(
-        `Push blocked: automations.json is ${kb} KB (${bytes.toLocaleString()} bytes), exceeding the 128 KB (${MAX_AUTOMATIONS_PAYLOAD_BYTES.toLocaleString()} byte) ESP32 limit.`
+        `Push blocked: automations.json is ${kb} KB (${bytes.toLocaleString()} bytes), exceeding the ${maxKb} KB (${MAX_AUTOMATIONS_PAYLOAD_BYTES.toLocaleString()} byte) ESP32 limit.`
       );
       return null;
     }
@@ -2104,7 +2105,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       if (!res.ok) {
         const msg = (await res.text().catch(() => '')).trim();
         if (res.status === 413) {
-          throw new Error(`Payload too large (HTTP 413): ${msg || 'Exceeds 128 KB ESP32 limit.'}`);
+          throw new Error(`Payload too large (HTTP 413): ${msg || 'Exceeds 256 KB ESP32 limit.'}`);
         }
         if (res.status === 408) {
           throw new Error(`Upload timed out (HTTP 408): ${msg || 'ESP32 timed out receiving payload.'}`);

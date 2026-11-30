@@ -103,7 +103,15 @@ struct PsramBuf {
     size_t size() const { return len; }
 };
 
+#if CONFIG_SPIRAM
+static constexpr size_t kMaxAutomationsBytes = 256 * 1024;
+static constexpr size_t kMaxCommandBodyBytes = 32768;
+static constexpr size_t kMaxTestAutoBodyBytes = 65536;
+#else
 static constexpr size_t kMaxAutomationsBytes = 128 * 1024;
+static constexpr size_t kMaxCommandBodyBytes = 8192;
+static constexpr size_t kMaxTestAutoBodyBytes = 16384;
+#endif
 static constexpr size_t kMaxPreferencesBytes = 8 * 1024;
 static constexpr int kMaxStreamTimeoutRetries = 5;
 static constexpr int kMaxOtaTimeoutRetries = 10;
@@ -669,7 +677,7 @@ static esp_err_t api_command_handler(httpd_req_t *req) {
     set_cors_headers(req);
     std::string body;
     esp_err_t body_err = ESP_OK;
-    if (!read_req_body(req, 8192, body, &body_err)) {
+    if (!read_req_body(req, kMaxCommandBodyBytes, body, &body_err)) {
         return body_err;
     }
 
@@ -1018,7 +1026,7 @@ static esp_err_t api_test_automation_handler(httpd_req_t *req) {
     set_cors_headers(req);
     std::string body;
     esp_err_t body_err = ESP_OK;
-    if (!read_req_body(req, 16384, body, &body_err)) {
+    if (!read_req_body(req, kMaxTestAutoBodyBytes, body, &body_err)) {
         return body_err;
     }
 
@@ -1688,10 +1696,17 @@ static bool validate_json_file(const char *filepath, bool allow_array) {
         return false;
     }
 
-    // Use cJSON for small/medium files; stream-validate large files (e.g. 338KB catalog.json) without OOM
+    // Use cJSON for small/medium files (and full catalog.json in PSRAM when headroom suffices); stream-validate otherwise
+#if CONFIG_SPIRAM
+    static constexpr size_t kMaxCjsonValidateBytes = 512 * 1024;
+    size_t file_size = static_cast<size_t>(st.st_size);
+    const bool has_headroom = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) >= (file_size * 4);
+#else
     static constexpr size_t kMaxCjsonValidateBytes = 65536;
     size_t file_size = static_cast<size_t>(st.st_size);
-    if (file_size <= kMaxCjsonValidateBytes) {
+    const bool has_headroom = true;
+#endif
+    if (file_size <= kMaxCjsonValidateBytes && has_headroom) {
         FILE *f = fopen(filepath, "r");
         if (!f) return false;
 #if CONFIG_SPIRAM
@@ -2363,7 +2378,11 @@ static esp_err_t api_post_automations_handler(httpd_req_t *req) {
         return ESP_OK;
     }
     if (req->content_len > kMaxAutomationsBytes) {
+#if CONFIG_SPIRAM
+        return send_payload_too_large(req, "Automations payload exceeds 256KB limit");
+#else
         return send_payload_too_large(req, "Automations payload exceeds 128KB limit");
+#endif
     }
 
     const char *temp_filepath = "/spiffs/automations.json.http.tmp";
