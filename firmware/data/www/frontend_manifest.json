@@ -1,5 +1,5 @@
 {
-  "version": "2026.11.9-b001",
+  "version": "2026.12.1-r001",
   "files": [
     {
       "name": "BG2omIjH.js.gz",
@@ -17,19 +17,9 @@
       "size": 53720
     },
     {
-      "name": "By08QS1M.js.gz",
-      "path": "/spiffs/www/By08QS1M.js.gz",
-      "size": 46464
-    },
-    {
-      "name": "CKZffLjJ.js.gz",
-      "path": "/spiffs/www/CKZffLjJ.js.gz",
-      "size": 98949
-    },
-    {
-      "name": "D1f2eT83.js.gz",
-      "path": "/spiffs/www/D1f2eT83.js.gz",
-      "size": 39308
+      "name": "CNkAbzyb.js.gz",
+      "path": "/spiffs/www/CNkAbzyb.js.gz",
+      "size": 39306
     },
     {
       "name": "D8Gt80yl.js.gz",
@@ -37,9 +27,14 @@
       "size": 10456
     },
     {
-      "name": "index-pHoKyY.js.gz",
-      "path": "/spiffs/www/index-pHoKyY.js.gz",
-      "size": 92553
+      "name": "g59c0MTi.js.gz",
+      "path": "/spiffs/www/g59c0MTi.js.gz",
+      "size": 46464
+    },
+    {
+      "name": "index-BaC-dF.js.gz",
+      "path": "/spiffs/www/index-BaC-dF.js.gz",
+      "size": 92557
     },
     {
       "name": "index-vXFLjg.css.gz",
@@ -54,12 +49,17 @@
     {
       "name": "index.html.gz",
       "path": "/spiffs/www/index.html.gz",
-      "size": 2286
+      "size": 2285
     },
     {
       "name": "logo.svg",
       "path": "/spiffs/www/logo.svg",
       "size": 8217
+    },
+    {
+      "name": "wXASzS3X.js.gz",
+      "path": "/spiffs/www/wXASzS3X.js.gz",
+      "size": 98949
     }
   ]
 }
