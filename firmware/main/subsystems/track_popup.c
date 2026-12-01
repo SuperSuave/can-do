@@ -486,6 +486,10 @@ static void trigger_rx(sm_t *sm, const twai_message_t *msg, can_bus_t rx_bus) {
 
 static void popup_owned_rx(sm_t *sm, const twai_message_t *msg, can_bus_t rx_bus) {
     (void)rx_bus;
+    if (can_is_mitm_bridge_active()) {
+        // MITM bridge modifies 0x4CE in place via popup_owned_fwd -> pin_media_type
+        return;
+    }
     track_popup_t *service = owner(sm);
     if (service->media_type_owned
             && msg->identifier == TRACK_POPUP_MEDIA_FRAME_ID

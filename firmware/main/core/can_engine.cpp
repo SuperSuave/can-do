@@ -158,16 +158,13 @@ static esp_err_t dual_can_tx_guard(can_bus_t bus) {
     }
 
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
-    uint32_t last_rx = s_last_bus_rx_ms[bus].load(std::memory_order_relaxed);
-    bool bus_silent = (last_rx == 0) || ((now_ms - last_rx) > 1500);
-
     uint8_t tec = s_dual_cached_tec[bus].load(std::memory_order_relaxed);
     bool bus_off = s_dual_cached_bo[bus].load(std::memory_order_relaxed);
     uint32_t last_chk = s_dual_tec_check_ms[bus].load(std::memory_order_relaxed);
     uint32_t cur_tx_fail = dev->tx_fail_count;
     uint32_t prev_tx_fail = s_dual_last_tx_fail[bus].load(std::memory_order_relaxed);
 
-    if (bus_silent || bus_off || tec >= 16 || cur_tx_fail != prev_tx_fail ||
+    if (bus_off || tec >= 128 || cur_tx_fail != prev_tx_fail ||
         last_chk == 0 || (now_ms - last_chk) >= 50) {
         uint8_t fresh_tec = tec;
         uint8_t fresh_rec = 0;
@@ -185,12 +182,14 @@ static esp_err_t dual_can_tx_guard(can_bus_t bus) {
         }
     }
 
-    if (bus_off || tec >= 96 || (bus_silent && tec >= 16)) {
+    // Only suppress TX on genuine BUS_OFF; never lock out Error-Passive (TEC >= 128)
+    // because ISO 11898-1 only decrements TEC on acknowledged TX (never RX).
+    if (bus_off) {
         uint32_t last_log = s_dual_last_tec_log_ms[bus].load(std::memory_order_relaxed);
         if (last_log == 0 || (now_ms - last_log) >= 2000) {
             s_dual_last_tec_log_ms[bus].store(now_ms, std::memory_order_relaxed);
-            ESP_LOGW("CAN_ENGINE", "Dual-CAN bus %d TX suppressed: TEC=%u bus_off=%d (silent=%d)",
-                     (int)bus, (unsigned)tec, bus_off ? 1 : 0, bus_silent ? 1 : 0);
+            ESP_LOGW("CAN_ENGINE", "Dual-CAN bus %d TX suppressed: BUS_OFF (TEC=%u)",
+                     (int)bus, (unsigned)tec);
         }
         return ESP_ERR_INVALID_STATE;
     }
@@ -205,9 +204,10 @@ extern "C" esp_err_t can_send_fd(can_bus_t bus, const can_fd_frame_t *frame, Tic
     if (dual_can_is_available(bus)) {
         esp_err_t guard_err = dual_can_tx_guard(bus);
         if (guard_err != ESP_OK) return guard_err;
-        can_fd_frame_t tx_frame = *frame;
-        tx_frame.flags.ss = 1;
-        return dual_can_send(bus, &tx_frame, ticks_to_wait);
+        if (s_dual_cached_tec[bus].load(std::memory_order_relaxed) >= 128) {
+            ticks_to_wait = 0;
+        }
+        return dual_can_send(bus, frame, ticks_to_wait);
     }
 
     if (bus == CAN_BUS_0) {
@@ -227,7 +227,9 @@ extern "C" esp_err_t can_send(can_bus_t bus, twai_message_t *message, TickType_t
     if (dual_can_is_available(bus)) {
         esp_err_t guard_err = dual_can_tx_guard(bus);
         if (guard_err != ESP_OK) return guard_err;
-        message->ss = 1;
+        if (s_dual_cached_tec[bus].load(std::memory_order_relaxed) >= 128) {
+            ticks_to_wait = 0;
+        }
         return dual_can_send_twai(bus, message, ticks_to_wait);
     }
 
@@ -255,22 +257,26 @@ extern "C" esp_err_t can_send(can_bus_t bus, twai_message_t *message, TickType_t
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
     uint32_t last_rx = s_last_bus_rx_ms[CAN_BUS_0].load(std::memory_order_relaxed);
     bool bus_silent = (last_rx == 0) || ((now_ms - last_rx) > 1500);
+    bool mitm_active = g_mitm_bridge_enabled.load(std::memory_order_relaxed);
 
     if (twai_get_status_info(&info) != ESP_OK || info.state != TWAI_STATE_RUNNING) {
         ret = ESP_ERR_INVALID_STATE;
-    } else if (info.tx_error_counter >= 96 || (bus_silent && info.tx_error_counter >= 16)) {
-        if (info.msgs_to_tx > 0) {
-            twai_clear_transmit_queue();
-        }
-        static uint32_t s_last_tec_log_ms = 0;
-        if (now_ms - s_last_tec_log_ms >= 2000) {
-            s_last_tec_log_ms = now_ms;
-            ESP_LOGW("CAN_ENGINE", "CAN TX suppressed: TEC=%lu (silent or sleeping bus)", (unsigned long)info.tx_error_counter);
-        }
-        ret = ESP_ERR_INVALID_STATE;
     } else {
-        // Retry arbitration collisions on live bus (MITM lossless forwarding), single-shot when silent
-        message->ss = bus_silent ? 1 : 0;
+        if (mitm_active) {
+            // In MITM mode always retry arbitration losses; never latch TX dead at TEC >= 96.
+            message->ss = 0;
+            if (info.tx_error_counter >= 128) {
+                ticks_to_wait = 0;
+                if (bus_silent && info.msgs_to_tx >= 32) {
+                    twai_clear_transmit_queue();
+                }
+            }
+        } else {
+            message->ss = bus_silent ? 1 : 0;
+            if (info.tx_error_counter >= 128) {
+                ticks_to_wait = 0;
+            }
+        }
         ret = twai_transmit(message, ticks_to_wait);
     }
 
@@ -592,6 +598,14 @@ extern "C" can_bus_t can_get_mitm_vehicle_bus(void) {
 
 extern "C" can_bus_t can_get_mitm_module_bus(void) {
     return (can_get_mitm_vehicle_bus() == CAN_BUS_0) ? CAN_BUS_1 : CAN_BUS_0;
+}
+
+extern "C" bool can_is_mitm_bridge_active(void) {
+    return g_mitm_bridge_enabled.load(std::memory_order_relaxed) &&
+           can_engine_can_enable_mitm() &&
+           !g_sniffer_mode.load(std::memory_order_relaxed) &&
+           can_bus_is_available(CAN_BUS_0) &&
+           can_bus_is_available(CAN_BUS_1);
 }
 
 extern "C" int can_get_dcan_bus(void) {
@@ -2260,7 +2274,7 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
         }
 
         if (step.type == ActionType::TRACK_POPUP) {
-            mitm_arm_entity("cluster_track_popup_message");
+            mitm_arm_entity("cluster_track_popup_message", step.hold_ms);
             const std::string& txt = !step.popup_text.empty() ? step.popup_text : step.popup_message;
             if (!txt.empty()) {
                 int32_t hold_ms = static_cast<int32_t>(step.hold_ms);
@@ -3578,17 +3592,52 @@ void can_rx_task(void* arg) {
                     }
                 }
             }
-            if ((now_ms - last_dual_can_health_ms) >= 1000) {
+            if ((now_ms - last_dual_can_health_ms) >= 250) {
                 last_dual_can_health_ms = now_ms;
+                static uint32_t s_stall_last_abort_ms[CAN_BUS_COUNT] = {0};
+                static uint8_t s_stall_backoff[CAN_BUS_COUNT] = {0};
+                static uint32_t s_stall_last_rx_ms[CAN_BUS_COUNT] = {0};
                 for (int b = 0; b < CAN_BUS_COUNT; b++) {
                     can_bus_t bus = static_cast<can_bus_t>(b);
                     if (!dual_can_is_available(bus)) continue;
                     uint8_t tec = 0, rec = 0;
                     bool bus_off = false;
                     mcp2518fd_t* dev = dual_can_get_device(bus);
-                    if (dev && mcp2518fd_get_error_counts(dev, &tec, &rec, &bus_off) == ESP_OK && bus_off) {
-                        ESP_LOGW(TAG, "Dual-CAN bus %d in BUS_OFF (TEC=%u, REC=%u), recovering...", b, tec, rec);
-                        mcp2518fd_recover(dev);
+                    if (dev && mcp2518fd_get_error_counts(dev, &tec, &rec, &bus_off) == ESP_OK) {
+                        s_dual_cached_tec[b].store(tec, std::memory_order_relaxed);
+                        s_dual_cached_bo[b].store(bus_off, std::memory_order_relaxed);
+                        s_dual_tec_check_ms[b].store(now_ms, std::memory_order_relaxed);
+                        if (bus_off) {
+                            ESP_LOGW(TAG, "Dual-CAN bus %d in BUS_OFF (TEC=%u, REC=%u), recovering...", b, tec, rec);
+                            if (mcp2518fd_recover(dev) == ESP_OK) {
+                                s_dual_cached_tec[b].store(0, std::memory_order_relaxed);
+                                s_dual_cached_bo[b].store(false, std::memory_order_relaxed);
+                            }
+                            s_stall_backoff[b] = 0;
+                            s_stall_last_abort_ms[b] = now_ms;
+                        } else if (tec >= 128) {
+                            uint32_t cur_rx_ms = s_last_bus_rx_ms[b].load(std::memory_order_relaxed);
+                            if (cur_rx_ms != s_stall_last_rx_ms[b]) {
+                                s_stall_last_rx_ms[b] = cur_rx_ms;
+                                s_stall_backoff[b] = 0;
+                                s_stall_last_abort_ms[b] = now_ms;
+                            } else {
+                                uint32_t wait_ms = 1000U << s_stall_backoff[b];
+                                if (s_stall_last_abort_ms[b] == 0) {
+                                    s_stall_last_abort_ms[b] = now_ms;
+                                } else if ((now_ms - s_stall_last_abort_ms[b]) >= wait_ms) {
+                                    ESP_LOGW(TAG, "Dual-CAN bus %d Error-Passive TX stall (TEC=%u, no RX for %lums) — aborting TX FIFO",
+                                             b, (unsigned)tec, (unsigned long)wait_ms);
+                                    mcp2518fd_abort_tx_fifo(dev);
+                                    s_stall_last_abort_ms[b] = now_ms;
+                                    if (s_stall_backoff[b] < 5) s_stall_backoff[b]++;
+                                }
+                            }
+                        } else {
+                            s_stall_backoff[b] = 0;
+                            s_stall_last_abort_ms[b] = 0;
+                            s_stall_last_rx_ms[b] = s_last_bus_rx_ms[b].load(std::memory_order_relaxed);
+                        }
                     }
                 }
             }
@@ -3608,7 +3657,7 @@ void can_rx_task(void* arg) {
 
                     twai_general_config_t g_config = TWAI_GENERAL_CONFIG_DEFAULT(CAN_TX_PIN, CAN_RX_PIN, new_mode);
                     g_config.rx_queue_len = 128;
-                    g_config.tx_queue_len = 32;
+                    g_config.tx_queue_len = 64;
                     g_config.alerts_enabled = TWAI_ALERT_BUS_OFF | TWAI_ALERT_BUS_RECOVERED | TWAI_ALERT_RX_QUEUE_FULL;
                     twai_timing_config_t t_config = TWAI_TIMING_CONFIG_500KBITS();
                     twai_filter_config_t f_config = TWAI_FILTER_CONFIG_ACCEPT_ALL();
@@ -3665,7 +3714,7 @@ void can_rx_task(void* arg) {
                         twai_mode_t cur_mode = g_twai_requested_mode.load();
                         twai_general_config_t g_config = TWAI_GENERAL_CONFIG_DEFAULT(CAN_TX_PIN, CAN_RX_PIN, cur_mode);
                         g_config.rx_queue_len = 128;
-                        g_config.tx_queue_len = 32;
+                        g_config.tx_queue_len = 64;
                         g_config.alerts_enabled = TWAI_ALERT_BUS_OFF | TWAI_ALERT_BUS_RECOVERED | TWAI_ALERT_RX_QUEUE_FULL;
                         twai_timing_config_t t_config = TWAI_TIMING_CONFIG_500KBITS();
                         twai_filter_config_t f_config = TWAI_FILTER_CONFIG_ACCEPT_ALL();
@@ -3707,7 +3756,7 @@ void can_rx_task(void* arg) {
                         twai_mode_t cur_mode = g_twai_requested_mode.load();
                         twai_general_config_t g_config = TWAI_GENERAL_CONFIG_DEFAULT(CAN_TX_PIN, CAN_RX_PIN, cur_mode);
                         g_config.rx_queue_len = 128;
-                        g_config.tx_queue_len = 32;
+                        g_config.tx_queue_len = 64;
                         g_config.alerts_enabled = TWAI_ALERT_BUS_OFF | TWAI_ALERT_BUS_RECOVERED | TWAI_ALERT_RX_QUEUE_FULL;
                         twai_timing_config_t t_config = TWAI_TIMING_CONFIG_500KBITS();
                         twai_filter_config_t f_config = TWAI_FILTER_CONFIG_ACCEPT_ALL();
@@ -3744,7 +3793,7 @@ void can_rx_task(void* arg) {
                     twai_mode_t cur_mode = g_twai_requested_mode.load();
                     twai_general_config_t g_config = TWAI_GENERAL_CONFIG_DEFAULT(CAN_TX_PIN, CAN_RX_PIN, cur_mode);
                     g_config.rx_queue_len = 128;
-                    g_config.tx_queue_len = 32;
+                    g_config.tx_queue_len = 64;
                     g_config.alerts_enabled = TWAI_ALERT_BUS_OFF | TWAI_ALERT_BUS_RECOVERED | TWAI_ALERT_RX_QUEUE_FULL;
                     twai_timing_config_t t_config = TWAI_TIMING_CONFIG_500KBITS();
                     twai_filter_config_t f_config = TWAI_FILTER_CONFIG_ACCEPT_ALL();
@@ -3837,7 +3886,7 @@ void can_rx_task(void* arg) {
                 s_multi_bus_active.store(true, std::memory_order_relaxed);
             }
             consecutive_rx_frames++;
-            if (consecutive_rx_frames >= 64 || (esp_timer_get_time() - burst_start_us) >= 20000) {
+            if (consecutive_rx_frames >= 256 || (esp_timer_get_time() - burst_start_us) >= 50000) {
                 vTaskDelay(1);
                 consecutive_rx_frames = 0;
                 burst_start_us = esp_timer_get_time();
@@ -3866,7 +3915,7 @@ void can_rx_task(void* arg) {
                 g_mitm_bridge_enabled.load(std::memory_order_relaxed) &&
                 can_engine_can_enable_mitm() &&
                 !g_sniffer_mode.load(std::memory_order_relaxed) &&
-                g_twai_requested_mode.load(std::memory_order_relaxed) != TWAI_MODE_LISTEN_ONLY &&
+                (!use_onchip_twai || g_twai_requested_mode.load(std::memory_order_relaxed) != TWAI_MODE_LISTEN_ONLY) &&
                 can_bus_is_available(CAN_BUS_0) &&
                 can_bus_is_available(CAN_BUS_1)) {
                 can_bus_t dst_bus = (frame_bus == CAN_BUS_0) ? CAN_BUS_1 : CAN_BUS_0;

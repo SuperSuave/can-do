@@ -3226,6 +3226,59 @@ static esp_err_t api_system_control_handler(httpd_req_t *req) {
                 httpd_resp_sendstr(req, "{\"status\":\"error\",\"error\":\"MITM bridge requires both CAN 0 and CAN 1 assigned to the same connected vehicle bus.\",\"message\":\"MITM bridge requires both CAN 0 and CAN 1 assigned to the same connected vehicle bus.\"}");
                 return ESP_OK;
             }
+            handled_mitm = true;
+        }
+    }
+
+    if (handled_mitm) {
+        const bool val = g_mitm_bridge_enabled.load();
+        const char *tmp_path = "/spiffs/preferences.json.tmp";
+        const char *dst_path = "/spiffs/preferences.json";
+        StaticTransferGuard transfer_guard;
+        cJSON *prefs = nullptr;
+        FILE *efd = fopen(dst_path, "r");
+        if (efd) {
+            fseek(efd, 0, SEEK_END);
+            long sz = ftell(efd);
+            fseek(efd, 0, SEEK_SET);
+            if (sz > 0 && static_cast<size_t>(sz) <= kMaxPreferencesBytes) {
+                std::string raw(static_cast<size_t>(sz), '\0');
+                size_t n = fread(&raw[0], 1, static_cast<size_t>(sz), efd);
+                raw.resize(n);
+                cJSON *parsed = cJSON_Parse(raw.c_str());
+                if (parsed && cJSON_IsObject(parsed)) {
+                    prefs = parsed;
+                } else if (parsed) {
+                    cJSON_Delete(parsed);
+                }
+            }
+            fclose(efd);
+        }
+        if (!prefs) prefs = cJSON_CreateObject();
+        if (prefs) {
+            cJSON *flag = cJSON_CreateBool(val);
+            if (flag) {
+                if (cJSON_GetObjectItemCaseSensitive(prefs, "mitm_bridge_enabled") != nullptr) {
+                    cJSON_ReplaceItemInObjectCaseSensitive(prefs, "mitm_bridge_enabled", flag);
+                } else {
+                    cJSON_AddItemToObject(prefs, "mitm_bridge_enabled", flag);
+                }
+            }
+            char *rendered = cJSON_PrintUnformatted(prefs);
+            cJSON_Delete(prefs);
+            if (rendered) {
+                size_t rlen = strlen(rendered);
+                FILE *wfd = fopen(tmp_path, "w");
+                if (wfd) {
+                    bool ok = (fwrite(rendered, 1, rlen, wfd) == rlen) && (fflush(wfd) == 0);
+                    ok = (fclose(wfd) == 0) && ok;
+                    if (!ok || rename(tmp_path, dst_path) != 0) {
+                        remove(tmp_path);
+                        ESP_LOGW(TAG, "Failed persisting mitm_bridge_enabled to preferences.json");
+                    }
+                }
+                free(rendered);
+            }
         }
     }
 

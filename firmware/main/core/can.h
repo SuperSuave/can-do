@@ -75,6 +75,7 @@ bool can_bus_is_available(can_bus_t bus);
 can_bus_t can_get_mcan_bus(void);
 can_bus_t can_get_mitm_vehicle_bus(void);
 can_bus_t can_get_mitm_module_bus(void);
+bool can_is_mitm_bridge_active(void);
 int can_get_dcan_bus(void);
 
 #ifdef __cplusplus

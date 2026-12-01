@@ -303,7 +303,9 @@ static bool handle_client_rx(GvretConnState& st) {
             else if (speed == 0) speed = 500000;
             (void)speed;
             bool listen_only = (bus0_cfg & 0x20000000) != 0;
-            if (listen_only != g_hardware_listen_only.load()) {
+            if (listen_only && g_mitm_bridge_enabled.load()) {
+                ESP_LOGW(TAG, "Ignoring GVRET listen-only request while MITM bridge is active");
+            } else if (listen_only != g_hardware_listen_only.load()) {
                 set_sniffer_mode(listen_only, listen_only);
             }
             idx += 10;

@@ -103,6 +103,7 @@ typedef struct {
     uint32_t tx_fail_count;
     uint32_t rx_overflow_count;
     uint32_t last_rx_poll_ms;
+    uint32_t tx_fifocon_cached;
     uint32_t rx_fifocon_cached;
     bool last_rx_empty;
 } mcp2518fd_t;
@@ -114,6 +115,8 @@ typedef struct {
     uint8_t tec;
     uint8_t rec;
     bool bus_off;
+    bool error_passive;
+    bool tx_fifo_full;
     uint32_t tx_fail_count;
     uint32_t rx_overflow_count;
 } mcp2518fd_status_snapshot_t;
@@ -126,6 +129,7 @@ esp_err_t mcp2518fd_receive(mcp2518fd_t *dev, can_fd_frame_t *frame, TickType_t 
 bool mcp2518fd_rx_available(mcp2518fd_t *dev);
 esp_err_t mcp2518fd_get_error_counts(mcp2518fd_t *dev, uint8_t *tec, uint8_t *rec, bool *bus_off);
 esp_err_t mcp2518fd_get_status_snapshot(mcp2518fd_t *dev, mcp2518fd_status_snapshot_t *out);
+esp_err_t mcp2518fd_abort_tx_fifo(mcp2518fd_t *dev);
 esp_err_t mcp2518fd_recover(mcp2518fd_t *dev);
 
 // Dual-CAN Manager: Handles Channel 0 and Channel 1 with dynamic Classic 500k / CAN FD 500k+2M PHY

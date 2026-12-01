@@ -124,11 +124,10 @@ esp_err_t mcp2518fd_set_mode(mcp2518fd_t *dev, mcp2518fd_mode_t mode) {
         return ret;
     }
 
-    // Clear REQOP (bits 26:24) and set requested mode
-    cicon &= ~(0x7 << 24);
-    cicon |= ((uint32_t)mode & 0x7) << 24;
-    // Enable ISO CRC (ISOCRCEN = BIT(5)) and Restricted Retransmission Attempts (RTXAT = BIT(16))
-    cicon |= (1 << 5) | (1 << 16);
+    // Clear ABAT (27), REQOP (26:24), SERR2LOM (18), and RTXAT (16); enable ISOCRCEN (5)
+    // RTXAT must stay 0 so arbitration losses during bus bursts never abort bridged frames.
+    cicon &= ~((1U << 27) | (0x7U << 24) | (1U << 18) | (1U << 16));
+    cicon |= (((uint32_t)mode & 0x7U) << 24) | (1U << 5);
 
     ret = mcp2518fd_write_32(dev, MCP2518FD_REG_CiCON, cicon);
     if (ret != ESP_OK) {
@@ -190,21 +189,47 @@ esp_err_t mcp2518fd_init(mcp2518fd_t *dev, const mcp2518fd_config_t *config) {
         }
     }
 
-    // 1. Hardware Reset
-    esp_err_t ret = mcp2518fd_cmd_reset(dev);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "SPI Reset command failed on CS=%d", config->cs_pin);
-        return ret;
-    }
-    vTaskDelay(pdMS_TO_TICKS(10));
+    // 1. Hardware Reset (MCP2518FD datasheet Section 4.1: SPI Reset only executes in CONFIG mode)
+    // Wake oscillator first in case the controller was left in SLEEP/LISTEN_ONLY across deep sleep.
+    mcp2518fd_write_32(dev, MCP2518FD_REG_OSC, 0x00000000);
+    vTaskDelay(pdMS_TO_TICKS(3));
 
-    // Verify communication by reading CiCON (defaults to Configuration mode on power-up)
+    esp_err_t ret = ESP_OK;
     uint32_t cicon = 0;
-    ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiCON, &cicon);
-    uint8_t opmod = (cicon >> 21) & 0x7;
-    uint8_t reqop = (cicon >> 24) & 0x7;
-    if (ret != ESP_OK || (opmod != MCP2518FD_MODE_CONFIG && reqop != MCP2518FD_MODE_CONFIG)) {
-        ESP_LOGE(TAG, "Device not detected or invalid CiCON on CS=%d: ret=%d, val=0x%08lX (opmod=%u, reqop=%u)",
+    bool in_config = false;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiCON, &cicon);
+        if (ret == ESP_OK && ((cicon >> 21) & 0x7U) != MCP2518FD_MODE_CONFIG) {
+            uint32_t req_cfg = (cicon & ~(0x7U << 24)) | (1U << 27) | ((uint32_t)MCP2518FD_MODE_CONFIG << 24);
+            mcp2518fd_write_32(dev, MCP2518FD_REG_CiCON, req_cfg);
+            uint32_t cfg_start = (uint32_t)(esp_timer_get_time() / 1000ULL);
+            while ((uint32_t)(esp_timer_get_time() / 1000ULL) - cfg_start < 50) {
+                if (mcp2518fd_read_32(dev, MCP2518FD_REG_CiCON, &cicon) == ESP_OK &&
+                    ((cicon >> 21) & 0x7U) == MCP2518FD_MODE_CONFIG) {
+                    break;
+                }
+                vTaskDelay(pdMS_TO_TICKS(2));
+            }
+        }
+
+        ret = mcp2518fd_cmd_reset(dev);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "SPI Reset command failed on CS=%d", config->cs_pin);
+            return ret;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+
+        ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiCON, &cicon);
+        if (ret == ESP_OK && ((cicon >> 21) & 0x7U) == MCP2518FD_MODE_CONFIG) {
+            in_config = true;
+            break;
+        }
+    }
+
+    uint8_t opmod = (cicon >> 21) & 0x7U;
+    uint8_t reqop = (cicon >> 24) & 0x7U;
+    if (ret != ESP_OK || !in_config) {
+        ESP_LOGE(TAG, "Device not detected or failed to enter CONFIG on CS=%d: ret=%d, val=0x%08lX (opmod=%u, reqop=%u)",
                  config->cs_pin, ret, (unsigned long)cicon, opmod, reqop);
         return ESP_ERR_NOT_FOUND;
     }
@@ -244,6 +269,11 @@ esp_err_t mcp2518fd_init(mcp2518fd_t *dev, const mcp2518fd_config_t *config) {
         mcp2518fd_write_bytes(dev, addr, zeros, 32);
     }
 
+    // Configure CiCON in CONFIG mode: disable TXQ (TXQEN=0) and TEF (STEF=0) so all 2048B RAM
+    // is available for FIFO 1 & FIFO 2, disable SERR2LOM and RTXAT, enable WFT=3, WAKFIL, PXEDIS, ISOCRCEN.
+    uint32_t cicon_cfg = ((uint32_t)MCP2518FD_MODE_CONFIG << 24) | (3U << 9) | (1U << 8) | (1U << 6) | (1U << 5);
+    mcp2518fd_write_32(dev, MCP2518FD_REG_CiCON, cicon_cfg);
+
     // 4. Configure Nominal Bit Rate (500 kbps for E-GMP vehicle bus)
     // Total bit time = 1 (Sync) + (TSEG1 + 1) + (TSEG2 + 1) TQ
     // 40 MHz oscillator: 80 TQ (80% sample point), BRP=0, TSEG1=62 (63 TQ), TSEG2=15 (16 TQ), SJW=15
@@ -273,20 +303,21 @@ esp_err_t mcp2518fd_init(mcp2518fd_t *dev, const mcp2518fd_config_t *config) {
         mcp2518fd_write_32(dev, MCP2518FD_REG_CiTDC, tdc);
     }
 
-    // 6. Configure FIFOs in RAM (2048 bytes max):
-    // Classic CAN uses PLSIZE=0 (8B payload = 16B/obj): 16 TX (256B) + 32 RX (512B) = 768B
+    // 6. Configure FIFOs in RAM (2048 bytes max; TXQ & TEF disabled):
+    // Classic CAN uses PLSIZE=0 (8B payload = 16B/obj): 32 TX (512B) + 32 RX (512B) = 1024B
     // CAN FD uses PLSIZE=7 (64B payload = 72B/obj): 12 TX (864B) + 16 RX (1152B) = 2016B
     uint32_t plsize = config->can_fd_enabled ? 7U : 0U;
-    uint32_t tx_fsize = config->can_fd_enabled ? 11U : 15U;
+    uint32_t tx_fsize = config->can_fd_enabled ? 11U : 31U;
     uint32_t rx_fsize = config->can_fd_enabled ? 15U : 31U;
 
-    // FIFO 1: TX FIFO, TXAT=1 (3 retries), TXEN=1
-    uint32_t fifocon1 = (plsize << 29) | (tx_fsize << 24) | (1 << 21) | (1 << 7);
-    mcp2518fd_write_32(dev, MCP2518FD_REG_CiFIFOCON(1), fifocon1);
+    // FIFO 1: TX FIFO, TXAT=3 (unlimited retries), TXEN=1, FRESET=1
+    uint32_t fifocon1 = (plsize << 29) | (tx_fsize << 24) | (3U << 21) | (1U << 7);
+    mcp2518fd_write_32(dev, MCP2518FD_REG_CiFIFOCON(1), fifocon1 | (1U << 10));
+    dev->tx_fifocon_cached = fifocon1;
 
-    // FIFO 2: RX FIFO, RX Overflow IRQ (RXOVIE=1) + RX Not Empty IRQ enable (TFNRFNIE=1)
-    uint32_t fifocon2 = (plsize << 29) | (rx_fsize << 24) | (1 << 3) | (1 << 0);
-    mcp2518fd_write_32(dev, MCP2518FD_REG_CiFIFOCON(2), fifocon2);
+    // FIFO 2: RX FIFO, RX Overflow IRQ (RXOVIE=1) + RX Not Empty IRQ enable (TFNRFNIE=1), FRESET=1
+    uint32_t fifocon2 = (plsize << 29) | (rx_fsize << 24) | (1U << 3) | (1U << 0);
+    mcp2518fd_write_32(dev, MCP2518FD_REG_CiFIFOCON(2), fifocon2 | (1U << 10));
     dev->rx_fifocon_cached = fifocon2;
 
     // 7. Configure Filter 0: Accept All frames (standard + extended) and route to FIFO 2
@@ -365,17 +396,19 @@ esp_err_t mcp2518fd_transmit(mcp2518fd_t *dev, const can_fd_frame_t *frame, Tick
         return ESP_ERR_TIMEOUT;
     }
 
-    // 1. Check if TX FIFO 1 has room (TFNRFNIF = 1), polling briefly if wait_ticks > 0
-    uint32_t fifosta = 0;
-    esp_err_t ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiFIFOSTA(1), &fifosta);
-    if (ret == ESP_OK && !(fifosta & 0x01) && wait_ticks > 0) {
+    // 1. Sequentially read CiFIFOSTA(1) + CiFIFOUA(1) in one 8-byte SPI transfer
+    uint8_t sta_ua[8] = {0};
+    esp_err_t ret = mcp2518fd_read_bytes(dev, MCP2518FD_REG_CiFIFOSTA(1), sta_ua, sizeof(sta_ua));
+    uint32_t fifosta = (uint32_t)sta_ua[0] | ((uint32_t)sta_ua[1] << 8) | ((uint32_t)sta_ua[2] << 16) | ((uint32_t)sta_ua[3] << 24);
+    if (ret == ESP_OK && !(fifosta & 0x01U) && wait_ticks > 0) {
         TickType_t start_ticks = xTaskGetTickCount();
-        for (int spin = 0; spin < 2 && !(fifosta & 0x01); ++spin) {
+        for (int spin = 0; spin < 2 && !(fifosta & 0x01U); ++spin) {
             esp_rom_delay_us(150);
-            ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiFIFOSTA(1), &fifosta);
+            ret = mcp2518fd_read_bytes(dev, MCP2518FD_REG_CiFIFOSTA(1), sta_ua, sizeof(sta_ua));
             if (ret != ESP_OK) break;
+            fifosta = (uint32_t)sta_ua[0] | ((uint32_t)sta_ua[1] << 8) | ((uint32_t)sta_ua[2] << 16) | ((uint32_t)sta_ua[3] << 24);
         }
-        while (ret == ESP_OK && !(fifosta & 0x01)) {
+        while (ret == ESP_OK && !(fifosta & 0x01U)) {
             TickType_t elapsed = xTaskGetTickCount() - start_ticks;
             if (elapsed >= wait_ticks) break;
             xSemaphoreGive(dev->mutex);
@@ -385,23 +418,27 @@ esp_err_t mcp2518fd_transmit(mcp2518fd_t *dev, const can_fd_frame_t *frame, Tick
             if (xSemaphoreTake(dev->mutex, rem) != pdTRUE) {
                 return ESP_ERR_TIMEOUT;
             }
-            ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiFIFOSTA(1), &fifosta);
+            ret = mcp2518fd_read_bytes(dev, MCP2518FD_REG_CiFIFOSTA(1), sta_ua, sizeof(sta_ua));
+            if (ret == ESP_OK) {
+                fifosta = (uint32_t)sta_ua[0] | ((uint32_t)sta_ua[1] << 8) | ((uint32_t)sta_ua[2] << 16) | ((uint32_t)sta_ua[3] << 24);
+            }
         }
     }
-    if (ret != ESP_OK || !(fifosta & 0x01)) {
+    if (ret != ESP_OK || !(fifosta & 0x01U)) {
         dev->tx_fail_count++;
         xSemaphoreGive(dev->mutex);
         return ESP_ERR_NO_MEM; // TX FIFO full
     }
 
-    // 2. Read User Address for message staging in RAM
-    uint32_t fifoua = 0;
-    ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiFIFOUA(1), &fifoua);
-    if (ret != ESP_OK) {
+    // 2. Decode User Address for message staging in RAM
+    uint32_t fifoua = (uint32_t)sta_ua[4] | ((uint32_t)sta_ua[5] << 8) | ((uint32_t)sta_ua[6] << 16) | ((uint32_t)sta_ua[7] << 24);
+    uint16_t ram_off = (uint16_t)(fifoua & 0x0FFFU);
+    if (ram_off + 16U > MCP2518FD_RAM_SIZE) {
+        dev->tx_fail_count++;
         xSemaphoreGive(dev->mutex);
-        return ret;
+        return ESP_ERR_INVALID_RESPONSE;
     }
-    uint16_t ram_addr = (uint16_t)(fifoua & 0x0FFF) + MCP2518FD_RAM_START;
+    uint16_t ram_addr = ram_off + MCP2518FD_RAM_START;
 
     // 3. Assemble Message Object Header
     uint32_t word0 = 0;
@@ -446,11 +483,8 @@ esp_err_t mcp2518fd_transmit(mcp2518fd_t *dev, const can_fd_frame_t *frame, Tick
         return ret;
     }
 
-    // 5. Request Transmission & Increment FIFO Pointer (UINC = BIT(8), TXREQ = BIT(9))
-    uint32_t fifocon1 = 0;
-    mcp2518fd_read_32(dev, MCP2518FD_REG_CiFIFOCON(1), &fifocon1);
-    fifocon1 |= (1 << 8) | (1 << 9); // Set UINC and TXREQ
-    ret = mcp2518fd_write_32(dev, MCP2518FD_REG_CiFIFOCON(1), fifocon1);
+    // 5. Request Transmission & Increment FIFO Pointer (UINC = BIT(0), TXREQ = BIT(1) of byte 1)
+    ret = mcp2518fd_write_byte(dev, MCP2518FD_REG_CiFIFOCON(1) + 1, 0x03);
 
     xSemaphoreGive(dev->mutex);
     return ret;
@@ -503,6 +537,9 @@ esp_err_t mcp2518fd_receive(mcp2518fd_t *dev, can_fd_frame_t *frame, TickType_t 
 
     uint8_t dlc = word1 & 0x0F;
     uint8_t num_bytes = dlc_to_bytes(dlc);
+    if (!(word1 & (1U << 7)) && num_bytes > 8) {
+        num_bytes = 8;
+    }
     if (num_bytes > max_payload) {
         num_bytes = (uint8_t)max_payload;
     }
@@ -597,8 +634,42 @@ esp_err_t mcp2518fd_get_status_snapshot(mcp2518fd_t *dev, mcp2518fd_status_snaps
         if (ret == ESP_OK) {
             out->rec = trec & 0xFF;
             out->tec = (trec >> 8) & 0xFF;
-            out->bus_off = (trec & (1 << 21)) != 0;
+            out->bus_off = (trec & (1U << 21)) != 0;
+            out->error_passive = (trec & ((1U << 19) | (1U << 20))) != 0;
         }
+        uint32_t fifosta1 = 0;
+        if (mcp2518fd_read_32(dev, MCP2518FD_REG_CiFIFOSTA(1), &fifosta1) == ESP_OK) {
+            out->tx_fifo_full = (fifosta1 & 0x01U) == 0;
+        }
+    }
+
+    if (mtx) {
+        xSemaphoreGive(mtx);
+    }
+    return ret;
+}
+
+esp_err_t mcp2518fd_abort_tx_fifo(mcp2518fd_t *dev) {
+    if (!dev || !dev->initialized || !dev->spi) return ESP_ERR_INVALID_ARG;
+    SemaphoreHandle_t mtx = dev->mutex;
+    if (mtx && xSemaphoreTake(mtx, pdMS_TO_TICKS(50)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+
+    uint32_t cicon = 0;
+    esp_err_t ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiCON, &cicon);
+    if (ret == ESP_OK) {
+        mcp2518fd_write_32(dev, MCP2518FD_REG_CiCON, cicon | (1U << 27)); // ABAT
+        uint32_t start_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
+        while ((uint32_t)(esp_timer_get_time() / 1000ULL) - start_ms < 10) {
+            uint32_t cur = 0;
+            if (mcp2518fd_read_32(dev, MCP2518FD_REG_CiCON, &cur) == ESP_OK && !(cur & (1U << 27))) {
+                break;
+            }
+            vTaskDelay(1);
+        }
+        mcp2518fd_write_32(dev, MCP2518FD_REG_CiCON, cicon & ~(1U << 27));
+        ret = mcp2518fd_write_32(dev, MCP2518FD_REG_CiFIFOCON(1), dev->tx_fifocon_cached | (1U << 10));
     }
 
     if (mtx) {
@@ -662,6 +733,7 @@ esp_err_t dual_can_init_with_phy(bool can0_fd, bool can1_fd, bool can0_listen_on
     if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) {
         ESP_LOGE(TAG, "Failed initializing SPI bus for Channel 0 (%s)", esp_err_to_name(ret));
     }
+    gpio_pullup_en(CAN0_SPI_MISO_PIN);
 #endif
 
     // 2. Initialize Channel 1 SPI master bus
@@ -682,6 +754,7 @@ esp_err_t dual_can_init_with_phy(bool can0_fd, bool can1_fd, bool can0_listen_on
         if (ret != ESP_OK && ret != ESP_ERR_INVALID_STATE) {
             ESP_LOGE(TAG, "Failed initializing SPI bus for Channel 1 (%s)", esp_err_to_name(ret));
         }
+        gpio_pullup_en(CAN1_SPI_MISO_PIN);
     }
 #endif
 
