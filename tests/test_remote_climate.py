@@ -18,7 +18,7 @@ if "custom_components.can_do" not in sys.modules:
     pkg.__file__ = str(can_do_dir / "__init__.py")
     sys.modules["custom_components.can_do"] = pkg
 
-from custom_components.can_do.catalog_loader import check_match
+from custom_components.can_do.catalog_loader import check_match, resolve_variant
 
 
 def get_temp_index(temp_c: float) -> int:
@@ -457,6 +457,13 @@ class TestRemoteClimate(unittest.TestCase):
             hopts["Heated Steering Wheel Off"]["payload"],
             {"D1": "0x00", "D2": "0x00", "D3": "0x0F", "D4": "0x03", "D5": "0xFF", "D6": "0xFF", "D7": "0x00", "D8": "0x00"}
         )
+        # Empirical ICU_08_200ms (0x418) state decoding: D2 bit 2 (mask 0x04) with E2E CRC in D1 and mod-15 counter in D2[7:4]
+        self.assertEqual(hopts["Heated Steering Wheel On"]["match"], {"D2": "0x04"})
+        self.assertEqual(hopts["Heated Steering Wheel On"]["mask"], "0x04")
+        self.assertEqual(hopts["Heated Steering Wheel Off"]["match"], {"D2": "0x00"})
+        self.assertEqual(hopts["Heated Steering Wheel Off"]["mask"], "0x04")
+        self.assertTrue(check_match([0xC1, 0x14, 0x00, 0x00, 0x12, 0x0C, 0x00, 0x00], hopts["Heated Steering Wheel On"]["match"], mask_spec=hopts["Heated Steering Wheel On"]["mask"]))
+        self.assertTrue(check_match([0xCF, 0x40, 0x00, 0x00, 0x12, 0x0C, 0x00, 0x00], hopts["Heated Steering Wheel Off"]["match"], mask_spec=hopts["Heated Steering Wheel Off"]["mask"]))
 
         # 2. Rear Defroster & Heated Mirrors on/off payloads
         self.assertIn("climate_rear_defrost", cmds)
@@ -501,6 +508,12 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(vopts["Volume Up"]["match"]["D5"], "0x01")
         self.assertEqual(vopts["Volume Down"]["match"]["D5"], "0x40")
         self.assertEqual(vopts["Volume Press / Mute"]["match"]["D5"], "0x04")
+
+        # Kia EV6 variant maps Volume Down to D4=0x40; Hyundai Ioniq 5 retains D5=0x40
+        ev6_vol_opts = {o["label"]: o for o in resolve_variant(vol, "ev6_gtline").get("options", [])}
+        hi5_vol_opts = {o["label"]: o for o in resolve_variant(vol, "hi5_limited").get("options", [])}
+        self.assertEqual(ev6_vol_opts["Volume Down"]["match"], {"D4": "0x40"})
+        self.assertEqual(hi5_vol_opts["Volume Down"]["match"], {"D5": "0x40"})
 
         # Custom Star (★) button on D6
         star = cmds["sw_star"]

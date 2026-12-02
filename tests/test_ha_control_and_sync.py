@@ -378,14 +378,14 @@ class TestHaControlAndSync(unittest.TestCase):
         self.assertFalse(bs.is_on)
 
     def test_climate_attributes_snapshot_updates_and_0x4a0_release(self):
-        """Climate decodes D5 0x541, D3 0x418, 0x49C, 0x465 D7, triggers write on attr changes, and sends 0xFF release."""
+        """Climate decodes D5 0x541, D2 0x418, 0x49C, 0x465 D7, triggers write on attr changes, and sends 0xFF release."""
         climate_cmd = self.commands["climate_driver_temp"]
         ent = CanDoClimateEntity(self.coordinator, climate_cmd, self.hass)
         ent.async_write_ha_state = MagicMock()
 
         # Populate telemetry frames
         self.coordinator.can_states["0x541"] = [0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00]  # D5 bit4 rear defrost on
-        self.coordinator.can_states["0x418"] = [0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00]  # D3 bit0 heated wheel on
+        self.coordinator.can_states["0x418"] = [0xC1, 0x14, 0x00, 0x00, 0x12, 0x0C, 0x00, 0x00]  # D2 bit2 (0x04) heated wheel on (counter 0x10)
         self.coordinator.can_states["0x465"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00]  # D7 0x04 driver only on
         self.coordinator.can_states["0x49c"] = [0x4E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]  # Passenger Medium Heat
         self.coordinator.can_states["0x384"] = [0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x00]  # DATC active flag

@@ -276,7 +276,7 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             if p_541 and len(p_541) >= 5:
                 attrs["rear_defrost"] = bool(p_541[4] & 0x10)
 
-        # 3. Heated Steering Wheel (direct entity state or 0x418 Byte D3 / data[2] & 0x01)
+        # 3. Heated Steering Wheel (direct entity state or 0x418 Byte D2 bit 2 / data[1] & 0x04)
         wheel_direct = self.coordinator.get_can_state("heated_steering_wheel_toggle")
         if isinstance(wheel_direct, bool):
             attrs["heated_steering_wheel"] = "On" if wheel_direct else "Off"
@@ -286,8 +286,8 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             attrs["heated_steering_wheel"] = wheel_direct
         else:
             p_418 = self.coordinator.get_can_payload("0x418")
-            if p_418 and len(p_418) >= 3:
-                attrs["heated_steering_wheel"] = "On" if (p_418[2] & 0x01) else "Off"
+            if p_418 and len(p_418) >= 2:
+                attrs["heated_steering_wheel"] = "On" if (p_418[1] & 0x04) else "Off"
 
         # 3b. Driver Only Climate Zone (direct entity state or 0x465 Byte D7: 0x04=On, 0x0C=Off)
         driver_only_direct = self.coordinator.get_can_state("climate_driver_only_toggle")
