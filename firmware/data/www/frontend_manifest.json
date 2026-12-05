@@ -1,40 +1,45 @@
 {
-  "version": "2026.12.1-r001",
+  "version": "2026.12.5-r001",
   "files": [
     {
-      "name": "BG2omIjH.js.gz",
-      "path": "/spiffs/www/BG2omIjH.js.gz",
-      "size": 248772
+      "name": "CiI0vgUH.js.gz",
+      "path": "/spiffs/www/CiI0vgUH.js.gz",
+      "size": 53719
     },
     {
-      "name": "BdMWSxNz.js.gz",
-      "path": "/spiffs/www/BdMWSxNz.js.gz",
-      "size": 70567
-    },
-    {
-      "name": "Bg6qQjS6.js.gz",
-      "path": "/spiffs/www/Bg6qQjS6.js.gz",
-      "size": 53720
-    },
-    {
-      "name": "CNkAbzyb.js.gz",
-      "path": "/spiffs/www/CNkAbzyb.js.gz",
-      "size": 39306
-    },
-    {
-      "name": "D8Gt80yl.js.gz",
-      "path": "/spiffs/www/D8Gt80yl.js.gz",
+      "name": "Cjob6kiG.js.gz",
+      "path": "/spiffs/www/Cjob6kiG.js.gz",
       "size": 10456
     },
     {
-      "name": "g59c0MTi.js.gz",
-      "path": "/spiffs/www/g59c0MTi.js.gz",
-      "size": 46464
+      "name": "Ck1w8Qtt.js.gz",
+      "path": "/spiffs/www/Ck1w8Qtt.js.gz",
+      "size": 251294
     },
     {
-      "name": "index-BaC-dF.js.gz",
-      "path": "/spiffs/www/index-BaC-dF.js.gz",
-      "size": 92557
+      "name": "ClDGUPlf.js.gz",
+      "path": "/spiffs/www/ClDGUPlf.js.gz",
+      "size": 39304
+    },
+    {
+      "name": "ClFTxhbM.js.gz",
+      "path": "/spiffs/www/ClFTxhbM.js.gz",
+      "size": 98948
+    },
+    {
+      "name": "DAp8Wwin.js.gz",
+      "path": "/spiffs/www/DAp8Wwin.js.gz",
+      "size": 46463
+    },
+    {
+      "name": "DUzL4gyG.js.gz",
+      "path": "/spiffs/www/DUzL4gyG.js.gz",
+      "size": 70265
+    },
+    {
+      "name": "index-DtM1Jp.js.gz",
+      "path": "/spiffs/www/index-DtM1Jp.js.gz",
+      "size": 92548
     },
     {
       "name": "index-vXFLjg.css.gz",
@@ -49,17 +54,12 @@
     {
       "name": "index.html.gz",
       "path": "/spiffs/www/index.html.gz",
-      "size": 2285
+      "size": 2281
     },
     {
       "name": "logo.svg",
       "path": "/spiffs/www/logo.svg",
       "size": 8217
-    },
-    {
-      "name": "wXASzS3X.js.gz",
-      "path": "/spiffs/www/wXASzS3X.js.gz",
-      "size": 98949
     }
   ]
 }
