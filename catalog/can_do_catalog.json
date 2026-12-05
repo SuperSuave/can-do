@@ -1,5 +1,5 @@
 {
-  "can_do_version": "2026.12.1-r001",
+  "can_do_version": "2026.12.5-r001",
   "vehicles": [
     {
       "id": "all_egmp",
@@ -2504,24 +2504,17 @@
       "state_can_id": "0x414"
     },
     {
-      "id": "charge_port",
+      "id": "charge_port_door",
       "ha_metadata": {
         "name": "Charge Port Door",
         "domain": "cover",
         "icon": "mdi:ev-plug-type2"
       },
-      "device_class": "door",
       "tags": [
         "all_egmp"
       ],
       "category": "High Voltage & Charging",
-      "network": {
-        "bus": 0,
-        "type": "can_rx_tx",
-        "state_can_id": "0x3AA",
-        "action_can_id": "0x4A2",
-        "delay_ms": 20
-      },
+      "subcategory": "Charging Status",
       "roles": [
         "trigger",
         "condition",
@@ -2529,81 +2522,68 @@
         "state",
         "action"
       ],
+      "network": {
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x3AA",
+        "action_can_id": "0x4A2",
+        "delay_ms": 20
+      },
       "options": [
         {
           "label": "Opened / Open",
           "match": {
-            "D4": "0x01"
-          },
-          "mask": "0xFF",
-          "payload": {
-            "D1": "0x00",
-            "D2": "0x00",
-            "D3": "0xFF",
-            "D4": "0xC3",
-            "D5": "0xFF",
-            "D6": "0xFF",
-            "D7": "0x02",
-            "D8": "0x00"
+            "D5": "0x52"
           },
           "steps": [
             {
               "payload": {
-                "D1": "0x00",
-                "D2": "0x00",
-                "D3": "0xFF",
-                "D4": "0xC3",
-                "D5": "0xFF",
-                "D6": "0xFF",
-                "D7": "0x02",
-                "D8": "0x00"
+                "D4": "0x10"
+              },
+              "repeat": 3
+            },
+            {
+              "payload": {
+                "D4": "0x30"
               },
               "repeat": 3
             }
           ],
-          "default": true
+          "mask": "0xFF"
         },
         {
           "label": "Closed / Shut",
           "match": {
-            "D4": "0x02"
-          },
-          "mask": "0xFF",
-          "payload": {
-            "D1": "0x00",
-            "D2": "0x00",
-            "D3": "0xFF",
-            "D4": "0xC3",
-            "D5": "0xFF",
-            "D6": "0xFF",
-            "D7": "0x01",
-            "D8": "0x00"
+            "D5": "0x54"
           },
           "steps": [
             {
               "payload": {
-                "D1": "0x00",
-                "D2": "0x00",
-                "D3": "0xFF",
-                "D4": "0xC3",
-                "D5": "0xFF",
-                "D6": "0xFF",
-                "D7": "0x01",
-                "D8": "0x00"
+                "D4": "0x20"
+              },
+              "repeat": 3
+            },
+            {
+              "payload": {
+                "D4": "0x30"
               },
               "repeat": 3
             }
-          ]
+          ],
+          "mask": "0xFF",
+          "default": true
         }
       ],
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Charge port door latch telemetry on 0x3AA Byte 3 / D4 (0x01=Open/Unlocked, 0x02=Closed/Locked). Actuation commanded via HU_CDMOpenCmd on 0x4A2 (Byte 6 / D7: 0x02=Open, 0x01=Close). Power pre-wakeup pulse 00 D0 00 00 00 00 00 00 on 0x4F1 powers latch relays if vehicle bus is asleep."
-      },
-      "subcategory": "Charging Status",
-      "action_can_id": "0x4A2",
-      "state_can_id": "0x3AA"
+        "tested_vehicle": "Kia EV6 GT-Line (US)"
+      }
     },
     {
       "id": "hood",
@@ -8220,10 +8200,16 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "E-GMP Telematics Unit (TMU_01_200ms / 0x39B): Broadcasts remote start/stop climate commands, cabin heating, and defrost commands from Bluelink / Kia Connect."
+        "notes": "E-GMP Telematics Unit (TMU_01_200ms / 0x39B) on I-CAN: Broadcasts remote start/stop climate commands from Bluelink / Kia Connect. Start/stop TX is strictly available on I-CAN."
       },
       "network": {
-        "bus": 0,
+        "vehicle_bus": "i_can",
+        "rx_buses": [
+          "i_can"
+        ],
+        "tx_buses": [
+          "i_can"
+        ],
         "type": "can_rx_tx",
         "state_can_id": "0x39B",
         "action_can_id": "0x39B"

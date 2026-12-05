@@ -24,12 +24,12 @@ from custom_components.can_do.catalog_loader import check_match, resolve_variant
 def get_temp_index(temp_c: float) -> int:
     if temp_c > 40.0:
         temp_c = (temp_c - 32.0) * 5.0 / 9.0
-    temp_c = max(15.0, min(32.0, temp_c))
-    return int(round((temp_c - 15.0) * 2.0))
+    temp_c = max(14.0, min(32.0, temp_c))
+    return int(round((temp_c - 14.0) * 2.0))
 
 
 def pack_tmu_01_oem(stage: str, temp_c: float, defrost: bool, alive_cnt: int) -> list[int]:
-    """Python reference implementation of OEM E-GMP TMU_01_200ms (0x39B)."""
+    """Python reference implementation of empirically verified OEM E-GMP TMU_01_200ms (0x39B)."""
     data = [0] * 8
     temp_idx = get_temp_index(temp_c)
     data[3] = (alive_cnt & 0x0F) << 2
@@ -97,38 +97,42 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertTrue(check_match(payload, {"D1": "0x00"}, mask_spec="0x10"))
 
     def test_temperature_scaling_celsius(self) -> None:
-        """Verify OEM temperature scaling ((temp_c - 15.0) * 2)."""
-        # 15.0 C -> 0
-        p_15 = pack_tmu_01(True, 15.0, False, 0)
-        self.assertEqual(p_15[1], 0)
+        """Verify empirically verified OEM temperature scaling (raw = 2T - 28: 14.0 C = 0x00, 17.0 C = 0x06, 22.0 C = 0x10)."""
+        # 14.0 C -> 0 (0x00)
+        p_14 = pack_tmu_01(True, 14.0, False, 0)
+        self.assertEqual(p_14[1], 0x00)
 
-        # 18.0 C -> 6 (0x06, verified from live E-GMP I-CAN ground truth capture)
-        p_18 = pack_tmu_01(True, 18.0, False, 0)
-        self.assertEqual(p_18[1], 6)
+        # 17.0 C -> 6 (0x06)
+        p_17 = pack_tmu_01(True, 17.0, False, 0)
+        self.assertEqual(p_17[1], 0x06)
 
-        # 22.0 C -> 14 (0x0E)
+        # 22.0 C -> 16 (0x10)
         p_22 = pack_tmu_01(True, 22.0, False, 0)
-        self.assertEqual(p_22[1], 14)
+        self.assertEqual(p_22[1], 0x10)
 
-        # 32.0 C -> 34 (0x22)
+        # 25.0 C -> 22 (0x16)
+        p_25 = pack_tmu_01(True, 25.0, False, 0)
+        self.assertEqual(p_25[1], 0x16)
+
+        # 32.0 C -> 36 (0x24)
         p_32 = pack_tmu_01(True, 32.0, False, 0)
-        self.assertEqual(p_32[1], 34)
+        self.assertEqual(p_32[1], 0x24)
 
-        # Clamp boundaries: < 15.0 clamped to 0, > 32.0 clamped to 34
+        # Clamp boundaries: < 14.0 clamped to 0, > 32.0 clamped to 36
         p_low = pack_tmu_01(True, 10.0, False, 0)
-        self.assertEqual(p_low[1], 0)
+        self.assertEqual(p_low[1], 0x00)
         p_high = pack_tmu_01(True, 35.0, False, 0)
-        self.assertEqual(p_high[1], 34)
+        self.assertEqual(p_high[1], 0x24)
 
     def test_fahrenheit_auto_conversion(self) -> None:
         """Verify inputs > 40.0 F are automatically converted to Celsius and encoded properly."""
-        # 64 F -> 17.78 C -> index 6 (0x06)
-        p_64f = pack_tmu_01(True, 64.0, False, 0)
-        self.assertEqual(p_64f[1], 6)
+        # 63 F -> 17.22 C -> index 6 (0x06)
+        p_63f = pack_tmu_01(True, 63.0, False, 0)
+        self.assertEqual(p_63f[1], 0x06)
 
-        # 72 F -> (72 - 32) * 5 / 9 = 22.22 C -> index 14 (0x0E)
+        # 72 F -> (72 - 32) * 5 / 9 = 22.22 C -> index 16 (0x10)
         p_72f = pack_tmu_01(True, 72.0, False, 0)
-        self.assertEqual(p_72f[1], 14)
+        self.assertEqual(p_72f[1], 0x10)
 
     def test_alive_counter_in_byte_3(self) -> None:
         """Verify alive counter in bits [5:2] of Byte 3 ((cnt & 0x0F) << 2)."""
@@ -138,17 +142,24 @@ class TestRemoteClimate(unittest.TestCase):
             self.assertEqual(payload[3], expected)
 
     def test_ig3_relay_encoding(self) -> None:
-        """Verify CF_Tmu_IG3Rly in Byte 5 (0x03 in RUN/ARM, 0x00 in STEADY_RUN)."""
+        """Verify command class/phase in Bytes 5-6 (0x03/0x10 during command, 0x00/0x00 in STEADY_RUN)."""
         p_run = pack_tmu_01_oem('RUN', 22.0, False, 0)
         self.assertEqual(p_run[5], 0x03)
+        self.assertEqual(p_run[6], 0x10)
         p_steady = pack_tmu_01_oem('STEADY_RUN', 22.0, False, 0)
         self.assertEqual(p_steady[5], 0x00)
+        self.assertEqual(p_steady[6], 0x00)
 
     def test_cancel_strobe_encoding(self) -> None:
-        """Verify stop cancel strobe asserts bit 2 of Byte 6 (0x14)."""
+        """Verify stop cancel strobe asserts class 0x03, phase 0x14 (and 0x03/0x10 in COOLDOWN)."""
         p_cancel = pack_tmu_01_oem('STOP_STROBE', 22.0, False, 0)
         self.assertEqual(p_cancel[0], 0x40)
+        self.assertEqual(p_cancel[5], 0x03)
         self.assertEqual(p_cancel[6], 0x14)
+        p_cooldown = pack_tmu_01_oem('COOLDOWN', 22.0, False, 1)
+        self.assertEqual(p_cooldown[0], 0x40)
+        self.assertEqual(p_cooldown[5], 0x03)
+        self.assertEqual(p_cooldown[6], 0x10)
 
     def test_catalog_integrity_for_climate_vs_audio(self) -> None:
         """Ensure CAN ID 0x520 is strictly audio amplifier, and 0x39B is remote climate."""
@@ -166,10 +177,14 @@ class TestRemoteClimate(unittest.TestCase):
             if act_id == "0x520" or net_act == "0x520":
                 self.assertIn("audio", cid, f"Command {cid} with CAN ID 0x520 is not audio!")
 
-            # remote_climate_tmu must use 0x39B
+            # remote_climate_tmu must use 0x39B and be strictly routed to I-CAN
             if cid == "remote_climate_tmu":
                 self.assertEqual(act_id, "0x39B")
                 self.assertEqual(st_id, "0x39B")
+                net = cmd.get("network", {})
+                self.assertEqual(net.get("vehicle_bus"), "i_can")
+                self.assertEqual(net.get("rx_buses"), ["i_can"])
+                self.assertEqual(net.get("tx_buses"), ["i_can"])
 
     def test_ambient_mood_lamp_0x4ad_latch_frame(self) -> None:
         """Verify 0x4AD ambient lighting 2-stage sequences require latch frame."""

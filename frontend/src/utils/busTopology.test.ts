@@ -299,11 +299,19 @@ describe('busTopology registry and availability resolver', () => {
           roles: ['trigger', 'condition'],
           network: { rx_buses: ['b_can'], state_can_id: '0x501' },
         },
+        {
+          id: 'remote_climate_tmu',
+          name: 'Remote Climate',
+          category: 'Climate & Comfort',
+          roles: ['action', 'sensor'],
+          network: { vehicle_bus: 'i_can', rx_buses: ['i_can'], tx_buses: ['i_can'], state_can_id: '0x39B', action_can_id: '0x39B' },
+        },
       ],
     };
 
     const topoMOnly: CanTopologyConfig = { can0: 'm_can', can1: 'none', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
     const topoMAndB: CanTopologyConfig = { can0: 'm_can', can1: 'b_can', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
+    const topoMAndI: CanTopologyConfig = { can0: 'm_can', can1: 'i_can', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
 
     const delayRes = getAutomationActionAvailability({ type: 'delay', delay_ms: 500 }, catalog, topoMOnly, false);
     assert.equal(delayRes, null);
@@ -340,5 +348,13 @@ describe('busTopology registry and availability resolver', () => {
       topoMAndB
     );
     assert.equal(bReadWired?.available, true);
+
+    // Remote climate start/stop is strictly available on I-CAN
+    const climateBlocked = getAutomationActionAvailability({ type: 'climate_target' }, catalog, topoMOnly, false);
+    assert.equal(climateBlocked?.available, false);
+    assert.equal(climateBlocked?.dimmedReason, 'Requires I-CAN');
+
+    const climateWired = getAutomationActionAvailability({ type: 'climate_target' }, catalog, topoMAndI, false);
+    assert.equal(climateWired?.available, true);
   });
 });

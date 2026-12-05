@@ -618,6 +618,13 @@ extern "C" int can_get_dcan_bus(void) {
     return -1;
 }
 
+extern "C" int can_get_ican_bus(void) {
+    const CanTopology topo = parser_get_can_topology();
+    uint8_t p = resolve_logical_bus_port(LogicalBus::I_CAN, topo);
+    if (p < CAN_BUS_COUNT) return static_cast<int>(p);
+    return -1;
+}
+
 void set_automations_enabled(bool enabled) {
     g_automations_enabled.store(enabled);
     ESP_LOGI(TAG, "Automations execution: %s", enabled ? "ENABLED" : "DISABLED");
@@ -2299,7 +2306,9 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
         if (step.type == ActionType::CLIMATE_TARGET) {
             float temp_c = step.target_temp_c > 0 ? step.target_temp_c : 22.0f;
             uint32_t dur_sec = step.duration_minutes > 0 ? step.duration_minutes * 60 : 900;
-            remote_climate_start(temp_c, step.defrost, dur_sec);
+            if (remote_climate_start(temp_c, step.defrost, dur_sec) != ESP_OK) {
+                ESP_LOGW(TAG, "CLIMATE_TARGET action skipped: I-CAN bus is not configured/available");
+            }
             continue;
         }
 
@@ -2609,6 +2618,7 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
     if (entity_id == "remote_climate" || entity_id == "remote_climate_tmu" || entity_id == "remote_climate_start_smart") {
         float temp_c = 22.0f;
         bool defrost = false;
+        uint16_t opts = 0;
         uint32_t duration_sec = 900;
         bool is_start = true;
 
@@ -2628,6 +2638,16 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
                 cJSON* d = cJSON_GetObjectItem(root, "defrost");
                 if (d && cJSON_IsBool(d)) defrost = cJSON_IsTrue(d);
 
+                cJSON* rd = cJSON_GetObjectItem(root, "rear_defrost");
+                if (rd && cJSON_IsBool(rd) && cJSON_IsTrue(rd)) {
+                    opts |= REMOTE_CLIMATE_OPT_REAR_DEFROST;
+                }
+
+                cJSON* sh = cJSON_GetObjectItem(root, "steering_heat");
+                if (sh && cJSON_IsBool(sh) && cJSON_IsTrue(sh)) {
+                    opts |= REMOTE_CLIMATE_OPT_STEERING_HEAT;
+                }
+
                 cJSON* dur = cJSON_GetObjectItem(root, "duration");
                 if (dur && cJSON_IsNumber(dur)) duration_sec = (uint32_t)dur->valueint;
 
@@ -2643,12 +2663,12 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
             }
         }
 
-        if (is_start) {
-            remote_climate_start(temp_c, defrost, duration_sec);
-        } else {
-            remote_climate_stop();
+        if (defrost) {
+            opts |= REMOTE_CLIMATE_OPT_FRONT_DEFROST;
         }
-        return true;
+        esp_err_t rc = is_start ? remote_climate_start_ex(temp_c, opts, duration_sec)
+                                : remote_climate_stop();
+        return (rc == ESP_OK);
     }
 
     const bool is_ambient_color_cmd = is_ambient_entity_id(entity_id);
@@ -3908,6 +3928,7 @@ void can_rx_task(void* arg) {
 
             s_rtc_crash.step_marker = 3;
             hud_nav_rx(&rx_msg, frame_bus);
+            remote_climate_rx_hook(&rx_msg, frame_bus);
 
             // Dual-CAN MITM bridge: forward physical bus frames across CAN_BUS_0 <-> CAN_BUS_1
             // (supports both Dual-MCP2518FD and Hybrid TWAI <-> MCP2518FD)

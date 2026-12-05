@@ -4,9 +4,15 @@
 #include "nvs_flash.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#if defined(MBEDTLS_MAJOR_VERSION) && (MBEDTLS_MAJOR_VERSION >= 4)
+#include "psa/crypto.h"
+#define CANDO_USE_PSA_CRYPTO 1
+#else
 #include "mbedtls/sha256.h"
 #include "mbedtls/pkcs5.h"
 #include "mbedtls/gcm.h"
+#define CANDO_USE_PSA_CRYPTO 0
+#endif
 #include "mbedtls/base64.h"
 #include "mbedtls/platform_util.h"
 #include <atomic>
@@ -58,7 +64,14 @@ static void secure_zero_string(std::string& s) {
 // Deterministic <= 14-char NVS key for arbitrary SSID (1..32 bytes): "w_" + 12 hex chars of SHA-256
 static void make_wifi_nvs_key(const std::string& ssid, char out_key[16]) {
     unsigned char digest[32] = {0};
+#if CANDO_USE_PSA_CRYPTO
+    size_t out_len = 0;
+    psa_hash_compute(PSA_ALG_SHA_256,
+                     reinterpret_cast<const uint8_t*>(ssid.data()), ssid.size(),
+                     digest, sizeof(digest), &out_len);
+#else
     mbedtls_sha256(reinterpret_cast<const unsigned char*>(ssid.data()), ssid.size(), digest, 0);
+#endif
     snprintf(out_key, 16, "w_%02x%02x%02x%02x%02x%02x",
              digest[0], digest[1], digest[2], digest[3], digest[4], digest[5]);
 }
@@ -92,19 +105,22 @@ esp_err_t cred_store_init_nvs(void) {
             if (reg_err == ESP_OK && scheme_handle != nullptr) {
                 nvs_sec_cfg_t sec_cfg = {};
                 esp_err_t read_err = nvs_flash_read_security_cfg_v2(scheme_handle, &sec_cfg);
-                nvs_sec_provider_deregister(scheme_handle);
                 if (read_err == ESP_OK) {
                     esp_err_t init_err = init_encrypted_nvs_with_cfg(&sec_cfg);
                     mbedtls_platform_zeroize(&sec_cfg, sizeof(sec_cfg));
                     if (init_err == ESP_OK) {
+                        // Keep scheme_handle registered so downstream components (e.g. NimBLEDevice::init)
+                        // calling nvs_flash_init() under ESP-IDF 6.x succeed with the active HMAC scheme.
                         s_nvs_encrypted.store(true, std::memory_order_release);
                         s_hmac_key_slot.store(key_id_int, std::memory_order_release);
                         ESP_LOGI(TAG, "NVS initialized in hardware-encrypted mode (HMAC eFuse slot %d)", key_id_int);
                         return ESP_OK;
                     }
+                    nvs_sec_provider_deregister(scheme_handle);
                     ESP_LOGE(TAG, "Encrypted NVS init failed (%s); falling back to erase+secure init failed", esp_err_to_name(init_err));
                     return init_err;
                 }
+                nvs_sec_provider_deregister(scheme_handle);
                 mbedtls_platform_zeroize(&sec_cfg, sizeof(sec_cfg));
                 ESP_LOGE(TAG, "Failed deriving NVS keys from HMAC eFuse slot %d: %s", key_id_int, esp_err_to_name(read_err));
             } else {
@@ -556,6 +572,41 @@ static bool base64_decode_vec(const char* b64, std::vector<uint8_t>& out, size_t
     return true;
 }
 
+static bool derive_pbkdf2_sha256(const std::string& passphrase,
+                                 const uint8_t* salt, size_t salt_len,
+                                 uint32_t iterations,
+                                 uint8_t* out_key, size_t key_len) {
+#if CANDO_USE_PSA_CRYPTO
+    psa_key_derivation_operation_t op = PSA_KEY_DERIVATION_OPERATION_INIT;
+    psa_status_t st = psa_key_derivation_setup(&op, PSA_ALG_PBKDF2_HMAC(PSA_ALG_SHA_256));
+    if (st == PSA_SUCCESS) {
+        st = psa_key_derivation_input_integer(&op, PSA_KEY_DERIVATION_INPUT_COST, iterations);
+    }
+    if (st == PSA_SUCCESS) {
+        st = psa_key_derivation_input_bytes(&op, PSA_KEY_DERIVATION_INPUT_SALT, salt, salt_len);
+    }
+    if (st == PSA_SUCCESS) {
+        st = psa_key_derivation_input_bytes(
+            &op, PSA_KEY_DERIVATION_INPUT_PASSWORD,
+            reinterpret_cast<const uint8_t*>(passphrase.data()), passphrase.size());
+    }
+    if (st == PSA_SUCCESS) {
+        st = psa_key_derivation_output_bytes(&op, out_key, key_len);
+    }
+    psa_key_derivation_abort(&op);
+    return (st == PSA_SUCCESS);
+#else
+    return mbedtls_pkcs5_pbkdf2_hmac_ext(
+        MBEDTLS_MD_SHA256,
+        reinterpret_cast<const unsigned char*>(passphrase.data()), passphrase.size(),
+        salt, salt_len,
+        iterations,
+        key_len,
+        out_key
+    ) == 0;
+#endif
+}
+
 cJSON* cred_store_encrypt_vault(const std::string& passphrase,
                                 const std::string& plaintext_json,
                                 std::string& error_out) {
@@ -575,15 +626,7 @@ cJSON* cred_store_encrypt_vault(const std::string& passphrase,
     esp_fill_random(salt, sizeof(salt));
     esp_fill_random(iv, sizeof(iv));
 
-    int ret = mbedtls_pkcs5_pbkdf2_hmac_ext(
-        MBEDTLS_MD_SHA256,
-        reinterpret_cast<const unsigned char*>(passphrase.data()), passphrase.size(),
-        salt, sizeof(salt),
-        kVaultDefaultIterations,
-        sizeof(key),
-        key
-    );
-    if (ret != 0) {
+    if (!derive_pbkdf2_sha256(passphrase, salt, sizeof(salt), kVaultDefaultIterations, key, sizeof(key))) {
         mbedtls_platform_zeroize(key, sizeof(key));
         error_out = "Failed to derive vault encryption key.";
         return nullptr;
@@ -591,9 +634,29 @@ cJSON* cred_store_encrypt_vault(const std::string& passphrase,
 
     // Store ciphertext || 16-byte GCM authentication tag (standard WebCrypto AES-GCM layout)
     std::vector<uint8_t> ct_and_tag(plaintext_json.size() + kVaultTagLen, 0);
+    bool enc_ok = false;
+#if CANDO_USE_PSA_CRYPTO
+    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attr, PSA_KEY_TYPE_AES);
+    psa_set_key_bits(&attr, 256);
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_ENCRYPT);
+    psa_set_key_algorithm(&attr, PSA_ALG_GCM);
+    psa_key_id_t key_id = 0;
+    if (psa_import_key(&attr, key, sizeof(key), &key_id) == PSA_SUCCESS) {
+        size_t out_len = 0;
+        if (psa_aead_encrypt(key_id, PSA_ALG_GCM, iv, sizeof(iv),
+                             nullptr, 0,
+                             reinterpret_cast<const uint8_t*>(plaintext_json.data()), plaintext_json.size(),
+                             ct_and_tag.data(), ct_and_tag.size(), &out_len) == PSA_SUCCESS &&
+            out_len == ct_and_tag.size()) {
+            enc_ok = true;
+        }
+        psa_destroy_key(key_id);
+    }
+#else
     mbedtls_gcm_context gcm;
     mbedtls_gcm_init(&gcm);
-    ret = mbedtls_gcm_setkey(&gcm, MBEDTLS_CIPHER_ID_AES, key, 256);
+    int ret = mbedtls_gcm_setkey(&gcm, MBEDTLS_CIPHER_ID_AES, key, 256);
     if (ret == 0) {
         ret = mbedtls_gcm_crypt_and_tag(
             &gcm,
@@ -608,9 +671,11 @@ cJSON* cred_store_encrypt_vault(const std::string& passphrase,
         );
     }
     mbedtls_gcm_free(&gcm);
+    enc_ok = (ret == 0);
+#endif
     mbedtls_platform_zeroize(key, sizeof(key));
 
-    if (ret != 0) {
+    if (!enc_ok) {
         error_out = "AES-256-GCM encryption failed.";
         return nullptr;
     }
@@ -692,27 +757,39 @@ bool cred_store_decrypt_vault(const std::string& passphrase,
     }
 
     uint8_t key[kVaultKeyLen];
-    int ret = mbedtls_pkcs5_pbkdf2_hmac_ext(
-        MBEDTLS_MD_SHA256,
-        reinterpret_cast<const unsigned char*>(passphrase.data()), passphrase.size(),
-        salt.data(), salt.size(),
-        iterations,
-        sizeof(key),
-        key
-    );
-    if (ret != 0) {
+    if (!derive_pbkdf2_sha256(passphrase, salt.data(), salt.size(), iterations, key, sizeof(key))) {
         mbedtls_platform_zeroize(key, sizeof(key));
         error_out = "Failed deriving key for vault decryption.";
         return false;
     }
 
     const size_t ct_len = ct_and_tag.size() - kVaultTagLen;
-    const uint8_t* tag_ptr = ct_and_tag.data() + ct_len;
     std::string plaintext(ct_len, '\0');
-
+    bool dec_ok = false;
+#if CANDO_USE_PSA_CRYPTO
+    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attr, PSA_KEY_TYPE_AES);
+    psa_set_key_bits(&attr, 256);
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_DECRYPT);
+    psa_set_key_algorithm(&attr, PSA_ALG_GCM);
+    psa_key_id_t key_id = 0;
+    if (psa_import_key(&attr, key, sizeof(key), &key_id) == PSA_SUCCESS) {
+        size_t out_len = 0;
+        if (psa_aead_decrypt(key_id, PSA_ALG_GCM, iv.data(), iv.size(),
+                             nullptr, 0,
+                             ct_and_tag.data(), ct_and_tag.size(),
+                             reinterpret_cast<uint8_t*>(&plaintext[0]), plaintext.size(),
+                             &out_len) == PSA_SUCCESS &&
+            out_len == ct_len) {
+            dec_ok = true;
+        }
+        psa_destroy_key(key_id);
+    }
+#else
+    const uint8_t* tag_ptr = ct_and_tag.data() + ct_len;
     mbedtls_gcm_context gcm;
     mbedtls_gcm_init(&gcm);
-    ret = mbedtls_gcm_setkey(&gcm, MBEDTLS_CIPHER_ID_AES, key, 256);
+    int ret = mbedtls_gcm_setkey(&gcm, MBEDTLS_CIPHER_ID_AES, key, 256);
     if (ret == 0) {
         ret = mbedtls_gcm_auth_decrypt(
             &gcm,
@@ -725,9 +802,11 @@ bool cred_store_decrypt_vault(const std::string& passphrase,
         );
     }
     mbedtls_gcm_free(&gcm);
+    dec_ok = (ret == 0);
+#endif
     mbedtls_platform_zeroize(key, sizeof(key));
 
-    if (ret != 0) {
+    if (!dec_ok) {
         secure_zero_string(plaintext);
         error_out = "Incorrect passphrase or corrupted credentials vault.";
         return false;

@@ -1536,7 +1536,10 @@ static void ble_worker_task(void* pvParameters) {
 // ============================================================================
 void ble_mgr_init(void) {
     ESP_LOGI(TAG, "Initializing Native BLE Subsystem (Device ID: %s)...", g_device_id.c_str());
-    NimBLEDevice::init(g_device_id);
+    if (!NimBLEDevice::init(g_device_id)) {
+        ESP_LOGE(TAG, "NimBLEDevice::init() failed; BLE subsystem disabled");
+        return;
+    }
     NimBLEDevice::setSecurityAuth(true, true, true);
     NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
 

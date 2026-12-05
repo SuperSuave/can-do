@@ -305,45 +305,42 @@ Controls the minimum traction battery state-of-charge percentage reserved before
 
 ## 5. HVAC, Remote Climate Control & DATC
 
-### 5.1 Remote Climate Activation via Telematics Unit (`TMU_01_200ms` on `0x39B`)
+### 5.1 Remote Climate Activation via Dual-Bus M-CAN + I-CAN (`0x39B` TMU + `0x4F1`/`0x4A2`/`0x0C7`/`0x4DD`)
 
-Remote climate preconditioning is initiated and maintained over CAN ID **`0x39B` (`TMU_01_200ms`)**, which emulates the onboard Telematics Modem Unit (TMU / Kia Connect / Hyundai Bluelink).
+Remote climate start and stop require **I-CAN (Infotainment CAN, Classic 500 kbps)** for the Telematics Unit (`TMU_01_200ms`, CAN ID **`0x39B`**) session announce, heartbeat, and stop telegram, paired with **M-CAN** for the Head Unit session/command burst (`0x4F1`, `0x4A2`, `0x0C7`, `0x4DD`). Single-bus M-CAN harnesses cannot start or stop remote climate.
 
 ```
-[CAN Do / HA] ───(0x39B @ 5Hz, 200ms)─────────► [DATC / VCU] (Runs Compressor & PTC Heater)
-              ───(0x7DF TesterPresent @ 2Hz)──► [CGW / ICU]  (Prevents Bus Sleep)
-              ◄──(0x384 DATC Feedback)───────── [DATC]       (Byte D4 = 0x0A Active)
-              ◄──(0x2AD / 0x2AE VCU Telemetry)─ [VCU]        (HV Contactors Closed)
+[CAN Do / HA] ───(0x39B @ 5Hz on I-CAN)────────────────► [CGW / TMU]  (Session Announce, Heartbeat & Stop Telegram)
+              ───(0x4F1/0x4A2/0x0C7/0x4DD on M-CAN)────► [ICU / DATC] (Wake, Request/Apply, Opcode & HU State)
+              ◄──(0x2AD BMS/Climate State)─────────────  [BMS / VCU]  (04 01 = Climate ON, 00 02 = Climate OFF)
+              ◄──(0x380 DATC Setpoints / 0x037 HV)─────  [DATC / VCU] (HV Engaged & Applied Setpoints)
 ```
 
 > [!NOTE]
-> Earlier reverse engineering notes occasionally confused CAN ID `0x520` with climate control. In verified E-GMP firmware, **`0x520`** is `AMP_HU_PE_01` (External Audio Amplifier DSP master volume and tone). The authentic remote climate execution frame is strictly **`0x39B`**.
+> Earlier reverse engineering notes occasionally confused CAN ID `0x520` with climate control. In verified E-GMP firmware, **`0x520`** is `AMP_HU_PE_01` (External Audio Amplifier DSP master volume and tone). The authentic telematics frame is strictly **`0x39B`** on **I-CAN**.
 
-#### Frame Specification: `0x39B` (DLC: 8, Periodic: 200 ms / 5 Hz)
+#### Frame Specification: `0x39B` (DLC: 8, Periodic: 200 ms / 5 Hz, Bus: I-CAN)
 
 | Byte Index | 1-Based (Catalog) | Bit(s) | Signal Name | Description / Scaling |
 | :---: | :---: | :---: | :--- | :--- |
-| `0` | `D1` | Bit 0 | `CF_Tmu_VehSld` | **`1`** = Active / Authorized subscription |
-| `0` | `D1` | Bits 1–3 | Reserved | `0x0` |
-| `0` | `D1` | Bit 4 | `CF_Tmu_AirconCtr` | **`1`** = Start / Run Remote Climate, **`0`** = Stop |
-| `0` | `D1` | Bit 5 | `CF_Tmu_TempMd` | **`0`** = Celsius ($0.5^\circ\text{C}$ steps), **`1`** = Fahrenheit ($1^\circ\text{F}$) |
-| `0` | `D1` | Bits 6–7 | `CF_Tmu_TempSet[1:0]` | Lower 2 bits of target temperature raw code |
-| `1` | `D2` | Bits 0–5 | `CF_Tmu_TempSet[7:2]` | Upper 6 bits of target temperature raw code: $\text{code} = \text{round}(\text{Temp\_C} / 0.5)$ |
-| `1` | `D2` | Bit 6 | `CF_Tmu_DefrostCtr` | **`1`** = Max Windshield Defrost Active, **`0`** = Normal Auto Mode |
-| `1` | `D2` | Bit 7 | Reserved | `0` |
-| `2`–`6` | `D3`–`D7` | All | Reserved / Aux | `0x00 0x00 0x00 0x00 0x00` |
-| `7` | `D8` | Bits 0–3 | `CF_Tmu_AliveCnt1` | Rolling alive counter (`0` to `15` / `0x0`–`0xF`) |
-| `7` | `D8` | Bits 4–7 | Reserved | `0x0` |
+| `0` | `D1` | All | Session & Mode | **`0x00`** = Idle / Session Open (asleep) / Stop telegram, **`0x50`** = Running heartbeat, **`0x40`** = Closing |
+| `1` | `D2` | All | `CF_Tmu_TempSet` | Target temp code: $\text{raw} = 2T_c - 28$ (`14.0°C` = `0x00`, `17.0°C` = `0x06`, `22.0°C` = `0x10`, `25.0°C` = `0x16`, `32.0°C` = `0x24`) |
+| `2` | `D3` | All | Reserved | `0x00` |
+| `3` | `D4` | Bits 2–5 | `CF_Tmu_AliveCnt1` | 4-bit rolling counter shifted left by 2: `(cnt & 0x0F) << 2` (`0x00, 0x04, ..., 0x3C`) |
+| `4` | `D5` | All | Reserved | `0x00` |
+| `5` | `D6` | All | Command Class | **`0x00`** = Steady heartbeat; **`0x01`** = Session/stop preamble; **`0x03`** = Climate command |
+| `6` | `D7` | All | Command Phase | **`0x00`** = Steady heartbeat; **`0x10`** = Active command / announce; **`0x14`** = Stop apply strobe |
+| `7` | `D8` | All | Reserved | `0x00` |
 
-#### Temperature Encoding Table:
-* **$20.0^\circ\text{C}$ / 68°F**: $\text{code} = 40$ (`0x28`): Byte `D1` = `0x11` (with aircon bit 4 & veh_sld bit 0), Byte `D2` = `0x0A`
-* **$21.0^\circ\text{C}$ / 70°F**: $\text{code} = 42$ (`0x2A`): Byte `D1` = `0x91`, Byte `D2` = `0x0A`
-* **$22.0^\circ\text{C}$ / 72°F**: $\text{code} = 44$ (`0x2C`): Byte `D1` = `0x11`, Byte `D2` = `0x0B`
-* **$23.5^\circ\text{C}$ / 74°F**: $\text{code} = 47$ (`0x2F`): Byte `D1` = `0xD1`, Byte `D2` = `0x0B`
-
-#### Keep-Alive & Shutdown Mechanics:
-1. **Network Wake Keep-Alive**: Broadcast functional UDS `TesterPresent` (`0x07DF`: `02 3E 80 00 00 00 00 00`) every **500 ms** concurrently with `0x39B`. This keeps the Central Gateway awake and prevents the vehicle power management unit from going into sleep mode while parked.
-2. **Clean Session Termination**: When stopping remote climate, transmit a burst of **5 release frames** (`CF_Tmu_AirconCtr = 0`, `CF_Tmu_DefrostCtr = 0`) spaced at **50 ms** intervals to guarantee the DATC and VCU release high-voltage contactors gracefully.
+#### Dual-Bus Start & Stop Lifecycle (40 ms base tick, ~8.32 s sequence):
+1. **Sleeping Car Pre-Wake (when no M-CAN `0x4F1` seen within 2 s)**: 3.0 s of `0x4F1` `00 C0 ...` on M-CAN, then 3x `0x4A2` `00 00 F3 43 ...` (opening `0x39B` on I-CAN), then 3x `0x4F1` `00 D0 ...` + `0x4A2` `00 00 F3 C3 ...`.
+2. **Start Sequence**:
+   - **M-CAN**: 3x `0x4F1` `00 D0 ...` (1 Hz keepalive), 5 Hz `0x4DD` (`FE` pending until apply, then `00`), at +1.04 s 3x `0x4A2` request -> 3x `0x4A2` apply + 3x `0x0C7` `00 00 00 01 ...` -> 3x `0x0C7` `00 00 00 00 ...`, closing at ~8.2 s with 3x `0x4F1` `00 C0 ...`.
+   - **I-CAN**: 5 Hz `0x39B` session announce (`50 [sp]` class `0x01`->`0x03` phase `0x10` when awake; `00 00` class `0x03` phase `0x10` when asleep), followed by steady running heartbeat `50 [sp] 00 [cnt] 00 00 00 00`.
+3. **Stop Sequence (I-CAN Stop Telegram, no `0x4A2`)**:
+   - **I-CAN**: 5 Hz `0x39B` stop telegram: `00 00 00 [cnt] 00 01 10 00` (ticks 5..79) -> `00 00 00 [cnt] 00 03 10 00` (ticks 80..104) -> `00 00 00 [cnt] 00 03 14 00` (ticks 105..115, applied within ~90 ms) -> `00 [sp] 00 [cnt] 00 00 00 00`.
+   - **M-CAN**: `0x4F1` `00 D0 ...` session window + `00 C0 ...` close.
+4. **Feedback & Auto-Retry**: Monitors `0x2AD` bytes `0..1` (`04 01` = ON, `00 02` = OFF) and retries once if the car contradicts the requested state.
 
 ---
 
