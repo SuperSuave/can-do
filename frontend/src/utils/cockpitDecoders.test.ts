@@ -166,20 +166,20 @@ test('seat decoders handle Off transitions and isolate rear left/right state upd
   assert.deepStrictEqual(decodeRearSeatEntityUpdate('rear_seats_comfort', 'Rear Left Low Heat'), { left: 'heat_low' });
 });
 
-test('decodeChargePortCanFrame uses catalog 0x3AA Byte D4 (0x01=Open, 0x02=Closed)', () => {
-  const chargePort = catalog.commands.find(c => c.id === 'charge_port') as Command;
-  assert.ok(chargePort, 'charge_port must exist in catalog');
+test('decodeChargePortCanFrame uses catalog 0x3AA Byte D5 (0x52=Open, 0x54=Closed)', () => {
+  const chargePort = catalog.commands.find(c => c.id === 'charge_port_door') as Command;
+  assert.ok(chargePort, 'charge_port_door must exist in catalog');
   const mappedId = normalizeHexCanId(chargePort.network?.state_can_id);
   assert.strictEqual(mappedId, '3aa');
 
-  // D4 = 0x02 (Closed), even if D5 bit 1 happens to be set
+  // D5 = 0x54 (Closed)
   assert.strictEqual(
-    decodeChargePortCanFrame('3aa', [0x00, 0x00, 0x00, 0x02, 0x02, 0x00, 0x00, 0x00], chargePort.options, mappedId),
+    decodeChargePortCanFrame('3aa', [0x00, 0x00, 0x00, 0x00, 0x54, 0x00, 0x00, 0x00], chargePort.options, mappedId),
     false
   );
-  // D4 = 0x01 (Open), even if D5 bit 1 is 0
+  // D5 = 0x52 (Open)
   assert.strictEqual(
-    decodeChargePortCanFrame('3aa', [0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00], chargePort.options, mappedId),
+    decodeChargePortCanFrame('3aa', [0x00, 0x00, 0x00, 0x00, 0x52, 0x00, 0x00, 0x00], chargePort.options, mappedId),
     true
   );
 });

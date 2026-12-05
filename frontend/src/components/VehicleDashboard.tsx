@@ -689,9 +689,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     const next = !chargePortOpenRef.current;
     chargePortOpenRef.current = next;
     setChargePortOpen(next);
-    syncHold('charge_port', String(next));
+    syncHold('charge_port_door', String(next));
     dispatchCommand(
-      'charge_port',
+      'charge_port_door',
       next ? 'Opened / Open' : 'Closed / Shut',
       next ? 'Charge Port Opened' : 'Charge Port Closed'
     );
@@ -745,7 +745,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const doorLocksAvail = useMemo(() => getEntityAvailability('door_locks'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const remoteClimateAvail = useMemo(() => getEntityAvailability('remote_climate_tmu'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const trunkAvail = useMemo(() => getEntityAvailability('telematics_remote_tailgate'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const chargePortAvail = useMemo(() => getEntityAvailability('charge_port'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const chargePortAvail = useMemo(() => getEntityAvailability('charge_port_door'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const driverTempAvail = useMemo(() => getEntityAvailability('climate_driver_temp'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const acChargeAvail = useMemo(() => getEntityAvailability('ac_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const dcChargeAvail = useMemo(() => getEntityAvailability('dc_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
@@ -905,10 +905,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       if (normState.includes('open') || normState.includes('close')) {
         setHoodOpen(normState.includes('open') && !normState.includes('close'));
       }
-    } else if (entity === 'charge_port') {
+    } else if (entity === 'charge_port_door' || entity === 'charge_port') {
       if (normState.includes('open') || normState.includes('close')) {
         const nextOpen = normState.includes('open') && !normState.includes('close');
-        if (acceptTelemetry('charge_port', String(nextOpen))) {
+        if (acceptTelemetry('charge_port_door', String(nextOpen))) {
           chargePortOpenRef.current = nextOpen;
           setChargePortOpen(nextOpen);
         }

@@ -91,8 +91,8 @@ test('ambient_light_brightness resolves Level 10 (not Level 1) and Off via multi
 
 test('all discrete dashboard controls resolve valid CAN IDs and payloads/steps', () => {
   const cases: Array<[string, string, string]> = [
-    ['charge_port', 'Opened / Open', '0x4A2'],
-    ['charge_port', 'Closed / Shut', '0x4A2'],
+    ['charge_port_door', 'Opened / Open', '0x4A2'],
+    ['charge_port_door', 'Closed / Shut', '0x4A2'],
     ['telematics_remote_tailgate', 'Open Tailgate / Trunk', '0x588'],
     ['drivers_seat_comfort', 'High Heat', '0x4A2'],
     ['passengers_seat_comfort', 'Medium Cool', '0x4A2'],

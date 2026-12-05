@@ -303,7 +303,7 @@ describe('busTopology registry and availability resolver', () => {
           id: 'remote_climate_tmu',
           name: 'Remote Climate',
           category: 'Climate & Comfort',
-          roles: ['action', 'sensor'],
+          roles: ['action'],
           network: { vehicle_bus: 'i_can', rx_buses: ['i_can'], tx_buses: ['i_can'], state_can_id: '0x39B', action_can_id: '0x39B' },
         },
       ],

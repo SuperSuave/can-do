@@ -494,19 +494,17 @@ class TestRemoteClimate(unittest.TestCase):
             {"D1": "0x00", "D2": "0x00", "D3": "0x0F", "D4": "0x03", "D5": "0xFF", "D6": "0xFF", "D7": "0x00", "D8": "0x00"}
         )
 
-        # 3. Charge port door open/close
-        self.assertIn("charge_port", cmds)
-        cport = cmds["charge_port"]
-        self.assertEqual(cport.get("action_can_id"), "0x4A2")
-        copts = {o["label"]: o for o in cport.get("options", []) if "payload" in o and o["payload"]}
-        self.assertEqual(
-            copts["Opened / Open"]["payload"],
-            {"D1": "0x00", "D2": "0x00", "D3": "0xFF", "D4": "0xC3", "D5": "0xFF", "D6": "0xFF", "D7": "0x02", "D8": "0x00"}
-        )
-        self.assertEqual(
-            copts["Closed / Shut"]["payload"],
-            {"D1": "0x00", "D2": "0x00", "D3": "0xFF", "D4": "0xC3", "D5": "0xFF", "D6": "0xFF", "D7": "0x01", "D8": "0x00"}
-        )
+        # 3. Charge port door open/close (2-step D4=0x10/0x20 -> 0x30 release on 0x4A2, state D5=0x52/0x54 on 0x3AA)
+        self.assertIn("charge_port_door", cmds)
+        cport = cmds["charge_port_door"]
+        self.assertEqual(cport.get("network", {}).get("action_can_id"), "0x4A2")
+        copts = {o["label"]: o for o in cport.get("options", []) if o.get("steps")}
+        self.assertEqual(copts["Opened / Open"]["match"], {"D5": "0x52"})
+        self.assertEqual(copts["Opened / Open"]["steps"][0]["payload"], {"D4": "0x10"})
+        self.assertEqual(copts["Opened / Open"]["steps"][1]["payload"], {"D4": "0x30"})
+        self.assertEqual(copts["Closed / Shut"]["match"], {"D5": "0x54"})
+        self.assertEqual(copts["Closed / Shut"]["steps"][0]["payload"], {"D4": "0x20"})
+        self.assertEqual(copts["Closed / Shut"]["steps"][1]["payload"], {"D4": "0x30"})
 
     def test_steering_wheel_media_buttons_0x448(self) -> None:
         """Verify steering wheel clockspring resistance ladder button signals on 0x448."""
