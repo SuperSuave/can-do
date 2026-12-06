@@ -1,7 +1,7 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "2026.12.5-r001",
+  "version": "2026.12.5-r002",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
