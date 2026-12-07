@@ -1,5 +1,5 @@
 {
-  "can_do_version": "2026.12.5-r002",
+  "can_do_version": "2026.12.6-r001",
   "vehicles": [
     {
       "id": "all_egmp",
@@ -2485,14 +2485,14 @@
         {
           "label": "Opened / Open",
           "match": {
-            "D4": "0x01"
+            "D3": "0x10"
           },
           "default": true
         },
         {
           "label": "Closed / Shut",
           "match": {
-            "D4": "0x00"
+            "D3": "0x00"
           }
         }
       ],
@@ -8200,7 +8200,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "E-GMP Telematics Unit (TMU_01_200ms / 0x39B) on I-CAN: Broadcasts remote start/stop climate commands from Bluelink / Kia Connect. Start/stop TX is strictly available on I-CAN."
+        "notes": "E-GMP Telematics Unit (TMU_01_200ms / 0x39B) on I-CAN: Remote climate start TX requires both M-CAN (0x4F1/0x4A2/0x0C7/0x4DD) and I-CAN (0x39B) connected; RX state is read on I-CAN."
       },
       "network": {
         "vehicle_bus": "i_can",
@@ -8208,6 +8208,10 @@
           "i_can"
         ],
         "tx_buses": [
+          "i_can"
+        ],
+        "required_tx_buses": [
+          "m_can",
           "i_can"
         ],
         "type": "can_rx_tx",

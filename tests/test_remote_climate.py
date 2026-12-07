@@ -185,6 +185,7 @@ class TestRemoteClimate(unittest.TestCase):
                 self.assertEqual(net.get("vehicle_bus"), "i_can")
                 self.assertEqual(net.get("rx_buses"), ["i_can"])
                 self.assertEqual(net.get("tx_buses"), ["i_can"])
+                self.assertEqual(net.get("required_tx_buses"), ["m_can", "i_can"])
 
     def test_ambient_mood_lamp_0x4ad_latch_frame(self) -> None:
         """Verify 0x4AD ambient lighting 2-stage sequences require latch frame."""

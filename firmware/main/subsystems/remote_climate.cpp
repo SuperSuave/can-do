@@ -5,6 +5,7 @@
 #include "api.h"
 #include "mqtt_mgr.h"
 #include "driver/twai.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -21,8 +22,7 @@ static const char* TAG = "REMOTE_CLIMATE";
 // ============================================================================
 // - M-CAN (car bus):  0x4F1 (session/wake), 0x4A2 (request/apply), 0x0C7 (opcode/trailer), 0x4DD (HU state)
 // - I-CAN (TMU bus):  0x39B (session announce, 5 Hz running heartbeat, and stop telegram)
-// - Feedback (any):   0x2AD bytes 0..1 (04 01 = climate on, 00 02 = climate off)
-//                     0x4F1 on M-CAN (head unit awake detection within last 2 s)
+// - Feedback (any):   0x2AD (or Ioniq 6 0x0A82AA03) bytes 0..1 (04 01 = climate on, 00 02 = climate off)
 // - Setpoint code:    raw = 2 * T_c - 28  (14.0 C = 0x00, 17.0 C = 0x06, 22.0 C = 0x10, 25.0 C = 0x16)
 
 static constexpr uint32_t CLIMATE_WAKE_FRAME_ID    = 0x4F1U;
@@ -81,12 +81,11 @@ static std::atomic<uint16_t> s_options{0};
 static std::atomic<uint32_t> s_duration_sec{900};
 static std::atomic<uint32_t> s_start_time_ms{0};
 static std::atomic<uint8_t>  s_car_climate{0};         // 0=unknown, 1=ON (0x2AD 04 01), 2=OFF (0x2AD 00 02)
-static std::atomic<uint32_t> s_hu_4f1_last_ms{0};      // Last M-CAN 0x4F1 timestamp (awake detection)
 
-static bool     s_car_awake = false;
 static uint8_t  s_session_counter = 0;
 static uint8_t  s_retries = 0;
 static SemaphoreHandle_t s_climate_mutex{nullptr};
+static TaskHandle_t s_climate_task_handle{nullptr};
 
 static bool get_ican_bus(can_bus_t* out_bus) {
     int port = can_get_ican_bus();
@@ -123,9 +122,9 @@ static void send_frame_on(can_bus_t bus, uint32_t id, const uint8_t data[8]) {
     tx_msg.data_length_code = 8U;
     tx_msg.extd = 0;
     tx_msg.rtr = 0;
-    tx_msg.ss = 1; // Single-Shot mode: prevent infinite hardware retry loop on bus error
+    tx_msg.ss = 0; // Standard CAN hardware retransmission so sleeping transceivers wake and ACK
     memcpy(tx_msg.data, data, 8U);
-    can_send(bus, &tx_msg, pdMS_TO_TICKS(20));
+    can_send(bus, &tx_msg, pdMS_TO_TICKS(2));
 }
 
 static void send_mcan_frame(uint32_t id, const uint8_t data[8]) {
@@ -153,7 +152,7 @@ static uint8_t encode_setpoint_raw(float temp_c) {
     } else if (tenths > CLIMATE_SETPOINT_MAX_TENTHS) {
         tenths = CLIMATE_SETPOINT_MAX_TENTHS;
     }
-    return static_cast<uint8_t>(((tenths - CLIMATE_SETPOINT_MIN_TENTHS) + 2) / 5);
+    return static_cast<uint8_t>((tenths - CLIMATE_SETPOINT_MIN_TENTHS) / 5);
 }
 
 // Build 0x4A2 climate start payload from options (plain start, front defrost, rear/side defrost, steering heat)
@@ -184,22 +183,20 @@ static void build_climate_payload(uint8_t out[8], bool apply, uint16_t options) 
     out[7] = 0x00U;
 }
 
-// I-CAN 0x39B session announce:
-// - Awake (HU talking): "50 <setpoint>" completes the open session (10/10 measured)
-// - Asleep (HU silent): "00 00" opens a new session (19/22 measured vs 1/10 for "50 <setpoint>")
+// Matches remote_climate_test/main/climate.c send_tmu_session_open() (default arm = 0):
+// 50 <setpoint> 00 <ctr> 00 <class> <phase> 00
 static void send_tmu_session_open(uint8_t tmu_class, uint8_t phase) {
-    const bool use_idle_open = !s_car_awake;
-    const uint8_t state = use_idle_open ? 0x00U : 0x50U;
-    const uint8_t sp    = use_idle_open ? 0x00U : s_setpoint_raw.load(std::memory_order_relaxed);
-    uint8_t data[8] = { state, sp, 0x00U, s_session_counter, 0x00U, tmu_class, phase, 0x00U };
+    const uint8_t sp = s_setpoint_raw.load(std::memory_order_relaxed);
+    uint8_t data[8] = { 0x50U, sp, 0x00U, s_session_counter, 0x00U, tmu_class, phase, 0x00U };
     s_session_counter = static_cast<uint8_t>((s_session_counter + 4U) & 0x3FU);
     send_ican_frame(CLIMATE_TMU_FRAME_ID, data);
 }
 
-// I-CAN 0x39B steady heartbeat: bytes 5 and 6 are 0x00 outside command transitions
-static void send_tmu_heartbeat(uint8_t state_byte, bool running) {
+// Matches remote_climate_test/main/climate.c send_tmu_frame():
+// <running ? tmu_state : 0x00> <setpoint> 00 <ctr> 00 00 00 00
+static void send_tmu_heartbeat(uint8_t tmu_state, bool running) {
+    const uint8_t b0 = running ? tmu_state : 0x00U;
     const uint8_t sp = s_setpoint_raw.load(std::memory_order_relaxed);
-    const uint8_t b0 = running ? state_byte : static_cast<uint8_t>(0x00U);
     uint8_t data[8] = { b0, sp, 0x00U, s_session_counter, 0x00U, 0x00U, 0x00U, 0x00U };
     s_session_counter = static_cast<uint8_t>((s_session_counter + 4U) & 0x3FU);
     send_ican_frame(CLIMATE_TMU_FRAME_ID, data);
@@ -231,9 +228,7 @@ static void send_session_frames(ClimateCmd cmd, uint32_t tick) {
         const bool running = tick >= (CLIMATE_WAKE_LEAD_TICKS + CLIMATE_BURST_TICKS);
         if (phase == 3U) {
             if (tick < CLIMATE_WAKE_LEAD_TICKS) {
-                // Awake cloud start uses class 0x01 during wake lead; asleep/HU-silent uses class 0x03
-                const uint8_t cls = s_car_awake ? 0x01U : 0x03U;
-                send_tmu_session_open(cls, 0x10U);
+                send_tmu_session_open(0x01U, 0x10U);
             } else if (tick < CLIMATE_TRAILER_TICK) {
                 send_tmu_session_open(0x03U, 0x10U);
             } else {
@@ -253,30 +248,23 @@ static void send_session_frames(ClimateCmd cmd, uint32_t tick) {
     }
 }
 
-static void publish_climate_state(bool active) {
+static void publish_climate_state(bool active, bool include_tmu_ws = true) {
     mqtt_mgr_publish_entity_state("remote_climate", active ? "ON" : "OFF");
     mqtt_mgr_publish_entity_state("remote_climate_tmu", active ? "Remote Climate On" : "Remote Climate Off");
     broadcast_ws_state("remote_climate", active ? "ON" : "OFF");
-    broadcast_ws_state("remote_climate_tmu", active ? "Remote Climate On" : "Remote Climate Off");
+    if (include_tmu_ws) {
+        broadcast_ws_state("remote_climate_tmu", active ? "Remote Climate On" : "Remote Climate Off");
+    }
 }
 
 void remote_climate_rx_hook(const twai_message_t* msg, can_bus_t rx_bus) {
+    (void)rx_bus;
     if (!msg || msg->data_length_code < 2U) {
         return;
     }
 
-    // Track head unit 0x4F1 on M-CAN to distinguish awake vs sleeping car
-    if (msg->identifier == CLIMATE_WAKE_FRAME_ID) {
-        can_bus_t mcan = CAN_BUS_0;
-        if (get_mcan_bus(&mcan) && rx_bus == mcan) {
-            uint32_t now_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
-            s_hu_4f1_last_ms.store(now_ms, std::memory_order_relaxed);
-        }
-        return;
-    }
-
-    // Track 0x2AD byte 0..1: 04 01 = climate ON, 00 02 = climate OFF
-    if (msg->identifier == 0x2ADU) {
+    // Track 0x2AD (or Ioniq 6 0x0A82AA03) byte 0..1: 04 01 = climate ON, 00 02 = climate OFF
+    if (msg->identifier == 0x2ADU || msg->identifier == 0x0A82AA03U) {
         uint8_t state = 0U;
         if (msg->data[0] == 0x04U && msg->data[1] == 0x01U) {
             state = 1U;
@@ -295,8 +283,15 @@ static void remote_climate_step_tick(void) {
     // Pick up newly requested command
     if (!s_replaying.load(std::memory_order_acquire)) {
         if (!s_requested.exchange(false, std::memory_order_acq_rel)) {
-            // If an autonomous session is running with an auto-stop timer, check expiration
+            // If an autonomous session is running, check external shutdown via 0x2AD or auto-stop timer
             if (s_session_running.load(std::memory_order_acquire)) {
+                if (s_car_climate.load(std::memory_order_relaxed) == 2U) {
+                    s_session_running.store(false, std::memory_order_release);
+                    s_car_climate.store(0U, std::memory_order_relaxed);
+                    ESP_LOGI(TAG, "Remote climate ended externally (0x2AD reported OFF)");
+                    publish_climate_state(false, true);
+                    return;
+                }
                 uint32_t dur = s_duration_sec.load(std::memory_order_relaxed);
                 if (dur > 0 && (now_ms - s_start_time_ms.load(std::memory_order_relaxed)) >= (dur * 1000ULL)) {
                     ESP_LOGI(TAG, "Remote climate session duration (%lu s) expired; triggering stop", (unsigned long)dur);
@@ -312,13 +307,9 @@ static void remote_climate_step_tick(void) {
         s_retries = 0U;
         s_session_counter = 0U;
 
-        uint32_t last_hu_ms = s_hu_4f1_last_ms.load(std::memory_order_relaxed);
-        s_car_awake = (last_hu_ms != 0U) && ((now_ms - last_hu_ms) < 2000U);
-
         ClimateCmd cmd = static_cast<ClimateCmd>(s_cmd.load(std::memory_order_acquire));
-        ESP_LOGI(TAG, "Remote climate sequence started: %s (car_awake=%d, setpoint_raw=0x%02X, opts=0x%02X)",
+        ESP_LOGI(TAG, "Remote climate sequence started: %s (setpoint_raw=0x%02X, opts=0x%02X)",
                  cmd == ClimateCmd::START ? "START" : "STOP",
-                 s_car_awake ? 1 : 0,
                  s_setpoint_raw.load(std::memory_order_relaxed),
                  s_options.load(std::memory_order_relaxed));
     }
@@ -328,15 +319,15 @@ static void remote_climate_step_tick(void) {
         ESP_LOGW(TAG, "I-CAN no longer available; aborting remote climate sequence");
         s_replaying.store(false, std::memory_order_release);
         s_session_running.store(false, std::memory_order_release);
-        publish_climate_state(false);
+        publish_climate_state(false, true);
         return;
     }
 
     const ClimateCmd cmd = static_cast<ClimateCmd>(s_cmd.load(std::memory_order_acquire));
     uint32_t t = s_tick.fetch_add(1U, std::memory_order_acq_rel);
 
-    // Sleeping car pre-wake preamble for START: 3.0 s of 0x4F1 00 C0, then F3 43 / F3 C3 envelope
-    if (cmd == ClimateCmd::START && !s_car_awake) {
+    // Unconditional pre-wake preamble for START: 3.0 s of 0x4F1 00 C0, then F3 43 / F3 C3 envelope
+    if (cmd == ClimateCmd::START) {
         if (t < CLIMATE_PREWAKE_TICKS) {
             if (t < CLIMATE_BURST_TICKS || (t % CLIMATE_KEEPALIVE_TICKS) == 0U) {
                 send_mcan_frame(CLIMATE_WAKE_FRAME_ID, IDLE_DATA);
@@ -357,7 +348,7 @@ static void remote_climate_step_tick(void) {
             send_mcan_frame(CLIMATE_REQUEST_FRAME_ID, SESSION_COMMIT_DATA);
             return;
         }
-        // Past the wake edge: align to standard awake schedule with t = 0 at 0x4F1 00 D0 burst
+        // Past the wake edge: align to standard schedule with t = 0 at 0x4F1 00 D0 burst
         t = since - CLIMATE_BURST_TICKS;
     }
 
@@ -406,35 +397,45 @@ static void remote_climate_step_tick(void) {
                      static_cast<unsigned>(reported), static_cast<unsigned>(want),
                      static_cast<unsigned>(s_retries), static_cast<unsigned>(CLIMATE_RETRIES));
             s_tick.store(0U, std::memory_order_release);
+            s_session_counter = 0U;
             s_car_climate.store(0U, std::memory_order_relaxed);
             return;
         }
 
         s_replaying.store(false, std::memory_order_release);
         if (cmd == ClimateCmd::START) {
-            s_session_running.store(true, std::memory_order_release);
-            s_start_time_ms.store(now_ms, std::memory_order_relaxed);
-            ESP_LOGI(TAG, "Remote climate START sequence complete (0x2AD=%u)", static_cast<unsigned>(reported));
+            if (reported == 2U) {
+                s_session_running.store(false, std::memory_order_release);
+                s_car_climate.store(0U, std::memory_order_relaxed);
+                ESP_LOGW(TAG, "Remote climate START sequence ended without confirmation (0x2AD=%u)",
+                         static_cast<unsigned>(reported));
+                publish_climate_state(false, true);
+            } else {
+                s_session_running.store(true, std::memory_order_release);
+                s_start_time_ms.store(now_ms, std::memory_order_relaxed);
+                ESP_LOGI(TAG, "Remote climate START sequence complete (0x2AD=%u)", static_cast<unsigned>(reported));
+                publish_climate_state(true, true);
+            }
         } else {
             s_session_running.store(false, std::memory_order_release);
+            s_car_climate.store(0U, std::memory_order_relaxed);
             ESP_LOGI(TAG, "Remote climate STOP sequence complete (0x2AD=%u)", static_cast<unsigned>(reported));
+            publish_climate_state(false, true);
         }
     }
 }
 
 static void remote_climate_task(void* pvParameters) {
+    (void)pvParameters;
     ESP_LOGI(TAG, "E-GMP Remote Climate background task started (dual-bus M-CAN + I-CAN)");
-    TickType_t last_wake = xTaskGetTickCount();
 
     while (true) {
-        const bool busy = s_replaying.load(std::memory_order_acquire) ||
-                          s_requested.load(std::memory_order_acquire);
         remote_climate_step_tick();
-        if (busy || s_replaying.load(std::memory_order_acquire)) {
-            vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(CLIMATE_TICK_MS));
+        if (s_replaying.load(std::memory_order_acquire) || s_requested.load(std::memory_order_acquire)) {
+            // Relative 40 ms delay after each tick guarantees >= 40 ms spacing (never bunched to 0 ms)
+            vTaskDelay(pdMS_TO_TICKS(CLIMATE_TICK_MS));
         } else {
-            vTaskDelay(pdMS_TO_TICKS(100));
-            last_wake = xTaskGetTickCount();
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100));
         }
     }
 }
@@ -443,7 +444,12 @@ void remote_climate_init(void) {
     if (!s_climate_mutex) {
         s_climate_mutex = xSemaphoreCreateMutex();
     }
-    xTaskCreate(remote_climate_task, "REMOTE_CLIM", 3072, nullptr, 4, nullptr);
+    BaseType_t created = xTaskCreate(remote_climate_task, "REMOTE_CLIM", 3072, nullptr, 6, &s_climate_task_handle);
+    if (created != pdPASS) {
+        ESP_LOGE(TAG, "Failed to create REMOTE_CLIM task (internal free: %lu B)",
+                 (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        return;
+    }
     ESP_LOGI(TAG, "Remote climate subsystem initialized");
 }
 
@@ -507,12 +513,15 @@ esp_err_t remote_climate_start_ex(float target_temp_c, uint16_t options, uint32_
     if (s_climate_mutex) {
         xSemaphoreGive(s_climate_mutex);
     }
+    if (s_climate_task_handle) {
+        xTaskNotifyGive(s_climate_task_handle);
+    }
 
     ESP_LOGI(TAG, "Queued remote climate START (I-CAN=CAN%d, M-CAN=CAN%d): %.1f C (raw 0x%02X), opts=0x%02X, dur=%lu s",
              static_cast<int>(ican_bus), static_cast<int>(mcan_bus),
              target_temp_c, sp_raw, clean_opts, (unsigned long)eff_dur);
 
-    publish_climate_state(true);
+    publish_climate_state(true, false);
     return ESP_OK;
 }
 
@@ -544,9 +553,12 @@ esp_err_t remote_climate_stop(void) {
     if (s_climate_mutex) {
         xSemaphoreGive(s_climate_mutex);
     }
+    if (s_climate_task_handle) {
+        xTaskNotifyGive(s_climate_task_handle);
+    }
 
     ESP_LOGI(TAG, "Queued remote climate STOP telegram on I-CAN (CAN%d)", static_cast<int>(ican_bus));
-    publish_climate_state(false);
+    publish_climate_state(false, false);
     return ESP_OK;
 }
 

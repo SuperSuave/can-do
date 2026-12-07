@@ -327,10 +327,16 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   }, []);
 
   const executeRemoteClimateToggle = () => {
+    const avail = getEntityAvailability('remote_climate_tmu');
+    if (!avail.available) {
+      triggerNotice(avail.dimmedReason || 'Requires M-CAN + I-CAN', 'error');
+      return;
+    }
+
     const next = hvacPowerRef.current === true ? false : true;
     hvacPowerRef.current = next;
     setHvacPower(next);
-    syncHold('remote_climate', String(next));
+    syncHold('remote_climate', String(next), 12500);
     if (next && driverTempRef.current === null) {
       const def = tempUnit === 'C' ? 22 : 72;
       driverTempRef.current = def;
@@ -349,9 +355,27 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     startAnimTimerRef.current = setTimeout(() => {
       setClimateStartAnim('idle');
     }, next ? 1650 : 800);
+
+    const targetTempC =
+      tempUnit === 'C' && driverTempRef.current !== null
+        ? driverTempRef.current
+        : driverTempFRef.current !== null
+          ? Math.round((((driverTempFRef.current - 32) * 5) / 9) * 2) / 2
+          : 22;
+
+    const cmdPayload = next
+      ? JSON.stringify({
+          action: 'start',
+          temp: targetTempC,
+          defrost: Boolean(frontDefrost),
+          rear_defrost: Boolean(rearDefrostRef.current),
+          steering_heat: Boolean(steeringWheelHeatRef.current && steeringWheelHeatRef.current !== 'off'),
+        })
+      : JSON.stringify({ action: 'stop' });
+
     dispatchCommand(
       'remote_climate_tmu',
-      next ? 'Remote Climate On' : 'Remote Climate Off',
+      cmdPayload,
       next ? 'Cabin Climate Activated' : 'Cabin Climate Turned OFF',
       0,
       'remote_climate'

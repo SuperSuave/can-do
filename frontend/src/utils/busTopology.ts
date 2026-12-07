@@ -339,6 +339,15 @@ export function getCommandTxBuses(cmd?: Command | null): VehicleBusId[] {
   return [getCommandVehicleBus(cmd)];
 }
 
+export function getCommandRequiredTxBuses(cmd?: Command | null): VehicleBusId[] {
+  const req = cmd?.network?.required_tx_buses;
+  if (Array.isArray(req) && req.length > 0) {
+    const valid = req.filter((b): b is VehicleBusId => isVehicleBusId(b));
+    if (valid.length > 0) return Array.from(new Set(valid));
+  }
+  return [];
+}
+
 export function getCommandMitmBus(cmd?: Command | null): VehicleBusId {
   const rawMitmBus = cmd?.network?.mitm?.bus;
   if (isVehicleBusId(rawMitmBus)) return rawMitmBus;
@@ -446,16 +455,19 @@ export function getCommandAvailability(
 ): CommandAvailability {
   const rxBuses = getCommandRxBuses(cmd);
   const txBuses = getCommandTxBuses(cmd);
-  const isTxCapable = txBuses.length > 0;
+  const reqTxBuses = getCommandRequiredTxBuses(cmd);
+  const isTxCapable = txBuses.length > 0 || reqTxBuses.length > 0;
   const isRxCapable = rxBuses.length > 0;
-  const requiredBus = txBuses[0] ?? rxBuses[0] ?? getCommandVehicleBus(cmd);
-  const requiredBuses = isTxCapable ? txBuses : rxBuses;
+  const requiredBus = (reqTxBuses[0] ?? txBuses[0] ?? rxBuses[0]) ?? getCommandVehicleBus(cmd);
+  const requiredBuses = isTxCapable ? (reqTxBuses.length > 0 ? reqTxBuses : txBuses) : rxBuses;
 
   const connected = getConnectedBuses(topology);
   const matchedRxBus = rxBuses.find(b => connected.has(b));
-  const matchedTxBus = txBuses.find(b => connected.has(b));
+  const matchedTxBus = (txBuses.length > 0 ? txBuses : reqTxBuses).find(b => connected.has(b));
   const rxBusWired = isRxCapable ? Boolean(matchedRxBus) : true;
-  const txBusWired = isTxCapable ? Boolean(matchedTxBus) : false;
+  const txBusWired = isTxCapable
+    ? (reqTxBuses.length > 0 ? reqTxBuses.every(b => connected.has(b)) : Boolean(matchedTxBus))
+    : false;
   const busWired = isTxCapable ? txBusWired : rxBusWired;
   const missingBuses = busWired ? [] : requiredBuses.filter(b => !connected.has(b));
 
@@ -490,7 +502,9 @@ export function getCommandAvailability(
     txDimmedReason = featureReason;
     txReasonKind = 'feature';
   } else if (isTxCapable && !txBusWired) {
-    const label = formatBusListLabel(txBuses, ' or ');
+    const label = reqTxBuses.length > 0
+      ? formatBusListLabel(missingBuses, ' + ')
+      : formatBusListLabel(txBuses, ' or ');
     txDimmedReason = isRxCapable && rxBusWired ? `TX requires ${label}` : `Requires ${label}`;
     txReasonKind = 'bus';
   } else if (isTxCapable && mitmRequirement === 'required' && !mitmSatisfied && mitmBus) {

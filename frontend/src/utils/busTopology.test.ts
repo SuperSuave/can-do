@@ -304,14 +304,23 @@ describe('busTopology registry and availability resolver', () => {
           name: 'Remote Climate',
           category: 'Climate & Comfort',
           roles: ['action'],
-          network: { vehicle_bus: 'i_can', rx_buses: ['i_can'], tx_buses: ['i_can'], state_can_id: '0x39B', action_can_id: '0x39B' },
+          network: {
+            vehicle_bus: 'i_can',
+            rx_buses: ['i_can'],
+            tx_buses: ['i_can'],
+            required_tx_buses: ['m_can', 'i_can'],
+            state_can_id: '0x39B',
+            action_can_id: '0x39B',
+          },
         },
       ],
     };
 
     const topoMOnly: CanTopologyConfig = { can0: 'm_can', can1: 'none', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
+    const topoIOnly: CanTopologyConfig = { can0: 'i_can', can1: 'none', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
     const topoMAndB: CanTopologyConfig = { can0: 'm_can', can1: 'b_can', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
     const topoMAndI: CanTopologyConfig = { can0: 'm_can', can1: 'i_can', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
+    const topoIAndM: CanTopologyConfig = { can0: 'i_can', can1: 'm_can', mitm_vehicle_port: 0, phy_override: AUTO_PHY };
 
     const delayRes = getAutomationActionAvailability({ type: 'delay', delay_ms: 500 }, catalog, topoMOnly, false);
     assert.equal(delayRes, null);
@@ -349,12 +358,19 @@ describe('busTopology registry and availability resolver', () => {
     );
     assert.equal(bReadWired?.available, true);
 
-    // Remote climate start/stop is strictly available on I-CAN
+    // Remote climate start/stop requires both M-CAN and I-CAN (in either port order)
     const climateBlocked = getAutomationActionAvailability({ type: 'climate_target' }, catalog, topoMOnly, false);
     assert.equal(climateBlocked?.available, false);
     assert.equal(climateBlocked?.dimmedReason, 'Requires I-CAN');
 
+    const climateMissingM = getAutomationActionAvailability({ type: 'climate_target' }, catalog, topoIOnly, false);
+    assert.equal(climateMissingM?.available, false);
+    assert.equal(climateMissingM?.dimmedReason, 'TX requires M-CAN');
+
     const climateWired = getAutomationActionAvailability({ type: 'climate_target' }, catalog, topoMAndI, false);
     assert.equal(climateWired?.available, true);
+
+    const climateWiredSwapped = getAutomationActionAvailability({ type: 'climate_target' }, catalog, topoIAndM, false);
+    assert.equal(climateWiredSwapped?.available, true);
   });
 });

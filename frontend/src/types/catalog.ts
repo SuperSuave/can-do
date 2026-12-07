@@ -64,6 +64,7 @@ export interface CommandNetwork {
   vehicle_bus?: VehicleBusId;
   rx_buses?: VehicleBusId[];
   tx_buses?: VehicleBusId[];
+  required_tx_buses?: VehicleBusId[];
   type?: string;
   state_can_id?: string;
   action_can_id?: string;

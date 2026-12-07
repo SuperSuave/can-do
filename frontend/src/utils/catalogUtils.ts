@@ -525,6 +525,9 @@ export function formatCommandForCatalog(cmd: Command): Command {
   const txBuses = isTxCapable && Array.isArray(cmd.network?.tx_buses) && cmd.network!.tx_buses!.length > 0
     ? Array.from(new Set(cmd.network!.tx_buses!))
     : undefined;
+  const requiredTxBuses = isTxCapable && Array.isArray(cmd.network?.required_tx_buses) && cmd.network!.required_tx_buses!.length > 0
+    ? Array.from(new Set(cmd.network!.required_tx_buses!))
+    : undefined;
   const vehicleBus = !rxBuses && cmd.network?.vehicle_bus && cmd.network.vehicle_bus !== 'm_can'
     ? cmd.network.vehicle_bus
     : undefined;
@@ -541,6 +544,7 @@ export function formatCommandForCatalog(cmd: Command): Command {
     ...(vehicleBus ? { vehicle_bus: vehicleBus } : {}),
     ...(rxBuses ? { rx_buses: rxBuses } : {}),
     ...(txBuses ? { tx_buses: txBuses } : {}),
+    ...(requiredTxBuses ? { required_tx_buses: requiredTxBuses } : {}),
     type: netType,
     ...(stateCanId ? { state_can_id: stateCanId } : {}),
     ...(actionCanId ? { action_can_id: actionCanId } : {}),

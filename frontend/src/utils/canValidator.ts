@@ -431,6 +431,28 @@ export function validateCommand(
     }
   }
 
+  if (command.network?.required_tx_buses !== undefined) {
+    if (!Array.isArray(command.network.required_tx_buses) || command.network.required_tx_buses.length === 0) {
+      issues.push({
+        type: 'error',
+        field: 'network.required_tx_buses',
+        message: 'network.required_tx_buses must be a non-empty array of vehicle bus IDs.',
+        commandId: command.id
+      });
+    } else {
+      command.network.required_tx_buses.forEach((b, idx) => {
+        if (!validVehicleBuses.has(b)) {
+          issues.push({
+            type: 'error',
+            field: `network.required_tx_buses[${idx}]`,
+            message: `Invalid required_tx_buses entry '${b}'.`,
+            commandId: command.id
+          });
+        }
+      });
+    }
+  }
+
   // MITM bridge rule validation
   const mitm = command.network?.mitm;
   if (mitm) {

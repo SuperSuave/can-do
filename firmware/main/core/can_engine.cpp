@@ -258,12 +258,13 @@ extern "C" esp_err_t can_send(can_bus_t bus, twai_message_t *message, TickType_t
     uint32_t last_rx = s_last_bus_rx_ms[CAN_BUS_0].load(std::memory_order_relaxed);
     bool bus_silent = (last_rx == 0) || ((now_ms - last_rx) > 1500);
     bool mitm_active = g_mitm_bridge_enabled.load(std::memory_order_relaxed);
+    bool rc_active = remote_climate_is_active();
 
     if (twai_get_status_info(&info) != ESP_OK || info.state != TWAI_STATE_RUNNING) {
         ret = ESP_ERR_INVALID_STATE;
     } else {
-        if (mitm_active) {
-            // In MITM mode always retry arbitration losses; never latch TX dead at TEC >= 96.
+        if (mitm_active || rc_active) {
+            // Always allow hardware retransmission during MITM or remote climate bus wake.
             message->ss = 0;
             if (info.tx_error_counter >= 128) {
                 ticks_to_wait = 0;
@@ -272,7 +273,9 @@ extern "C" esp_err_t can_send(can_bus_t bus, twai_message_t *message, TickType_t
                 }
             }
         } else {
-            message->ss = bus_silent ? 1 : 0;
+            if (bus_silent) {
+                message->ss = 1;
+            }
             if (info.tx_error_counter >= 128) {
                 ticks_to_wait = 0;
             }
@@ -3797,6 +3800,16 @@ void can_rx_task(void* arg) {
                 }
             } else if (twai_status.state == TWAI_STATE_RUNNING) {
                 s_bus_off_or_recovering_start_ms = 0;
+                if (twai_status.tx_error_counter >= 128 && twai_status.msgs_to_tx > 0 && !remote_climate_is_active()) {
+                    uint32_t last_rx0 = s_last_bus_rx_ms[CAN_BUS_0].load(std::memory_order_relaxed);
+                    if (last_rx0 == 0 || (now_ms - last_rx0) > 2000) {
+                        SemaphoreHandle_t mtx = get_or_create_twai_mutex();
+                        if (!mtx || xSemaphoreTake(mtx, pdMS_TO_TICKS(20)) == pdTRUE) {
+                            twai_clear_transmit_queue();
+                            if (mtx) xSemaphoreGive(mtx);
+                        }
+                    }
+                }
             }
         } else {
             // Driver not running or in uninstalled/invalid state

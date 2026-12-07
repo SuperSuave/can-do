@@ -189,6 +189,17 @@ def clean_network_block(cmd: Dict[str, Any]) -> None:
         else:
             net["tx_buses"] = deduped_tx
 
+    if "required_tx_buses" in net and isinstance(net["required_tx_buses"], list):
+        deduped_req_tx: List[str] = []
+        for b in net["required_tx_buses"]:
+            nb = b.strip().lower() if isinstance(b, str) else b
+            if nb not in deduped_req_tx:
+                deduped_req_tx.append(nb)
+        if not is_tx_capable and len(deduped_req_tx) == 0:
+            net.pop("required_tx_buses", None)
+        else:
+            net["required_tx_buses"] = deduped_req_tx
+
     def normalize_mitm_dict(mitm: Dict[str, Any], apply_defaults: bool = False) -> None:
         if isinstance(mitm.get("mode"), str):
             mitm["mode"] = mitm["mode"].strip().lower()
@@ -529,6 +540,16 @@ def validate_catalog(catalog: Dict[str, Any]) -> Tuple[List[str], List[str]]:
                         if not isinstance(b_val, str) or b_val not in ALLOWED_VEHICLE_BUSES:
                             errors.append(
                                 f"{net_ctx}.tx_buses[{b_idx}]: invalid logical bus '{b_val}' (allowed: {sorted(ALLOWED_VEHICLE_BUSES)})"
+                            )
+            if "required_tx_buses" in net_obj:
+                rtxb = net_obj["required_tx_buses"]
+                if not isinstance(rtxb, list) or len(rtxb) == 0:
+                    errors.append(f"{net_ctx}.required_tx_buses: must be a non-empty list of logical vehicle buses")
+                else:
+                    for b_idx, b_val in enumerate(rtxb):
+                        if not isinstance(b_val, str) or b_val not in ALLOWED_VEHICLE_BUSES:
+                            errors.append(
+                                f"{net_ctx}.required_tx_buses[{b_idx}]: invalid logical bus '{b_val}' (allowed: {sorted(ALLOWED_VEHICLE_BUSES)})"
                             )
             if "mitm" in net_obj:
                 mitm = net_obj["mitm"]
