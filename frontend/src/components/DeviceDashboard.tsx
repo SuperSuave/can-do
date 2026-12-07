@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { Tabs, Switch, Button, ButtonGroup, Chip, Card, Alert, CloseButton, ProgressBar, Spinner, Slider } from '@heroui/react';
 import { isRunningOnDevice, getDefaultDeviceHost, resolveDeviceBaseUrl } from '../utils/hostUtils';
 import { deviceWs, DeviceWsMessage } from '../services/deviceWs';
+import { DraftNumberInput } from './DraftNumberInput';
 import {
   Cpu,
   Wifi,
@@ -2198,10 +2199,13 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
                 placeholder="Password (optional for open networks)"
                 className="px-3 py-2 rounded-lg bg-surface-tertiary border border-border text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus transition"
               />
-              <input
-                type="number"
+              <DraftNumberInput
+                integer
+                min={1}
+                max={100}
+                fallback={10}
                 value={newPriority}
-                onChange={(e) => setNewPriority(Number(e.target.value))}
+                onCommit={(val) => setNewPriority(val)}
                 placeholder="Priority (1-100)"
                 className="px-3 py-2 rounded-lg bg-surface-tertiary border border-border text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus transition"
               />

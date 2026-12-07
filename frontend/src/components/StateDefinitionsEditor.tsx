@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Table } from '@heroui/react';
 import { CommandOption, CommandStep } from '../types/catalog';
 import { PayloadByteEditor } from './PayloadByteEditor';
+import { DraftNumberInput } from './DraftNumberInput';
+import { normalizeCanIdOnBlur } from '../utils/payloadEditorUtils';
 import { MdiIcon } from './MdiIcon';
 import { compileToByteMap } from '../utils/automationConverters';
 import { formatPayloadDisplay } from './CommandDetailModal';
@@ -477,8 +479,12 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
 
                 <PayloadByteEditor
                   label=""
-                  value={opt.match || opt.match_payload || (opt.to_payload && !opt.from_payload ? (opt.to_payload || opt.payload) : '* * * * * * * *')}
-                  onChange={val => handleUpdateState(idx, { match_payload: val, match: compileToByteMap(val) })}
+                  value={
+                    opt.match_payload !== undefined
+                      ? opt.match_payload
+                      : (opt.match || (opt.to_payload && !opt.from_payload ? (opt.to_payload || opt.payload) : '* * * * * * * *'))
+                  }
+                  onChange={val => handleUpdateState(idx, { match_payload: val, match: compileToByteMap(val, true) })}
                 />
               </div>
 
@@ -572,7 +578,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                             <div>
                               <PayloadByteEditor
                                 label="Action Payload (To Payload / TX)"
-                                value={opt.to_payload || opt.payload || '* * * * * * * *'}
+                                value={opt.to_payload !== undefined ? opt.to_payload : (opt.payload || '* * * * * * * *')}
                                 onChange={val => handleUpdateState(idx, { to_payload: val, payload: compileToByteMap(val) })}
                               />
                             </div>
@@ -587,12 +593,14 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                               <div className="flex items-center justify-between gap-2 p-2 rounded bg-surface-secondary border border-border text-xs">
                                 <span className="text-foreground font-medium text-[11px]">Action Repeat Count:</span>
                                 <div className="flex items-center gap-1">
-                                  <input
-                                    type="number"
-                                    min="1"
-                                    max="50"
+                                  <DraftNumberInput
+                                    min={1}
+                                    max={50}
+                                    integer
+                                    fallback={1}
                                     value={opt.repeat || 1}
-                                    onChange={e => handleUpdateState(idx, { repeat: parseInt(e.target.value) || 1 })}
+                                    onCommit={repeat => handleUpdateState(idx, { repeat })}
+                                    aria-label="Action Repeat Count"
                                     className="w-16 px-2 py-0.5 rounded bg-surface-tertiary border border-border font-mono text-xs text-warning text-center font-bold focus:outline-none focus:border-focus"
                                   />
                                   <span className="text-[11px] text-muted">times</span>
@@ -748,16 +756,15 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                         <div className="flex items-center gap-2">
                                           <div className="flex items-center gap-1">
                                             <span className="text-[11px] text-foreground">Duration:</span>
-                                            <input
-                                              type="number"
-                                              min="0"
-                                              step="1"
+                                            <DraftNumberInput
+                                              min={0}
+                                              integer
+                                              fallback={0}
                                               value={step.delay_ms ?? step.dwell_ms ?? step.ms ?? 500}
-                                              onChange={e =>
-                                                handleUpdateOptionStep(idx, sIdx, {
-                                                  delay_ms: parseInt(e.target.value) || 0
-                                                })
+                                              onCommit={delay_ms =>
+                                                handleUpdateOptionStep(idx, sIdx, { delay_ms })
                                               }
+                                              aria-label={`Delay Step ${sIdx + 1} duration (ms)`}
                                               className="w-20 px-2 py-0.5 rounded bg-surface-tertiary border border-warning/40 font-mono text-xs text-warning text-center font-bold focus:outline-none focus:border-focus"
                                             />
                                             <span className="text-[11px] text-muted">ms</span>
@@ -840,14 +847,14 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                             placeholder={actionCanId || "0x..."}
                                             value={step.can_id || ''}
                                             onChange={e => {
-                                              const rawVal = e.target.value.trim();
-                                              const formatted = rawVal
-                                                ? (rawVal.toLowerCase().startsWith('0x')
-                                                  ? `0x${rawVal.slice(2).toUpperCase()}`
-                                                  : `0x${rawVal.toUpperCase()}`)
-                                                : undefined;
+                                              const val = e.target.value;
                                               handleUpdateOptionStep(idx, sIdx, {
-                                                can_id: formatted
+                                                can_id: val === '' ? undefined : val
+                                              });
+                                            }}
+                                            onBlur={e => {
+                                              handleUpdateOptionStep(idx, sIdx, {
+                                                can_id: normalizeCanIdOnBlur(e.target.value)
                                               });
                                             }}
                                             className="w-20 px-1.5 py-0.5 rounded bg-surface-tertiary border border-border font-mono text-xs text-accent placeholder:text-field-placeholder font-bold focus:outline-none focus:border-focus"
@@ -857,14 +864,16 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                         {/* Repeat Count */}
                                         <div className="flex items-center gap-1">
                                           <span className="text-[11px] text-muted">Repeat:</span>
-                                          <input
-                                            type="number"
-                                            min="1"
-                                            max="50"
+                                          <DraftNumberInput
+                                            min={1}
+                                            max={50}
+                                            integer
+                                            fallback={1}
                                             value={step.repeat || 1}
-                                            onChange={e =>
-                                              handleUpdateOptionStep(idx, sIdx, { repeat: parseInt(e.target.value) || 1 })
+                                            onCommit={repeat =>
+                                              handleUpdateOptionStep(idx, sIdx, { repeat })
                                             }
+                                            aria-label={`Step ${sIdx + 1} repeat count`}
                                             className="w-12 px-1 py-0.5 rounded bg-surface-tertiary border border-border font-mono text-xs text-warning text-center font-bold focus:outline-none focus:border-focus"
                                           />
                                           <span className="text-[10px] text-muted">x</span>
@@ -873,14 +882,15 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                         {/* Dwell Delay */}
                                         <div className="flex items-center gap-1" title="Dwell delay after sending this frame burst before executing the next step">
                                           <span className="text-[11px] text-muted">Dwell:</span>
-                                          <input
-                                            type="number"
-                                            min="0"
-                                            step="1"
+                                          <DraftNumberInput
+                                            min={0}
+                                            integer
+                                            fallback={0}
                                             value={step.delay_ms || 0}
-                                            onChange={e =>
-                                              handleUpdateOptionStep(idx, sIdx, { delay_ms: parseInt(e.target.value) || 0 })
+                                            onCommit={delay_ms =>
+                                              handleUpdateOptionStep(idx, sIdx, { delay_ms })
                                             }
+                                            aria-label={`Step ${sIdx + 1} dwell delay (ms)`}
                                             className="w-16 px-1.5 py-0.5 rounded bg-surface-tertiary border border-border font-mono text-xs text-purple-600 dark:text-purple-400 text-center font-bold focus:outline-none focus:border-focus"
                                           />
                                           <span className="text-[10px] text-muted">ms</span>
@@ -931,7 +941,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                       value={step.payload || '* * * * * * * *'}
                                       onChange={val =>
                                         handleUpdateOptionStep(idx, sIdx, {
-                                          payload: compileToByteMap(val)
+                                          payload: val
                                         })
                                       }
                                     />

@@ -12,7 +12,9 @@ import {
   buildRangeActionPayload,
   resolveRangeSteps,
   cleanMitmConfig,
+  cleanToByteMap,
 } from './catalogUtils.js';
+import { normalizeCommand } from '../data/defaultCatalog.js';
 import type { Command, CommandOption, Vehicle } from '../types/catalog.js';
 
 test('getEffectiveOptions returns command options for regular discrete command', () => {
@@ -492,3 +494,48 @@ test('formatCommandForCatalog preserves action_bus, transport IDs, and normalize
   });
   assert.strictEqual(pruned.network?.mitm, undefined);
 });
+
+test('formatCommandForCatalog prioritizes edited name/domain/icon and survives normalizeCommand round-trip', () => {
+  const edited: Command = {
+    id: 'heated_steering',
+    name: 'Heated Steering Wheel (Custom)',
+    ha_domain: 'switch',
+    icon: 'mdi:steering',
+    ha_metadata: {
+      name: 'Stale Old Name',
+      domain: 'button',
+      icon: 'mdi:car-info',
+    },
+    category: 'Climate & Comfort',
+    roles: ['trigger', 'action'],
+    network: {
+      bus: 0,
+      type: 'can_rx_tx',
+      state_can_id: '0x381',
+      action_can_id: '0x4A1',
+    },
+  };
+
+  const formatted = formatCommandForCatalog(edited);
+  assert.strictEqual(formatted.ha_metadata?.name, 'Heated Steering Wheel (Custom)');
+  assert.strictEqual(formatted.ha_metadata?.domain, 'switch');
+  assert.strictEqual(formatted.ha_metadata?.icon, 'mdi:steering');
+
+  const normalized = normalizeCommand(formatted);
+  assert.strictEqual(normalized.name, 'Heated Steering Wheel (Custom)');
+  assert.strictEqual(normalized.ha_domain, 'switch');
+  assert.strictEqual(normalized.icon, 'mdi:steering');
+});
+
+test('cleanToByteMap preserves negated match bytes cleanly', () => {
+  assert.deepStrictEqual(cleanToByteMap('!0x00 * 0x1F'), {
+    D1: '!0x00',
+    D3: '0x1F',
+  });
+  assert.deepStrictEqual(cleanToByteMap({ D1: '!00', D2: '!0x0A', D3: '1f' }), {
+    D1: '!0x00',
+    D2: '!0x0A',
+    D3: '0x1F',
+  });
+});
+

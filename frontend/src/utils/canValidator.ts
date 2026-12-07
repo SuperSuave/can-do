@@ -50,10 +50,10 @@ export function isValidPayloadToken(token: string): boolean {
   if (token.toLowerCase() === '{value}') return true;
   // nibble wildcard: *0, 0*, *A, F*
   if (/^(\*[0-9A-Fa-f]|[0-9A-Fa-f]\*)$/.test(token)) return true;
-  // negated byte: !00, !12, !FF
-  if (/^![0-9A-Fa-f]{2}$/.test(token)) return true;
-  // exact hex byte
-  if (/^[0-9A-Fa-f]{2}$/.test(token)) return true;
+  // negated byte: !00, !12, !FF, !0x00, !0xFF
+  if (/^!(?:0x)?[0-9A-Fa-f]{2}$/i.test(token)) return true;
+  // exact hex byte: 00, FF, 0x00, 0xFF
+  if (/^(?:0x)?[0-9A-Fa-f]{2}$/i.test(token)) return true;
   return false;
 }
 

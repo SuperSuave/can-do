@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { BleStatus, BleDeviceInfo, BleButtonEvent, BeaconTarget, DiscoveredBeacon } from '../types/ble';
 import { AutomationTrigger } from '../types/automation';
+import { DraftNumberInput } from './DraftNumberInput';
 import { deviceWs } from '../services/deviceWs';
 
 interface BluetoothManagerProps {
@@ -800,10 +801,13 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                     )}
                   </div>
                   <div className="flex items-center gap-2">
-                    <input
-                      type="number"
+                    <DraftNumberInput
+                      integer
+                      min={-120}
+                      max={0}
+                      fallback={-75}
                       value={beaconEnterRssi}
-                      onChange={e => setBeaconEnterRssi(parseInt(e.target.value) || -75)}
+                      onCommit={val => setBeaconEnterRssi(val)}
                       className="w-full bg-surface-tertiary border border-border rounded px-2.5 py-1.5 text-foreground font-mono focus:outline-none focus:border-focus"
                     />
                     <button

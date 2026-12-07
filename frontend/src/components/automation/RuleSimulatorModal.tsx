@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { AutomationRule } from '../../types/automation';
 import { Catalog } from '../../types/catalog';
+import { DraftNumberInput } from '../DraftNumberInput';
 import { normalizeCanId, resolveCatalogCommandForCondition } from '../../utils/automationConverters';
 import { LiveWifiStatus, LiveBleItem } from './liveEvaluator';
 import {
@@ -507,10 +508,13 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                           placeholder="SSID"
                           className="w-28 px-2 py-0.5 rounded bg-surface border border-border text-xs font-mono text-foreground"
                         />
-                        <input
-                          type="number"
+                        <DraftNumberInput
+                          integer
+                          min={-120}
+                          max={0}
+                          fallback={-60}
                           value={mockWifiRssi}
-                          onChange={(e) => setMockWifiRssi(parseInt(e.target.value) || -60)}
+                          onCommit={(val) => setMockWifiRssi(val)}
                           className="w-16 px-1.5 py-0.5 rounded bg-surface border border-border text-xs font-mono text-right text-foreground"
                           title="Simulated Wi-Fi RSSI (dBm)"
                         />
@@ -537,10 +541,13 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                         >
                           {mockBlePresent ? 'Present / Connected' : 'Away / Disconnected'}
                         </button>
-                        <input
-                          type="number"
+                        <DraftNumberInput
+                          integer
+                          min={-120}
+                          max={0}
+                          fallback={-60}
                           value={mockBleRssi}
-                          onChange={(e) => setMockBleRssi(parseInt(e.target.value) || -60)}
+                          onCommit={(val) => setMockBleRssi(val)}
                           className="w-16 px-1.5 py-0.5 rounded bg-surface border border-border text-xs font-mono text-right text-foreground"
                           title="Simulated BLE RSSI (dBm)"
                         />

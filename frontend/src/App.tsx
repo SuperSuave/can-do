@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, Suspense, lazy } from 'react';
 import { Catalog, Command, CommandRole, CommandOption, GitHubRepoConfig, Vehicle, getCommandContributors } from './types/catalog';
-import { DEFAULT_CATALOG, normalizeCatalog } from './data/defaultCatalog';
+import { DEFAULT_CATALOG, normalizeCatalog, normalizeCommand } from './data/defaultCatalog';
 import { validateCatalog, validateAutomationRules } from './utils/canValidator';
 import {
   commandToAction,
@@ -1003,7 +1003,7 @@ export default function App() {
 
   // Command handlers
   const handleSaveCommand = (cmd: Command, isNew: boolean, originalId?: string) => {
-    const formatted = formatCommandForCatalog(cmd);
+    const formatted = normalizeCommand(formatCommandForCatalog(cmd));
     const targetId = originalId || formatted.id;
     if (isNew) {
       setCatalog(prev => ({
@@ -1033,10 +1033,13 @@ export default function App() {
 
   const handleDuplicateCommand = (cmd: Command) => {
     const newId = `${cmd.id}_copy_${Date.now().toString(36).slice(-4)}`;
+    const baseName = cmd.name || cmd.ha_metadata?.name || cmd.id;
+    const copyName = `${baseName} (Copy)`;
     const duplicated: Command = {
       ...cmd,
       id: newId,
-      name: `${cmd.name} (Copy)`
+      name: copyName,
+      ha_metadata: cmd.ha_metadata ? { ...cmd.ha_metadata, name: copyName } : undefined,
     };
     setEditingCommand(duplicated);
     setIsEditorOpen(true);

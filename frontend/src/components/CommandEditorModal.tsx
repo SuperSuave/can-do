@@ -19,6 +19,7 @@ import { cleanMitmConfig, isRangeCommand, physicalToRawByte, rawByteToPhysical, 
 import { EGMP_BUSES, getCommandRxBuses, getCommandTxBuses, getCommandMitmBus, getBusLabel } from '../utils/busTopology';
 import { PayloadByteVisualizer } from './PayloadByteVisualizer';
 import { PayloadByteEditor } from './PayloadByteEditor';
+import { DraftNumberInput } from './DraftNumberInput';
 import { StateDefinitionsEditor } from './StateDefinitionsEditor';
 import { MdiIcon, COMMON_HA_DOMAINS, SUGGESTED_MDI_ICONS, getHaDomainBadgeStyle } from './MdiIcon';
 import {
@@ -463,7 +464,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
   // Step row helpers
   const handleAddStep = () => {
     const newStep: CommandStep = {
-      payload: '00 00 00 00 00 00 00 00',
+      payload: '* * * * * * * *',
       repeat: 3
     };
     setFormData(prev => ({
@@ -684,6 +685,14 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
     } else {
       delete cleaned.device_class;
     }
+
+    // Keep ha_metadata synchronized with the edited top-level name, domain, and icon
+    cleaned.ha_metadata = {
+      ...(cleaned.ha_metadata || {}),
+      name: cleaned.name,
+      ...(cleaned.ha_domain ? { domain: cleaned.ha_domain } : {}),
+      ...(cleaned.icon ? { icon: cleaned.icon } : {}),
+    };
 
     const validContributors = contributorsList
       .map(c => ({
@@ -1662,8 +1671,8 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                     <div className="p-4 rounded-[12px] bg-surface-secondary border border-border space-y-3">
                       <PayloadByteEditor
                         label="Match Payload (Sensor / State Condition)"
-                        value={formData.match || formData.match_payload || '* * * * * * * *'}
-                        onChange={val => setFormData({ ...formData, match_payload: val, match: compileToByteMap(val) })}
+                        value={formData.match_payload !== undefined ? formData.match_payload : (formData.match || '* * * * * * * *')}
+                        onChange={val => setFormData({ ...formData, match_payload: val, match: compileToByteMap(val, true) })}
                       />
 
                       <div className="pt-2">
@@ -1715,14 +1724,14 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                               </span>
                               <div className="flex items-center gap-2">
                                 <span className="text-muted">Repeat:</span>
-                                <input
-                                  type="number"
-                                  min="1"
-                                  max="50"
+                                <DraftNumberInput
+                                  min={1}
+                                  max={50}
+                                  integer
+                                  fallback={1}
                                   value={step.repeat || 1}
-                                  onChange={e =>
-                                    handleUpdateStep(idx, { repeat: parseInt(e.target.value) || 1 })
-                                  }
+                                  onCommit={repeat => handleUpdateStep(idx, { repeat })}
+                                  aria-label={`Burst step ${idx + 1} repeat count`}
                                   className="w-16 px-2 py-1 rounded-[6px] bg-surface border border-border font-mono text-foreground text-center text-xs focus:outline-none focus:border-focus"
                                 />
                                 <button
@@ -1797,7 +1806,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                             <input
                               type="text"
                               placeholder="0xFF"
-                              value={net.mask || '0xFF'}
+                              value={net.mask ?? '0xFF'}
                               onChange={e => updateNetworkRange({ mask: e.target.value })}
                               className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border font-mono text-xs text-foreground focus:outline-none focus:border-focus"
                             />
@@ -1825,32 +1834,32 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                           <div>
                             <label className="block text-[11px] font-semibold text-muted mb-1">Min Value</label>
-                            <input
-                              type="number"
-                              step="any"
+                            <DraftNumberInput
+                              fallback={0}
                               value={minVal}
-                              onChange={e => updateNetworkRange({ min: parseFloat(e.target.value) || 0 })}
+                              onCommit={min => updateNetworkRange({ min })}
+                              aria-label="Min Value"
                               className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border font-mono text-xs text-foreground focus:outline-none focus:border-focus"
                             />
                           </div>
                           <div>
                             <label className="block text-[11px] font-semibold text-muted mb-1">Max Value</label>
-                            <input
-                              type="number"
-                              step="any"
+                            <DraftNumberInput
+                              fallback={100}
                               value={maxVal}
-                              onChange={e => updateNetworkRange({ max: parseFloat(e.target.value) || 0 })}
+                              onCommit={max => updateNetworkRange({ max })}
+                              aria-label="Max Value"
                               className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border font-mono text-xs text-foreground focus:outline-none focus:border-focus"
                             />
                           </div>
                           <div>
                             <label className="block text-[11px] font-semibold text-muted mb-1">Step</label>
-                            <input
-                              type="number"
-                              step="any"
-                              min="0.01"
+                            <DraftNumberInput
+                              min={0.001}
+                              fallback={1}
                               value={stepVal}
-                              onChange={e => updateNetworkRange({ step: parseFloat(e.target.value) || 1 })}
+                              onCommit={step => updateNetworkRange({ step })}
+                              aria-label="Step"
                               className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border font-mono text-xs text-foreground focus:outline-none focus:border-focus"
                             />
                           </div>
@@ -1951,11 +1960,11 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                 <label className="block text-[11px] font-semibold text-muted mb-1">
                                   Factor (Multiplier per raw count)
                                 </label>
-                                <input
-                                  type="number"
-                                  step="any"
+                                <DraftNumberInput
+                                  fallback={1}
                                   value={net.factor ?? 1}
-                                  onChange={e => updateNetworkRange({ factor: parseFloat(e.target.value) || 1 })}
+                                  onCommit={factor => updateNetworkRange({ factor })}
+                                  aria-label="Factor"
                                   className="w-full px-3 py-1.5 rounded-[8px] bg-surface border border-border font-mono text-xs text-accent focus:outline-none focus:border-focus"
                                 />
                               </div>
@@ -1963,11 +1972,11 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                 <label className="block text-[11px] font-semibold text-muted mb-1">
                                   Offset (added after multiplying)
                                 </label>
-                                <input
-                                  type="number"
-                                  step="any"
+                                <DraftNumberInput
+                                  fallback={0}
                                   value={net.offset ?? 0}
-                                  onChange={e => updateNetworkRange({ offset: parseFloat(e.target.value) || 0 })}
+                                  onCommit={offset => updateNetworkRange({ offset })}
+                                  aria-label="Offset"
                                   className="w-full px-3 py-1.5 rounded-[8px] bg-surface border border-border font-mono text-xs text-accent focus:outline-none focus:border-focus"
                                 />
                               </div>
@@ -2023,17 +2032,25 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                     className="flex-1 min-w-[200px] px-2 py-1 rounded-[6px] bg-surface-tertiary border border-border font-mono text-xs text-foreground focus:outline-none focus:border-focus"
                                   />
                                   <span className="text-[10px] text-muted">x</span>
-                                  <input
-                                    type="number" min="1" max="50"
+                                  <DraftNumberInput
+                                    min={1}
+                                    max={50}
+                                    integer
+                                    fallback={1}
                                     value={step.repeat || 1}
-                                    onChange={e => handleUpdateStep(idx, { repeat: parseInt(e.target.value) || 1 })}
+                                    onCommit={repeat => handleUpdateStep(idx, { repeat })}
+                                    aria-label={`Range step ${idx + 1} repeat`}
                                     className="w-14 px-2 py-1 rounded-[6px] bg-surface-tertiary border border-border font-mono text-xs text-center focus:outline-none focus:border-focus"
                                   />
                                   <span className="text-[10px] text-muted">delay ms</span>
-                                  <input
-                                    type="number" min="0" max="1000"
+                                  <DraftNumberInput
+                                    min={0}
+                                    max={1000}
+                                    integer
+                                    fallback={0}
                                     value={step.delay_ms ?? 25}
-                                    onChange={e => handleUpdateStep(idx, { delay_ms: parseInt(e.target.value) || 0 })}
+                                    onCommit={delay_ms => handleUpdateStep(idx, { delay_ms })}
+                                    aria-label={`Range step ${idx + 1} delay ms`}
                                     className="w-16 px-2 py-1 rounded-[6px] bg-surface-tertiary border border-border font-mono text-xs text-center focus:outline-none focus:border-focus"
                                   />
                                   <button type="button" onClick={() => handleRemoveStep(idx)} className="p-1 text-muted hover:text-danger rounded transition">
@@ -2104,14 +2121,16 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                     <label className="block text-xs font-semibold text-muted mb-1">
                       Delay Between Frames (ms)
                     </label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="1000"
+                    <DraftNumberInput
+                      min={0}
+                      max={1000}
+                      integer
+                      fallback={0}
                       value={formData.delay_ms ?? 20}
-                      onChange={e =>
-                        setFormData({ ...formData, delay_ms: parseInt(e.target.value) || 0 })
+                      onCommit={delay_ms =>
+                        setFormData(prev => ({ ...prev, delay_ms }))
                       }
+                      aria-label="Delay Between Frames (ms)"
                       className="w-full px-3 py-2 rounded-[8px] bg-surface-secondary border border-border font-mono text-xs text-foreground focus:outline-none focus:border-focus"
                     />
                   </div>

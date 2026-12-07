@@ -1,4 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  EMPTY_PAYLOAD_STRING,
+  parsePayloadToTokens,
+  formatPayloadForRawText,
+  normalizeByteTokenOnBlur,
+  tokensToPayloadString,
+  normalizeRawTextForEmit,
+  getPayloadSemanticSignature,
+} from '../utils/payloadEditorUtils';
 
 interface PayloadByteEditorProps {
   value?: string | Record<string, string>;
@@ -7,6 +16,9 @@ interface PayloadByteEditorProps {
   placeholder?: string;
 }
 
+const toBoxDrafts = (tokens: string[]): string[] =>
+  tokens.map(t => (t === '*' ? '' : t));
+
 export const PayloadByteEditor: React.FC<PayloadByteEditorProps> = ({
   value,
   onChange,
@@ -14,60 +26,111 @@ export const PayloadByteEditor: React.FC<PayloadByteEditorProps> = ({
 }) => {
   const [isAdvanced, setIsAdvanced] = useState(false);
 
-  // Parse current value into 8 tokens (D1..D8)
-  const parseTokens = (input?: string | Record<string, string>): string[] => {
-    if (!input) return Array(8).fill('*');
-    if (typeof input === 'object') {
-      if ('hex' in input && typeof input.hex === 'string') {
-        const clean = input.hex.replace(/\s+/g, '').replace(/^0x/i, '');
-        const bytes: string[] = [];
-        for (let i = 0; i < clean.length; i += 2) {
-          bytes.push('0x' + clean.slice(i, i + 2).toUpperCase());
-        }
-        while (bytes.length < 8) bytes.push('*');
-        return bytes.slice(0, 8);
-      }
-      const keys = ['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8'];
-      return keys.map(k => (input[k] !== undefined && input[k] !== '' ? String(input[k]) : '*'));
+  const [draftTokens, setDraftTokens] = useState<string[]>(() =>
+    toBoxDrafts(parsePayloadToTokens(value))
+  );
+  const [rawDraft, setRawDraft] = useState<string>(() =>
+    formatPayloadForRawText(value)
+  );
+
+  const focusedBoxRef = useRef<number | null>(null);
+  const isRawFocusedRef = useRef<boolean>(false);
+  const lastEmittedSigRef = useRef<string | null>(null);
+  const lastExternalSigRef = useRef<string>(getPayloadSemanticSignature(value));
+
+  // Sync local drafts when `value` changes externally (e.g. switching commands or clicking Quick Paste),
+  // while NEVER clobbering in-progress user typing when a parent echoes back a compiled ByteMap.
+  useEffect(() => {
+    const incomingSig = getPayloadSemanticSignature(value);
+    if (incomingSig === lastEmittedSigRef.current) {
+      lastExternalSigRef.current = incomingSig;
+      return;
     }
-    const str = typeof input === 'string' ? input : String(input);
-    const trimmed = str.trim();
-    const noPrefix = trimmed.replace(/^0x/i, '');
-    let tokens: string[] = [];
-    if (/^[0-9a-fA-F]{4,16}$/.test(noPrefix) && noPrefix.length % 2 === 0 && !trimmed.includes(' ')) {
-      for (let i = 0; i < noPrefix.length && tokens.length < 8; i += 2) {
-        tokens.push('0x' + noPrefix.slice(i, i + 2).toUpperCase());
-      }
-    } else if (trimmed !== '') {
-      tokens = trimmed.split(/\s+/);
+    if (focusedBoxRef.current !== null || isRawFocusedRef.current) {
+      return;
     }
-    const result: string[] = [];
-    for (let i = 0; i < 8; i++) {
-      result.push(tokens[i] !== undefined && tokens[i] !== '' ? tokens[i] : '*');
+    if (incomingSig !== lastExternalSigRef.current) {
+      lastExternalSigRef.current = incomingSig;
+      const parsed = parsePayloadToTokens(value);
+      setDraftTokens(toBoxDrafts(parsed));
+      setRawDraft(formatPayloadForRawText(value));
     }
-    return result;
+  }, [value]);
+
+  const emitPayload = (payloadStr: string) => {
+    const emittedSig = getPayloadSemanticSignature(payloadStr);
+    lastEmittedSigRef.current = emittedSig;
+    lastExternalSigRef.current = emittedSig;
+    onChange(payloadStr);
   };
 
-  const tokens = parseTokens(value);
-
-  const handleByteChange = (index: number, val: string) => {
-    const newTokens = [...tokens];
-    let cleaned = val.trim().split(/\s+/)[0] || '*';
-    if (cleaned !== '*' && cleaned !== '') {
-      if (cleaned.toLowerCase().startsWith('0x')) {
-        cleaned = `0x${cleaned.slice(2).toUpperCase()}`;
-      } else {
-        cleaned = cleaned.toUpperCase();
+  const handleBoxChange = (index: number, rawInput: string) => {
+    const trimmed = rawInput.trim();
+    // Support pasting a multi-byte payload (e.g. "00 02 08 A0 00 00 00 00") directly into any box
+    if (trimmed.includes(' ')) {
+      const pastedParts = trimmed.split(/\s+/).filter(Boolean);
+      const next = [...draftTokens];
+      for (let i = 0; i < pastedParts.length && index + i < 8; i++) {
+        const norm = normalizeByteTokenOnBlur(pastedParts[i]);
+        next[index + i] = norm === '*' ? '' : norm;
       }
+      setDraftTokens(next);
+      const payloadStr = tokensToPayloadString(next);
+      setRawDraft(payloadStr);
+      emitPayload(payloadStr);
+      return;
     }
-    newTokens[index] = cleaned === '' ? '*' : cleaned;
-    
-    // Build space-separated string
-    onChange(newTokens.join(' '));
+
+    const next = [...draftTokens];
+    next[index] = rawInput;
+    setDraftTokens(next);
+    const payloadStr = tokensToPayloadString(next);
+    setRawDraft(payloadStr);
+    emitPayload(payloadStr);
+  };
+
+  const handleBoxBlur = (index: number) => {
+    focusedBoxRef.current = null;
+    const normalized = normalizeByteTokenOnBlur(draftTokens[index] ?? '');
+    const displayVal = normalized === '*' ? '' : normalized;
+    if (displayVal !== draftTokens[index]) {
+      const next = [...draftTokens];
+      next[index] = displayVal;
+      setDraftTokens(next);
+      const payloadStr = tokensToPayloadString(next);
+      setRawDraft(payloadStr);
+      emitPayload(payloadStr);
+    }
+  };
+
+  const handleRawChange = (nextRaw: string) => {
+    setRawDraft(nextRaw);
+    const emitStr = normalizeRawTextForEmit(nextRaw);
+    setDraftTokens(toBoxDrafts(parsePayloadToTokens(emitStr)));
+    emitPayload(emitStr);
+  };
+
+  const handleRawBlur = () => {
+    isRawFocusedRef.current = false;
+  };
+
+  const handleSwitchMode = (advanced: boolean) => {
+    if (advanced === isAdvanced) return;
+    if (advanced) {
+      const payloadStr = tokensToPayloadString(draftTokens);
+      setRawDraft(payloadStr === EMPTY_PAYLOAD_STRING ? '' : payloadStr);
+    } else {
+      setDraftTokens(toBoxDrafts(parsePayloadToTokens(rawDraft)));
+    }
+    setIsAdvanced(advanced);
   };
 
   const handleClear = () => {
-    onChange('* * * * * * * *');
+    focusedBoxRef.current = null;
+    isRawFocusedRef.current = false;
+    setDraftTokens(Array(8).fill(''));
+    setRawDraft('');
+    emitPayload(EMPTY_PAYLOAD_STRING);
   };
 
   return (
@@ -89,7 +152,7 @@ export const PayloadByteEditor: React.FC<PayloadByteEditorProps> = ({
           <div className="inline-flex items-center p-0.5 rounded-lg bg-surface-tertiary border border-border shrink-0">
             <button
               type="button"
-              onClick={() => setIsAdvanced(false)}
+              onClick={() => handleSwitchMode(false)}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                 !isAdvanced
                   ? 'bg-accent-soft text-accent-soft-foreground border border-accent/40 font-semibold shadow-sm'
@@ -100,7 +163,7 @@ export const PayloadByteEditor: React.FC<PayloadByteEditorProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setIsAdvanced(true)}
+              onClick={() => handleSwitchMode(true)}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                 isAdvanced
                   ? 'bg-accent-soft text-accent-soft-foreground border border-accent/40 font-semibold shadow-sm'
@@ -117,8 +180,13 @@ export const PayloadByteEditor: React.FC<PayloadByteEditorProps> = ({
         <div className="space-y-1.5">
           <input
             type="text"
-            value={typeof value === 'object' ? Object.entries(value).map(([k, v]) => `${k}:${v}`).join(' ') : (value || '')}
-            onChange={e => onChange(e.target.value)}
+            aria-label={label ? `${label} raw text` : 'Raw payload text'}
+            value={rawDraft}
+            onFocus={() => {
+              isRawFocusedRef.current = true;
+            }}
+            onChange={e => handleRawChange(e.target.value)}
+            onBlur={handleRawBlur}
             placeholder="e.g. * * * * * F8 * *"
             className="w-full px-3 py-2 rounded-lg bg-surface-tertiary border border-border font-mono text-sm text-accent focus:outline-none focus:border-focus"
           />
@@ -128,26 +196,34 @@ export const PayloadByteEditor: React.FC<PayloadByteEditorProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-8 gap-1 sm:gap-1.5 w-full py-0.5">
-          {tokens.map((token, idx) => (
-            <div key={idx} className="flex flex-col items-center gap-1 min-w-0">
-              <span className="text-[10px] font-mono font-bold text-accent">
-                D{idx + 1}
-              </span>
-              <input
-                type="text"
-                value={token === '*' ? '' : token}
-                onChange={e => handleByteChange(idx, e.target.value)}
-                placeholder="*"
-                maxLength={4}
-                title={`Byte D${idx + 1} (leave empty for *)`}
-                className={`w-full text-center px-0.5 sm:px-1 py-1.5 rounded-lg font-mono text-xs uppercase transition border focus:outline-none min-w-0 ${
-                  token !== '*' && token !== ''
-                    ? 'bg-accent-soft text-accent-soft-foreground border-accent/60 font-semibold'
-                    : 'bg-surface-tertiary text-muted border-border hover:border-border-secondary placeholder:text-muted/60'
-                }`}
-              />
-            </div>
-          ))}
+          {draftTokens.map((token, idx) => {
+            const hasValue = token.trim() !== '' && token.trim() !== '*';
+            return (
+              <div key={idx} className="flex flex-col items-center gap-1 min-w-0">
+                <span className="text-[10px] font-mono font-bold text-accent">
+                  D{idx + 1}
+                </span>
+                <input
+                  type="text"
+                  aria-label={`Byte D${idx + 1}`}
+                  value={token}
+                  onFocus={() => {
+                    focusedBoxRef.current = idx;
+                  }}
+                  onChange={e => handleBoxChange(idx, e.target.value)}
+                  onBlur={() => handleBoxBlur(idx)}
+                  placeholder="*"
+                  maxLength={32}
+                  title={`Byte D${idx + 1} (leave empty for *)`}
+                  className={`w-full text-center px-0.5 sm:px-1 py-1.5 rounded-lg font-mono text-xs transition border focus:outline-none min-w-0 ${
+                    hasValue
+                      ? 'bg-accent-soft text-accent-soft-foreground border-accent/60 font-semibold'
+                      : 'bg-surface-tertiary text-muted border-border hover:border-border-secondary placeholder:text-muted/60'
+                  }`}
+                />
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

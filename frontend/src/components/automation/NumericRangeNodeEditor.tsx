@@ -11,6 +11,7 @@ import {
 } from '../../utils/catalogUtils';
 import { parseHexPayload } from './liveEvaluator';
 import { formatDefaultTriggerName } from '../../utils/automationConverters';
+import { DraftNumberInput } from '../DraftNumberInput';
 
 export {
   rawByteToPhysical,
@@ -267,16 +268,13 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
               -
             </button>
 
-            <input
-              type="number"
+            <DraftNumberInput
               step={sliderStep}
-              value={isNaN(currentPhys) ? '' : currentPhys}
-              onChange={e => {
-                const val = parseFloat(e.target.value);
-                if (!isNaN(val)) {
-                  updateNumericThreshold(val, currentOp);
-                }
-              }}
+              min={sliderMin}
+              max={sliderMax}
+              fallback={isNaN(currentPhys) ? (sliderMin ?? 0) : currentPhys}
+              value={isNaN(currentPhys) ? undefined : currentPhys}
+              onCommit={val => updateNumericThreshold(val, currentOp)}
               className="w-full bg-surface-tertiary border border-border rounded px-2.5 py-1.5 text-accent font-mono font-bold text-sm text-center focus:outline-none focus:ring-1 focus:ring-accent"
             />
 

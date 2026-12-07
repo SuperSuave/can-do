@@ -41,6 +41,7 @@ import {
   setActiveScopedDrag
 } from '../../utils/automationClipboard';
 import type { NodeDragConfig } from './TriggerNodeEditor';
+import { DraftNumberInput } from '../DraftNumberInput';
 import {
   groupOptionsIntoGridRows,
   OptionGridGroup,
@@ -638,10 +639,13 @@ export function ConditionNodeEditor({
                         <option value="greater_than">&gt; (Stronger than)</option>
                         <option value="less_than">&lt; (Weaker than)</option>
                       </select>
-                      <input
-                        type="number"
+                      <DraftNumberInput
+                        integer
+                        min={-120}
+                        max={0}
+                        fallback={-65}
                         value={cond.target_rssi ?? -65}
-                        onChange={e => onUpdate({ ...cond, target_rssi: parseInt(e.target.value) || 0 })}
+                        onCommit={val => onUpdate({ ...cond, target_rssi: val })}
                         className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-accent font-mono font-bold text-center"
                       />
                       <span className="text-[10px] text-muted shrink-0">dBm</span>
@@ -701,10 +705,13 @@ export function ConditionNodeEditor({
                         <option value="greater_than">&gt; (Closer than)</option>
                         <option value="less_than">&lt; (Further than)</option>
                       </select>
-                      <input
-                        type="number"
+                      <DraftNumberInput
+                        integer
+                        min={-120}
+                        max={0}
+                        fallback={-65}
                         value={cond.target_rssi ?? -65}
-                        onChange={e => onUpdate({ ...cond, target_rssi: parseInt(e.target.value) || 0 })}
+                        onCommit={val => onUpdate({ ...cond, target_rssi: val })}
                         className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-accent font-mono font-bold text-center"
                       />
                       <span className="text-[10px] text-muted shrink-0">dBm</span>
@@ -719,10 +726,13 @@ export function ConditionNodeEditor({
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-separator font-mono text-[11px] flex-wrap">
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-sans text-muted">Signal RSSI Filter (Optional):</span>
-                  <input
-                    type="number"
+                  <DraftNumberInput
+                    integer
+                    min={-120}
+                    max={0}
+                    fallback={0}
                     value={cond.target_rssi ?? 0}
-                    onChange={e => onUpdate({ ...cond, target_rssi: parseInt(e.target.value) || 0 })}
+                    onCommit={val => onUpdate({ ...cond, target_rssi: val })}
                     placeholder="0 = ignore, e.g. -65"
                     className="w-20 bg-surface-tertiary border border-border rounded px-2 py-0.5 text-accent font-mono font-bold text-center text-[11px]"
                   />
@@ -939,10 +949,13 @@ export function ConditionNodeEditor({
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-separator font-mono text-[11px] flex-wrap">
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-sans text-muted">Min RSSI Filter:</span>
-                    <input
-                      type="number"
+                    <DraftNumberInput
+                      integer
+                      min={-120}
+                      max={0}
+                      fallback={0}
                       value={cond.target_rssi ?? 0}
-                      onChange={e => onUpdate({ ...cond, target_rssi: parseInt(e.target.value) || 0 })}
+                      onCommit={val => onUpdate({ ...cond, target_rssi: val })}
                       placeholder="0 = ignore, -70 = in car"
                       className="w-20 bg-surface-tertiary border border-border rounded px-2 py-0.5 text-purple-600 dark:text-purple-400 font-mono font-bold text-center text-[11px]"
                     />
@@ -1105,12 +1118,13 @@ export function ConditionNodeEditor({
     matchedOption?.value ??
     (dKey && fallbackCondMatch[dKey] ? fallbackCondMatch[dKey] : '');
   const effectiveCondCanId =
-    cond.can_id ||
-    catalogCmd?.network?.state_can_id ||
-    catalogCmd?.state_can_id ||
-    catalogCmd?.network?.action_can_id ||
-    catalogCmd?.action_can_id ||
-    '';
+    cond.can_id !== undefined
+      ? cond.can_id
+      : catalogCmd?.network?.state_can_id ||
+        catalogCmd?.state_can_id ||
+        catalogCmd?.network?.action_can_id ||
+        catalogCmd?.action_can_id ||
+        '';
   const effectiveCondBus = cond.bus ?? catalogCmd?.network?.bus ?? catalogCmd?.bus ?? 0;
   const activeCondOptionLabel = (cond.option_label || matchedOption?.label || '').toLowerCase().trim();
   const isRangeEntity = Boolean(

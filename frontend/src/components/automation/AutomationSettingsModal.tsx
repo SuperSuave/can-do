@@ -14,6 +14,7 @@ import {
 import { X, Settings, Sliders, Shield, Tag } from 'lucide-react';
 import { AutomationRule, TriggerCombineMode } from '../../types/automation';
 import { HaToggleSwitch } from './HaToggleSwitch';
+import { DraftNumberInput } from '../DraftNumberInput';
 
 export interface AutomationSettingsModalProps {
   rule: AutomationRule | null;
@@ -171,13 +172,13 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                           <Slider.Thumb className="w-3.5 h-3.5 bg-accent border-2 border-surface rounded-full shadow cursor-grab active:cursor-grabbing focus:outline-none" />
                         </Slider.Track>
                       </Slider>
-                      <input
-                        type="number"
-                        min="1"
-                        max="60"
-                        step="1"
+                      <DraftNumberInput
+                        integer
+                        min={1}
+                        max={60}
+                        fallback={8}
                         value={triggerWindowSec}
-                        onChange={(e) => setTriggerWindowSec(Math.max(1, Math.min(60, parseInt(e.target.value) || 8)))}
+                        onCommit={(val) => setTriggerWindowSec(val)}
                         className="w-16 bg-surface-tertiary border border-border rounded px-1.5 py-1 text-foreground font-mono text-xs focus:outline-none focus:border-accent text-right"
                       />
                     </div>
@@ -218,12 +219,12 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                       <Slider.Thumb className="w-3.5 h-3.5 bg-accent border-2 border-surface rounded-full shadow cursor-grab active:cursor-grabbing focus:outline-none" />
                     </Slider.Track>
                   </Slider>
-                  <input
-                    type="number"
-                    min="0"
-                    step="50"
+                  <DraftNumberInput
+                    integer
+                    min={0}
+                    fallback={0}
                     value={cooldownMs}
-                    onChange={(e) => setCooldownMs(parseInt(e.target.value) || 0)}
+                    onCommit={(val) => setCooldownMs(val)}
                     className="w-16 bg-surface-tertiary border border-border rounded px-1.5 py-1 text-foreground font-mono text-xs focus:outline-none focus:border-accent text-right"
                   />
                 </div>

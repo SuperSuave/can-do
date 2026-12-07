@@ -179,7 +179,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
         </div>
 
         <h3 className="text-[15px] font-semibold text-foreground group-hover:text-accent transition-colors leading-snug break-words">
-          {command.name}
+          {command.name || command.ha_metadata?.name || command.id}
         </h3>
       </div>
 
@@ -252,8 +252,8 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
               onPress={() => onAddToAutomation(command)}
               aria-label={
                 isAddDisabled && (availability.txDimmedReason || availability.rxDimmedReason)
-                  ? `${command.name} unavailable: ${availability.txDimmedReason || availability.rxDimmedReason}`
-                  : `Add ${command.name} to automation`
+                  ? `${command.name || command.ha_metadata?.name || command.id} unavailable: ${availability.txDimmedReason || availability.rxDimmedReason}`
+                  : `Add ${command.name || command.ha_metadata?.name || command.id} to automation`
               }
               className={`h-7 min-w-0 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition ${
                 isAddDisabled

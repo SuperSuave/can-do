@@ -406,8 +406,10 @@ export function cleanToByteMap(input: string | ByteMap | undefined): ByteMap {
       if (v && typeof v === 'string' && v.trim().toLowerCase() === '{value}') {
         cleanMap[k] = '{value}';
       } else if (v && typeof v === 'string' && !v.includes('*') && v !== '?') {
-        const cleanHex = v.replace(/^0x/i, '').trim().toUpperCase();
-        cleanMap[k] = cleanHex ? `0x${cleanHex}` : v;
+        const trimmedVal = v.trim();
+        const isNegated = trimmedVal.startsWith('!');
+        const rawHex = (isNegated ? trimmedVal.slice(1) : trimmedVal).replace(/^0x/i, '').trim().toUpperCase();
+        cleanMap[k] = rawHex ? `${isNegated ? '!' : ''}0x${rawHex}` : trimmedVal;
       }
     }
     return cleanMap;
@@ -437,10 +439,12 @@ export function cleanToByteMap(input: string | ByteMap | undefined): ByteMap {
     }
     if (!clean || clean === '*' || clean === '**' || clean === '??') return;
 
-    const hexClean = clean.replace(/\*/g, '0');
+    const isNegated = clean.startsWith('!');
+    const body = isNegated ? clean.slice(1) : clean;
+    const hexClean = body.replace(/\*/g, '0');
     if (hexClean) {
       const cleanHex = hexClean.replace(/^0x/i, '').trim().toUpperCase();
-      result[dKey] = cleanHex ? `0x${cleanHex}` : hexClean;
+      result[dKey] = cleanHex ? `${isNegated ? '!' : ''}0x${cleanHex}` : clean;
     }
   });
 
@@ -503,11 +507,11 @@ export function cleanMitmConfig(mitm: CommandNetwork['mitm']): CommandMitmConfig
 }
 
 export function formatCommandForCatalog(cmd: Command): Command {
-  const name = cmd.ha_metadata?.name || cmd.name || cmd.id;
+  const name = cmd.name?.trim() || cmd.ha_metadata?.name?.trim() || cmd.id;
   const isAction = cmd.roles.includes('action') && !cmd.roles.includes('trigger');
   const defaultDomain = isAction ? 'button' : 'sensor';
-  const domain = cmd.ha_metadata?.domain || cmd.ha_domain || defaultDomain;
-  const iconRaw = cmd.ha_metadata?.icon || cmd.icon || cmd.mdi || 'mdi:car-info';
+  const domain = cmd.ha_domain?.trim() || cmd.ha_metadata?.domain?.trim() || defaultDomain;
+  const iconRaw = cmd.icon?.trim() || cmd.mdi?.trim() || cmd.ha_metadata?.icon?.trim() || 'mdi:car-info';
   const icon = iconRaw.startsWith('mdi:') ? iconRaw : `mdi:${iconRaw}`;
 
   const ha_metadata = {

@@ -29,6 +29,8 @@ import { BleDeviceSelect, BleBeaconSelect, BleActionSelect } from '../BleSelects
 import { SustainedDurationInput } from './SustainedDurationInput';
 import { AutomationClipboardContext } from './AutomationClipboardContext';
 import { NumericRangeNodeEditor } from './NumericRangeNodeEditor';
+import { DraftNumberInput } from '../DraftNumberInput';
+import { DraftPayloadInput } from '../DraftPayloadInput';
 
 export interface NodeDragConfig {
   onDragStart: (e: React.DragEvent) => void;
@@ -632,10 +634,13 @@ export function TriggerNodeEditor({
                 <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-surface-tertiary border border-border">
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-sans text-muted">Proximity Threshold:</span>
-                    <input
-                      type="number"
+                    <DraftNumberInput
+                      integer
+                      min={-120}
+                      max={0}
+                      fallback={-70}
                       value={trig.target_rssi ?? -70}
-                      onChange={e => onUpdate({ ...trig, target_rssi: parseInt(e.target.value) || -70 })}
+                      onCommit={val => onUpdate({ ...trig, target_rssi: val })}
                       placeholder="-70"
                       className="w-20 bg-surface-secondary border border-border rounded px-2 py-0.5 text-purple-600 dark:text-purple-400 font-mono font-bold text-center text-[11px]"
                     />
@@ -793,10 +798,13 @@ export function TriggerNodeEditor({
                 <div>
                   <label className="block text-[10px] font-sans text-muted mb-1">Min Station RSSI Threshold (dBm)</label>
                   <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      value={trig.target_rssi || 0}
-                      onChange={e => onUpdate({ ...trig, target_rssi: parseInt(e.target.value) || 0 })}
+                    <DraftNumberInput
+                      integer
+                      min={-120}
+                      max={0}
+                      fallback={0}
+                      value={trig.target_rssi ?? 0}
+                      onCommit={val => onUpdate({ ...trig, target_rssi: val })}
                       placeholder="0 = any, e.g. -75"
                       className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-accent font-mono font-bold"
                     />
@@ -840,10 +848,13 @@ export function TriggerNodeEditor({
                 </div>
                 <div>
                   <label className="block text-[10px] font-sans text-muted mb-1">Proximity RSSI Threshold (dBm)</label>
-                  <input
-                    type="number"
-                    value={trig.target_rssi || 0}
-                    onChange={e => onUpdate({ ...trig, target_rssi: parseInt(e.target.value) || 0 })}
+                  <DraftNumberInput
+                    integer
+                    min={-120}
+                    max={0}
+                    fallback={0}
+                    value={trig.target_rssi ?? 0}
+                    onCommit={val => onUpdate({ ...trig, target_rssi: val })}
                     placeholder="0 = any, e.g. -60 for close"
                     className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-foreground font-mono"
                   />
@@ -1085,12 +1096,13 @@ export function TriggerNodeEditor({
       {/* Advanced Details View */}
       {((!hasOptions && !isRangeEntity) || showAdvanced) && (() => {
         const effectiveTrigCanId =
-          trig.can_id ||
-          catalogCmd?.network?.state_can_id ||
-          catalogCmd?.state_can_id ||
-          catalogCmd?.network?.action_can_id ||
-          catalogCmd?.action_can_id ||
-          '';
+          trig.can_id !== undefined
+            ? trig.can_id
+            : catalogCmd?.network?.state_can_id ||
+              catalogCmd?.state_can_id ||
+              catalogCmd?.network?.action_can_id ||
+              catalogCmd?.action_can_id ||
+              '';
         const effectiveTrigBus = trig.bus ?? catalogCmd?.network?.bus ?? catalogCmd?.bus ?? 0;
         const fallbackTrigMatch = compileToByteMap(
           matchedOption?.match || matchedOption?.payload || catalogCmd?.match || catalogCmd?.payload
@@ -1100,28 +1112,31 @@ export function TriggerNodeEditor({
             ? trig.match
             : typeof trig.to_payload === 'object' && trig.to_payload && Object.keys(trig.to_payload).length > 0
             ? trig.to_payload
-            : typeof trig.to_payload === 'string' && trig.to_payload.trim() !== ''
+            : typeof trig.to_payload === 'string'
             ? trig.to_payload
             : Object.keys(fallbackTrigMatch).length > 0
             ? fallbackTrigMatch
             : '';
         const effectiveTrigByte =
-          trig.byte ||
-          (trig.byte_index !== undefined ? `D${trig.byte_index + 1}` : '') ||
-          Object.keys(fallbackTrigMatch)[0] ||
-          '';
+          trig.byte !== undefined
+            ? trig.byte
+            : (trig.byte_index !== undefined ? `D${trig.byte_index + 1}` : '') ||
+              Object.keys(fallbackTrigMatch)[0] ||
+              '';
         const rawFallbackMask = matchedOption?.mask || catalogCmd?.mask;
         const effectiveTrigMask =
-          trig.mask ||
-          (typeof rawFallbackMask === 'string'
+          trig.mask !== undefined
+            ? trig.mask
+            : typeof rawFallbackMask === 'string'
             ? rawFallbackMask
             : rawFallbackMask && typeof rawFallbackMask === 'object' && effectiveTrigByte
             ? (rawFallbackMask as any)[effectiveTrigByte] || ''
-            : '');
+            : '';
         const effectiveTrigTo =
-          trig.to ||
-          (trig.to_value !== undefined ? `0x${trig.to_value.toString(16).padStart(2, '0').toUpperCase()}` : '') ||
-          (effectiveTrigByte && fallbackTrigMatch[effectiveTrigByte] ? fallbackTrigMatch[effectiveTrigByte] : '');
+          trig.to !== undefined
+            ? trig.to
+            : (trig.to_value !== undefined ? `0x${trig.to_value.toString(16).padStart(2, '0').toUpperCase()}` : '') ||
+              (effectiveTrigByte && fallbackTrigMatch[effectiveTrigByte] ? fallbackTrigMatch[effectiveTrigByte] : '');
 
         return (
         <div className={`space-y-3 ${hasOptions ? 'pt-2.5 border-t border-separator' : ''}`}>
@@ -1162,24 +1177,17 @@ export function TriggerNodeEditor({
           <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
             <div>
               <label className="block text-[10px] font-sans text-muted">Target Match (1-based D1..D8)</label>
-              <input
-                type="text"
-                value={
-                  typeof effectiveTrigMatch === 'object' && effectiveTrigMatch && Object.keys(effectiveTrigMatch).length > 0
-                    ? JSON.stringify(effectiveTrigMatch)
-                    : typeof effectiveTrigMatch === 'string'
-                    ? effectiveTrigMatch
-                    : ''
-                }
-                onChange={e => {
-                  const compiled = compileToByteMap(e.target.value);
+              <DraftPayloadInput
+                value={effectiveTrigMatch}
+                allowNegated
+                onCommit={(compiled, rawText) => {
                   onUpdate({
                     ...trig,
                     match: Object.keys(compiled).length > 0 ? compiled : undefined,
-                    to_payload: Object.keys(compiled).length > 0 ? compiled : e.target.value
+                    to_payload: Object.keys(compiled).length > 0 ? compiled : rawText
                   });
                 }}
-                placeholder='{"D7":"0x0"}'
+                placeholder='* * * * * * 0x01 *  or  {"D7":"0x01"}'
                 className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-accent font-bold"
               />
             </div>
@@ -1210,10 +1218,17 @@ export function TriggerNodeEditor({
                 <input
                   type="text"
                   placeholder="From"
-                  value={trig.from || (trig.from_value !== undefined ? `0x${trig.from_value.toString(16).padStart(2, '0').toUpperCase()}` : '')}
+                  value={
+                    trig.from !== undefined
+                      ? trig.from
+                      : trig.from_value !== undefined
+                      ? `0x${trig.from_value.toString(16).padStart(2, '0').toUpperCase()}`
+                      : ''
+                  }
                   onChange={e => {
                     const from = e.target.value;
-                    const from_value = e.target.value === '' ? undefined : parseInt(e.target.value, 16) || 0;
+                    const parsed = parseInt(from, 16);
+                    const from_value = from.trim() === '' || isNaN(parsed) ? undefined : parsed;
                     onUpdate({ ...trig, from, from_value });
                   }}
                   className="w-1/4 bg-surface-tertiary border border-border rounded px-1.5 py-1 text-muted text-center"
@@ -1225,7 +1240,8 @@ export function TriggerNodeEditor({
                   value={effectiveTrigTo}
                   onChange={e => {
                     const to = e.target.value;
-                    const to_value = e.target.value === '' ? undefined : parseInt(e.target.value, 16) || 0;
+                    const parsed = parseInt(to, 16);
+                    const to_value = to.trim() === '' || isNaN(parsed) ? undefined : parsed;
                     onUpdate({ ...trig, to, to_value });
                   }}
                   className="w-1/4 bg-surface-tertiary border border-border rounded px-1.5 py-1 text-accent text-center font-bold"

@@ -43,6 +43,7 @@ import {
 } from '../utils/automationConverters';
 import { getDefaultEspIp, resolveDeviceBaseUrl } from '../utils/hostUtils';
 import { deviceWs } from '../services/deviceWs';
+import { DraftNumberInput } from './DraftNumberInput';
 import {
   Zap,
   Shield,
@@ -2613,12 +2614,12 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                         <Slider.Thumb className="w-3.5 h-3.5 bg-accent border-2 border-surface rounded-full shadow cursor-grab active:cursor-grabbing focus:outline-none" />
                       </Slider.Track>
                     </Slider>
-                    <input
-                      type="number"
-                      min="0"
-                      step="50"
+                    <DraftNumberInput
+                      integer
+                      min={0}
+                      fallback={0}
                       value={activeRule.cooldown_ms !== undefined ? activeRule.cooldown_ms : 0}
-                      onChange={e => handleUpdateActiveRule({ cooldown_ms: parseInt(e.target.value) || 0 })}
+                      onCommit={val => handleUpdateActiveRule({ cooldown_ms: val })}
                       placeholder="0"
                       className="w-16 bg-surface-secondary border border-border rounded px-1.5 py-0.5 text-foreground font-mono text-xs focus:outline-none focus:border-focus text-right"
                     />

@@ -52,6 +52,8 @@ import {
   setActiveScopedDrag
 } from '../../utils/automationClipboard';
 import type { NodeDragConfig } from './TriggerNodeEditor';
+import { DraftNumberInput } from '../DraftNumberInput';
+import { DraftPayloadInput } from '../DraftPayloadInput';
 import {
   isRangeCommand,
   rawByteToPhysical,
@@ -306,12 +308,12 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
                 </span>
               </div>
               <div className="flex items-center gap-1">
-                <input
-                  type="number"
-                  min="0"
-                  step={distUnit === 'mi' || distUnit === 'km' ? '0.1' : '10'}
-                  value={displayedDistance}
-                  onChange={e => handleDistanceChange(e.target.value)}
+                <DraftNumberInput
+                  min={0}
+                  step={distUnit === 'mi' || distUnit === 'km' ? 0.1 : 10}
+                  fallback={0}
+                  value={displayedDistance === '' ? undefined : displayedDistance}
+                  onCommit={val => handleDistanceChange(String(val))}
                   className="w-full bg-surface-secondary border border-border rounded px-2 py-1 text-foreground font-mono"
                 />
                 <select
@@ -355,16 +357,17 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
               <label htmlFor={turnAngleId} className="block text-[10px] text-muted mb-1">
                 Turn Angle (°)
               </label>
-              <input
+              <DraftNumberInput
                 id={turnAngleId}
-                type="number"
-                min="0"
-                max="359"
+                integer
+                min={0}
+                max={359}
+                fallback={0}
                 value={act.direction_deg ?? 0}
-                onChange={e =>
+                onCommit={val =>
                   onUpdate({
                     ...act,
-                    direction_deg: Math.max(0, Math.min(359, parseInt(e.target.value, 10) || 0))
+                    direction_deg: val
                   })
                 }
                 className="w-full bg-surface-secondary border border-border rounded px-2 py-1 text-foreground font-mono"
@@ -559,17 +562,14 @@ const ClimateTargetActionConfig: React.FC<ClimateTargetActionConfigProps> = ({ a
             </Slider.Track>
           </Slider>
           <div className="flex items-center gap-1 shrink-0 w-20">
-            <input
+            <DraftNumberInput
               id={tempInputId}
-              type="number"
-              step={tempUnit === '°F' ? '1' : '0.5'}
+              step={tempUnit === '°F' ? 1 : 0.5}
               min={tempUnit === '°F' ? 57 : 14}
               max={tempUnit === '°F' ? 90 : 32}
+              fallback={displayedTemp}
               value={displayedTemp}
-              onChange={e => {
-                if (e.target.value === '') return;
-                handleDisplayTempChange(parseFloat(e.target.value));
-              }}
+              onCommit={val => handleDisplayTempChange(val)}
               className="w-full bg-surface-secondary border border-border rounded px-2 py-1 text-accent font-mono font-bold text-xs"
             />
             <span className="text-muted font-sans text-[10px]">{tempUnit}</span>
@@ -583,18 +583,14 @@ const ClimateTargetActionConfig: React.FC<ClimateTargetActionConfigProps> = ({ a
           <label htmlFor={durationInputId} className="block text-[10px] text-muted mb-1 font-medium">
             Duration (Minutes)
           </label>
-          <input
+          <DraftNumberInput
             id={durationInputId}
-            type="number"
+            integer
             min={1}
-            max={60}
-            step={1}
+            max={1440}
+            fallback={15}
             value={durationMinutes}
-            onChange={e => {
-              const parsed = parseInt(e.target.value, 10);
-              const clamped = Number.isFinite(parsed) ? Math.max(1, Math.min(1440, parsed)) : 15;
-              updateClimate({ duration_minutes: clamped });
-            }}
+            onCommit={val => updateClimate({ duration_minutes: val })}
             className="w-full bg-surface-secondary border border-border rounded px-2 py-1 text-foreground font-mono text-xs"
           />
         </div>
@@ -1578,14 +1574,13 @@ const NumericActionRangeControl: React.FC<NumericActionRangeControlProps> = ({
         )}
 
         <div className="flex items-center gap-1 w-24 shrink-0">
-          <input
-            type="number"
+          <DraftNumberInput
             step={sliderStep}
-            value={isNaN(currentPhys) ? '' : currentPhys}
-            onChange={e => {
-              const val = parseFloat(e.target.value);
-              if (!isNaN(val)) updateActionSetpoint(val);
-            }}
+            min={sliderMin}
+            max={sliderMax}
+            fallback={isNaN(currentPhys) ? (sliderMin ?? 0) : currentPhys}
+            value={isNaN(currentPhys) ? undefined : currentPhys}
+            onCommit={val => updateActionSetpoint(val)}
             className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-success font-mono font-bold text-sm text-center focus:outline-none focus:ring-1 focus:ring-success"
           />
           <span className="text-xs font-bold text-muted shrink-0 font-sans">
@@ -2497,15 +2492,14 @@ export function ActionNodeEditor({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px] items-end">
                   <div className="flex flex-col justify-end">
                     <label className="block text-[10px] font-sans text-muted mb-1">Delay Duration Value</label>
-                    <input
-                      type="number"
-                      min="0"
+                    <DraftNumberInput
+                      min={0}
                       step="any"
-                      value={displayVal || ''}
-                      onChange={e => {
-                        const raw = e.target.value === '' ? 0 : parseFloat(e.target.value) || 0;
+                      fallback={0}
+                      value={displayVal || undefined}
+                      onCommit={val => {
                         const factor = multipliers[defaultUnit] || 1;
-                        const total = Math.round(raw * factor);
+                        const total = Math.round(val * factor);
                         onUpdate({ ...act, type: 'delay', delay_ms: total, ms: total });
                       }}
                       placeholder="0"
@@ -2568,20 +2562,24 @@ export function ActionNodeEditor({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px] items-end">
                   <div className="flex flex-col justify-end">
                     <label className="block text-[10px] font-sans text-muted mb-1">Timeout (ms)</label>
-                    <input
-                      type="number"
-                      value={act.timeout_ms || 10000}
-                      onChange={e => onUpdate({ ...act, timeout_ms: parseInt(e.target.value) || 10000 })}
+                    <DraftNumberInput
+                      integer
+                      min={0}
+                      fallback={10000}
+                      value={act.timeout_ms ?? 10000}
+                      onCommit={val => onUpdate({ ...act, timeout_ms: val })}
                       placeholder="10000 (10 seconds)"
                       className="w-full h-8 bg-surface-secondary border border-border rounded px-2 text-foreground font-mono box-border"
                     />
                   </div>
                   <div className="flex flex-col justify-end">
                     <label className="block text-[10px] font-sans text-muted mb-1">Check Interval (ms)</label>
-                    <input
-                      type="number"
-                      value={act.interval_ms || 50}
-                      onChange={e => onUpdate({ ...act, interval_ms: parseInt(e.target.value) || 50 })}
+                    <DraftNumberInput
+                      integer
+                      min={1}
+                      fallback={50}
+                      value={act.interval_ms ?? 50}
+                      onCommit={val => onUpdate({ ...act, interval_ms: val })}
                       placeholder="50"
                       className="w-full h-8 bg-surface-secondary border border-border rounded px-2 text-foreground font-mono box-border"
                     />
@@ -2666,12 +2664,12 @@ export function ActionNodeEditor({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px] items-end">
               <div className="flex flex-col justify-end">
                 <label className="block text-[10px] font-sans text-muted mb-1">Loop Interval (ms)</label>
-                <input
-                  type="number"
-                  min="20"
-                  step="50"
+                <DraftNumberInput
+                  integer
+                  min={20}
+                  fallback={1000}
                   value={loopIntervalMs}
-                  onChange={e => onUpdate({ ...act, interval_ms: Math.max(20, parseInt(e.target.value) || 1000) })}
+                  onCommit={val => onUpdate({ ...act, interval_ms: val })}
                   placeholder="1000"
                   className="w-full h-8 bg-surface-secondary border border-border rounded px-2 text-foreground font-mono box-border"
                 />
@@ -2683,12 +2681,12 @@ export function ActionNodeEditor({
                     {safetyTimeoutMs >= 1000 ? `${(safetyTimeoutMs / 1000).toFixed(1)}s max` : `${safetyTimeoutMs}ms`}
                   </span>
                 </div>
-                <input
-                  type="number"
-                  min="100"
-                  step="500"
+                <DraftNumberInput
+                  integer
+                  min={100}
+                  fallback={30000}
                   value={safetyTimeoutMs}
-                  onChange={e => onUpdate({ ...act, timeout_ms: Math.max(100, parseInt(e.target.value) || 30000) })}
+                  onCommit={val => onUpdate({ ...act, timeout_ms: val })}
                   placeholder="30000"
                   className="w-full h-8 bg-surface-secondary border border-border rounded px-2 text-foreground font-mono box-border"
                 />
@@ -2751,12 +2749,13 @@ export function ActionNodeEditor({
 
   // Regular action step rendering uses catalogCmd, matchedOption, hasOptions, and actionName declared above
   const effectiveCanId =
-    act.can_id ||
-    catalogCmd?.network?.action_can_id ||
-    catalogCmd?.action_can_id ||
-    catalogCmd?.network?.state_can_id ||
-    catalogCmd?.state_can_id ||
-    '';
+    act.can_id !== undefined
+      ? act.can_id
+      : catalogCmd?.network?.action_can_id ||
+        catalogCmd?.action_can_id ||
+        catalogCmd?.network?.state_can_id ||
+        catalogCmd?.state_can_id ||
+        '';
   const effectiveBus = act.bus ?? catalogCmd?.network?.bus ?? catalogCmd?.action_bus ?? catalogCmd?.bus ?? 0;
   const effectiveRepeat =
     act.repeat !== undefined
@@ -2772,14 +2771,11 @@ export function ActionNodeEditor({
         0;
 
   const rawEffectivePayload =
-    (typeof act.payload === 'object' && act.payload && Object.keys(act.payload).length > 0
+    act.payload !== undefined
       ? act.payload
-      : typeof act.payload === 'string' && act.payload.trim() !== ''
-      ? act.payload
-      : undefined) ??
-    matchedOption?.payload ??
-    (matchedOption?.steps && matchedOption.steps[0]?.payload) ??
-    catalogCmd?.payload;
+      : matchedOption?.payload ??
+        (matchedOption?.steps && matchedOption.steps[0]?.payload) ??
+        catalogCmd?.payload;
 
   const effectivePayloadMap = compileToByteMap(rawEffectivePayload);
   const effectivePayload =
@@ -2803,16 +2799,16 @@ export function ActionNodeEditor({
       const sMap = compileToByteMap(s.payload);
       const fallbackStepPayload =
         matchedOption?.steps?.[idx]?.payload ?? catalogCmd?.steps?.[idx]?.payload;
-      const finalMap = Object.keys(sMap).length > 0 ? sMap : compileToByteMap(fallbackStepPayload);
+      const finalMap = s.payload !== undefined ? sMap : compileToByteMap(fallbackStepPayload);
       return {
-        can_id: s.can_id || effectiveCanId || '0x000',
+        can_id: s.can_id !== undefined ? s.can_id : effectiveCanId || '0x000',
         bus: s.bus ?? effectiveBus,
         repeat: s.repeat ?? 1,
         delay_ms: s.delay_ms ?? 0,
         payload:
           Object.keys(finalMap).length > 0
             ? finalMap
-            : typeof s.payload === 'string' && s.payload.trim() !== ''
+            : typeof s.payload === 'string'
             ? s.payload
             : ''
       };
@@ -3318,17 +3314,23 @@ export function ActionNodeEditor({
                 <div>
                   <label className="block text-[10px] font-sans text-muted">Repeat × Delay</label>
                   <div className="flex items-center gap-1">
-                    <input
-                      type="number"
+                    <DraftNumberInput
+                      integer
+                      min={1}
+                      max={100}
+                      fallback={1}
                       value={effectiveRepeat}
-                      onChange={e => onUpdate({ ...act, repeat: parseInt(e.target.value) || 1, type: 'can_tx' })}
+                      onCommit={val => onUpdate({ ...act, repeat: val, type: 'can_tx' })}
                       className="w-12 bg-surface-tertiary border border-border rounded px-1.5 py-1 text-foreground"
                     />
                     <span className="text-muted font-sans">×</span>
-                    <input
-                      type="number"
+                    <DraftNumberInput
+                      integer
+                      min={0}
+                      max={10000}
+                      fallback={0}
                       value={effectiveDelayMs}
-                      onChange={e => onUpdate({ ...act, delay_ms: parseInt(e.target.value) || 0, type: 'can_tx' })}
+                      onCommit={val => onUpdate({ ...act, delay_ms: val, type: 'can_tx' })}
                       placeholder="ms"
                       className="w-16 bg-surface-tertiary border border-border rounded px-1.5 py-1 text-foreground"
                     />
@@ -3342,20 +3344,16 @@ export function ActionNodeEditor({
             <div className="space-y-2 font-mono text-[11px]">
               <div>
                 <label className="block text-[10px] font-sans text-muted">Payload (1-based D1..D8)</label>
-                <input
-                  type="text"
-                  value={
-                    typeof effectivePayload === 'object' && effectivePayload && Object.keys(effectivePayload).length > 0
-                      ? JSON.stringify(effectivePayload)
-                      : typeof effectivePayload === 'string'
-                      ? effectivePayload
-                      : ''
-                  }
-                  onChange={e => {
-                    const compiled = compileToByteMap(e.target.value);
-                    onUpdate({ ...act, payload: Object.keys(compiled).length > 0 ? compiled : e.target.value, type: 'can_tx' });
+                <DraftPayloadInput
+                  value={effectivePayload}
+                  onCommit={(compiled, rawText) => {
+                    onUpdate({
+                      ...act,
+                      payload: Object.keys(compiled).length > 0 ? compiled : rawText,
+                      type: 'can_tx'
+                    });
                   }}
-                  placeholder='{"D1":"0x02","D2":"0x01"}'
+                  placeholder='0x02 0x01 * * * * * *  or  {"D1":"0x02","D2":"0x01"}'
                   className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-success font-bold"
                 />
                 {renderByteBoxes(effectivePayload)}
@@ -3429,10 +3427,6 @@ export function ActionNodeEditor({
 
               <div className="space-y-2.5">
                 {effectiveSteps!.map((step, sIdx) => {
-                  const payloadStr = typeof step.payload === 'object' && step.payload && Object.keys(step.payload).length > 0
-                    ? JSON.stringify(step.payload)
-                    : (typeof step.payload === 'string' ? step.payload : '');
-
                   const updateStep = (patch: Partial<AutomationActionStep>) => {
                     const updatedSteps = effectiveSteps!.map((st, i) => (i === sIdx ? { ...st, ...patch } : st));
                     const isFirstStep = sIdx === 0;
@@ -3564,17 +3558,23 @@ export function ActionNodeEditor({
                         <div>
                           <label className="block text-[10px] font-sans text-muted">Repeat × Delay</label>
                           <div className="flex items-center gap-1">
-                            <input
-                              type="number"
+                            <DraftNumberInput
+                              integer
+                              min={1}
+                              max={100}
+                              fallback={1}
                               value={step.repeat !== undefined ? step.repeat : 1}
-                              onChange={e => updateStep({ repeat: parseInt(e.target.value) || 1 })}
+                              onCommit={val => updateStep({ repeat: val })}
                               className="w-12 bg-surface-secondary border border-border rounded px-1.5 py-1 text-foreground"
                             />
                             <span className="text-muted font-sans">×</span>
-                            <input
-                              type="number"
+                            <DraftNumberInput
+                              integer
+                              min={0}
+                              max={10000}
+                              fallback={0}
                               value={step.delay_ms !== undefined ? step.delay_ms : 0}
-                              onChange={e => updateStep({ delay_ms: parseInt(e.target.value) || 0 })}
+                              onCommit={val => updateStep({ delay_ms: val })}
                               placeholder="ms"
                               className="w-16 bg-surface-secondary border border-border rounded px-1.5 py-1 text-foreground"
                             />
@@ -3584,14 +3584,12 @@ export function ActionNodeEditor({
 
                       <div className="space-y-1 font-mono text-[11px]">
                         <label className="block text-[10px] font-sans text-muted">Step {sIdx + 1} Payload (1-based D1..D8)</label>
-                        <input
-                          type="text"
-                          value={payloadStr}
-                          onChange={e => {
-                            const compiled = compileToByteMap(e.target.value);
-                            updateStep({ payload: Object.keys(compiled).length > 0 ? compiled : e.target.value });
+                        <DraftPayloadInput
+                          value={step.payload}
+                          onCommit={(compiled, rawText) => {
+                            updateStep({ payload: Object.keys(compiled).length > 0 ? compiled : rawText });
                           }}
-                          placeholder='{"D1":"0x02","D2":"0x01"}'
+                          placeholder='0x02 0x01 * * * * * *  or  {"D1":"0x02","D2":"0x01"}'
                           className="w-full bg-surface-secondary border border-border rounded px-2 py-1 text-success font-bold"
                         />
                         {renderByteBoxes(step.payload)}
