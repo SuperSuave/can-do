@@ -67,7 +67,8 @@ import {
   OptionGridGroup,
   LiveWifiStatus,
   LiveBleItem,
-  parseHexPayload
+  parseHexPayload,
+  evaluateConditionState
 } from './liveEvaluator';
 import { ConditionListEditor } from './ConditionNodeEditor';
 import { AutomationClipboardContext } from './AutomationClipboardContext';
@@ -1918,18 +1919,46 @@ export function ActionNodeEditor({
   );
 
   // If IF_THEN:
-  if (act.type === 'if_then') {
+  if (act.type === 'if_then' || (act.type as string) === 'if') {
+    const rawIf = (act as any).if;
+    const ifConds: AutomationCondition[] = Array.isArray(act.conditions)
+      ? act.conditions
+      : Array.isArray(rawIf)
+      ? rawIf
+      : rawIf && typeof rawIf === 'object'
+      ? [rawIf]
+      : [];
+    const ifGateEval =
+      ifConds.length === 0
+        ? { state: 'always' as const, reason: 'No IF conditions set — THEN branch will always execute' }
+        : evaluateConditionState(
+            { logic: 'and', conditions: ifConds } as AutomationCondition,
+            liveFrames,
+            entityStates,
+            lastFiredTriggerId,
+            catalog,
+            liveWifiStatus,
+            liveBleMap
+          );
+
+    const updateIfAct = (patch: Partial<AutomationAction>) => {
+      const { if: _legacyIf, ...restAct } = act as any;
+      onUpdate({ ...restAct, type: 'if_then', ...patch });
+    };
+
     return (
       <div
         {...cardDragProps}
         className={`p-2.5 sm:p-3 rounded-xl border border-accent/40 bg-accent-soft/30 space-y-3 text-xs transition-all min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             {dragHandle}
             <button
               type="button"
               onClick={() => setCollapsed(!collapsed)}
+              aria-label={collapsed ? 'Expand IF-THEN-ELSE block' : 'Collapse IF-THEN-ELSE block'}
+              title={collapsed ? 'Expand IF-THEN-ELSE block' : 'Collapse IF-THEN-ELSE block'}
               className="text-muted hover:text-foreground transition p-0.5 shrink-0"
             >
               {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
@@ -1938,6 +1967,32 @@ export function ActionNodeEditor({
               <GitFork className="w-3 h-3 shrink-0" />
               <span className="truncate">IF - THEN - ELSE</span> {depth > 0 && `(L${depth + 1})`}
             </span>
+            {ifGateEval.state === 'valid' && (
+              <span
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-success-soft text-success-soft-foreground border border-success/40"
+                title={ifGateEval.reason || 'IF condition evaluates TRUE based on live telemetry'}
+              >
+                <Check className="w-3 h-3 text-success shrink-0" />
+                <span>IF: True → THEN</span>
+              </span>
+            )}
+            {ifGateEval.state === 'invalid' && (
+              <span
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-warning-soft text-warning-soft-foreground border border-warning/40"
+                title={ifGateEval.reason || 'IF condition evaluates FALSE based on live telemetry'}
+              >
+                <X className="w-3 h-3 text-warning shrink-0" />
+                <span>IF: False → ELSE</span>
+              </span>
+            )}
+            {ifGateEval.state === 'always' && (
+              <span
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface-secondary text-muted border border-border"
+                title={ifGateEval.reason}
+              >
+                <span>Always → THEN</span>
+              </span>
+            )}
           </div>
           <div className="shrink-0 ml-auto sm:ml-0">
             {actionButtons}
@@ -1955,7 +2010,7 @@ export function ActionNodeEditor({
             {/* IF CONDITIONS */}
             <div className="p-2 sm:p-2.5 rounded-lg bg-surface-secondary border border-border space-y-2 min-w-0 overflow-hidden">
               <ConditionListEditor
-                conditions={act.conditions || []}
+                conditions={ifConds}
                 depth={depth + 1}
                 label="IF (Conditions)"
                 emptyText="No conditions in this IF block."
@@ -1966,7 +2021,7 @@ export function ActionNodeEditor({
                 lastFiredTriggerId={lastFiredTriggerId}
                 liveWifiStatus={liveWifiStatus}
                 liveBleMap={liveBleMap}
-                onUpdate={updatedConds => onUpdate({ ...act, conditions: updatedConds })}
+                onUpdate={updatedConds => updateIfAct({ conditions: updatedConds })}
                 onOpenAddConditionDialog={onOpenAddConditionDialog}
                 canTopology={canTopology}
                 onNavigateToSettings={onNavigateToSettings}
@@ -1974,7 +2029,11 @@ export function ActionNodeEditor({
             </div>
 
             {/* THEN ACTIONS */}
-            <div className="p-2 sm:p-2.5 rounded-lg bg-surface-secondary border border-border space-y-2 min-w-0 overflow-hidden">
+            <div
+              className={`p-2 sm:p-2.5 rounded-lg bg-surface-secondary border space-y-2 min-w-0 overflow-hidden transition-colors ${
+                ifGateEval.state === 'valid' ? 'border-success/50' : 'border-border'
+              }`}
+            >
               <ActionListEditor
                 actions={act.then || []}
                 depth={depth + 1}
@@ -1988,7 +2047,7 @@ export function ActionNodeEditor({
                 liveWifiStatus={liveWifiStatus}
                 liveBleMap={liveBleMap}
                 onTestSingleAction={onTestSingleAction}
-                onUpdate={updatedThen => onUpdate({ ...act, then: updatedThen })}
+                onUpdate={updatedThen => updateIfAct({ then: updatedThen })}
                 onOpenAddConditionDialog={onOpenAddConditionDialog}
                 onOpenAddActionDialog={onOpenAddActionDialog}
                 canTopology={canTopology}
@@ -1998,7 +2057,11 @@ export function ActionNodeEditor({
             </div>
 
             {/* ELSE ACTIONS */}
-            <div className="p-2 sm:p-2.5 rounded-lg bg-surface-secondary border border-border space-y-2 min-w-0 overflow-hidden">
+            <div
+              className={`p-2 sm:p-2.5 rounded-lg bg-surface-secondary border space-y-2 min-w-0 overflow-hidden transition-colors ${
+                ifGateEval.state === 'invalid' ? 'border-warning/50' : 'border-border'
+              }`}
+            >
               <ActionListEditor
                 actions={act.else || []}
                 depth={depth + 1}
@@ -2012,7 +2075,7 @@ export function ActionNodeEditor({
                 liveWifiStatus={liveWifiStatus}
                 liveBleMap={liveBleMap}
                 onTestSingleAction={onTestSingleAction}
-                onUpdate={updatedElse => onUpdate({ ...act, else: updatedElse })}
+                onUpdate={updatedElse => updateIfAct({ else: updatedElse })}
                 onOpenAddConditionDialog={onOpenAddConditionDialog}
                 onOpenAddActionDialog={onOpenAddActionDialog}
                 canTopology={canTopology}
@@ -3138,6 +3201,42 @@ export function ActionNodeEditor({
                       target_temp_c: act.target_temp_c ?? act.target_c ?? 22.0,
                       defrost: !!act.defrost,
                       duration_minutes: act.duration_minutes ?? 15
+                    });
+                    return;
+                  }
+                  if (nextType === 'if_then') {
+                    onUpdate({
+                      id: act.id,
+                      ...(act._clientId ? { _clientId: act._clientId } : {}),
+                      type: 'if_then',
+                      conditions: Array.isArray(act.conditions) ? act.conditions : [],
+                      then: Array.isArray(act.then) ? act.then : [],
+                      else: Array.isArray(act.else) ? act.else : []
+                    });
+                    return;
+                  }
+                  if (nextType === 'choose') {
+                    onUpdate({
+                      id: act.id,
+                      ...(act._clientId ? { _clientId: act._clientId } : {}),
+                      type: 'choose',
+                      choices:
+                        Array.isArray(act.choices) && act.choices.length > 0
+                          ? act.choices
+                          : [{ label: 'Option 1', conditions: [], sequence: [] }],
+                      default: Array.isArray(act.default) ? act.default : []
+                    });
+                    return;
+                  }
+                  if (nextType === 'repeat_until') {
+                    onUpdate({
+                      id: act.id,
+                      ...(act._clientId ? { _clientId: act._clientId } : {}),
+                      type: 'repeat_until',
+                      interval_ms: act.interval_ms ?? 1000,
+                      timeout_ms: act.timeout_ms ?? 30000,
+                      conditions: Array.isArray(act.conditions) ? act.conditions : [],
+                      sequence: Array.isArray(act.sequence) ? act.sequence : []
                     });
                     return;
                   }

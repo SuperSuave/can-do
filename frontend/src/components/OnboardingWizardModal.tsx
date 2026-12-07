@@ -20,7 +20,12 @@ import {
   FeatureOverridesConfig,
   normalizeCanTopology,
 } from '../types/settings';
-import { isRunningOnDevice } from '../utils/hostUtils';
+import { resolveDeviceBaseUrl } from '../utils/hostUtils';
+import {
+  OnboardingWifiConfig,
+  normalizeOnboardingWifi,
+  validateWifiCredentials,
+} from '../utils/networkSwitch';
 import { formatPlatformFamily } from '../utils/catalogUtils';
 import { STANDARD_TIMEZONES, detectBrowserTimezone, getTimezoneLabel } from '../utils/timezone';
 import { getChannelChipSummary, isMitmEligible } from '../utils/busTopology';
@@ -49,8 +54,17 @@ import {
   Sliders,
   Bell,
   RefreshCw,
+  AlertTriangle,
+  Eye,
+  EyeOff,
   X
 } from 'lucide-react';
+
+interface OnboardingScanResult {
+  ssid: string;
+  rssi: number;
+  authmode: number;
+}
 
 interface OnboardingWizardModalProps {
   isOpen: boolean;
@@ -58,7 +72,7 @@ interface OnboardingWizardModalProps {
   initialPreferences?: UserPreferences;
   repoConfig?: GitHubRepoConfig;
   onOpenContributeForTrim?: (vehicle: Vehicle, overrides: FeatureOverridesConfig) => void;
-  onComplete: (preferences: UserPreferences) => void;
+  onComplete: (preferences: UserPreferences, wifiConfig?: OnboardingWifiConfig | null) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -90,9 +104,14 @@ export function OnboardingWizardModal({
   const [can0Status, setCan0Status] = useState<CanPortHardwareInfo | null>(null);
   const [can1Status, setCan1Status] = useState<CanPortHardwareInfo | null>(null);
 
-  // Wi-Fi inputs
+  // Wi-Fi inputs (strictly held in wizard state until Step 6 completion — never switches mid-onboarding)
   const [wifiSsid, setWifiSsid] = useState<string>('');
   const [wifiPassword, setWifiPassword] = useState<string>('');
+  const [showWifiPassword, setShowWifiPassword] = useState<boolean>(false);
+  const [wifiScanResults, setWifiScanResults] = useState<OnboardingScanResult[]>([]);
+  const [wifiScanning, setWifiScanning] = useState<boolean>(false);
+  const [wifiScanNotice, setWifiScanNotice] = useState<string | null>(null);
+  const [isFinishing, setIsFinishing] = useState<boolean>(false);
 
   // Update preferences
   const [updatePolicy, setUpdatePolicy] = useState<UpdatePolicy>(initialPreferences.update_policy || 'prompt');
@@ -208,33 +227,80 @@ export function OnboardingWizardModal({
     [selectedVehicle, featureOverrides]
   );
 
+  const wifiValidationError = useMemo(
+    () => validateWifiCredentials(wifiSsid, wifiPassword),
+    [wifiSsid, wifiPassword]
+  );
+
+  const pendingWifiConfig = useMemo(
+    () => normalizeOnboardingWifi(wifiSsid, wifiPassword, 100),
+    [wifiSsid, wifiPassword]
+  );
+
+  const handleScanNearbyWifi = async () => {
+    setWifiScanning(true);
+    setWifiScanNotice(null);
+    try {
+      const base = resolveDeviceBaseUrl();
+      const res = await fetch(`${base}/api/wifi/scan`, { cache: 'no-store' });
+      if (!res.ok) {
+        setWifiScanNotice('Could not scan airwaves right now. You can type your 2.4 GHz SSID manually.');
+        return;
+      }
+      const data = await res.json();
+      const list: OnboardingScanResult[] = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.results)
+          ? data.results
+          : [];
+      setWifiScanResults(list);
+      if (list.length === 0) {
+        setWifiScanNotice(
+          data?.scanning
+            ? 'Scan started on ESP32 — click Scan again in a couple seconds to load results.'
+            : 'No 2.4 GHz networks returned yet. Try scanning again or enter your SSID manually.'
+        );
+      }
+    } catch {
+      setWifiScanNotice('Device scan unavailable in offline preview — enter your network name manually.');
+    } finally {
+      setWifiScanning(false);
+    }
+  };
+
   if (!isOpen) return null;
 
-  const handleFinish = () => {
-    const effectiveMitm = Boolean(mitmBridgeEnabled) && isMitmEligible(canTopology);
-    const finalPrefs: UserPreferences = {
-      ...initialPreferences,
-      onboarding_completed: true,
-      vehicle_id: vehicleId,
-      feature_overrides: normalizeFeatureOverrides(featureOverrides),
-      unit_system: unitSystem,
-      timezone: timezone,
-      can_topology: canTopology,
-      mitm_bridge_enabled: effectiveMitm,
-      update_policy: updatePolicy,
-      update_components: {
-        firmware: updateFirmware,
-        catalog: updateCatalog,
-        frontend: updateFrontend,
-      },
-      update_schedule: {
-        enabled: scheduleEnabled,
-        time: scheduleTime,
-      },
-      ha_prompt_dismissed: true,
-      last_update_check: new Date().toISOString(),
-    };
-    onComplete(finalPrefs);
+  const handleFinish = async () => {
+    if (isFinishing || wifiValidationError) return;
+    setIsFinishing(true);
+    try {
+      const effectiveMitm = Boolean(mitmBridgeEnabled) && isMitmEligible(canTopology);
+      const finalPrefs: UserPreferences = {
+        ...initialPreferences,
+        onboarding_completed: true,
+        vehicle_id: vehicleId,
+        feature_overrides: normalizeFeatureOverrides(featureOverrides),
+        unit_system: unitSystem,
+        timezone: timezone,
+        can_topology: canTopology,
+        mitm_bridge_enabled: effectiveMitm,
+        update_policy: updatePolicy,
+        update_components: {
+          firmware: updateFirmware,
+          catalog: updateCatalog,
+          frontend: updateFrontend,
+        },
+        update_schedule: {
+          enabled: scheduleEnabled,
+          time: scheduleTime,
+        },
+        ha_prompt_dismissed: true,
+        last_update_check: new Date().toISOString(),
+      };
+      await onComplete(finalPrefs, pendingWifiConfig);
+    } finally {
+      setIsFinishing(false);
+    }
   };
 
   const stepsTotal = 6;
@@ -602,44 +668,122 @@ export function OnboardingWizardModal({
              ========================================================= */}
               {step === 3 && (
                 <div className="space-y-5">
-                  <div>
-                    <h3 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
-                      <Wifi className="w-4 h-4 text-accent" />
-                      Wi-Fi Connection
-                    </h3>
-                    <p className="text-xs text-muted mt-1">
-                      Connect CAN Do to your home Wi-Fi or mobile hotspot so it can communicate with Home Assistant and receive updates while parked.
-                    </p>
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
+                        <Wifi className="w-4 h-4 text-accent" />
+                        Wi-Fi Connection
+                      </h3>
+                      <p className="text-xs text-muted mt-1">
+                        Connect CAN Do to your home 2.4 GHz Wi-Fi or mobile hotspot for Home Assistant and over-the-air updates.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleScanNearbyWifi}
+                      disabled={wifiScanning}
+                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-secondary hover:bg-default-hover border border-border text-xs font-semibold text-foreground transition disabled:opacity-60"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 text-accent ${wifiScanning ? 'animate-spin' : ''}`} />
+                      <span>{wifiScanning ? 'Scanning...' : 'Scan Nearby'}</span>
+                    </button>
                   </div>
 
                   <div className="p-4 rounded-2xl bg-surface-secondary border border-border space-y-4">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-foreground">Network Name (SSID)</label>
+                      <label htmlFor="onboarding-wifi-ssid" className="text-xs font-medium text-foreground block">
+                        Network Name (SSID)
+                      </label>
                       <input
+                        id="onboarding-wifi-ssid"
                         type="text"
                         value={wifiSsid}
                         onChange={(e) => setWifiSsid(e.target.value)}
                         placeholder="e.g. Home_Garage_2.4G"
+                        autoComplete="off"
                         className="w-full px-3.5 py-2.5 rounded-xl bg-surface-tertiary border border-border text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
                       />
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-foreground">Wi-Fi Password</label>
-                      <input
-                        type="password"
-                        value={wifiPassword}
-                        onChange={(e) => setWifiPassword(e.target.value)}
-                        placeholder="WPA2/WPA3 Pre-shared key"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-surface-tertiary border border-border text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
-                      />
+                      <label htmlFor="onboarding-wifi-password" className="text-xs font-medium text-foreground block">
+                        Wi-Fi Password
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="onboarding-wifi-password"
+                          type={showWifiPassword ? 'text' : 'password'}
+                          value={wifiPassword}
+                          onChange={(e) => setWifiPassword(e.target.value)}
+                          placeholder="WPA2/WPA3 password (leave blank for open network)"
+                          autoComplete="new-password"
+                          className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-surface-tertiary border border-border text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowWifiPassword((prev) => !prev)}
+                          aria-label={showWifiPassword ? 'Hide Wi-Fi password' : 'Show Wi-Fi password'}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-muted hover:text-foreground transition"
+                        >
+                          {showWifiPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
                     </div>
+
+                    {wifiValidationError && (
+                      <div
+                        role="alert"
+                        className="p-2.5 rounded-xl bg-danger-soft border border-danger/40 text-danger-soft-foreground text-xs flex items-start gap-2"
+                      >
+                        <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
+                        <span>{wifiValidationError}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Optional Scanned Networks Quick-Pick */}
+                  {wifiScanResults.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                        Nearby 2.4 GHz Networks (click to fill)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto pr-1">
+                        {wifiScanResults.map((net, idx) => (
+                          <button
+                            key={`${net.ssid}-${idx}`}
+                            type="button"
+                            onClick={() => setWifiSsid(net.ssid)}
+                            className={`p-2.5 rounded-xl border text-left text-xs flex items-center justify-between gap-2 transition ${
+                              wifiSsid.trim() === net.ssid
+                                ? 'bg-accent-soft border-accent text-foreground'
+                                : 'bg-surface-secondary border-border hover:border-accent/60 text-foreground'
+                            }`}
+                          >
+                            <span className="font-semibold truncate">{net.ssid}</span>
+                            <span className="font-mono text-[10px] text-muted shrink-0">
+                              {net.rssi} dBm
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {wifiScanNotice && (
+                    <p className="text-[11px] text-muted px-1">{wifiScanNotice}</p>
+                  )}
+
+                  <div className="p-3.5 rounded-xl bg-accent-soft/40 border border-accent/30 flex items-start gap-2.5 text-muted text-xs">
+                    <Clock className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                    <span>
+                      <b className="text-foreground">Won&apos;t switch networks yet:</b> CAN Do stays on its current connection while you complete onboarding. Your Wi-Fi network will only be connected after you finish Step 6.
+                    </span>
                   </div>
 
                   <div className="p-3.5 rounded-xl bg-surface-secondary border border-border flex items-start gap-2.5 text-muted text-xs">
                     <Shield className="w-4 h-4 text-accent shrink-0 mt-0.5" />
                     <span>
-                      <b className="text-foreground">No network nearby right now?</b> That is completely fine! You can skip this step and CAN Do will continue operating in standalone SoftAP mode (<code className="text-accent font-mono">192.168.4.1</code>).
+                      <b className="text-foreground">No network nearby right now?</b> Leave these fields blank to skip — CAN Do will continue operating in standalone SoftAP mode (<code className="text-accent font-mono">192.168.4.1</code>).
                     </span>
                   </div>
                 </div>
@@ -945,6 +1089,16 @@ export function OnboardingWizardModal({
                       <span className="font-semibold text-foreground text-right">{getTimezoneLabel(timezone)}</span>
                     </div>
                     <div className="flex justify-between gap-2 border-b border-separator pb-2">
+                      <span className="text-muted">Wi-Fi Network:</span>
+                      <span className="font-semibold text-foreground text-right">
+                        {pendingWifiConfig ? (
+                          <span className="font-mono text-accent">{pendingWifiConfig.ssid}</span>
+                        ) : (
+                          <span className="text-muted">SoftAP Standalone (192.168.4.1)</span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 border-b border-separator pb-2">
                       <span className="text-muted">Update Policy:</span>
                       <span className="font-semibold text-foreground capitalize">
                         {updatePolicy === 'auto' ? 'Full Auto' : updatePolicy === 'prompt' ? 'Prompt on Available' : 'Manual'}
@@ -957,6 +1111,32 @@ export function OnboardingWizardModal({
                       </div>
                     )}
                   </div>
+
+                  {pendingWifiConfig && (
+                    <div className="p-3.5 rounded-xl bg-accent-soft/40 border border-accent/30 text-left max-w-md mx-auto flex items-start gap-2.5 text-xs text-muted">
+                      <Wifi className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                      <span>
+                        Finishing setup will save your preferences and immediately connect CAN Do to{' '}
+                        <strong className="text-foreground font-mono">{pendingWifiConfig.ssid}</strong>. A network handoff popup will guide you to its new address.
+                      </span>
+                    </div>
+                  )}
+
+                  {wifiValidationError && (
+                    <div
+                      role="alert"
+                      className="p-3 rounded-xl bg-danger-soft border border-danger/40 text-danger-soft-foreground text-xs max-w-md mx-auto flex items-center justify-between gap-2 text-left"
+                    >
+                      <span>{wifiValidationError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setStep(3)}
+                        className="shrink-0 px-2.5 py-1 rounded-lg bg-surface-secondary text-foreground font-semibold border border-border"
+                      >
+                        Fix Wi-Fi
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -980,8 +1160,9 @@ export function OnboardingWizardModal({
               {step < stepsTotal ? (
                 <button
                   type="button"
+                  disabled={step === 3 && Boolean(wifiValidationError)}
                   onClick={() => setStep(step + 1)}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-accent-foreground bg-accent hover:bg-accent-hover transition shadow-sm"
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-accent-foreground bg-accent hover:bg-accent-hover transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <span>Next</span>
                   <ChevronRight className="w-4 h-4" />
@@ -989,10 +1170,17 @@ export function OnboardingWizardModal({
               ) : (
                 <button
                   type="button"
+                  disabled={isFinishing || Boolean(wifiValidationError)}
                   onClick={handleFinish}
-                  className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl text-xs font-bold text-success-foreground bg-success hover:bg-success-hover transition shadow-sm"
+                  className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl text-xs font-bold text-success-foreground bg-success hover:bg-success-hover transition shadow-sm disabled:opacity-60"
                 >
-                  <span>Launch Dashboard</span>
+                  <span>
+                    {isFinishing
+                      ? 'Saving Setup...'
+                      : pendingWifiConfig
+                        ? 'Finish & Connect to Wi-Fi'
+                        : 'Launch Dashboard'}
+                  </span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               )}

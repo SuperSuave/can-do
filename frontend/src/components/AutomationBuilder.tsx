@@ -1337,9 +1337,62 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       }
 
       // Flow 3: IF-THEN-ELSE
-      if (act.type === 'if_then') {
-        const condList = act.conditions || [];
-        const passed = condList.length === 0 || condList.every(c => evaluateConditionState(c, undefined, entityStates, undefined, catalog, liveWifiStatus, liveBleMap).state === 'valid');
+      if (act.type === 'if_then' || (act.type as string) === 'if') {
+        const rawIf = (act as any).if;
+        const condList: AutomationCondition[] = Array.isArray(act.conditions)
+          ? act.conditions
+          : Array.isArray(rawIf)
+          ? rawIf
+          : rawIf && typeof rawIf === 'object'
+          ? [rawIf]
+          : [];
+
+        // When connected to an ESP32 device, evaluate and execute the compiled IF-THEN-ELSE
+        // atomically on hardware so real-time CAN frames, RTC, Wi-Fi, and BLE caches are used.
+        try {
+          const compiledSingle = compileActionList([act], catalog);
+          const signal =
+            typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+              ? AbortSignal.timeout(2000)
+              : undefined;
+          const res = await fetch(`${base}/api/automations/test`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: activeRule?.id || '',
+              mode: 'live_fire',
+              actions: compiledSingle
+            }),
+            signal
+          });
+          if (res.ok) {
+            showToast('IF-THEN-ELSE block evaluated & queued on ESP32.', 'success', 4000);
+            return { ok: true };
+          }
+          if (res.status !== 404) {
+            const errBody = (await res.text().catch(() => '')).trim();
+            return { ok: false, error: `HTTP ${res.status}: ${errBody || res.statusText}` };
+          }
+        } catch {
+          // Offline / preview fallback below
+        }
+
+        const evalResults = condList.map(c =>
+          evaluateConditionState(c, undefined, entityStates, undefined, catalog, liveWifiStatus, liveBleMap)
+        );
+        const hasInvalid = evalResults.some(r => r.state === 'invalid');
+        const hasUnknown = evalResults.some(r => r.state === 'unknown');
+
+        if (!hasInvalid && hasUnknown) {
+          showToast(
+            'IF-THEN condition telemetry is unavailable offline — connect to ESP32 or use Dry Run to simulate TRUE/FALSE branches.',
+            'info',
+            5000
+          );
+          return { ok: true };
+        }
+
+        const passed = !hasInvalid;
         const branchActs = passed ? (act.then || []) : (act.else || []);
         showToast(
           `IF-THEN evaluated to ${passed ? 'TRUE' : 'FALSE'}. ${branchActs.length > 0 ? `Testing ${branchActs.length} action(s) in ${passed ? 'THEN' : 'ELSE'} branch` : `Empty ${passed ? 'THEN' : 'ELSE'} branch`}`,

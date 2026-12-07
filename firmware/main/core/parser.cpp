@@ -987,11 +987,18 @@ bool parse_single_condition(cJSON* c_item, AutomationCondition& cond, int depth)
         else if (op_ref == ConditionOperator::NOT_EQUAL) op_ref = ConditionOperator::EQUAL;
     };
 
-    // If multi-byte match map is provided (e.g. All Doors Closed or multi-selected state options), synthesize an AND_GROUP
+    // If multi-byte match map is provided (e.g. All Doors Closed or multi-selected state options),
+    // synthesize an AND_GROUP for equality checks, or an OR_GROUP for NOT_EQUAL by De Morgan's law:
+    // NOT(D1 == v1 && D2 == v2) <=> (D1 != v1 || D2 != v2)
     if (cJSON_IsObject(match_obj) && cJSON_GetArraySize(match_obj) > 1) {
-        cond.logic = ConditionLogic::AND_GROUP;
-        cond.type = "and_group";
         ConditionOperator base_op = cJSON_IsString(op_item) ? parse_operator(op_item->valuestring) : ConditionOperator::EQUAL;
+        if (base_op == ConditionOperator::NOT_EQUAL) {
+            cond.logic = ConditionLogic::OR_GROUP;
+            cond.type = "or_group";
+        } else {
+            cond.logic = ConditionLogic::AND_GROUP;
+            cond.type = "and_group";
+        }
         cJSON* m_item = nullptr;
         cJSON_ArrayForEach(m_item, match_obj) {
             int idx = get_d_index(m_item->string);
@@ -1266,13 +1273,23 @@ bool parse_action_step(cJSON* a_item, ActionStep& step, int depth) {
     } else if (strcmp(type_str, "if_then") == 0 || strcmp(type_str, "if") == 0) {
         step.type = ActionType::IF_THEN;
         cJSON* conds = cJSON_GetObjectItem(a_item, "conditions");
+        if (!conds) conds = cJSON_GetObjectItem(a_item, "if");
         if (cJSON_IsArray(conds)) {
             cJSON* c_sub = nullptr;
             cJSON_ArrayForEach(c_sub, conds) {
                 step.if_conditions.emplace_back();
                 if (!parse_single_condition(c_sub, step.if_conditions.back(), depth + 1)) {
                     step.if_conditions.pop_back();
+                    step.if_conditions_invalid = true;
+                    ESP_LOGW(TAG, "Malformed condition in if_then; failing closed to ELSE branch");
                 }
+            }
+        } else if (cJSON_IsObject(conds)) {
+            step.if_conditions.emplace_back();
+            if (!parse_single_condition(conds, step.if_conditions.back(), depth + 1)) {
+                step.if_conditions.pop_back();
+                step.if_conditions_invalid = true;
+                ESP_LOGW(TAG, "Malformed condition object in if_then; failing closed to ELSE branch");
             }
         }
         cJSON* then_arr = cJSON_GetObjectItem(a_item, "then");
@@ -1311,6 +1328,8 @@ bool parse_action_step(cJSON* a_item, ActionStep& step, int depth) {
                         branch.conditions.emplace_back();
                         if (!parse_single_condition(c_sub, branch.conditions.back(), depth + 1)) {
                             branch.conditions.pop_back();
+                            branch.conditions_invalid = true;
+                            ESP_LOGW(TAG, "Malformed condition in choose branch; failing closed");
                         }
                     }
                 }

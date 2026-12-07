@@ -267,6 +267,7 @@ enum class ActionType {
 struct ChoiceBranch {
     PsramVector<AutomationCondition> conditions;
     PsramVector<ActionStep> sequence;
+    bool conditions_invalid = false;
 };
 
 struct ActionStep {
@@ -317,6 +318,7 @@ struct ActionStep {
     PsramVector<AutomationCondition> if_conditions;
     PsramVector<ActionStep> then_steps;
     PsramVector<ActionStep> else_steps;
+    bool if_conditions_invalid = false;
 
     // For CHOOSE / CYCLE_ENTITY
     PsramVector<ChoiceBranch> choices;

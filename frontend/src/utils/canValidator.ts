@@ -1427,11 +1427,19 @@ function validateActionNode(
 
   const aType = act.type;
 
-  if (aType === 'if_then') {
-    if (!act.conditions || act.conditions.length === 0) {
+  if (aType === 'if_then' || (aType as string) === 'if') {
+    const rawIf = (act as any).if;
+    const ifConds: AutomationCondition[] = Array.isArray(act.conditions)
+      ? act.conditions
+      : Array.isArray(rawIf)
+      ? rawIf
+      : rawIf && typeof rawIf === 'object'
+      ? [rawIf]
+      : [];
+    if (ifConds.length === 0) {
       push('warning', 'conditions', 'If / Then block has no conditions (Then branch will always run).');
     } else {
-      act.conditions.forEach((c, cIdx) =>
+      ifConds.forEach((c, cIdx) =>
         validateConditionNode(c, cIdx, ruleMeta, catalog, issues, `${prefix} (If) ▸ `, depth + 1)
       );
     }

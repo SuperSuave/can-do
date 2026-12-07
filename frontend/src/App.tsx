@@ -40,6 +40,7 @@ const AutomationBuilder = lazy(() => import('./components/AutomationBuilder').th
 const DeviceDashboard = lazy(() => import('./components/DeviceDashboard').then(m => ({ default: m.DeviceDashboard })));
 const VehicleDashboard = lazy(() => import('./components/VehicleDashboard').then(m => ({ default: m.VehicleDashboard })));
 const OnboardingWizardModal = lazy(() => import('./components/OnboardingWizardModal').then(m => ({ default: m.OnboardingWizardModal })));
+const NetworkSwitchModal = lazy(() => import('./components/NetworkSwitchModal').then(m => ({ default: m.NetworkSwitchModal })));
 const CatalogHealthModal = lazy(() => import('./components/CatalogHealthModal').then(m => ({ default: m.CatalogHealthModal })));
 const CategoryManagerModal = lazy(() => import('./components/CategoryManagerModal').then(m => ({ default: m.CategoryManagerModal })));
 const ExportModal = lazy(() => import('./components/ExportModal').then(m => ({ default: m.ExportModal })));
@@ -50,8 +51,19 @@ import {
   FeatureOverridesConfig,
   getUserPreferences,
   saveUserPreferences,
+  saveUserPreferencesImmediate,
   fetchDevicePreferences,
 } from './types/settings';
+import {
+  NetworkSwitchSession,
+  OnboardingWifiConfig,
+  WifiSwitchWsEvent,
+  createNetworkSwitchSession,
+  detectSoftApConnection,
+  normalizeApMode,
+  reconcileWsWifiSwitchEvent,
+  resolveMdnsHost,
+} from './utils/networkSwitch';
 import { checkForUpdates, executeUpdateSequence } from './services/updateService';
 import { 
   AutomationRule, 
@@ -409,13 +421,17 @@ export default function App() {
     }
     return 'messages';
   });
-  const [deviceFocusSection, setDeviceFocusSection] = useState<'wiring' | 'power' | 'vehicle' | null>(null);
+  const [deviceFocusSection, setDeviceFocusSection] = useState<'wiring' | 'power' | 'vehicle' | 'wifi' | null>(null);
   const handleNavigateToBusWiring = () => {
     setDeviceFocusSection('wiring');
     setActiveMainTab('device');
   };
   const handleNavigateToPowerSettings = () => {
     setDeviceFocusSection('power');
+    setActiveMainTab('device');
+  };
+  const handleNavigateToWifiSettings = () => {
+    setDeviceFocusSection('wifi');
     setActiveMainTab('device');
   };
 
@@ -626,7 +642,15 @@ export default function App() {
   const [expandAllSignal, setExpandAllSignal] = useState<number>(0);
   const [collapseAllSignal, setCollapseAllSignal] = useState<number>(0);
   const [userPreferences, setUserPreferences] = useState<UserPreferences>(() => getUserPreferences());
-  const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(() => !getUserPreferences().onboarding_completed);
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('autostart') === '1') {
+      return false;
+    }
+    return !getUserPreferences().onboarding_completed;
+  });
+  const [networkSwitchSession, setNetworkSwitchSession] = useState<NetworkSwitchSession | null>(null);
+  const liveSystemStatusRef = useRef<SystemStatusSnapshot | null>(null);
+  liveSystemStatusRef.current = liveSystemStatus;
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>(() => getUserPreferences().vehicle_id || 'all');
   const [selectedMake, setSelectedMake] = useState<string>('all');
   const [selectedModel, setSelectedModel] = useState<string>('all');
@@ -779,13 +803,111 @@ export default function App() {
     return () => clearInterval(interval);
   }, [userPreferences.update_schedule, userPreferences.update_policy, userPreferences.update_components, catalog.can_do_version]);
 
-  const handleCompleteOnboarding = (prefs: UserPreferences) => {
-    const saved = saveUserPreferences(prefs);
+  // Listen for unsolicited device-initiated Wi-Fi network switch events over WebSocket
+  useEffect(() => {
+    const unsubscribe = deviceWs.subscribe((msg) => {
+      if (msg && msg.type === 'wifi_switch') {
+        const wsMsg = msg as WifiSwitchWsEvent;
+        const originHost =
+          typeof window !== 'undefined' ? resolveDeviceBaseUrl() : 'http://192.168.4.1';
+        const statusSnap = liveSystemStatusRef.current;
+        setNetworkSwitchSession((prev) =>
+          reconcileWsWifiSwitchEvent(prev, wsMsg, {
+            originHost,
+            deviceId: statusSnap?.device_id,
+          })
+        );
+      }
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  const handleCompleteOnboarding = async (
+    prefs: UserPreferences,
+    wifiConfig?: OnboardingWifiConfig | null
+  ) => {
+    // 1. Flush preferences to localStorage AND ESP32 flash BEFORE touching Wi-Fi
+    const { preferences: saved } = await saveUserPreferencesImmediate(prefs);
     setUserPreferences(saved);
     if (prefs.vehicle_id && prefs.vehicle_id !== 'all') {
       setSelectedVehicleId(prefs.vehicle_id);
     }
     setIsOnboardingOpen(false);
+
+    // 2. Only AFTER onboarding finishes, connect to the user-defined Wi-Fi network
+    if (wifiConfig && wifiConfig.ssid) {
+      const baseUrl = resolveDeviceBaseUrl();
+      const initialSoftAp = detectSoftApConnection(baseUrl);
+      const initialSession = createNetworkSwitchSession({
+        source: 'onboarding',
+        targetSsid: wifiConfig.ssid,
+        wasOnSoftAp: initialSoftAp,
+        deviceId: liveSystemStatusRef.current?.device_id,
+        phase: 'saving',
+      });
+      setNetworkSwitchSession(initialSession);
+
+      try {
+        const res = await fetch(`${baseUrl}/api/wifi/networks`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ssid: wifiConfig.ssid,
+            password: wifiConfig.password,
+            priority: wifiConfig.priority ?? 100,
+            connect_now: true,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setNetworkSwitchSession((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  phase: 'failed',
+                  errorMessage:
+                    data?.message ||
+                    `Device rejected Wi-Fi credentials (HTTP ${res.status}).`,
+                }
+              : null
+          );
+          return;
+        }
+
+        const wasOnSoftAp = detectSoftApConnection(baseUrl, {
+          ap_active: data?.ap_active,
+          sta_connected: Boolean(data?.previous_ssid),
+        });
+        setNetworkSwitchSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                phase: 'switching',
+                previousSsid: data?.previous_ssid || prev.previousSsid,
+                wasOnSoftAp,
+                apMode: normalizeApMode(data?.ap_mode) || prev.apMode,
+                mdnsHost:
+                  resolveMdnsHost(data?.mdns_host, data?.device_id) || prev.mdnsHost,
+              }
+            : null
+        );
+      } catch (err: any) {
+        setNetworkSwitchSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                phase: 'failed',
+                errorMessage:
+                  err?.message
+                    ? `Could not reach CAN Do to save Wi-Fi credentials (${err.message}).`
+                    : 'Could not reach CAN Do to save Wi-Fi credentials. Ensure you are connected to CAN Do and try again from Wi-Fi Settings.',
+              }
+            : null
+        );
+      }
+    }
   };
 
   const handleUpdatePreferences = (prefs: Partial<UserPreferences>) => {
@@ -1842,6 +1964,7 @@ export default function App() {
         onOpenContributeForTrim={handleOpenContributeForTrim}
         focusSection={deviceFocusSection}
         onClearFocusSection={() => setDeviceFocusSection(null)}
+        onNetworkSwitchStarted={(session) => setNetworkSwitchSession(session)}
             onCreateCommandFromCanId={(canId, sampleData) => {
               setEditingCommand({
                 id: `cmd_${canId.toLowerCase().replace(/^0x/, '')}_${Date.now().toString(36).slice(-4)}`,
@@ -2103,6 +2226,19 @@ export default function App() {
             onOpenContributeForTrim={handleOpenContributeForTrim}
             onComplete={handleCompleteOnboarding}
             onClose={() => setIsOnboardingOpen(false)}
+          />
+        )}
+
+        {/* Network Switching Progress & Handoff Popup */}
+        {networkSwitchSession && (
+          <NetworkSwitchModal
+            session={networkSwitchSession}
+            onUpdateSession={setNetworkSwitchSession}
+            onClose={() => setNetworkSwitchSession(null)}
+            onOpenWifiSettings={handleNavigateToWifiSettings}
+            onConnected={() => {
+              window.dispatchEvent(new CustomEvent('cando:status-changed'));
+            }}
           />
         )}
       </Suspense>

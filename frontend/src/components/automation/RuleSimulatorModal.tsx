@@ -26,7 +26,7 @@ import {
   Bluetooth,
   BatteryCharging
 } from 'lucide-react';
-import { AutomationRule } from '../../types/automation';
+import { AutomationAction, AutomationCondition, AutomationRule } from '../../types/automation';
 import { Catalog } from '../../types/catalog';
 import { DraftNumberInput } from '../DraftNumberInput';
 import { normalizeCanId, resolveCatalogCommandForCondition } from '../../utils/automationConverters';
@@ -196,13 +196,40 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
     connected: mockBlePresent
   };
   effectiveBleMap.set('connected_device', simBleItem);
-  // Also populate any specific BLE target strings referenced in conditions
-  (rule.conditions || []).forEach(c => {
+  // Also populate any specific BLE target strings referenced in top-level or nested conditions (if_then, choose, groups)
+  const collectBleTargetsFromCondition = (c?: AutomationCondition | null) => {
+    if (!c) return;
     const k = (c.beacon_uuid || c.ble_device || c.target_string || '').toLowerCase().trim();
     if (k) {
       effectiveBleMap.set(k, { ...simBleItem, uuid: k, mac: k, name: k });
     }
-  });
+    const nested =
+      c.conditions ||
+      c.and ||
+      c.or ||
+      (Array.isArray(c.not) ? c.not : c.not ? [c.not] : []);
+    nested.forEach(collectBleTargetsFromCondition);
+  };
+  const collectBleTargetsFromActions = (acts?: AutomationAction[]) => {
+    (acts || []).forEach(a => {
+      if (!a) return;
+      (a.conditions || []).forEach(collectBleTargetsFromCondition);
+      const rawIf = (a as any).if;
+      if (Array.isArray(rawIf)) rawIf.forEach(collectBleTargetsFromCondition);
+      else if (rawIf && typeof rawIf === 'object') collectBleTargetsFromCondition(rawIf);
+      if (a.condition) collectBleTargetsFromCondition(a.condition);
+      collectBleTargetsFromActions(a.then);
+      collectBleTargetsFromActions(a.else);
+      (a.choices || []).forEach(br => {
+        (br.conditions || []).forEach(collectBleTargetsFromCondition);
+        collectBleTargetsFromActions(br.sequence);
+      });
+      collectBleTargetsFromActions(a.default);
+      collectBleTargetsFromActions(a.sequence);
+    });
+  };
+  (rule.conditions || []).forEach(collectBleTargetsFromCondition);
+  collectBleTargetsFromActions(rule.actions);
 
   const simResult = simulateAutomationRule(rule, {
     catalog,

@@ -275,6 +275,12 @@ export function deriveRuleRequirements(
     if (Array.isArray(act.conditions)) {
       for (const c of act.conditions) walkCondition(c);
     }
+    const rawIf = (act as any).if;
+    if (Array.isArray(rawIf)) {
+      for (const c of rawIf) walkCondition(c);
+    } else if (rawIf && typeof rawIf === 'object') {
+      walkCondition(rawIf);
+    }
     if (act.condition) {
       walkCondition(act.condition);
     }
@@ -305,6 +311,7 @@ export function deriveRuleRequirements(
       act.type === 'delay' ||
       act.type === 'wait_for' ||
       act.type === 'if_then' ||
+      (act.type as string) === 'if' ||
       act.type === 'choose' ||
       act.type === 'repeat_until' ||
       act.type === 'webhook'

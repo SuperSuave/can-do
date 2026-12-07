@@ -857,11 +857,19 @@ export function compileAction(
 ): any | any[] {
   if (!isPlainObject(act)) return undefined;
 
-  if (act.type === 'if_then') {
+  if (act.type === 'if_then' || (act.type as string) === 'if') {
+    const rawIf = (act as any).if;
+    const rawConds = Array.isArray(act.conditions)
+      ? act.conditions
+      : Array.isArray(rawIf)
+      ? rawIf
+      : isPlainObject(rawIf)
+      ? [rawIf]
+      : [];
     return {
       ...(act.id ? { id: act.id } : {}),
       type: 'if_then',
-      conditions: (Array.isArray(act.conditions) ? act.conditions : [])
+      conditions: rawConds
         .filter(isPlainObject)
         .map(c => compileCondition(c as AutomationCondition, catalog, vehicle))
         .filter(Boolean),
@@ -1779,10 +1787,17 @@ export function decompileActionList(
       continue;
     }
 
-    if (raw.type === 'if_then') {
-      const rawConds = Array.isArray(raw.conditions) ? raw.conditions : Array.isArray(raw.if) ? raw.if : [];
+    if (raw.type === 'if_then' || raw.type === 'if') {
+      const { if: rawIf, ...restRaw } = raw;
+      const rawConds = Array.isArray(raw.conditions)
+        ? raw.conditions
+        : Array.isArray(rawIf)
+        ? rawIf
+        : isPlainObject(rawIf)
+        ? [rawIf]
+        : [];
       result.push({
-        ...raw,
+        ...restRaw,
         id: raw.id || generateBlockId('act'),
         type: 'if_then',
         conditions: rawConds.filter(isPlainObject).map((c: any) => decompileCondition(c, catalog, depth + 1, vehicle)),
@@ -3488,6 +3503,7 @@ export function resolveCatalogCommandForAction(
     'popup',
     'delay',
     'if_then',
+    'if',
     'choose',
     'wait_for',
     'repeat_until',

@@ -38,6 +38,12 @@ struct NetworkStatusInfo {
     int ap_clients;
     ApFallbackMode ap_mode;
     bool has_ap_password;
+    bool switching;
+    std::string target_ssid;
+    std::string switch_state; // "idle", "switching", "connected", "failed"
+    std::string switch_error;
+    bool ap_stopping;
+    std::string mdns_host;
 };
 
 // Lifecycle & Control
@@ -47,7 +53,8 @@ NetworkStatusInfo network_mgr_get_status(void);
 
 // Known Networks Management
 std::vector<KnownNetwork> network_mgr_get_known_networks(void);
-bool network_mgr_add_known_network(const std::string& ssid, const std::string& password, int priority, bool keep_existing_password = false);
+bool network_mgr_add_known_network(const std::string& ssid, const std::string& password, int priority, bool keep_existing_password = false, bool connect_now = true);
+bool network_mgr_connect_known_network(const std::string& ssid);
 bool network_mgr_remove_known_network(const std::string& ssid);
 void network_mgr_clear_known_networks(void);
 void network_mgr_trigger_roam(void);

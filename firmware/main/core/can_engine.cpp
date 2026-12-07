@@ -1520,6 +1520,9 @@ static void tick_sustained_conditions_in_steps(const PsramVector<ActionStep>& st
                 tick_sustained_conditions_in_steps(br.sequence, filter_can_id);
             }
             tick_sustained_conditions_in_steps(step.default_steps, filter_can_id);
+        } else if (step.type == ActionType::REPEAT_UNTIL || step.type == ActionType::WAIT_FOR) {
+            tick_sustained_condition_tree(step.condition, filter_can_id);
+            tick_sustained_conditions_in_steps(step.sequence, filter_can_id);
         }
     }
 }
@@ -2340,11 +2343,13 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
         }
 
         if (step.type == ActionType::IF_THEN) {
-            bool passed = true;
-            for (const auto& c : step.if_conditions) {
-                if (!evaluate_condition_ctx(c, ctx)) {
-                    passed = false;
-                    break;
+            bool passed = !step.if_conditions_invalid;
+            if (passed) {
+                for (const auto& c : step.if_conditions) {
+                    if (!evaluate_condition_ctx(c, ctx)) {
+                        passed = false;
+                        break;
+                    }
                 }
             }
             if (passed) {
@@ -2362,11 +2367,13 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
 
             for (size_t idx = 0; idx < state_count; ++idx) {
                 const auto& choice = step.choices[idx];
-                bool branch_passed = true;
-                for (const auto& c : choice.conditions) {
-                    if (!evaluate_condition_ctx(c, ctx)) {
-                        branch_passed = false;
-                        break;
+                bool branch_passed = !choice.conditions_invalid;
+                if (branch_passed) {
+                    for (const auto& c : choice.conditions) {
+                        if (!evaluate_condition_ctx(c, ctx)) {
+                            branch_passed = false;
+                            break;
+                        }
                     }
                 }
                 if (branch_passed) {

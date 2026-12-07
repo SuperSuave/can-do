@@ -160,6 +160,45 @@ export function parseHexPayload(rawHex?: string): number[] | null {
   return bytes;
 }
 
+function normalizeEntityStateLabel(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+function stripParenthetical(raw: string): string {
+  return raw
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function doesEntityStateMatchLabel(curStateRaw: string, optLabelRaw: string): boolean {
+  const cur = normalizeEntityStateLabel(curStateRaw);
+  const opt = normalizeEntityStateLabel(optLabelRaw);
+  if (!cur || !opt) return false;
+  if (cur === opt) return true;
+  const curBase = stripParenthetical(curStateRaw);
+  const optBase = stripParenthetical(optLabelRaw);
+  return Boolean(curBase && optBase && curBase === optBase);
+}
+
+function findLiveFrame(
+  liveFrames: Map<string, { data: string }> | undefined,
+  canId?: string
+): { data: string } | undefined {
+  if (!liveFrames || !canId) return undefined;
+  const cid = normalizeCanId(canId);
+  if (!cid) return undefined;
+  const direct = liveFrames.get(cid);
+  if (direct) return direct;
+  const withPrefix = liveFrames.get(`0x${cid}`);
+  if (withPrefix) return withPrefix;
+  for (const [k, v] of liveFrames.entries()) {
+    if (normalizeCanId(k) === cid) return v;
+  }
+  return undefined;
+}
+
 /**
  * Evaluates whether a specific command option matches the current live CAN frame payload or entity state.
  */
@@ -174,19 +213,17 @@ export function isOptionCurrentlyValid(
 
   // 1. Check live entity states if entityId provided
   if (entityId && entityStates && entityStates.has(entityId)) {
-    const curState = (entityStates.get(entityId) || '').toLowerCase();
-    const optLabel = (opt.label || '').toLowerCase();
-    if (curState && (curState === optLabel || curState.includes(optLabel) || optLabel.includes(curState))) {
+    const curState = entityStates.get(entityId) || '';
+    const optLabel = opt.label || '';
+    if (doesEntityStateMatchLabel(curState, optLabel)) {
       return true;
     }
   }
 
   // 2. Check byte/payload match against live frame
-  if (!canId || !liveFrames) return false;
-  const cid = normalizeCanId(canId);
-  if (!cid || !liveFrames.has(cid)) return false;
+  const frame = findLiveFrame(liveFrames, canId);
+  if (!frame) return false;
 
-  const frame = liveFrames.get(cid)!;
   const bytes = parseHexPayload(frame.data);
   if (!bytes) return false;
 
@@ -236,20 +273,46 @@ export function evaluateConditionState(
   liveWifiStatus?: LiveWifiStatus | null,
   liveBleMap?: Map<string, LiveBleItem>
 ): EvaluatedConditionResult {
+  const hasAndShorthand = Array.isArray(cond.and);
+  const hasOrShorthand = Array.isArray(cond.or);
+  const hasNotShorthand = cond.not !== undefined && cond.not !== null;
+
   const isGroup =
     cond.logic === 'and' ||
     cond.logic === 'or' ||
     cond.logic === 'not' ||
     cond.type === 'and_group' ||
     cond.type === 'or_group' ||
-    cond.type === 'not_group';
+    cond.type === 'not_group' ||
+    cond.type === 'and' ||
+    cond.type === 'or' ||
+    cond.type === 'not' ||
+    hasAndShorthand ||
+    hasOrShorthand ||
+    hasNotShorthand;
 
   const groupLogic =
     cond.logic ||
-    (cond.type === 'and_group' ? 'and' : cond.type === 'or_group' ? 'or' : cond.type === 'not_group' ? 'not' : 'leaf');
+    (cond.type === 'and_group' || cond.type === 'and' || hasAndShorthand
+      ? 'and'
+      : cond.type === 'or_group' || cond.type === 'or' || hasOrShorthand
+      ? 'or'
+      : cond.type === 'not_group' || cond.type === 'not' || hasNotShorthand
+      ? 'not'
+      : 'leaf');
 
   if (isGroup) {
-    const children = cond.conditions || [];
+    const children: AutomationCondition[] = Array.isArray(cond.conditions)
+      ? cond.conditions
+      : hasAndShorthand
+      ? cond.and!
+      : hasOrShorthand
+      ? cond.or!
+      : hasNotShorthand
+      ? Array.isArray(cond.not)
+        ? cond.not
+        : [cond.not as AutomationCondition]
+      : [];
     if (children.length === 0) {
       return { state: 'unknown', reason: 'Empty condition group' };
     }
@@ -473,34 +536,71 @@ export function evaluateConditionState(
     return { state: 'unknown', reason: 'No CAN ID defined' };
   }
 
-  // Check catalog entity state if condition is linked to a command (with proper negation check)
+  // Check catalog entity state if condition is linked to a command (with proper negation & multi-select check)
   const rawEntityId = cond.source_command_id;
   const entityId = rawEntityId?.toLowerCase();
   const resolvedState =
     entityId && entityStates
       ? entityStates.get(entityId) ?? (rawEntityId ? entityStates.get(rawEntityId) : undefined)
       : undefined;
+  const baseOp = cond.operator || cond.evaluate?.operator || (cond.invert ? 'not_equal' : 'equal');
+  const isNegatedOp = baseOp === 'not_equal' || baseOp === '!=' || baseOp === 'not_equals' || !!cond.invert;
+  const selectedOptions = Array.isArray(cond.selected_options)
+    ? cond.selected_options.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+    : [];
+
   if (resolvedState !== undefined) {
-    const curState = resolvedState.toLowerCase();
-    const optLabel = (cond.option_label || '').toLowerCase();
-    if (optLabel) {
-      const match = (curState === optLabel || curState.includes(optLabel) || optLabel.includes(curState));
-      const isNegated = cond.operator === 'not_equal' || cond.operator === '!=' || !!cond.invert;
-      const passed = isNegated ? !match : match;
+    if (selectedOptions.length > 0) {
+      const match = selectedOptions.some(lbl => doesEntityStateMatchLabel(resolvedState, lbl));
+      const passed = isNegatedOp ? !match : match;
       if (passed) {
-        return { state: 'valid', reason: `Entity state matches: ${curState}` };
+        return { state: 'valid', reason: `Entity state matches: ${resolvedState}` };
+      }
+      return {
+        state: 'invalid',
+        reason: `Entity state (${resolvedState}) failed match (expected ${isNegatedOp ? 'NOT ' : ''}${selectedOptions.join(' / ')})`
+      };
+    }
+
+    const optLabel = (cond.option_label || '').trim();
+    if (optLabel) {
+      const match = doesEntityStateMatchLabel(resolvedState, optLabel);
+      const passed = isNegatedOp ? !match : match;
+      if (passed) {
+        return { state: 'valid', reason: `Entity state matches: ${resolvedState}` };
       } else {
-        return { state: 'invalid', reason: `Entity state (${curState}) failed match (expected ${isNegated ? 'NOT ' : ''}${optLabel})` };
+        return { state: 'invalid', reason: `Entity state (${resolvedState}) failed match (expected ${isNegatedOp ? 'NOT ' : ''}${optLabel})` };
       }
     }
   }
 
   // Check live CAN frame
-  if (!liveFrames || !liveFrames.has(cid)) {
+  const frame = findLiveFrame(liveFrames, cid);
+  if (!frame) {
     return { state: 'unknown', reason: `Waiting for CAN frame ${cid}` };
   }
 
-  const frame = liveFrames.get(cid)!;
+  // Multi-select catalog option evaluation against live CAN frame when entityStates is absent
+  if (selectedOptions.length > 0 && catalog?.commands) {
+    const matchedCmd = catalog.commands.find(
+      c =>
+        (rawEntityId && (c.id === rawEntityId || c.entity_id === rawEntityId)) ||
+        normalizeCanId(c.state_can_id) === cid
+    );
+    if (matchedCmd?.options && matchedCmd.options.length > 0) {
+      const targetOpts = matchedCmd.options.filter(opt =>
+        selectedOptions.some(lbl => doesEntityStateMatchLabel(opt.label || '', lbl))
+      );
+      if (targetOpts.length > 0) {
+        const anyMatched = targetOpts.some(opt => isOptionCurrentlyValid(opt, cid, liveFrames));
+        const passed = isNegatedOp ? !anyMatched : anyMatched;
+        return passed
+          ? { state: 'valid', reason: `Frame ${cid} matched ${isNegatedOp ? 'NOT ' : ''}(${selectedOptions.join(' / ')})` }
+          : { state: 'invalid', reason: `Frame ${cid} failed ${isNegatedOp ? 'NOT ' : ''}(${selectedOptions.join(' / ')})` };
+      }
+    }
+  }
+
   const bytes = parseHexPayload(frame.data);
   if (!bytes) {
     return { state: 'unknown', reason: `Invalid frame data for ${cid}` };
@@ -509,6 +609,8 @@ export function evaluateConditionState(
   // Multi-byte condition checking (e.g. All Doors Closed / Opened)
   if (cond.match && Object.keys(cond.match).length > 1) {
     const rawMaskObj = cond.mask || cond.evaluate?.mask;
+    let allBytesMatch = true;
+    let failedKey = '';
     for (const [dKey, targetValStr] of Object.entries(cond.match)) {
       const m = dKey.match(/D(\d+)/i);
       const bIdx = m ? parseInt(m[1], 10) - 1 : 0;
@@ -519,13 +621,34 @@ export function evaluateConditionState(
       } else if (typeof rawMaskObj === 'string') {
         maskVal = parseInt(rawMaskObj, 16) || 0xFF;
       }
-      const tVal = parseInt(String(targetValStr), 16) || 0;
+      const strVal = String(targetValStr).trim();
+      const byteInverted = strVal.startsWith('!');
+      const tVal = parseInt(byteInverted ? strVal.slice(1) : strVal, 16) || 0;
       const actByte = bytes[bIdx];
-      if ((actByte & maskVal) !== (tVal & maskVal)) {
-        return { state: 'invalid', reason: `${dKey} failed mask match` };
+      const byteMatches = byteInverted
+        ? (actByte & maskVal) !== (tVal & maskVal)
+        : (actByte & maskVal) === (tVal & maskVal);
+      if (!byteMatches) {
+        allBytesMatch = false;
+        failedKey = dKey;
+        break;
       }
     }
-    return { state: 'valid', reason: `All ${Object.keys(cond.match).length} bytes match` };
+    const passed = isNegatedOp ? !allBytesMatch : allBytesMatch;
+    if (passed) {
+      return {
+        state: 'valid',
+        reason: isNegatedOp
+          ? `Negated multi-byte match passed (${failedKey} differs)`
+          : `All ${Object.keys(cond.match).length} bytes match`
+      };
+    }
+    return {
+      state: 'invalid',
+      reason: isNegatedOp
+        ? `All ${Object.keys(cond.match).length} bytes matched (expected NOT equal)`
+        : `${failedKey} failed mask match`
+    };
   }
 
   // Determine byte index
@@ -552,13 +675,19 @@ export function evaluateConditionState(
     const dKey = Object.keys(cond.match)[0];
     if (dKey) targetValStr = cond.match[dKey];
   }
-  const targetVal = targetValStr !== undefined ? (parseInt(String(targetValStr), 16) || 0) : 0;
+  const cleanTargetStr = targetValStr !== undefined ? String(targetValStr).trim() : '';
+  const valueInverted = cleanTargetStr.startsWith('!');
+  const targetVal = cleanTargetStr ? (parseInt(valueInverted ? cleanTargetStr.slice(1) : cleanTargetStr, 16) || 0) : 0;
 
   const actualByte = bytes[byteIndex];
   const maskedActual = actualByte & mask;
   const maskedTarget = targetVal & mask;
 
-  const op = cond.operator || cond.evaluate?.operator || (cond.invert ? 'not_equal' : 'equal');
+  let op = baseOp;
+  if (valueInverted) {
+    if (op === 'equal' || op === '==' || op === 'equals') op = 'not_equal';
+    else if (op === 'not_equal' || op === '!=' || op === 'not_equals') op = 'equal';
+  }
 
   let passed = false;
   if (op === 'equal' || op === '==' || op === 'equals') {

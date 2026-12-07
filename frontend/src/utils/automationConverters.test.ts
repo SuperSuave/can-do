@@ -3762,4 +3762,94 @@ test('Regression: Task 2 & 3 fixes (vehicle variant threading, cond.invert, appl
   assert.strictEqual(voltBack.voltage_dir, 'below');
 });
 
+test('compileActionList and decompileActionList preserve nested if_then multi-step actions and normalize type:if / if alias', () => {
+  const catalog: Catalog = {
+    can_do_version: '1.0.0',
+    vehicles: [],
+    commands: [
+      {
+        id: 'drivers_seat_comfort',
+        name: 'Driver Seat Comfort',
+        category: 'Climate & Comfort',
+        roles: ['action', 'condition'],
+        network: { action_can_id: '0x4A2', state_can_id: '0x496', delay_ms: 20 },
+        options: [
+          { label: 'Off', match: { D3: '0x00' }, steps: [{ payload: { D5: '0x2F' } }, { payload: { D5: '0xFF' } }] },
+          { label: 'Low Cool', match: { D3: '0x01' }, steps: [{ payload: { D5: '0x3F' } }, { payload: { D5: '0xFF' } }] }
+        ]
+      }
+    ]
+  };
+
+  const nestedIfAct: AutomationAction = {
+    id: 'act_if_root',
+    type: 'if_then',
+    conditions: [
+      {
+        id: 'c_seat',
+        type: 'can_state',
+        can_id: '0x496',
+        byte: 'D3',
+        mask: '0xFF',
+        operator: 'equal',
+        value: '0x00',
+        source_command_id: 'drivers_seat_comfort',
+        option_label: 'Off'
+      }
+    ],
+    then: [
+      commandToAction(catalog.commands[0], catalog.commands[0].options![1]),
+      {
+        id: 'act_if_nested',
+        type: 'if_then',
+        conditions: [{ id: 'c_trig', type: 'triggered_by', trigger_id: 'trig_1' }],
+        then: [{ id: 'pop_1', type: 'track_popup', text: 'Nested True', level: 'info' }],
+        else: [{ id: 'pop_2', type: 'track_popup', text: 'Nested False', level: 'warning' }]
+      }
+    ],
+    else: [commandToAction(catalog.commands[0], catalog.commands[0].options![0])]
+  };
+
+  const compiled = compileActionList([nestedIfAct], catalog);
+  assert.strictEqual(compiled.length, 1);
+  assert.strictEqual(compiled[0].type, 'if_then');
+  assert.strictEqual(compiled[0].conditions.length, 1);
+  assert.strictEqual(compiled[0].then.length, 4); // step1 + 20ms delay + step2 + nested if_then
+  assert.strictEqual(compiled[0].then[3].type, 'if_then');
+  assert.strictEqual(compiled[0].else.length, 3); // step1 + 20ms delay + step2
+
+  const decompiled = decompileActionList(compiled, catalog);
+  assert.strictEqual(decompiled.length, 1);
+  assert.strictEqual(decompiled[0].type, 'if_then');
+  assert.strictEqual(decompiled[0].conditions?.length, 1);
+  assert.strictEqual(decompiled[0].then?.length, 2); // coalesced back to 1 multi-step action + 1 nested if_then
+  assert.strictEqual(decompiled[0].then?.[0].option_label, 'Low Cool');
+  assert.strictEqual(decompiled[0].then?.[0].steps?.length, 2);
+  assert.strictEqual(decompiled[0].then?.[1].type, 'if_then');
+  assert.strictEqual(decompiled[0].then?.[1].then?.[0].text, 'Nested True');
+  assert.strictEqual(decompiled[0].then?.[1].else?.[0].text, 'Nested False');
+  assert.strictEqual(decompiled[0].else?.length, 1);
+  assert.strictEqual(decompiled[0].else?.[0].option_label, 'Off');
+
+  // Legacy type:'if' + 'if' key normalization in both compile and decompile
+  const legacyIf: any = {
+    type: 'if',
+    if: [{ can_id: '0x496', byte: 'D3', value: '0x00' }],
+    then: [{ type: 'track_popup', text: 'Legacy True' }],
+    else: [{ type: 'track_popup', text: 'Legacy False' }]
+  };
+  const compiledLegacy = compileActionList([legacyIf], catalog);
+  assert.strictEqual(compiledLegacy.length, 1);
+  assert.strictEqual(compiledLegacy[0].type, 'if_then');
+  assert.strictEqual(compiledLegacy[0].conditions.length, 1);
+  assert.strictEqual(compiledLegacy[0].then[0].text, 'Legacy True');
+
+  const decompiledLegacy = decompileActionList([legacyIf], catalog);
+  assert.strictEqual(decompiledLegacy.length, 1);
+  assert.strictEqual(decompiledLegacy[0].type, 'if_then');
+  assert.strictEqual(decompiledLegacy[0].conditions?.length, 1);
+  assert.strictEqual((decompiledLegacy[0] as any).if, undefined);
+});
+
+
 

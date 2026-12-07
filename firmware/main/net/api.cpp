@@ -294,6 +294,36 @@ void broadcast_ws_automation_event(const std::string& id, const std::string& nam
     broadcast_ws_raw(out);
 }
 
+void broadcast_ws_wifi_event(const std::string& event,
+                             const std::string& ssid,
+                             const std::string& ip,
+                             const std::string& mdns_host,
+                             bool ap_active,
+                             bool ap_stopping,
+                             const std::string& reason) {
+    if (!s_has_ws_clients_cached.load(std::memory_order_relaxed)) return;
+    std::string out = "{\"type\":\"wifi_switch\",\"event\":\"";
+    out.reserve(event.length() + ssid.length() + ip.length() + mdns_host.length() + reason.length() + 128);
+    append_json_escaped(out, event);
+    out += "\",\"ssid\":\"";
+    append_json_escaped(out, ssid);
+    out += "\",\"ip\":\"";
+    append_json_escaped(out, ip);
+    out += "\",\"mdns_host\":\"";
+    append_json_escaped(out, mdns_host);
+    out += "\",\"ap_active\":";
+    out += ap_active ? "true" : "false";
+    out += ",\"ap_stopping\":";
+    out += ap_stopping ? "true" : "false";
+    if (!reason.empty()) {
+        out += ",\"reason\":\"";
+        append_json_escaped(out, reason);
+        out += "\"";
+    }
+    out += "}";
+    broadcast_ws_raw(out);
+}
+
 struct ws_log_item_t {
     char text[192];
 };
@@ -1212,6 +1242,15 @@ static esp_err_t api_automations_diagnostics_handler(httpd_req_t *req) {
         std::string nav_action;
         uint8_t nav_icon = 0;
         uint16_t nav_distance_meters = 0xFFFF;
+        PsramVector<AutomationCondition> if_conditions;
+        bool if_conditions_invalid = false;
+        size_t then_count = 0;
+        size_t else_count = 0;
+        size_t choice_count = 0;
+        size_t default_count = 0;
+        uint32_t interval_ms = 0;
+        uint32_t timeout_ms = 0;
+        size_t sequence_count = 0;
     };
 
     struct DiagRuleSnapshot {
@@ -1291,6 +1330,19 @@ static esp_err_t api_automations_diagnostics_handler(httpd_req_t *req) {
                 as.nav_action = act.nav_action;
                 as.nav_icon = act.nav_icon;
                 as.nav_distance_meters = act.nav_distance_meters;
+                if (act.type == ActionType::IF_THEN) {
+                    as.if_conditions = act.if_conditions;
+                    as.if_conditions_invalid = act.if_conditions_invalid;
+                    as.then_count = act.then_steps.size();
+                    as.else_count = act.else_steps.size();
+                } else if (act.type == ActionType::CHOOSE) {
+                    as.choice_count = act.choices.size();
+                    as.default_count = act.default_steps.size();
+                } else if (act.type == ActionType::WAIT_FOR || act.type == ActionType::REPEAT_UNTIL) {
+                    as.interval_ms = act.interval_ms;
+                    as.timeout_ms = act.timeout_ms;
+                    as.sequence_count = act.sequence.size();
+                }
                 rs.actions.push_back(std::move(as));
             }
 
@@ -1462,6 +1514,35 @@ static esp_err_t api_automations_diagnostics_handler(httpd_req_t *req) {
                 cJSON_AddStringToObject(a_obj, "action", act.nav_action.empty() ? "update" : act.nav_action.c_str());
                 cJSON_AddNumberToObject(a_obj, "icon", act.nav_icon);
                 cJSON_AddNumberToObject(a_obj, "distance_meters", act.nav_distance_meters);
+            } else if (act.type == ActionType::IF_THEN) {
+                cJSON_AddStringToObject(a_obj, "type", "if_then");
+                cJSON *if_conds_arr = cJSON_CreateArray();
+                cJSON_AddItemToObject(a_obj, "conditions", if_conds_arr);
+                bool all_if_pass = !act.if_conditions_invalid;
+                for (const auto& cond : act.if_conditions) {
+                    bool passed = false;
+                    cJSON *c_obj = serialize_condition_diag(cond, &passed);
+                    if (!passed) all_if_pass = false;
+                    if (c_obj) {
+                        cJSON_AddItemToArray(if_conds_arr, c_obj);
+                    }
+                }
+                cJSON_AddBoolToObject(a_obj, "all_conditions_passed", all_if_pass);
+                cJSON_AddStringToObject(a_obj, "active_branch", all_if_pass ? "then" : "else");
+                cJSON_AddNumberToObject(a_obj, "then_count", (double)act.then_count);
+                cJSON_AddNumberToObject(a_obj, "else_count", (double)act.else_count);
+                if (act.if_conditions_invalid) {
+                    cJSON_AddBoolToObject(a_obj, "conditions_invalid", true);
+                }
+            } else if (act.type == ActionType::CHOOSE) {
+                cJSON_AddStringToObject(a_obj, "type", "choose");
+                cJSON_AddNumberToObject(a_obj, "choice_count", (double)act.choice_count);
+                cJSON_AddNumberToObject(a_obj, "default_count", (double)act.default_count);
+            } else if (act.type == ActionType::WAIT_FOR || act.type == ActionType::REPEAT_UNTIL) {
+                cJSON_AddStringToObject(a_obj, "type", act.type == ActionType::WAIT_FOR ? "wait_for" : "repeat_until");
+                cJSON_AddNumberToObject(a_obj, "interval_ms", act.interval_ms);
+                cJSON_AddNumberToObject(a_obj, "timeout_ms", act.timeout_ms);
+                cJSON_AddNumberToObject(a_obj, "sequence_count", (double)act.sequence_count);
             } else {
                 cJSON_AddStringToObject(a_obj, "type", "other");
             }
@@ -3326,6 +3407,13 @@ static esp_err_t api_wifi_status_handler(httpd_req_t *req) {
     if (st.ap_mode == AP_MODE_ALWAYS_ON) ap_mode_str = "always_on";
     else if (st.ap_mode == AP_MODE_DISABLED) ap_mode_str = "disabled";
     cJSON_AddStringToObject(root, "ap_mode", ap_mode_str);
+    cJSON_AddBoolToObject(root, "switching", st.switching);
+    cJSON_AddStringToObject(root, "target_ssid", st.target_ssid.c_str());
+    cJSON_AddStringToObject(root, "switch_state", st.switch_state.c_str());
+    cJSON_AddStringToObject(root, "switch_error", st.switch_error.c_str());
+    cJSON_AddBoolToObject(root, "ap_stopping", st.ap_stopping);
+    cJSON_AddStringToObject(root, "mdns_host", st.mdns_host.c_str());
+    cJSON_AddStringToObject(root, "device_id", DEVICE_ID.c_str());
 
     return send_cjson_response(req, root);
 }
@@ -3368,11 +3456,13 @@ static esp_err_t api_wifi_post_networks_handler(httpd_req_t *req) {
     cJSON *pass = cJSON_GetObjectItem(root, "password");
     cJSON *prio = cJSON_GetObjectItem(root, "priority");
     cJSON *keep = cJSON_GetObjectItem(root, "keep_password");
+    cJSON *connect_now_item = cJSON_GetObjectItem(root, "connect_now");
 
     if (cJSON_IsString(ssid) && strlen(ssid->valuestring) > 0) {
         std::string ssid_str = ssid->valuestring;
         std::string password = cJSON_IsString(pass) ? pass->valuestring : "";
         bool keep_existing = cJSON_IsBool(keep) && cJSON_IsTrue(keep);
+        bool connect_now = !cJSON_IsBool(connect_now_item) || cJSON_IsTrue(connect_now_item);
         int priority = cJSON_IsNumber(prio) ? prio->valueint : 50;
         if (priority < 1) priority = 1;
         if (priority > 100) priority = 100;
@@ -3384,7 +3474,8 @@ static esp_err_t api_wifi_post_networks_handler(httpd_req_t *req) {
             return ESP_OK;
         }
 
-        bool saved = network_mgr_add_known_network(ssid_str, password, priority, keep_existing);
+        NetworkStatusInfo pre_st = network_mgr_get_status();
+        bool saved = network_mgr_add_known_network(ssid_str, password, priority, keep_existing, connect_now);
         if (!password.empty()) {
             mbedtls_platform_zeroize(&password[0], password.size());
         }
@@ -3395,14 +3486,75 @@ static esp_err_t api_wifi_post_networks_handler(httpd_req_t *req) {
             httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"Failed to persist Wi-Fi credentials\"}");
             return ESP_OK;
         }
-        httpd_resp_set_type(req, "application/json");
-        httpd_resp_sendstr(req, "{\"status\":\"ok\",\"message\":\"Network saved\"}");
-        return ESP_OK;
+        const char* ap_mode_str = "auto";
+        if (pre_st.ap_mode == AP_MODE_ALWAYS_ON) ap_mode_str = "always_on";
+        else if (pre_st.ap_mode == AP_MODE_DISABLED) ap_mode_str = "disabled";
+
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddStringToObject(resp, "status", "ok");
+        cJSON_AddStringToObject(resp, "message", connect_now ? "Network saved; switching Wi-Fi" : "Network saved");
+        cJSON_AddBoolToObject(resp, "switching", connect_now);
+        cJSON_AddStringToObject(resp, "target_ssid", ssid_str.c_str());
+        cJSON_AddStringToObject(resp, "previous_ssid", pre_st.sta_connected ? pre_st.sta_ssid.c_str() : "");
+        cJSON_AddBoolToObject(resp, "ap_active", pre_st.ap_active);
+        cJSON_AddStringToObject(resp, "ap_mode", ap_mode_str);
+        cJSON_AddStringToObject(resp, "mdns_host", pre_st.mdns_host.c_str());
+        cJSON_AddStringToObject(resp, "device_id", DEVICE_ID.c_str());
+        return send_cjson_response(req, resp);
     }
 
     cJSON_Delete(root);
     httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing SSID");
     return ESP_OK;
+}
+
+static esp_err_t api_wifi_connect_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    std::string body;
+    esp_err_t body_err = ESP_OK;
+    if (!read_req_body(req, 256, body, &body_err)) {
+        return body_err;
+    }
+
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (!root) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+        return ESP_OK;
+    }
+
+    cJSON *ssid = cJSON_GetObjectItem(root, "ssid");
+    if (!cJSON_IsString(ssid) || strlen(ssid->valuestring) == 0) {
+        cJSON_Delete(root);
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing SSID");
+        return ESP_OK;
+    }
+
+    std::string ssid_str = ssid->valuestring;
+    cJSON_Delete(root);
+
+    NetworkStatusInfo pre_st = network_mgr_get_status();
+    if (!network_mgr_connect_known_network(ssid_str)) {
+        httpd_resp_set_status(req, "404 Not Found");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"not_found\",\"message\":\"Saved network not found\"}");
+        return ESP_OK;
+    }
+
+    const char* ap_mode_str = "auto";
+    if (pre_st.ap_mode == AP_MODE_ALWAYS_ON) ap_mode_str = "always_on";
+    else if (pre_st.ap_mode == AP_MODE_DISABLED) ap_mode_str = "disabled";
+
+    cJSON *resp = cJSON_CreateObject();
+    cJSON_AddStringToObject(resp, "status", "ok");
+    cJSON_AddStringToObject(resp, "message", "Switching Wi-Fi network");
+    cJSON_AddBoolToObject(resp, "switching", true);
+    cJSON_AddStringToObject(resp, "target_ssid", ssid_str.c_str());
+    cJSON_AddStringToObject(resp, "previous_ssid", pre_st.sta_connected ? pre_st.sta_ssid.c_str() : "");
+    cJSON_AddBoolToObject(resp, "ap_active", pre_st.ap_active);
+    cJSON_AddStringToObject(resp, "ap_mode", ap_mode_str);
+    cJSON_AddStringToObject(resp, "mdns_host", pre_st.mdns_host.c_str());
+    cJSON_AddStringToObject(resp, "device_id", DEVICE_ID.c_str());
+    return send_cjson_response(req, resp);
 }
 
 static esp_err_t api_wifi_post_ap_handler(httpd_req_t *req) {
@@ -3945,7 +4097,7 @@ static esp_err_t api_backup_vault_apply_handler(httpd_req_t *req) {
                         keep_existing = false;
                     }
                 }
-                if (network_mgr_add_known_network(ssid_item->valuestring, pw, prio, keep_existing)) {
+                if (network_mgr_add_known_network(ssid_item->valuestring, pw, prio, keep_existing, false)) {
                     restored_wifi++;
                 }
                 if (!pw.empty()) mbedtls_platform_zeroize(&pw[0], pw.size());
@@ -4640,7 +4792,7 @@ httpd_handle_t start_webserver(void) {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 8192;
     config.uri_match_fn = httpd_uri_match_wildcard;
-    config.max_uri_handlers = 56;
+    config.max_uri_handlers = 58;
     config.lru_purge_enable = true;
     config.keep_alive_enable = true;
     config.keep_alive_idle = 10;
@@ -4681,6 +4833,7 @@ httpd_handle_t start_webserver(void) {
         reg_uri("/api/wifi/networks", HTTP_GET, api_wifi_get_networks_handler);
         reg_uri("/api/wifi/networks", HTTP_POST, api_wifi_post_networks_handler);
         reg_uri("/api/wifi/networks", HTTP_DELETE, api_wifi_delete_networks_handler);
+        reg_uri("/api/wifi/connect", HTTP_POST, api_wifi_connect_handler);
         reg_uri("/api/wifi/ap", HTTP_POST, api_wifi_post_ap_handler);
         reg_uri("/api/wifi/scan", HTTP_GET, api_wifi_scan_handler);
         reg_uri("/api/backup/vault", HTTP_POST, api_backup_vault_handler);

@@ -147,9 +147,12 @@ export function buildPassBytesForCondition(
     const idx = m ? parseInt(m[1], 10) - 1 : 0;
     const rawTarget = cond.value ?? cond.evaluate?.value ?? '0x01';
     const targetVal = parseInt(String(rawTarget).replace(/^0x/i, ''), 16) || 0;
+    const rawMask = cond.mask || cond.evaluate?.mask;
+    const maskVal = typeof rawMask === 'string' ? (parseInt(rawMask.replace(/^0x/i, ''), 16) || 0xff) : 0xff;
     const op = cond.operator || cond.evaluate?.operator || (cond.invert ? 'not_equal' : 'equal');
     if (op === 'not_equal' || op === '!=' || op === 'not_equals') {
-      bytes[idx] = (targetVal ^ 0x01) & 0xff;
+      const flipBit = (maskVal & -maskVal) || 0x01;
+      bytes[idx] = (targetVal ^ flipBit) & 0xff;
     } else if (op === 'greater_than' || op === '>') {
       bytes[idx] = Math.min(255, targetVal + 1);
     } else if (op === 'less_than' || op === '<') {
@@ -258,8 +261,16 @@ export function discoverRuleSimulationInputs(
 
   const visitAction = (act: AutomationAction) => {
     if (!act) return;
-    if (act.type === 'if_then') {
-      (act.conditions || []).forEach(visitCondition);
+    if (act.type === 'if_then' || (act.type as string) === 'if') {
+      const rawIf = (act as any).if;
+      const conds = Array.isArray(act.conditions)
+        ? act.conditions
+        : Array.isArray(rawIf)
+        ? rawIf
+        : rawIf && typeof rawIf === 'object'
+        ? [rawIf]
+        : [];
+      conds.forEach(visitCondition);
       (act.then || []).forEach(visitAction);
       (act.else || []).forEach(visitAction);
       return;
@@ -514,8 +525,16 @@ export function simulateAutomationRule(
   const traceSingleAction = (act: AutomationAction, idx: number, indent: number) => {
     const aType = act.type;
 
-    if (aType === 'if_then') {
-      const evalRes = evaluateConditionArray(act.conditions || []);
+    if (aType === 'if_then' || (aType as string) === 'if') {
+      const rawIf = (act as any).if;
+      const conds = Array.isArray(act.conditions)
+        ? act.conditions
+        : Array.isArray(rawIf)
+        ? rawIf
+        : rawIf && typeof rawIf === 'object'
+        ? [rawIf]
+        : [];
+      const evalRes = evaluateConditionArray(conds);
       traces.push({
         phase: 'branch',
         status: evalRes.passed ? 'pass' : 'info',
@@ -735,6 +754,7 @@ export function simulateAutomationRule(
 
     if (aType === 'track_popup' || aType === 'popup') {
       const text = act.text || act.popup_message || '';
+      plannedTxCount++;
       traces.push({
         phase: 'action',
         status: 'tx',
@@ -812,6 +832,13 @@ export function simulateAutomationRule(
     if (cmd && optLabel) {
       nextEntityStates.set(cmd.id, optLabel);
       nextEntityStates.set(cmd.id.toLowerCase(), optLabel);
+      const matchedOpt =
+        opt || cmd.options?.find(o => o.label.toLowerCase() === optLabel.toLowerCase());
+      const stateCanId = cmd.state_can_id || cmd.action_can_id;
+      if (matchedOpt && stateCanId) {
+        const cid = normalizeCanId(stateCanId);
+        nextFrames.set(cid, { data: applyOptionToHexFrame(nextFrames.get(cid)?.data, matchedOpt) });
+      }
     }
 
     plannedTxCount += act.steps && act.steps.length > 0 ? act.steps.length : 1;

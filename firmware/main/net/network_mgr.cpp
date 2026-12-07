@@ -1,4 +1,5 @@
 #include "network_mgr.h"
+#include "api.h"
 #include "mqtt_mgr.h"
 #include "can_engine.h"
 #include "uds_engine.h"
@@ -40,6 +41,11 @@ static std::atomic<bool> s_is_connecting{false};
 static std::atomic<bool> s_sta_connected{false};
 static std::atomic<bool> s_ap_active{false};
 static std::atomic<bool> s_net_shutting_down{false};
+static std::atomic<bool> s_force_connect_pending{false};
+static std::atomic<bool> s_switching{false};
+static std::atomic<bool> s_ap_stopping{false};
+static std::atomic<uint32_t> s_force_connect_not_before_tick{0};
+static std::atomic<uint8_t> s_last_disconnect_reason{0};
 
 static ApFallbackMode s_ap_mode = AP_MODE_AUTO;
 static std::string s_ap_ssid = "CAN Do";
@@ -52,6 +58,9 @@ static std::string s_cur_sta_ip = "0.0.0.0";
 static std::string s_cur_sta_gw = "0.0.0.0";
 static std::string s_cur_sta_mask = "0.0.0.0";
 static std::atomic<int8_t> s_cur_sta_rssi{0};
+static std::string s_target_ssid = "";
+static std::string s_switch_state = "idle";
+static std::string s_switch_error = "";
 
 static EventGroupHandle_t s_wifi_event_group;
 static const int WIFI_CONNECTED_BIT    = BIT0;
@@ -75,6 +84,60 @@ static void harvest_scan_results(void);
 static void ensure_sta_scan_mode(void);
 static void wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data);
 static void network_roam_task(void* pvParameters);
+
+static std::string build_mdns_host(void) {
+    return (g_device_id.empty() ? std::string("can-do") : g_device_id) + ".local";
+}
+
+static bool is_auth_failure_reason(uint8_t reason) {
+    switch (reason) {
+        case WIFI_REASON_AUTH_FAIL:
+        case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+        case WIFI_REASON_HANDSHAKE_TIMEOUT:
+        case WIFI_REASON_MIC_FAILURE:
+        case WIFI_REASON_GROUP_KEY_UPDATE_TIMEOUT:
+        case WIFI_REASON_AUTH_EXPIRE:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static std::string describe_disconnect_reason(uint8_t reason) {
+    if (reason == 0) {
+        return "Connection timed out — verify the network is 2.4 GHz and within range";
+    }
+    if (reason == WIFI_REASON_NO_AP_FOUND) {
+        return "Network not found in range (ESP32 requires 2.4 GHz Wi-Fi)";
+    }
+    if (is_auth_failure_reason(reason)) {
+        return "Authentication failed — check your Wi-Fi password";
+    }
+    if (reason == WIFI_REASON_ASSOC_FAIL) {
+        return "Router rejected association — check MAC filtering or security mode";
+    }
+    if (reason == WIFI_REASON_BEACON_TIMEOUT) {
+        return "Lost signal from access point (weak signal or out of range)";
+    }
+    char buf[64];
+    snprintf(buf, sizeof(buf), "Connection failed (Wi-Fi reason %u)", (unsigned)reason);
+    return std::string(buf);
+}
+
+static void request_explicit_connect(const std::string& ssid) {
+    {
+        std::lock_guard<std::mutex> lock(s_net_mutex);
+        s_target_ssid = ssid;
+        s_switch_state = "switching";
+        s_switch_error.clear();
+    }
+    s_switching.store(true);
+    s_ap_stopping.store(false);
+    // Allow HTTP response and WS notification to flush cleanly before radio channel hopping
+    s_force_connect_not_before_tick.store((uint32_t)(xTaskGetTickCount() + pdMS_TO_TICKS(700)));
+    s_force_connect_pending.store(true);
+    network_mgr_trigger_roam();
+}
 
 static void load_settings_from_fs(void) {
     bool needs_scrub = false;
@@ -374,6 +437,7 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t e
             if (!s_ap_active) board_led_wifi(false);
 
             auto* disc = static_cast<wifi_event_sta_disconnected_t*>(event_data);
+            s_last_disconnect_reason.store(disc ? disc->reason : 0);
             ESP_LOGW(TAG, "Wi-Fi disconnected (reason %d)", disc ? disc->reason : -1);
 
             if (was_connected) {
@@ -457,11 +521,16 @@ static void process_deferred_network_events(void) {
 
     if (bits & DEFER_GOT_IP_BIT) {
         std::string ssid_copy, ip_copy;
+        ApFallbackMode ap_mode_copy = AP_MODE_AUTO;
         {
             std::lock_guard<std::mutex> lock(s_net_mutex);
             ssid_copy = s_cur_sta_ssid;
             ip_copy = s_cur_sta_ip;
+            ap_mode_copy = s_ap_mode;
             s_last_connected_ssid = s_cur_sta_ssid;
+            s_target_ssid = s_cur_sta_ssid;
+            s_switch_state = "connected";
+            s_switch_error.clear();
             for (const auto& kn : s_known_networks) {
                 if (kn.ssid == s_cur_sta_ssid) {
                     s_last_connected_prio = kn.priority;
@@ -469,12 +538,28 @@ static void process_deferred_network_events(void) {
                 }
             }
         }
+        s_switching.store(false);
         int8_t rssi = s_cur_sta_rssi.load();
         ESP_LOGI(TAG, "Connected to '%s' (IP: %s, RSSI: %d dBm)", ssid_copy.c_str(), ip_copy.c_str(), (int)rssi);
 
-        if (s_ap_mode == AP_MODE_AUTO && s_ap_active) {
-            vTaskDelay(pdMS_TO_TICKS(250));
+        const std::string mdns_host = build_mdns_host();
+        const bool ap_currently_active = s_ap_active.load();
+        const bool will_stop_ap = (ap_mode_copy == AP_MODE_AUTO && ap_currently_active);
+        if (will_stop_ap) {
+            s_ap_stopping.store(true);
+        }
+
+        // Notify connected web clients (including SoftAP onboarding browsers) BEFORE tearing down SoftAP
+        broadcast_ws_wifi_event("connected", ssid_copy, ip_copy, mdns_host, ap_currently_active, will_stop_ap);
+
+        if (will_stop_ap) {
+            // Grace window (~3.5s) so SoftAP clients receive the new IP & mDNS host via WS or /api/wifi/status
+            for (int i = 0; i < 35; ++i) {
+                if (s_net_shutting_down.load(std::memory_order_relaxed)) break;
+                vTaskDelay(pdMS_TO_TICKS(100));
+            }
             stop_softap();
+            s_ap_stopping.store(false);
         }
         mqtt_mgr_on_wifi_connect();
         can_engine_on_device_event("wifi_connected", ssid_copy, rssi);
@@ -515,6 +600,143 @@ static void network_roam_task(void* pvParameters) {
             continue;
         }
         process_deferred_network_events();
+
+        // Explicit user-initiated network switch (onboarding finish or Wi-Fi manager):
+        // Runs even when a client is connected to SoftAP or STA is currently on another network.
+        if (s_force_connect_pending.load() && !s_net_shutting_down.load(std::memory_order_relaxed)) {
+            KnownNetwork explicit_target;
+            bool found_target = false;
+            std::string requested_ssid;
+            {
+                std::lock_guard<std::mutex> lock(s_net_mutex);
+                requested_ssid = s_target_ssid;
+                for (const auto& kn : s_known_networks) {
+                    if (kn.ssid == requested_ssid) {
+                        explicit_target = kn;
+                        found_target = true;
+                        break;
+                    }
+                }
+            }
+
+            const std::string mdns_host = build_mdns_host();
+            if (found_target) {
+                // Announce switch over WS while still on current link, then wait grace window for flush
+                broadcast_ws_wifi_event("switching", explicit_target.ssid, "", mdns_host, s_ap_active.load(), false);
+
+                uint32_t now_tick = (uint32_t)xTaskGetTickCount();
+                uint32_t not_before = s_force_connect_not_before_tick.load();
+                int32_t remain_ticks = (int32_t)(not_before - now_tick);
+                if (remain_ticks > 0) {
+                    if (remain_ticks > (int32_t)pdMS_TO_TICKS(1500)) {
+                        remain_ticks = (int32_t)pdMS_TO_TICKS(1500);
+                    }
+                    vTaskDelay((TickType_t)remain_ticks);
+                }
+
+                if (!s_net_shutting_down.load(std::memory_order_relaxed)) {
+                    s_force_connect_pending.store(false);
+
+                    // Stop any active scan before switching
+                    if (s_is_scanning.exchange(false)) {
+                        esp_wifi_scan_stop();
+                        esp_wifi_clear_ap_list();
+                    }
+
+                    ESP_LOGI(TAG, "Executing explicit Wi-Fi switch to '%s' (Priority=%d)",
+                             explicit_target.ssid.c_str(), explicit_target.priority);
+
+                    ensure_sta_scan_mode();
+                    wifi_config_t sta_config = {};
+                    strncpy(reinterpret_cast<char*>(sta_config.sta.ssid), explicit_target.ssid.c_str(), sizeof(sta_config.sta.ssid) - 1);
+                    strncpy(reinterpret_cast<char*>(sta_config.sta.password), explicit_target.password.c_str(), sizeof(sta_config.sta.password) - 1);
+                    sta_config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+                    sta_config.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+                    sta_config.sta.threshold.rssi = -88;
+                    sta_config.sta.threshold.authmode = explicit_target.password.empty() ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK;
+                    sta_config.sta.listen_interval = 1;
+                    sta_config.sta.pmf_cfg.capable = true;
+                    sta_config.sta.pmf_cfg.required = false;
+
+                    bool connected = false;
+                    uint8_t last_reason = 0;
+                    s_is_connecting = true;
+
+                    for (int attempt = 0; attempt < 2 && !connected; ++attempt) {
+                        if (s_net_shutting_down.load(std::memory_order_relaxed)) break;
+                        s_last_disconnect_reason.store(0);
+                        esp_wifi_disconnect();
+                        vTaskDelay(pdMS_TO_TICKS(150));
+                        xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT);
+
+                        {
+                            std::lock_guard<std::mutex> lock(s_net_mutex);
+                            s_cur_sta_ssid = explicit_target.ssid;
+                        }
+                        esp_wifi_set_config(WIFI_IF_STA, &sta_config);
+                        esp_wifi_connect();
+
+                        EventBits_t conn_bits = xEventGroupWaitBits(s_wifi_event_group,
+                            WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,
+                            pdTRUE, pdFALSE, pdMS_TO_TICKS(8000));
+
+                        if (conn_bits & WIFI_CONNECTED_BIT) {
+                            connected = true;
+                            high_prio_hold_retries = 0;
+                            break;
+                        }
+                        last_reason = s_last_disconnect_reason.load();
+                        if (is_auth_failure_reason(last_reason)) {
+                            break; // Do not retry obvious wrong password
+                        }
+                        if (attempt == 0) {
+                            ESP_LOGW(TAG, "Explicit connect attempt 1 to '%s' failed (reason %u); retrying once",
+                                     explicit_target.ssid.c_str(), (unsigned)last_reason);
+                            vTaskDelay(pdMS_TO_TICKS(300));
+                        }
+                    }
+
+                    s_is_connecting = false;
+
+                    if (connected) {
+                        process_deferred_network_events();
+                        roam_wait_ms = 5000;
+                    } else {
+                        esp_wifi_disconnect();
+                        vTaskDelay(pdMS_TO_TICKS(100));
+                        std::string err_msg = describe_disconnect_reason(last_reason);
+                        ESP_LOGW(TAG, "Explicit switch to '%s' failed: %s", explicit_target.ssid.c_str(), err_msg.c_str());
+
+                        ApFallbackMode ap_mode_copy = AP_MODE_AUTO;
+                        {
+                            std::lock_guard<std::mutex> lock(s_net_mutex);
+                            if (!s_sta_connected) {
+                                s_cur_sta_ssid.clear();
+                            }
+                            s_switch_state = "failed";
+                            s_switch_error = err_msg;
+                            ap_mode_copy = s_ap_mode;
+                        }
+                        s_switching.store(false);
+                        s_ap_stopping.store(false);
+
+                        if (!s_sta_connected && (ap_mode_copy == AP_MODE_AUTO || ap_mode_copy == AP_MODE_ALWAYS_ON) && !s_ap_active) {
+                            start_softap();
+                        }
+                        broadcast_ws_wifi_event("failed", explicit_target.ssid, "", mdns_host, s_ap_active.load(), false, err_msg);
+                        roam_wait_ms = 20000; // Keep SoftAP calm after failed explicit attempt
+                    }
+                }
+            } else {
+                s_force_connect_pending.store(false);
+                {
+                    std::lock_guard<std::mutex> lock(s_net_mutex);
+                    s_switch_state = "failed";
+                    s_switch_error = "Requested network not found in saved list";
+                }
+                s_switching.store(false);
+            }
+        }
 
         if (!s_sta_connected && !s_net_shutting_down.load(std::memory_order_relaxed)) {
             std::vector<KnownNetwork> targets;
@@ -629,7 +851,12 @@ static void network_roam_task(void* pvParameters) {
                             {
                                 std::lock_guard<std::mutex> lock(s_net_mutex);
                                 s_cur_sta_ssid = cand.first.ssid;
+                                s_target_ssid = cand.first.ssid;
+                                s_switch_state = "switching";
+                                s_switch_error.clear();
                             }
+                            s_switching.store(true);
+                            broadcast_ws_wifi_event("switching", cand.first.ssid, "", build_mdns_host(), s_ap_active.load(), false);
 
                             s_is_connecting = true;
                             esp_wifi_disconnect();
@@ -656,6 +883,15 @@ static void network_roam_task(void* pvParameters) {
                             }
                         }
 
+                        if (!connected) {
+                            s_switching.store(false);
+                            {
+                                std::lock_guard<std::mutex> lock(s_net_mutex);
+                                if (s_switch_state == "switching") {
+                                    s_switch_state = "idle";
+                                }
+                            }
+                        }
                         if (!connected && high_prio_hold_retries >= 2) {
                             high_prio_hold_retries = 0; // Release hold so next cycle allows low-priority fallback
                         }
@@ -798,10 +1034,16 @@ NetworkStatusInfo network_mgr_get_status(void) {
         info.ap_ssid = s_ap_ssid;
         info.ap_mode = s_ap_mode;
         info.has_ap_password = !s_ap_pass.empty();
+        info.target_ssid = s_target_ssid;
+        info.switch_state = s_switch_state;
+        info.switch_error = s_switch_error;
     }
     info.sta_rssi = s_cur_sta_rssi.load();
     info.ap_active = s_ap_active.load();
     info.ap_ip = "192.168.4.1";
+    info.switching = s_switching.load();
+    info.ap_stopping = s_ap_stopping.load();
+    info.mdns_host = build_mdns_host();
 
     wifi_sta_list_t sta_list;
     if (info.ap_active && esp_wifi_ap_get_sta_list(&sta_list) == ESP_OK) {
@@ -818,7 +1060,7 @@ std::vector<KnownNetwork> network_mgr_get_known_networks(void) {
     return s_known_networks;
 }
 
-bool network_mgr_add_known_network(const std::string& ssid, const std::string& password, int priority, bool keep_existing_password) {
+bool network_mgr_add_known_network(const std::string& ssid, const std::string& password, int priority, bool keep_existing_password, bool connect_now) {
     if (ssid.empty() || ssid.size() > 32 || password.size() > 64) return false;
     if (priority < 1) priority = 1;
     if (priority > 100) priority = 100;
@@ -852,7 +1094,26 @@ bool network_mgr_add_known_network(const std::string& ssid, const std::string& p
         }
     }
     save_settings_to_fs();
-    network_mgr_trigger_roam();
+    if (connect_now) {
+        request_explicit_connect(ssid);
+    }
+    return true;
+}
+
+bool network_mgr_connect_known_network(const std::string& ssid) {
+    if (ssid.empty() || ssid.size() > 32) return false;
+    bool exists = false;
+    {
+        std::lock_guard<std::mutex> lock(s_net_mutex);
+        for (const auto& kn : s_known_networks) {
+            if (kn.ssid == ssid) {
+                exists = true;
+                break;
+            }
+        }
+    }
+    if (!exists) return false;
+    request_explicit_connect(ssid);
     return true;
 }
 

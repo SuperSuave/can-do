@@ -81,6 +81,9 @@ function collectActionSearchTokens(act: AutomationAction, catalog: Catalog | und
     collectTextTokens([s.can_id, s.action_can_id], out);
   });
   (act.conditions || []).forEach(c => collectConditionSearchTokens(c, catalog, out));
+  const rawIf = (act as any).if;
+  if (Array.isArray(rawIf)) rawIf.forEach(c => collectConditionSearchTokens(c, catalog, out));
+  else if (rawIf && typeof rawIf === 'object') collectConditionSearchTokens(rawIf, catalog, out);
   if (act.condition) collectConditionSearchTokens(act.condition, catalog, out);
   (act.then || []).forEach(a => collectActionSearchTokens(a, catalog, out));
   (act.else || []).forEach(a => collectActionSearchTokens(a, catalog, out));
@@ -311,8 +314,16 @@ export function formatConditionSummary(cond: AutomationCondition, catalog?: Cata
 export function formatActionSummary(act: AutomationAction, catalog?: Catalog): string {
   const aType = act.type;
 
-  if (aType === 'if_then') {
-    const cCount = (act.conditions || []).length;
+  if (aType === 'if_then' || (aType as string) === 'if') {
+    const rawIf = (act as any).if;
+    const conds = Array.isArray(act.conditions)
+      ? act.conditions
+      : Array.isArray(rawIf)
+      ? rawIf
+      : rawIf && typeof rawIf === 'object'
+      ? [rawIf]
+      : [];
+    const cCount = conds.length;
     const tCount = (act.then || []).length;
     const eCount = (act.else || []).length;
     return `If ${cCount} cond${cCount !== 1 ? 's' : ''} ➔ Then (${tCount} action${tCount !== 1 ? 's' : ''})${eCount > 0 ? ` / Else (${eCount})` : ''}`;

@@ -164,6 +164,7 @@ const KNOWN_ACTION_TYPES = new Set([
   'hud_nav',
   'choose',
   'if_then',
+  'if',
   'track_popup',
   'popup',
   'repeat_until',
@@ -216,6 +217,7 @@ function inferBlockTypeFromRawObject(obj: Record<string, any>): ClipboardBlockTy
     Array.isArray(obj.conditions) &&
     Array.isArray(obj.sequence) &&
     obj.type !== 'if_then' &&
+    obj.type !== 'if' &&
     obj.type !== 'repeat_until'
   ) {
     return 'choice_branch';

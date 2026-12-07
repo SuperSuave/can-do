@@ -299,3 +299,20 @@ export function saveUserPreferences(prefs: Partial<UserPreferences>): UserPrefer
 
   return updated;
 }
+
+/**
+ * Persists preferences locally and immediately flushes them to the ESP32
+ * without waiting for the 250ms debounce timer. Used on onboarding completion
+ * so preferences are committed to flash BEFORE switching Wi-Fi networks.
+ */
+export async function saveUserPreferencesImmediate(
+  prefs: Partial<UserPreferences>
+): Promise<{ preferences: UserPreferences; syncedToDevice: boolean }> {
+  const updated = saveUserPreferences(prefs);
+  if (savePrefsDebounceTimer) {
+    clearTimeout(savePrefsDebounceTimer);
+    savePrefsDebounceTimer = null;
+  }
+  const syncedToDevice = await savePreferencesToDevice(updated);
+  return { preferences: updated, syncedToDevice };
+}

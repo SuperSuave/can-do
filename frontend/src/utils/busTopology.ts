@@ -742,6 +742,7 @@ const NON_TX_ACTION_TYPES = new Set([
   'delay',
   'wait_for',
   'if_then',
+  'if',
   'choose',
   'repeat_until',
   'webhook',

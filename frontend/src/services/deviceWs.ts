@@ -10,6 +10,16 @@ export type DeviceWsMessage =
   | { type: 'state'; entity: string; state: string }
   | { type: 'log'; msg?: string; [key: string]: any }
   | { type: 'automation_fired'; id?: string; name?: string; ts?: number }
+  | {
+      type: 'wifi_switch';
+      event: 'switching' | 'connected' | 'failed' | string;
+      ssid?: string;
+      ip?: string;
+      mdns_host?: string;
+      ap_active?: boolean;
+      ap_stopping?: boolean;
+      reason?: string;
+    }
   | { type: string; [key: string]: any };
 
 type Listener = (msg: DeviceWsMessage, raw: string) => void;
