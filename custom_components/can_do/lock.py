@@ -42,8 +42,12 @@ class CanDoLockEntity(CanDoEntity, LockEntity):
     @property
     def is_locked(self) -> bool | None:
         """Return True if the vehicle is locked."""
-        # 1. Direct state (e.g. from cando/state/{entity_id} or edge engine string)
-        direct_state = self.coordinator.can_states.get(self.entity_id_str.lower())
+        # 1. Direct state (only when newer than raw CAN or no raw frame cached)
+        direct_state = (
+            self.coordinator.get_can_state(self.entity_id_str)
+            if self.coordinator.prefer_direct_state(self.entity_id_str, self.state_can_id)
+            else None
+        )
         if direct_state is not None:
             if isinstance(direct_state, bool):
                 self._is_locked = direct_state
@@ -104,7 +108,7 @@ class CanDoLockEntity(CanDoEntity, LockEntity):
     async def async_lock(self, **kwargs: Any) -> None:
         """Send lock CAN burst and entity command to the vehicle."""
         self._is_locked = True
-        self.coordinator.can_states[self.entity_id_str.lower()] = "Locked"
+        self.coordinator.set_optimistic_state(self.entity_id_str, "Locked")
         self.async_write_ha_state()
 
         net = self.command.get("network", {})
@@ -129,7 +133,7 @@ class CanDoLockEntity(CanDoEntity, LockEntity):
     async def async_unlock(self, **kwargs: Any) -> None:
         """Send unlock CAN burst and entity command to the vehicle."""
         self._is_locked = False
-        self.coordinator.can_states[self.entity_id_str.lower()] = "Unlocked"
+        self.coordinator.set_optimistic_state(self.entity_id_str, "Unlocked")
         self.async_write_ha_state()
 
         net = self.command.get("network", {})

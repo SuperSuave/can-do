@@ -53,7 +53,11 @@ class CanDoNumberEntity(CanDoEntity, NumberEntity):
     @property
     def native_value(self) -> float | None:
         """Return the current number value."""
-        direct = self.coordinator.get_can_state(self.entity_id_str)
+        direct = (
+            self.coordinator.get_can_state(self.entity_id_str)
+            if self.coordinator.prefer_direct_state(self.entity_id_str, self.state_can_id)
+            else None
+        )
         if direct is not None:
             if isinstance(direct, (int, float)) and not isinstance(direct, bool) and math.isfinite(direct):
                 self._value = max(self._attr_native_min_value, min(self._attr_native_max_value, float(direct)))

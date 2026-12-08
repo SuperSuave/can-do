@@ -60,9 +60,8 @@ static char* s_active_broker_url = nullptr;
 static std::atomic<bool> s_mqtt_connected{false};
 static std::atomic<bool> s_hydrated_from_mqtt{false};
 static std::mutex s_sync_mutex;
-static bool s_sync_task_running = false;
-static bool s_sync_pending = false;
-static uint32_t s_sync_generation = 0;
+static std::atomic<bool> s_sync_pending{false};
+static std::atomic<uint32_t> s_sync_generation{0};
 static std::atomic<uint32_t> s_last_ha_birth_sync_ms{0};
 static std::atomic<bool> s_need_clear_discovery{false};
 static std::mutex s_auto_reload_mutex;
@@ -151,6 +150,7 @@ static bool atomic_write_text_file(const char* target_path, const char* tmp_path
 enum class MqttCmdKind : uint8_t {
     ENTITY_CMD = 0,
     PERSIST_MONITORED_IDS = 1,
+    POST_CONNECT_SYNC = 2,
 };
 
 struct MqttSetCmd {
@@ -198,6 +198,8 @@ static void mqtt_enqueue_entity_cmd(const char* entity_id, const char* payload, 
     }
 }
 
+static void run_post_connect_sync_pass(MqttSetCmd* cmd_buf);
+
 static void mqtt_cmd_worker_task(void* arg) {
     (void)arg;
     std::unique_ptr<MqttSetCmd, HeapFreeDeleter> cmd(
@@ -208,9 +210,9 @@ static void mqtt_cmd_worker_task(void* arg) {
         return;
     }
     while (true) {
-        TickType_t wait_ticks = s_monitored_ids_persist_pending.load(std::memory_order_acquire)
-            ? pdMS_TO_TICKS(50)
-            : portMAX_DELAY;
+        bool has_work = s_monitored_ids_persist_pending.load(std::memory_order_acquire) ||
+                        s_sync_pending.load(std::memory_order_acquire);
+        TickType_t wait_ticks = has_work ? pdMS_TO_TICKS(50) : portMAX_DELAY;
         if (xQueueReceive(s_mqtt_cmd_queue, cmd.get(), wait_ticks) == pdTRUE) {
             if (cmd->kind == MqttCmdKind::ENTITY_CMD) {
                 rtc_crash_record_event("mqtt_set_cmd");
@@ -220,13 +222,16 @@ static void mqtt_cmd_worker_task(void* arg) {
         if (s_monitored_ids_persist_pending.exchange(false, std::memory_order_acq_rel)) {
             save_monitored_ids_to_fs();
         }
+        if (s_sync_pending.load(std::memory_order_acquire)) {
+            run_post_connect_sync_pass(cmd.get());
+        }
     }
 }
 
 #if CONFIG_SPIRAM
 static constexpr size_t kMaxMqttReassemblyBytes = 16 * 1024;
 static constexpr int kMqttOutBufSize = 16384;
-static constexpr int kMqttOutboxLimit = 262144;
+static constexpr int kMqttOutboxLimit = 32768;
 #else
 static constexpr size_t kMaxMqttReassemblyBytes = 8 * 1024;
 static constexpr int kMqttOutBufSize = 4096;
@@ -575,13 +580,23 @@ void mqtt_mgr_publish_active_ids(bool force) {
 void mqtt_mgr_set_monitored_ids(const std::vector<uint32_t>& ids, bool persist) {
     PsramUnorderedSet<uint32_t> next_ids(ids.begin(), ids.end());
     bool changed = false;
+    bool added_new_ids = false;
     {
         std::lock_guard<std::mutex> lock(s_monitored_mutex);
         ensure_monitored_ids_seeded_locked();
         if (next_ids != s_monitored_ids) {
+            for (uint32_t id : next_ids) {
+                if (s_monitored_ids.find(id) == s_monitored_ids.end()) {
+                    added_new_ids = true;
+                    break;
+                }
+            }
             s_monitored_ids.swap(next_ids);
             changed = true;
         }
+    }
+    if (added_new_ids && s_mqtt_connected.load(std::memory_order_relaxed)) {
+        trigger_post_connect_sync();
     }
     if (!persist || !changed) {
         return;
@@ -806,29 +821,33 @@ static void publish_automations_json_state(void) {
     }
 }
 
-static void mqtt_post_connect_sync_task(void* arg) {
-    (void)arg;
-    while (true) {
-        uint32_t my_gen = 0;
-        {
-            std::lock_guard<std::mutex> lock(s_sync_mutex);
-            if (!s_sync_pending) {
-                s_sync_task_running = false;
-                break;
-            }
-            s_sync_pending = false;
-            my_gen = s_sync_generation;
+static void drain_queued_entity_cmds(MqttSetCmd* cmd_buf) {
+    if (!s_mqtt_cmd_queue || !cmd_buf) return;
+    while (xQueueReceive(s_mqtt_cmd_queue, cmd_buf, 0) == pdTRUE) {
+        if (cmd_buf->kind == MqttCmdKind::ENTITY_CMD) {
+            rtc_crash_record_event("mqtt_set_cmd");
+            queue_entity_command(cmd_buf->entity_id, cmd_buf->payload);
+        } else if (cmd_buf->kind == MqttCmdKind::PERSIST_MONITORED_IDS) {
+            s_monitored_ids_persist_pending.store(true, std::memory_order_release);
         }
+    }
+}
 
+static void run_post_connect_sync_pass(MqttSetCmd* cmd_buf) {
+    while (s_sync_pending.exchange(false, std::memory_order_acq_rel)) {
+        const uint32_t my_gen = s_sync_generation.load(std::memory_order_acquire);
         auto is_superseded = [my_gen]() -> bool {
-            std::lock_guard<std::mutex> lock(s_sync_mutex);
-            return s_sync_generation != my_gen;
+            return s_sync_generation.load(std::memory_order_acquire) != my_gen;
         };
 
-        vTaskDelay(pdMS_TO_TICKS(500));
-        if (!s_mqtt_connected.load() || is_superseded()) continue;
+        for (int i = 0; i < 6; ++i) {
+            drain_queued_entity_cmds(cmd_buf);
+            if (!s_mqtt_connected.load(std::memory_order_relaxed) || is_superseded()) break;
+            vTaskDelay(pdMS_TO_TICKS(50));
+        }
+        if (!s_mqtt_connected.load(std::memory_order_relaxed) || is_superseded()) continue;
 
-        // 1. Stream cached CAN frames with yields so outbox and IDLE0 never starve
+        // 1. Stream cached raw CAN frames (preferring entity's logical bus on dual-CAN)
         PsramVector<uint32_t> mon_snapshot;
         {
             std::lock_guard<std::mutex> lock(s_monitored_mutex);
@@ -837,27 +856,38 @@ static void mqtt_post_connect_sync_task(void* arg) {
         }
         int count = 0;
         for (uint32_t can_id : mon_snapshot) {
-            if (!s_mqtt_connected.load() || is_superseded()) break;
+            if (!s_mqtt_connected.load(std::memory_order_relaxed) || is_superseded()) break;
             uint8_t data[8] = {0};
-            if (get_cached_can_frame(can_id, data)) {
-                mqtt_mgr_publish_can_state(can_id, data, 8);
+            uint8_t dlc = 8;
+            if (get_cached_can_frame_for_mqtt(can_id, data, &dlc)) {
+                mqtt_mgr_publish_can_state(can_id, data, (dlc > 0 && dlc <= 8) ? dlc : 8);
                 if (++count % 8 == 0) {
+                    drain_queued_entity_cmds(cmd_buf);
                     vTaskDelay(pdMS_TO_TICKS(10));
                 }
             }
         }
-        if (!s_mqtt_connected.load() || is_superseded()) continue;
+        if (!s_mqtt_connected.load(std::memory_order_relaxed) || is_superseded()) continue;
+
+        // 1a. Stream decoded entity states (global_catalog + live cache + remote_climate + vbat)
+        can_engine_publish_cached_entity_states_to_mqtt();
+        drain_queued_entity_cmds(cmd_buf);
+        if (!s_mqtt_connected.load(std::memory_order_relaxed) || is_superseded()) continue;
 
         // 1b. Publish active bus manifest (detected CAN IDs)
         mqtt_mgr_publish_active_ids(true);
 
         // 2. Publish automations state
-        if (!s_mqtt_connected.load() || is_superseded()) continue;
+        if (!s_mqtt_connected.load(std::memory_order_relaxed) || is_superseded()) continue;
         publish_automations_json_state();
-        vTaskDelay(pdMS_TO_TICKS(500));
+        for (int i = 0; i < 5; ++i) {
+            drain_queued_entity_cmds(cmd_buf);
+            if (!s_mqtt_connected.load(std::memory_order_relaxed) || is_superseded()) break;
+            vTaskDelay(pdMS_TO_TICKS(50));
+        }
 
         // 3. Publish HA discovery if enabled (or clear once if explicitly disabled via settings)
-        if (!s_mqtt_connected.load() || is_superseded()) continue;
+        if (!s_mqtt_connected.load(std::memory_order_relaxed) || is_superseded()) continue;
         {
             bool disco_en = false;
             {
@@ -874,12 +904,13 @@ static void mqtt_post_connect_sync_task(void* arg) {
 
         // 4. If we subscribed to retained states during cold boot, unsubscribe after hydration window
         if (!g_state_restored_from_rtc.load() && !s_hydrated_from_mqtt.load() &&
-            s_mqtt_connected.load() && !is_superseded()) {
+            s_mqtt_connected.load(std::memory_order_relaxed) && !is_superseded()) {
             for (int i = 0; i < 50; ++i) {
-                if (!s_mqtt_connected.load() || is_superseded()) break;
+                drain_queued_entity_cmds(cmd_buf);
+                if (!s_mqtt_connected.load(std::memory_order_relaxed) || is_superseded()) break;
                 vTaskDelay(pdMS_TO_TICKS(100));
             }
-            if (s_mqtt_connected.load() && !is_superseded()) {
+            if (s_mqtt_connected.load(std::memory_order_relaxed) && !is_superseded()) {
                 std::string state_sub = std::string(MQTT_BASE_TOPIC) + "/" + DEVICE_ID + "/state/+";
                 bool unsubscribed = false;
                 {
@@ -896,28 +927,18 @@ static void mqtt_post_connect_sync_task(void* arg) {
             }
         }
     }
-
-    vTaskDelete(NULL);
 }
 
 static void trigger_post_connect_sync(void) {
-    bool should_spawn = false;
-    {
-        std::lock_guard<std::mutex> lock(s_sync_mutex);
-        s_sync_pending = true;
-        ++s_sync_generation;
-        if (!s_sync_task_running) {
-            s_sync_task_running = true;
-            should_spawn = true;
-        }
-    }
-    if (should_spawn) {
-        if (xTaskCreate(mqtt_post_connect_sync_task, "mqtt_sync", 6144, nullptr, 2, nullptr) != pdPASS) {
-            ESP_LOGE(TAG, "Failed to create mqtt_sync task (free=%lu, internal=%lu)",
-                     (unsigned long)esp_get_free_heap_size(),
-                     (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-            std::lock_guard<std::mutex> lock(s_sync_mutex);
-            s_sync_task_running = false;
+    s_sync_generation.fetch_add(1, std::memory_order_acq_rel);
+    s_sync_pending.store(true, std::memory_order_release);
+    if (s_mqtt_cmd_queue) {
+        std::unique_ptr<MqttSetCmd, HeapFreeDeleter> cmd(
+            static_cast<MqttSetCmd*>(static_cast<void*>(alloc_mqtt_pub_buf(sizeof(MqttSetCmd)))));
+        if (cmd) {
+            memset(cmd.get(), 0, sizeof(MqttSetCmd));
+            cmd->kind = MqttCmdKind::POST_CONNECT_SYNC;
+            (void)xQueueSend(s_mqtt_cmd_queue, cmd.get(), 0);
         }
     }
 }
@@ -949,13 +970,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                 { .filter = "homeassistant/status",                          .qos = 0 },
             };
 
-            bool ha_disco_en = false;
-            {
-                std::lock_guard<std::mutex> lock(s_mqtt_mutex);
-                ha_disco_en = s_mqtt_cfg.ha_discovery_enabled;
-            }
-
-            const int sub_count = (int)(sizeof(kSubList) / sizeof(kSubList[0])) - (ha_disco_en ? 0 : 1);
+            const int sub_count = (int)(sizeof(kSubList) / sizeof(kSubList[0]));
             esp_mqtt_client_subscribe_multiple(event->client, kSubList, sub_count);
 
             // Cold-boot fallback: If RTC state cache was empty, subscribe to retained entity states once
@@ -1267,21 +1282,14 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
 
             if (topic == "homeassistant/status") {
                 if (payload_len == 6 && memcmp(payload_cstr, "online", 6) == 0) {
-                    bool disco_en = false;
-                    {
-                        std::lock_guard<std::mutex> lock(s_mqtt_mutex);
-                        disco_en = s_mqtt_cfg.ha_discovery_enabled;
-                    }
-                    if (disco_en) {
-                        uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
-                        uint32_t last_ms = s_last_ha_birth_sync_ms.load(std::memory_order_relaxed);
-                        if (last_ms == 0 || (now_ms - last_ms >= 5000)) {
-                            s_last_ha_birth_sync_ms.store(now_ms ? now_ms : 1, std::memory_order_relaxed);
-                            ESP_LOGI(TAG, "HA birth message received (homeassistant/status=online); triggering discovery/state refresh");
-                            std::string status_topic = std::string(MQTT_BASE_TOPIC) + "/" + DEVICE_ID + "/status";
-                            mqtt_enqueue_nonblocking(status_topic.c_str(), "online", 6, 0, 1);
-                            trigger_post_connect_sync();
-                        }
+                    uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
+                    uint32_t last_ms = s_last_ha_birth_sync_ms.load(std::memory_order_relaxed);
+                    if (last_ms == 0 || (now_ms - last_ms >= 5000)) {
+                        s_last_ha_birth_sync_ms.store(now_ms ? now_ms : 1, std::memory_order_relaxed);
+                        ESP_LOGI(TAG, "HA birth message received (homeassistant/status=online); triggering state refresh");
+                        std::string status_topic = std::string(MQTT_BASE_TOPIC) + "/" + DEVICE_ID + "/status";
+                        mqtt_enqueue_nonblocking(status_topic.c_str(), "online", 6, 0, 1);
+                        trigger_post_connect_sync();
                     }
                 }
                 return;
@@ -1823,7 +1831,7 @@ void mqtt_mgr_init(void) {
             s_mqtt_cmd_queue = xQueueCreate(16, sizeof(MqttSetCmd));
         }
         if (s_mqtt_cmd_queue) {
-            if (xTaskCreate(mqtt_cmd_worker_task, "mqtt_cmd", 4096, nullptr, 4, nullptr) != pdPASS) {
+            if (xTaskCreate(mqtt_cmd_worker_task, "mqtt_cmd", 5120, nullptr, 4, nullptr) != pdPASS) {
                 ESP_LOGE(TAG, "Failed to create mqtt_cmd task (free=%lu, internal=%lu)",
                          (unsigned long)esp_get_free_heap_size(),
                          (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));

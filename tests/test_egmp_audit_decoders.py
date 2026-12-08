@@ -109,8 +109,20 @@ if not hasattr(ha_climate, "ClimateEntity"):
             return getattr(self, "_attr_name", "")
 
         @property
+        def native_temperature_unit(self):
+            return getattr(self, "_attr_native_temperature_unit", getattr(self, "_attr_temperature_unit", "°F"))
+
+        @property
         def temperature_unit(self):
-            return getattr(self, "_attr_temperature_unit", "°F")
+            return self.native_temperature_unit
+
+        @property
+        def current_temperature(self):
+            return getattr(self, "native_current_temperature", None)
+
+        @property
+        def target_temperature(self):
+            return getattr(self, "native_target_temperature", None)
 
     class ClimateEntityFeature:
         TARGET_TEMPERATURE = 1
@@ -494,6 +506,7 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.coordinator.can_states["ev_system_ready"] = "EV Not Ready (Standby/Off)"
         self.assertFalse(ev_ready.is_on)
 
+        self.coordinator.can_states.pop("0x411", None)
         seatbelts = CanDoBinarySensorEntity(self.coordinator, self.commands_by_id["seatbelts_status"])
         self.coordinator.can_states["seatbelts_status"] = "Driver Unbuckled"
         self.assertTrue(seatbelts.is_on)

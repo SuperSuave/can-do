@@ -62,6 +62,8 @@ class CanDoDataCoordinator:
 
         self.available: bool = True
         self.can_states: dict[str, list[int] | float | str] = {}
+        self._seq_counter: int = 0
+        self._state_seq: dict[str, int] = {}
         self._listeners: dict[str, list[Callable[[], None]]] = {}
         self._unsub_list: list[Callable[[], None]] = []
         self._pub_ids_task: asyncio.Task[Any] | Any | None = None
@@ -247,12 +249,15 @@ class CanDoDataCoordinator:
         if not parsed or parsed[1] != "status":
             return
 
+        status = msg.payload.strip().lower()
+        if not self.active_device_id and self.device_id in ("auto", "*", "") and status != "online":
+            return
+
         was_bound = self.active_device_id is not None
         if not self._bind_device_id(parsed[0]):
             return
         just_bound = not was_bound and self.active_device_id is not None
 
-        status = msg.payload.strip().lower()
         was_avail = self.available
         new_avail = status == "online"
         if new_avail != was_avail:
@@ -329,6 +334,7 @@ class CanDoDataCoordinator:
                     if math.isfinite(val):
                         prev_val = self.can_states.get(can_id)
                         self.can_states[can_id] = val
+                        self._record_state_seq(can_id, is_retained)
                         delta_thresh = (
                             0.05
                             if ("." in clean_num or can_id in ("vbat", "cond_aux_12v_battery") or can_id.startswith("bms_"))
@@ -345,12 +351,14 @@ class CanDoDataCoordinator:
                                     if k == can_id:
                                         continue
                                     self.can_states[k] = val
+                                    self._record_state_seq(k, is_retained)
                                     self._notify_can_listeners(k)
                             elif can_id.startswith("bms_"):
                                 for alias in _BMS_ALIASES.get(can_id, []):
                                     if alias == can_id:
                                         continue
                                     self.can_states[alias] = val
+                                    self._record_state_seq(alias, is_retained)
                                     self._notify_can_listeners(alias)
                         return
                 except ValueError:
@@ -371,6 +379,7 @@ class CanDoDataCoordinator:
                 ]
                 prev_vals = self.can_states.get(can_id)
                 self.can_states[can_id] = byte_vals
+                self._record_state_seq(can_id, is_retained)
 
                 # Skip duplicate identical frames
                 if isinstance(prev_vals, list) and prev_vals == byte_vals:
@@ -384,11 +393,13 @@ class CanDoDataCoordinator:
                 self._notify_can_listeners(can_id)
             except ValueError:
                 self.can_states[can_id] = hex_payload
+                self._record_state_seq(can_id, is_retained)
                 self._notify_can_listeners(can_id)
         else:
             # String or label state (e.g. "Locked / Lock", "Unlocked / Unlock", "All Doors Closed")
             prev_val = self.can_states.get(can_id)
             self.can_states[can_id] = hex_payload
+            self._record_state_seq(can_id, is_retained)
             if prev_val != hex_payload:
                 self._notify_can_listeners(can_id)
 
@@ -628,6 +639,66 @@ class CanDoDataCoordinator:
             if raw_lower != norm:
                 val = self.can_states.get(raw_lower)
         return val if isinstance(val, list) else None
+
+    def _record_state_seq(self, key: str, is_retained: bool) -> None:
+        """Track arrival recency; retained messages at boot stay at seq 0 so live updates win."""
+        norm = normalize_can_id(key)
+        if not norm:
+            return
+        if is_retained and norm not in self._state_seq:
+            self._state_seq[norm] = 0
+        else:
+            self._seq_counter += 1
+            self._state_seq[norm] = self._seq_counter
+
+    def set_optimistic_state(self, key: str, value: Any) -> None:
+        """Record an optimistic local entity state with the highest recency sequence."""
+        norm = normalize_can_id(key)
+        if not norm:
+            return
+        self.can_states[norm] = value
+        self._seq_counter += 1
+        self._state_seq[norm] = self._seq_counter
+
+    def prefer_direct_state(
+        self,
+        entity_id: str,
+        state_can_ids: str | tuple[str, ...] | list[str] | None = None,
+    ) -> bool:
+        """Return True when direct entity state should take precedence over raw CAN frames."""
+        if not entity_id or self.get_can_state(entity_id) is None:
+            return False
+        ent_key = normalize_can_id(entity_id)
+        if (
+            ent_key in (
+                "vbat",
+                "cond_aux_12v_battery",
+                "remote_climate",
+                "remote_climate_state",
+                "battery_preconditioning",
+                "battery_preconditioning_state",
+            )
+            or ent_key.startswith("bms_")
+        ):
+            return True
+
+        if not state_can_ids:
+            return True
+        raw_cids = (state_can_ids,) if isinstance(state_can_ids, str) else tuple(state_can_ids)
+        active_cids: list[str] = []
+        for cid in raw_cids:
+            norm_cid = normalize_can_id(cid)
+            if not norm_cid or norm_cid in ("0x7ec", "vbat"):
+                continue
+            if self.get_can_payload(norm_cid) is not None:
+                active_cids.append(norm_cid)
+
+        if not active_cids:
+            return True
+
+        ent_seq = self._state_seq.get(ent_key, 0)
+        can_seq = max(self._state_seq.get(cid, 0) for cid in active_cids)
+        return ent_seq > can_seq
 
     def get_can_state(self, key: str | None) -> Any:
         """Retrieve any cached state (list, float, str) for an entity or CAN ID."""

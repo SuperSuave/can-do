@@ -49,6 +49,8 @@ void execute_can_burst(uint32_t can_id, const PsramVector<ActionStep>& steps, ui
 bool queue_entity_command(const std::string& entity_id, const std::string& command_label);
 bool queue_action_steps(uint32_t can_id, uint32_t delay_ms, const PsramVector<ActionStep>& steps, const std::string& trigger_id = "", std::shared_ptr<std::atomic<bool>> rule_is_running = nullptr);
 bool get_cached_can_frame(uint32_t can_id, uint8_t out_data[8], uint8_t* out_dlc = nullptr, uint8_t bus = CAN_BUS_0, bool allow_bus_fallback = true);
+bool get_cached_can_frame_for_mqtt(uint32_t can_id, uint8_t out_data[8], uint8_t* out_dlc = nullptr);
+void can_engine_publish_cached_entity_states_to_mqtt(void);
 
 struct BleButtonEvent;
 

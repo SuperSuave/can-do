@@ -3,13 +3,24 @@ name: Validate CAN Do Catalog
 on:
   push:
     paths:
-      - 'catalog/can_do_catalog.json'
+      - 'catalog/**'
+      - 'custom_components/can_do/**'
+      - 'firmware/main/**'
+      - 'firmware/version.txt'
+      - 'frontend/package.json'
+      - 'tests/**'
       - 'scripts/optimize_catalog.py'
       - '.github/workflows/validate_catalog.yml'
   pull_request:
     paths:
-      - 'catalog/can_do_catalog.json'
+      - 'catalog/**'
+      - 'custom_components/can_do/**'
+      - 'firmware/main/**'
+      - 'firmware/version.txt'
+      - 'frontend/package.json'
+      - 'tests/**'
       - 'scripts/optimize_catalog.py'
+      - '.github/workflows/validate_catalog.yml'
 
 jobs:
   validate-catalog:

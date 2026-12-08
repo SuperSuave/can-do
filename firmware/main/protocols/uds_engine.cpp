@@ -13,6 +13,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <freertos/idf_additions.h>
 #include "cJSON.h"
 #include <atomic>
 #include <cmath>
@@ -809,7 +810,13 @@ void uds_engine_load_preferences(void) {
 void uds_engine_init(void) {
     uds_engine_load_preferences();
     TaskHandle_t worker = nullptr;
-    BaseType_t ok = xTaskCreate(uds_worker_task, "UDS_WORKER", 4096, nullptr, 3, &worker);
+    BaseType_t ok = pdFAIL;
+#if CONFIG_SPIRAM
+    ok = xTaskCreateWithCaps(uds_worker_task, "UDS_WORKER", 4096, nullptr, 3, &worker, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
+    if (ok != pdPASS) {
+        ok = xTaskCreate(uds_worker_task, "UDS_WORKER", 4096, nullptr, 3, &worker);
+    }
     if (ok != pdPASS || worker == nullptr) {
         ESP_LOGE(TAG, "Failed to create UDS_WORKER task (internal_free_heap=%u bytes)",
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));

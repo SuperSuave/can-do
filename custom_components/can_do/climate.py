@@ -61,13 +61,13 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
         # Dynamically adapt to Home Assistant's configured temperature unit
         is_fahrenheit = hass.config.units.temperature_unit == UnitOfTemperature.FAHRENHEIT
         if is_fahrenheit:
-            self._attr_temperature_unit = UnitOfTemperature.FAHRENHEIT
+            self._attr_native_temperature_unit = UnitOfTemperature.FAHRENHEIT
             self._attr_min_temp = 62.0
             self._attr_max_temp = 82.0
             self._attr_target_temperature_step = 1.0
             self._target_temp: float = 70.0
         else:
-            self._attr_temperature_unit = UnitOfTemperature.CELSIUS
+            self._attr_native_temperature_unit = UnitOfTemperature.CELSIUS
             self._attr_min_temp = 17.0
             self._attr_max_temp = 27.5
             self._attr_target_temperature_step = 0.5
@@ -102,19 +102,32 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
 
     def _is_hvac_active(self) -> bool:
         """Determine if the vehicle HVAC system or remote climate is actively running."""
-        # 0. Check direct remote climate entity state if published by firmware
-        for remote_key in ("remote_climate_state", "remote_climate", "remote_climate_tmu"):
+        # 0. Check direct remote climate entity state in recency order (newest explicit OFF overrides older stale ON)
+        remote_keys = sorted(
+            ("remote_climate", "remote_climate_state", "remote_climate_tmu"),
+            key=lambda k: self.coordinator._state_seq.get(k, -1),
+            reverse=True,
+        )
+        for remote_key in remote_keys:
             remote_state = self.coordinator.get_can_state(remote_key)
+            if remote_state is None:
+                continue
             if isinstance(remote_state, bool):
                 if remote_state:
                     return True
-            elif isinstance(remote_state, (int, float)) and remote_state != 0:
-                return True
+                break
+            elif isinstance(remote_state, (int, float)):
+                if remote_state != 0:
+                    return True
+                break
             elif isinstance(remote_state, str):
                 rs = remote_state.strip().lower()
-                if rs and not any(tok in rs for tok in ("off", "stop", "idle", "0", "false")):
-                    if any(tok in rs for tok in ("on", "start", "active", "run", "heat", "cool", "1", "true")):
-                        return True
+                if not rs:
+                    continue
+                if any(tok in rs for tok in ("off", "stop", "idle", "0", "false")):
+                    break
+                if any(tok in rs for tok in ("on", "start", "active", "run", "heat", "cool", "1", "true")):
+                    return True
 
         # 1. Check Blower Fan Speed from 0x31B Byte D4 low nibble
         p_31b = self.coordinator.get_can_payload("0x31b")
@@ -176,11 +189,11 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             if fan_raw == 0:
                 return HVACAction.OFF
 
-        curr = self.current_temperature
-        targ = self.target_temperature
+        curr = self.native_current_temperature
+        targ = self.native_target_temperature
         if curr is not None and targ is not None:
             diff = targ - curr
-            threshold = 2.0 if self.temperature_unit == UnitOfTemperature.FAHRENHEIT else 1.0
+            threshold = 2.0 if self.native_temperature_unit == UnitOfTemperature.FAHRENHEIT else 1.0
             if diff > threshold:
                 return HVACAction.HEATING
             elif diff < -threshold:
@@ -189,7 +202,7 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
         return HVACAction.HEATING if self.hvac_mode == HVACMode.HEAT_COOL else HVACAction.IDLE
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return current outdoor ambient temperature from 0x31C (primary) or 0x227/0x226 fallbacks."""
         temp_c = decode_outdoor_temperature_c(
             self.coordinator.get_can_payload("0x31c"),
@@ -203,13 +216,13 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
                 if -40.0 <= val <= 60.0:
                     temp_c = val
         if temp_c is not None:
-            if self.temperature_unit == UnitOfTemperature.FAHRENHEIT:
+            if self.native_temperature_unit == UnitOfTemperature.FAHRENHEIT:
                 return round(temp_c * 1.8 + 32.0, 1)
             return round(temp_c, 1)
         return None
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the target temperature."""
         if not self.state_can_id:
             return self._target_temp
@@ -219,10 +232,17 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             return self._target_temp
 
         idx = get_d_index(self.state_byte)
+        if (
+            str(self.state_can_id).lower() == "0x380"
+            and len(payload) >= 5
+            and not (payload[0] == 0 and payload[3] == 0 and payload[4] == 0)
+        ):
+            # Live EV6: D1-D2 CRC16, D3 counter, D4=Driver, D5=Passenger setpoint.
+            idx = {1: 3, 2: 4}.get(idx, idx)
         if 0 <= idx < len(payload):
             raw = payload[idx]
             if 0x06 <= raw <= 0x1A:
-                if self.temperature_unit == UnitOfTemperature.FAHRENHEIT:
+                if self.native_temperature_unit == UnitOfTemperature.FAHRENHEIT:
                     self._target_temp = float(62 + (raw - 0x06))
                 else:
                     self._target_temp = 27.5 if raw == 0x1A else round(17.0 + (raw - 0x06) * 0.5, 1)
@@ -259,8 +279,12 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
         if p_31b and len(p_31b) >= 5:
             attrs["air_recirculation"] = bool(p_31b[4] & 0x40)
 
-        # 2. Rear Defroster (direct entity state or 0x541 Byte D5 / data[4] & 0x10)
-        defrost_direct = self.coordinator.get_can_state("climate_rear_defrost")
+        # 2. Rear Defroster (raw 0x541 ground truth unless direct state is newer)
+        defrost_direct = (
+            self.coordinator.get_can_state("climate_rear_defrost")
+            if self.coordinator.prefer_direct_state("climate_rear_defrost", "0x541")
+            else None
+        )
         if isinstance(defrost_direct, bool):
             attrs["rear_defrost"] = defrost_direct
         elif isinstance(defrost_direct, (int, float)):
@@ -276,8 +300,12 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             if p_541 and len(p_541) >= 5:
                 attrs["rear_defrost"] = bool(p_541[4] & 0x10)
 
-        # 3. Heated Steering Wheel (direct entity state or 0x418 Byte D2 bit 2 / data[1] & 0x04)
-        wheel_direct = self.coordinator.get_can_state("heated_steering_wheel_toggle")
+        # 3. Heated Steering Wheel (raw 0x418 D2 bit 2 ground truth unless direct state is newer)
+        wheel_direct = (
+            self.coordinator.get_can_state("heated_steering_wheel_toggle")
+            if self.coordinator.prefer_direct_state("heated_steering_wheel_toggle", "0x418")
+            else None
+        )
         if isinstance(wheel_direct, bool):
             attrs["heated_steering_wheel"] = "On" if wheel_direct else "Off"
         elif isinstance(wheel_direct, (int, float)):
@@ -289,8 +317,12 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             if p_418 and len(p_418) >= 2:
                 attrs["heated_steering_wheel"] = "On" if (p_418[1] & 0x04) else "Off"
 
-        # 3b. Driver Only Climate Zone (direct entity state or 0x465 Byte D7: 0x04=On, 0x0C=Off)
-        driver_only_direct = self.coordinator.get_can_state("climate_driver_only_toggle")
+        # 3b. Driver Only Climate Zone (raw 0x465 D7 ground truth unless direct state is newer)
+        driver_only_direct = (
+            self.coordinator.get_can_state("climate_driver_only_toggle")
+            if self.coordinator.prefer_direct_state("climate_driver_only_toggle", "0x465")
+            else None
+        )
         if isinstance(driver_only_direct, bool):
             attrs["driver_only"] = driver_only_direct
         elif isinstance(driver_only_direct, (int, float)):
@@ -316,7 +348,11 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             0x26: "Medium Cool", 0x12: "Medium Cool",
             0x2E: "High Cool", 0x10: "High Cool",
         }
-        drv_direct = self.coordinator.get_can_state("drivers_seat_comfort")
+        drv_direct = (
+            self.coordinator.get_can_state("drivers_seat_comfort")
+            if self.coordinator.prefer_direct_state("drivers_seat_comfort", "0x496")
+            else None
+        )
         if isinstance(drv_direct, str):
             attrs["driver_seat_comfort"] = drv_direct
         else:
@@ -324,7 +360,11 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             if p_496 and len(p_496) >= 1 and p_496[0] in seat_map:
                 attrs["driver_seat_comfort"] = seat_map[p_496[0]]
 
-        pass_direct = self.coordinator.get_can_state("passengers_seat_comfort")
+        pass_direct = (
+            self.coordinator.get_can_state("passengers_seat_comfort")
+            if self.coordinator.prefer_direct_state("passengers_seat_comfort", ("0x49c", "0x475"))
+            else None
+        )
         if isinstance(pass_direct, str):
             attrs["passenger_seat_comfort"] = pass_direct
         else:
@@ -363,8 +403,8 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
 
         checks = (
             ("power_state", ("on", "ready"), ("off", "asleep"), "0x435", lambda p: len(p) >= 8 and p[7] == 0x00),
-            ("ev_system_ready", ("ready",), ("not ready", "off"), "0x200", lambda p: len(p) >= 1 and (p[0] & 0x01) == 0x01),
-            ("car_ready_state", ("ready", "awake"), ("off", "asleep"), "0x038", lambda p: len(p) >= 1 and p[0] in (0x01, 0x04)),
+            ("ev_system_ready", ("ready",), ("not ready", "off"), "0x038", lambda p: len(p) >= 1 and (p[0] & 0x04) == 0x04),
+            ("car_ready_state", ("ready", "awake"), ("off", "asleep"), "0x038", lambda p: len(p) >= 1 and p[0] in (0x01, 0x02, 0x04)),
         )
         for key, pos_tokens, neg_tokens, can_id, payload_awake in checks:
             val = self.coordinator.get_can_state(key)
@@ -387,7 +427,7 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
 
     async def _async_send_cabin_temp_action(self, temp: float) -> None:
         """Send direct touchscreen CAN temperature burst when vehicle bus is awake."""
-        if self.temperature_unit == UnitOfTemperature.FAHRENHEIT:
+        if self.native_temperature_unit == UnitOfTemperature.FAHRENHEIT:
             raw_val = 0x06 + round(temp - 62.0)
         else:
             raw_val = 0x1A if temp >= 27.5 else 0x06 + round((temp - 17.0) * 2.0)
@@ -414,7 +454,7 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             "Setting %s target temp to %.1f %s (raw 0x%02X on %s)",
             self.name,
             temp,
-            self.temperature_unit,
+            self.native_temperature_unit,
             raw_val,
             self.action_can_id,
         )
@@ -432,7 +472,7 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
         bus_awake = self._is_climate_bus_awake()
         # Calculate Celsius target for E-GMP TMU frame
         temp_c = temp
-        if self.temperature_unit == UnitOfTemperature.FAHRENHEIT:
+        if self.native_temperature_unit == UnitOfTemperature.FAHRENHEIT:
             temp_c = round((temp - 32.0) / 1.8, 1)
 
         # 1. Update/trigger the background remote climate task
@@ -470,7 +510,7 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
                         await self.coordinator.async_send_action(self.action_can_id, 20, steps, bus=bus)
         elif hvac_mode in (HVACMode.AUTO, HVACMode.HEAT_COOL):
             temp_c = self._target_temp
-            if self.temperature_unit == UnitOfTemperature.FAHRENHEIT:
+            if self.native_temperature_unit == UnitOfTemperature.FAHRENHEIT:
                 temp_c = round((self._target_temp - 32.0) / 1.8, 1)
             await self.coordinator.async_send_remote_climate(action="start", target_temp=temp_c)
             if bus_awake:

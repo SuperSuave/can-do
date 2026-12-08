@@ -6,6 +6,8 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <freertos/idf_additions.h>
+#include "esp_heap_caps.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -284,7 +286,13 @@ static void ambient_anim_task(void* pvParameters) {
 
 void ambient_anim_init(void) {
     if (s_anim_task_handle == nullptr) {
-        xTaskCreate(ambient_anim_task, "AMBIENT_ANIM", 3072, nullptr, 4, &s_anim_task_handle);
+        BaseType_t anim_ok = pdFAIL;
+#if CONFIG_SPIRAM
+        anim_ok = xTaskCreateWithCaps(ambient_anim_task, "AMBIENT_ANIM", 3072, nullptr, 4, &s_anim_task_handle, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
+        if (anim_ok != pdPASS) {
+            xTaskCreate(ambient_anim_task, "AMBIENT_ANIM", 3072, nullptr, 4, &s_anim_task_handle);
+        }
         ESP_LOGI(TAG, "Ambient lighting animation subsystem initialized");
     }
 }

@@ -215,8 +215,12 @@ class CanDoBinarySensorEntity(CanDoEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         """Return True if binary sensor is triggered / active."""
-        # 0. Direct entity string/boolean/numeric state from coordinator (e.g. "Open" / "Closed" / "Active" / "Off" / 1.0)
-        direct_str = self.coordinator.get_can_state(self.entity_id_str)
+        # 0. Direct entity string/boolean/numeric state from coordinator (only when newer than raw CAN or no raw frame cached)
+        direct_str = (
+            self.coordinator.get_can_state(self.entity_id_str)
+            if self.coordinator.prefer_direct_state(self.entity_id_str, self.state_can_id)
+            else None
+        )
         if isinstance(direct_str, bool):
             return direct_str
         if isinstance(direct_str, (int, float)):

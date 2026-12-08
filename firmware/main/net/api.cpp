@@ -24,6 +24,7 @@
 #include "esp_system.h"
 #include "esp_sleep.h"
 #include "esp_heap_caps.h"
+#include <freertos/idf_additions.h>
 #include "esp_timer.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
@@ -4878,7 +4879,13 @@ httpd_handle_t start_webserver(void) {
                 s_ws_log_queue = xQueueCreate(kWsLogQueueLen, sizeof(ws_log_item_t));
             }
             if (s_ws_log_queue) {
-                xTaskCreate(ws_log_worker_task, "ws_log_wkr", 3584, nullptr, 2, nullptr);
+                BaseType_t ws_ok = pdFAIL;
+#if CONFIG_SPIRAM
+                ws_ok = xTaskCreateWithCaps(ws_log_worker_task, "ws_log_wkr", 3584, nullptr, 2, nullptr, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
+                if (ws_ok != pdPASS) {
+                    xTaskCreate(ws_log_worker_task, "ws_log_wkr", 3584, nullptr, 2, nullptr);
+                }
             }
         }
         if (!original_log_vprintf) {

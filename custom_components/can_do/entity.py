@@ -204,11 +204,21 @@ class CanDoEntity(Entity):
             except Exception:
                 pass
         # 6. Climate entity
-        elif hasattr(self, "target_temperature"):
+        elif hasattr(self, "native_target_temperature") or hasattr(self, "target_temperature"):
             try:
+                targ_temp = (
+                    getattr(self, "native_target_temperature", None)
+                    if hasattr(self, "native_target_temperature")
+                    else getattr(self, "target_temperature", None)
+                )
+                curr_temp = (
+                    getattr(self, "native_current_temperature", None)
+                    if hasattr(self, "native_current_temperature")
+                    else getattr(self, "current_temperature", None)
+                )
                 state_val = (
-                    getattr(self, "target_temperature", None),
-                    getattr(self, "current_temperature", None),
+                    targ_temp,
+                    curr_temp,
                     getattr(self, "hvac_action", None),
                     getattr(self, "hvac_mode", None),
                 )
@@ -232,4 +242,4 @@ class CanDoEntity(Entity):
             except Exception:
                 attrs = None
 
-        return (state_val, attrs)
+        return (self.available, state_val, attrs)

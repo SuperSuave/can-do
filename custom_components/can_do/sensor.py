@@ -497,19 +497,23 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
         )
         if is_outdoor_temp:
             temp_c: float | None = None
-            if isinstance(direct_entity_val, (int, float)) and not isinstance(direct_entity_val, bool):
-                val = float(direct_entity_val)
-                if -40.0 <= val <= 60.0:
-                    temp_c = val
-            elif isinstance(direct_entity_val, str):
-                m = re.search(r"[-+]?\d*\.?\d+", direct_entity_val)
-                if m:
-                    try:
-                        val = float(m.group(0))
-                        if -40.0 <= val <= 60.0:
-                            temp_c = val
-                    except ValueError:
-                        pass
+            prefer_direct_temp = self.coordinator.prefer_direct_state(
+                self.entity_id_str, ("0x31c", "0x227", "0x226")
+            )
+            if prefer_direct_temp:
+                if isinstance(direct_entity_val, (int, float)) and not isinstance(direct_entity_val, bool):
+                    val = float(direct_entity_val)
+                    if -40.0 <= val <= 60.0:
+                        temp_c = val
+                elif isinstance(direct_entity_val, str):
+                    m = re.search(r"[-+]?\d*\.?\d+", direct_entity_val)
+                    if m:
+                        try:
+                            val = float(m.group(0))
+                            if -40.0 <= val <= 60.0:
+                                temp_c = val
+                        except ValueError:
+                            pass
             if temp_c is None:
                 temp_c = decode_outdoor_temperature_c(
                     self.coordinator.get_can_payload("0x31c"),
@@ -522,23 +526,26 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                 return round(temp_c, 1)
             return self._last_native_val
 
-        if isinstance(direct_entity_val, (int, float)) and not isinstance(direct_entity_val, bool) and math.isfinite(direct_entity_val):
-            return round(float(direct_entity_val), 2)
-
         is_charging_power = (
             "charging_power" in cid
             or (bool(self.state_can_id) and self.state_can_id.lower() in ("0x30e", "0x258", "0x259"))
         )
         if is_charging_power:
-            if isinstance(direct_entity_val, str):
-                m = re.search(r"[-+]?\d*\.?\d+", direct_entity_val)
-                if m:
-                    try:
-                        num_val = float(m.group(0))
-                        if math.isfinite(num_val):
-                            return int(num_val) if num_val.is_integer() else round(num_val, 2)
-                    except ValueError:
-                        pass
+            prefer_direct_power = self.coordinator.prefer_direct_state(
+                self.entity_id_str, ("0x258", "0x259", "0x30e")
+            )
+            if prefer_direct_power:
+                if isinstance(direct_entity_val, (int, float)) and not isinstance(direct_entity_val, bool) and math.isfinite(direct_entity_val):
+                    return round(float(direct_entity_val), 2)
+                if isinstance(direct_entity_val, str):
+                    m = re.search(r"[-+]?\d*\.?\d+", direct_entity_val)
+                    if m:
+                        try:
+                            num_val = float(m.group(0))
+                            if math.isfinite(num_val):
+                                return int(num_val) if num_val.is_integer() else round(num_val, 2)
+                        except ValueError:
+                            pass
             vcms_byte = (self.command.get("network") or {}).get("state_byte", "D7")
             decoded_kw = decode_charging_power_kw(
                 self.coordinator.get_can_payload("0x258"),
@@ -549,6 +556,14 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
             if decoded_kw is not None:
                 return decoded_kw
             return self._last_native_val
+
+        if (
+            self.coordinator.prefer_direct_state(self.entity_id_str, self.state_can_id)
+            and isinstance(direct_entity_val, (int, float))
+            and not isinstance(direct_entity_val, bool)
+            and math.isfinite(direct_entity_val)
+        ):
+            return round(float(direct_entity_val), 2)
 
         if "bms" in cid:
             bms_aliases = {
@@ -648,10 +663,14 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
             if len(payload) >= 1:
                 return int(payload[0])
 
-        # 1C. Climate Target Temperatures (0x380 Byte D2=Driver, D3=Passenger)
+        # 1C. Climate Target Temperatures (0x380 Byte D4=Driver, D5=Passenger)
         if "temp" in cid and self.state_can_id and self.state_can_id.lower() == "0x380":
             state_byte = net.get("state_byte", "D2")
             idx = get_d_index(state_byte)
+            # Live EV6: D1-D2 CRC16, D3 alive counter, D4=Driver, D5=Passenger setpoint.
+            # Legacy D2/D3 layout only when no CRC/counter is present (D1 == 0 and D4/D5 == 0).
+            if len(payload) >= 5 and not (payload[0] == 0 and payload[3] == 0 and payload[4] == 0):
+                idx = {1: 3, 2: 4}.get(idx, idx)
             if 0 <= idx < len(payload):
                 raw = payload[idx]
                 if 0x06 <= raw <= 0x1A:

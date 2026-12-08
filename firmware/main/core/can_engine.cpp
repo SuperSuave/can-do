@@ -777,6 +777,103 @@ static bool has_cached_can_frame_on_bus(uint8_t bus, uint32_t can_id) {
     return can_state_cache.find(make_bus_can_key(bus, can_id)) != can_state_cache.end();
 }
 
+bool get_cached_can_frame_for_mqtt(uint32_t can_id, uint8_t out_data[8], uint8_t* out_dlc) {
+    uint8_t preferred_bus = CAN_BUS_0;
+    if (is_multi_bus_active()) {
+        bool cat_has_bus0 = false;
+        bool cat_has_bus1 = false;
+        {
+            std::lock_guard<std::mutex> lock(g_catalog_mutex);
+            cat_has_bus0 = (catalog_by_can_id.find(make_bus_can_key(CAN_BUS_0, can_id)) != catalog_by_can_id.end());
+            cat_has_bus1 = (catalog_by_can_id.find(make_bus_can_key(CAN_BUS_1, can_id)) != catalog_by_can_id.end());
+        }
+        if (cat_has_bus1 && !cat_has_bus0) {
+            preferred_bus = CAN_BUS_1;
+        }
+    }
+    return get_cached_can_frame(can_id, out_data, out_dlc, preferred_bus, true);
+}
+
+static std::string normalize_switch_mqtt_payload(const std::string& label) {
+    std::string l_lower = label;
+    std::transform(l_lower.begin(), l_lower.end(), l_lower.begin(), ::tolower);
+    if (l_lower.find("off") != std::string::npos ||
+        l_lower.find("disable") != std::string::npos ||
+        l_lower.find("inactive") != std::string::npos) {
+        return "OFF";
+    }
+    return "ON";
+}
+
+void can_engine_publish_cached_entity_states_to_mqtt(void) {
+    if (!mqtt_mgr_is_connected()) return;
+
+    struct EntityStateSnap {
+        std::string id;
+        std::string ha_domain;
+        std::string state;
+    };
+    PsramVector<EntityStateSnap> catalog_snap;
+    {
+        std::lock_guard<std::mutex> lock(g_catalog_mutex);
+        catalog_snap.reserve(global_catalog.size());
+        for (const auto& entity : global_catalog) {
+            if (!entity.id.empty()) {
+                catalog_snap.push_back({entity.id, entity.ha_domain, entity.current_state});
+            }
+        }
+    }
+
+    PsramUnorderedMap<std::string, std::string> live_cache = get_live_state_cache();
+    PsramUnorderedSet<std::string> published_ids;
+
+    auto should_skip_id = [](const std::string& id) -> bool {
+        return id.empty() || id == "system_time" || id == "vbat" ||
+               id == "cond_aux_12v_battery" || id == "remote_climate" ||
+               id == "remote_climate_tmu";
+    };
+
+    int count = 0;
+    for (const auto& ent : catalog_snap) {
+        if (!mqtt_mgr_is_connected()) return;
+        if (should_skip_id(ent.id)) continue;
+
+        std::string val = ent.state;
+        auto it = live_cache.find(ent.id);
+        if (it != live_cache.end() && !it->second.empty()) {
+            val = it->second;
+        }
+        if (val.empty() || val == "Unknown") continue;
+
+        std::string payload = (ent.ha_domain == "switch") ? normalize_switch_mqtt_payload(val) : val;
+        mqtt_mgr_publish_entity_state(ent.id, payload);
+        published_ids.insert(ent.id);
+        if (++count % 8 == 0) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+
+    for (const auto& kv : live_cache) {
+        if (!mqtt_mgr_is_connected()) return;
+        if (should_skip_id(kv.first) || published_ids.find(kv.first) != published_ids.end()) continue;
+        if (kv.second.empty() || kv.second == "Unknown") continue;
+        mqtt_mgr_publish_entity_state(kv.first, kv.second);
+        if (++count % 8 == 0) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+
+    if (!mqtt_mgr_is_connected()) return;
+    const bool rc_active = remote_climate_is_active();
+    mqtt_mgr_publish_entity_state("remote_climate", rc_active ? "ON" : "OFF");
+    mqtt_mgr_publish_entity_state("remote_climate_tmu", rc_active ? "Remote Climate On" : "Remote Climate Off");
+
+    const float vbat = vbat_sensor_get_last();
+    if (std::isfinite(vbat) && vbat >= 5.0f && vbat <= 20.0f) {
+        mqtt_mgr_publish_vbat(vbat);
+    }
+}
+
 struct InjectedCanFrame {
     twai_message_t msg;
     can_bus_t bus;
@@ -3164,6 +3261,54 @@ static void emit_live_entity_state(const char* entity_id, const char* state) {
     emit_live_entity_state_split(entity_id, state, state);
 }
 
+struct PendingLiveEntityState {
+    std::string state;
+    uint32_t last_emit_ms = 0;
+    uint32_t min_interval_ms = 100;
+    bool has_emitted = false;
+    bool dirty = false;
+};
+static PsramUnorderedMap<std::string, PendingLiveEntityState> s_pending_live_entities;
+
+static void emit_live_entity_state_throttled(const char* entity_id, const char* state, uint32_t now_ms, uint32_t min_interval_ms = 100) {
+    if (!entity_id || !state) return;
+    {
+        std::lock_guard<std::mutex> lock(g_catalog_mutex);
+        for (auto& entity : global_catalog) {
+            if (entity.id == entity_id) {
+                entity.current_state = state;
+                break;
+            }
+        }
+    }
+    auto& entry = s_pending_live_entities[entity_id];
+    entry.min_interval_ms = min_interval_ms;
+    if (!entry.has_emitted || (now_ms - entry.last_emit_ms >= min_interval_ms)) {
+        entry.state = state;
+        entry.last_emit_ms = now_ms;
+        entry.has_emitted = true;
+        entry.dirty = false;
+        mqtt_mgr_publish_entity_state(entity_id, state);
+        broadcast_ws_state(entity_id, state);
+    } else {
+        entry.state = state;
+        entry.dirty = true;
+    }
+}
+
+static void flush_pending_live_entity_states(uint32_t now_ms) {
+    for (auto& kv : s_pending_live_entities) {
+        auto& entry = kv.second;
+        if (entry.dirty && (now_ms - entry.last_emit_ms >= entry.min_interval_ms)) {
+            entry.last_emit_ms = now_ms;
+            entry.has_emitted = true;
+            entry.dirty = false;
+            mqtt_mgr_publish_entity_state(kv.first, entry.state);
+            broadcast_ws_state(kv.first, entry.state);
+        }
+    }
+}
+
 void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t data_length_code, uint8_t frame_bus) {
     if (!data || data_length_code == 0) return;
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
@@ -3228,44 +3373,37 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
     if (identifier == 0x1AC && data_length_code >= 1) {
         uint8_t kph = data[0];
         static uint8_t s_last_kph = 255;
-        static uint32_t s_last_spd_ms = 0;
-        if (kph != s_last_kph && (now_ms - s_last_spd_ms >= 100)) {
+        if (kph != s_last_kph) {
             s_last_kph = kph;
-            s_last_spd_ms = now_ms;
             char spd_buf[16];
             snprintf(spd_buf, sizeof(spd_buf), "%u km/h", kph);
-            emit_live_entity_state("cluster_vehicle_speed", spd_buf);
+            emit_live_entity_state_throttled("cluster_vehicle_speed", spd_buf, now_ms, 100);
         }
     } else if (identifier == 0x0A2 && data_length_code >= 2) {
         uint16_t rawW1 = data[0] | (data[1] << 8);
         uint8_t kph = (uint8_t)(rawW1 * 0.03125f);
         static uint8_t s_last_wheel_kph = 255;
-        static uint32_t s_last_wheel_spd_ms = 0;
-        if (kph != s_last_wheel_kph && (now_ms - s_last_wheel_spd_ms >= 100)) {
+        if (kph != s_last_wheel_kph) {
             s_last_wheel_kph = kph;
-            s_last_wheel_spd_ms = now_ms;
             char spd_buf[16];
             snprintf(spd_buf, sizeof(spd_buf), "%u km/h", kph);
-            emit_live_entity_state("cluster_vehicle_speed", spd_buf);
+            emit_live_entity_state_throttled("cluster_vehicle_speed", spd_buf, now_ms, 100);
         }
     } else if (identifier == 0x1A0 && data_length_code >= 2) {
         uint16_t raw_esc = data[0] | (data[1] << 8);
         uint8_t kph = (uint8_t)(raw_esc * 0.03125f);
         static uint8_t s_last_esc_kph = 255;
-        static uint32_t s_last_esc_spd_ms = 0;
-        if (kph != s_last_esc_kph && (now_ms - s_last_esc_spd_ms >= 100)) {
+        if (kph != s_last_esc_kph) {
             s_last_esc_kph = kph;
-            s_last_esc_spd_ms = now_ms;
             char spd_buf[16];
             snprintf(spd_buf, sizeof(spd_buf), "%u km/h", kph);
-            emit_live_entity_state("cluster_vehicle_speed", spd_buf);
+            emit_live_entity_state_throttled("cluster_vehicle_speed", spd_buf, now_ms, 100);
         }
     }
 
     // Outdoor Temperature (Primary: 0x31C D1 = raw*0.5 - 41 C; Fallbacks: 0x227 CLU_OutTempF, 0x226 D4 CLU_OutTempC)
     if (identifier == 0x31C || identifier == 0x227 || identifier == 0x226) {
         static int s_last_temp_tenths = 9999;
-        static uint32_t s_last_amb_ms = 0;
         static uint32_t s_last_31c_temp_ms = 0;
         float temp_c = 0.0f;
         bool valid = false;
@@ -3295,12 +3433,11 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
 
         if (valid) {
             int tenths = (int)std::lroundf(temp_c * 10.0f);
-            if (tenths != s_last_temp_tenths && (now_ms - s_last_amb_ms >= 100)) {
+            if (tenths != s_last_temp_tenths) {
                 s_last_temp_tenths = tenths;
-                s_last_amb_ms = now_ms;
                 char temp_str[16];
                 snprintf(temp_str, sizeof(temp_str), "%.1f °C", tenths / 10.0f);
-                emit_live_entity_state("outdoor_temperature", temp_str);
+                emit_live_entity_state_throttled("outdoor_temperature", temp_str, now_ms, 100);
             }
         }
     }
@@ -3310,13 +3447,11 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
         uint8_t raw = data[7];
         int soc = (int)(raw * 0.5f);
         static int s_last_soc = -1;
-        static uint32_t s_last_soc_ms = 0;
-        if (soc >= 0 && soc <= 100 && soc != s_last_soc && (now_ms - s_last_soc_ms >= 100)) {
+        if (soc >= 0 && soc <= 100 && soc != s_last_soc) {
             s_last_soc = soc;
-            s_last_soc_ms = now_ms;
             char soc_str[16];
             snprintf(soc_str, sizeof(soc_str), "%d%%", soc);
-            emit_live_entity_state("cond_hv_battery_soc", soc_str);
+            emit_live_entity_state_throttled("cond_hv_battery_soc", soc_str, now_ms, 100);
         }
     }
 
@@ -3352,7 +3487,6 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
         static int s_vcms_kw = 0;
         static uint32_t s_vcms_kw_ms = 0;
         static int s_last_kw_tenths = -1;
-        static uint32_t s_last_kw_ms = 0;
         bool updated = false;
 
         if (identifier == 0x258 && data_length_code >= 3) {
@@ -3390,16 +3524,15 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
 
             if (obc_fresh || vcms_fresh) {
                 int kw_tenths = (obc_tenths > 0) ? obc_tenths : vcms_tenths;
-                if (kw_tenths != s_last_kw_tenths && (s_last_kw_tenths < 0 || (now_ms - s_last_kw_ms) >= 100)) {
+                if (kw_tenths != s_last_kw_tenths) {
                     s_last_kw_tenths = kw_tenths;
-                    s_last_kw_ms = now_ms;
                     char kw_buf[16];
                     if (kw_tenths % 10 == 0) {
                         snprintf(kw_buf, sizeof(kw_buf), "%d", kw_tenths / 10);
                     } else {
                         snprintf(kw_buf, sizeof(kw_buf), "%.1f", kw_tenths / 10.0f);
                     }
-                    emit_live_entity_state("ev_charging_power", kw_buf);
+                    emit_live_entity_state_throttled("ev_charging_power", kw_buf, now_ms, 500);
                 }
             }
         }
@@ -3409,14 +3542,12 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
     if (identifier == 0x327 && data_length_code >= 2) {
         uint16_t rem = data[0] | (data[1] << 8);
         static int s_last_ac_rem = -1;
-        static uint32_t s_last_ac_rem_ms = 0;
         int val = (rem == 0xFFFF) ? 0 : (int)rem;
-        if (val != s_last_ac_rem && (now_ms - s_last_ac_rem_ms >= 100)) {
+        if (val != s_last_ac_rem) {
             s_last_ac_rem = val;
-            s_last_ac_rem_ms = now_ms;
             char rem_buf[16];
             snprintf(rem_buf, sizeof(rem_buf), "%d", val);
-            emit_live_entity_state("remaining_charge_time_ac", rem_buf);
+            emit_live_entity_state_throttled("remaining_charge_time_ac", rem_buf, now_ms, 100);
         }
     }
 
@@ -3424,14 +3555,12 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
     if (identifier == 0x25C && data_length_code >= 4) {
         uint16_t rem = data[2] | (data[3] << 8);
         static int s_last_dc_rem = -1;
-        static uint32_t s_last_dc_rem_ms = 0;
         int val = (rem == 0xFFFF) ? 0 : (int)rem;
-        if (val != s_last_dc_rem && (now_ms - s_last_dc_rem_ms >= 100)) {
+        if (val != s_last_dc_rem) {
             s_last_dc_rem = val;
-            s_last_dc_rem_ms = now_ms;
             char rem_buf[16];
             snprintf(rem_buf, sizeof(rem_buf), "%d", val);
-            emit_live_entity_state("remaining_charge_time_dc", rem_buf);
+            emit_live_entity_state_throttled("remaining_charge_time_dc", rem_buf, now_ms, 100);
         }
     }
 
@@ -3439,14 +3568,12 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
     if (identifier == 0x328 && data_length_code >= 2) {
         uint16_t rem = data[0] | (data[1] << 8);
         static int s_last_120v_rem = -1;
-        static uint32_t s_last_120v_rem_ms = 0;
         int val = (rem == 0xFFFF) ? 0 : (int)rem;
-        if (val != s_last_120v_rem && (now_ms - s_last_120v_rem_ms >= 100)) {
+        if (val != s_last_120v_rem) {
             s_last_120v_rem = val;
-            s_last_120v_rem_ms = now_ms;
             char rem_buf[16];
             snprintf(rem_buf, sizeof(rem_buf), "%d", val);
-            emit_live_entity_state("remaining_charge_time_120v", rem_buf);
+            emit_live_entity_state_throttled("remaining_charge_time_120v", rem_buf, now_ms, 100);
         }
     }
 
@@ -3454,14 +3581,12 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
     if (identifier == 0x324 && data_length_code >= 8) {
         uint16_t rem = data[6] | (data[7] << 8);
         static int s_last_v2l_rem = -1;
-        static uint32_t s_last_v2l_rem_ms = 0;
         int val = (rem == 0xFFFF) ? 0 : (int)rem;
-        if (val != s_last_v2l_rem && (now_ms - s_last_v2l_rem_ms >= 100)) {
+        if (val != s_last_v2l_rem) {
             s_last_v2l_rem = val;
-            s_last_v2l_rem_ms = now_ms;
             char rem_buf[16];
             snprintf(rem_buf, sizeof(rem_buf), "%d", val);
-            emit_live_entity_state("v2l_discharge_remaining_time", rem_buf);
+            emit_live_entity_state_throttled("v2l_discharge_remaining_time", rem_buf, now_ms, 100);
         }
     }
 
@@ -3471,27 +3596,25 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
         if (raw_odo > 0) {
             uint32_t km = (uint32_t)(raw_odo * 0.1f);
             static uint32_t s_last_km = 0;
-            static uint32_t s_last_odo_ms = 0;
-            if (km != s_last_km && (now_ms - s_last_odo_ms >= 100)) {
+            if (km != s_last_km) {
                 s_last_km = km;
-                s_last_odo_ms = now_ms;
                 char odo_buf[16];
                 snprintf(odo_buf, sizeof(odo_buf), "%lu", (unsigned long)km);
-                emit_live_entity_state("vehicle_odometer", odo_buf);
+                emit_live_entity_state_throttled("vehicle_odometer", odo_buf, now_ms, 100);
             }
         }
     }
 
-    // Cabin Target Temperatures (0x380: D2/D3 catalog primary, D5/D6 display fallback)
+    // Cabin Target Temperatures (0x380: D1-D2 CRC16, D3 counter, D4=Driver, D5=Passenger; D2/D3 legacy fallback)
     if (identifier == 0x380 && data_length_code >= 4) {
         int rawD = -1, rawP = -1;
-        for (int idx : {1, 4, 3}) {
+        for (int idx : {3, 1}) {
             if (data_length_code > idx && data[idx] >= 0x06 && data[idx] <= 0x1A) {
                 rawD = data[idx];
                 break;
             }
         }
-        for (int idx : {2, 5, 6}) {
+        for (int idx : {4, 2}) {
             if (data_length_code > idx && data[idx] >= 0x06 && data[idx] <= 0x1A) {
                 rawP = data[idx];
                 break;
@@ -3501,21 +3624,19 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
             int dF = 62 + (rawD - 0x06);
             int pF = (rawP >= 0) ? (62 + (rawP - 0x06)) : dF;
             static int s_last_dF = -1, s_last_pF = -1;
-            static uint32_t s_last_cabin_temp_ms = 0;
-            if ((dF != s_last_dF || pF != s_last_pF) && (now_ms - s_last_cabin_temp_ms >= 100)) {
+            if (dF != s_last_dF || pF != s_last_pF) {
                 bool driver_changed = (dF != s_last_dF);
                 bool passenger_changed = (pF != s_last_pF);
                 s_last_dF = dF;
                 s_last_pF = pF;
-                s_last_cabin_temp_ms = now_ms;
                 char temp_buf[16];
                 if (driver_changed) {
                     snprintf(temp_buf, sizeof(temp_buf), "%d°F", dF);
-                    emit_live_entity_state("climate_driver_temp", temp_buf);
+                    emit_live_entity_state_throttled("climate_driver_temp", temp_buf, now_ms, 100);
                 }
                 if (passenger_changed) {
                     snprintf(temp_buf, sizeof(temp_buf), "%d°F", pF);
-                    emit_live_entity_state("climate_passenger_temp", temp_buf);
+                    emit_live_entity_state_throttled("climate_passenger_temp", temp_buf, now_ms, 100);
                 }
             }
         }
@@ -3531,6 +3652,17 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
         }
     }
 }
+
+struct MqttCanTrack {
+    uint8_t last_pub_data[8] = {0};
+    uint8_t last_pub_dlc = 0;
+    uint8_t pending_data[8] = {0};
+    uint8_t pending_dlc = 0;
+    uint32_t last_pub_ms = 0;
+    bool has_published = false;
+    bool dirty = false;
+};
+static PsramUnorderedMap<uint32_t, MqttCanTrack> s_mqtt_can_track;
 
 void can_rx_task(void* arg) {
     twai_message_t rx_msg = {};
@@ -3922,6 +4054,9 @@ void can_rx_task(void* arg) {
         }
 
         if (has_frame) {
+            // RTC slow memory is very slow to write; sample crash breadcrumbs every 64th frame instead of every frame.
+            static uint32_t s_rtc_sample_seq = 0;
+            const bool rtc_sample = ((s_rtc_sample_seq++ & 0x3F) == 0);
             if (frame_bus == CAN_BUS_1) {
                 s_multi_bus_active.store(true, std::memory_order_relaxed);
             }
@@ -3943,10 +4078,10 @@ void can_rx_task(void* arg) {
             board_led_can_activity();
             can_engine_record_active_id(rx_msg.identifier);
 
-            rtc_crash_record(rx_msg.identifier, rx_msg.data_length_code, rx_msg.data, 1, "rx_decode");
+            if (rtc_sample) rtc_crash_record(rx_msg.identifier, rx_msg.data_length_code, rx_msg.data, 1, "rx_decode");
             precondition_can_rx_hook(&rx_msg, frame_bus);
 
-            s_rtc_crash.step_marker = 3;
+            if (rtc_sample) s_rtc_crash.step_marker = 3;
             hud_nav_rx(&rx_msg, frame_bus);
             remote_climate_rx_hook(&rx_msg, frame_bus);
 
@@ -3993,20 +4128,20 @@ void can_rx_task(void* arg) {
                 }
             }
 
-            s_rtc_crash.step_marker = 4;
+            if (rtc_sample) s_rtc_crash.step_marker = 4;
             uds_engine_on_can_rx(&rx_msg, frame_bus, from_physical_bus);
 
             // Stream raw frame to connected SavvyCAN/GVRET client with bus metadata
-            s_rtc_crash.step_marker = 6;
+            if (rtc_sample) s_rtc_crash.step_marker = 6;
             gvret_enqueue_fd_frame(&rx_fd_msg);
 
             if (rx_msg.rtr) {
-                rtc_crash_step_label(999, "rtr_done");
+                if (rtc_sample) rtc_crash_step_label(999, "rtr_done");
                 continue;
             }
 
             // 1. Exchange previous & current state cache in a single lock/lookup
-            s_rtc_crash.step_marker = 7;
+            if (rtc_sample) s_rtc_crash.step_marker = 7;
             uint8_t prev_data[8] = {0};
             uint8_t prev_dlc = 0;
             bool has_prev = exchange_cached_can_frame(static_cast<uint8_t>(frame_bus), rx_msg.identifier, rx_msg.data, rx_msg.data_length_code, prev_data, &prev_dlc);
@@ -4049,48 +4184,53 @@ void can_rx_task(void* arg) {
 
             // Publish state change to MQTT if this CAN ID is monitored and actual payload data changed
             if (mqtt_mgr_is_monitored_id(rx_msg.identifier)) {
-                if (!has_prev || has_masked_can_data_changed(rx_msg.identifier, prev_data, rx_msg.data, rx_msg.data_length_code)) {
-                    bool allow_mqtt_pub = true;
-                    if (is_multi_bus_active()) {
-                        bool cat_has_bus0 = false;
-                        bool cat_has_bus1 = false;
-                        {
-                            std::lock_guard<std::mutex> lock(g_catalog_mutex);
-                            cat_has_bus0 = (catalog_by_can_id.find(make_bus_can_key(CAN_BUS_0, rx_msg.identifier)) != catalog_by_can_id.end());
-                            cat_has_bus1 = (catalog_by_can_id.find(make_bus_can_key(CAN_BUS_1, rx_msg.identifier)) != catalog_by_can_id.end());
-                        }
-                        if (frame_bus == CAN_BUS_0 && cat_has_bus1 && !cat_has_bus0) {
+                bool allow_mqtt_pub = true;
+                if (is_multi_bus_active()) {
+                    bool cat_has_bus0 = false;
+                    bool cat_has_bus1 = false;
+                    {
+                        std::lock_guard<std::mutex> lock(g_catalog_mutex);
+                        cat_has_bus0 = (catalog_by_can_id.find(make_bus_can_key(CAN_BUS_0, rx_msg.identifier)) != catalog_by_can_id.end());
+                        cat_has_bus1 = (catalog_by_can_id.find(make_bus_can_key(CAN_BUS_1, rx_msg.identifier)) != catalog_by_can_id.end());
+                    }
+                    if (frame_bus == CAN_BUS_0 && cat_has_bus1 && !cat_has_bus0) {
+                        allow_mqtt_pub = false;
+                    } else if (frame_bus != CAN_BUS_0) {
+                        if (cat_has_bus0 && !cat_has_bus1) {
                             allow_mqtt_pub = false;
-                        } else if (frame_bus != CAN_BUS_0) {
-                            if (cat_has_bus0 && !cat_has_bus1) {
-                                allow_mqtt_pub = false;
-                            } else if (!cat_has_bus1 && has_cached_can_frame_on_bus(CAN_BUS_0, rx_msg.identifier)) {
-                                allow_mqtt_pub = false;
-                            }
+                        } else if (!cat_has_bus1 && has_cached_can_frame_on_bus(CAN_BUS_0, rx_msg.identifier)) {
+                            allow_mqtt_pub = false;
                         }
                     }
-                    if (allow_mqtt_pub) {
-                        static PsramUnorderedMap<uint32_t, uint32_t> s_last_mqtt_pub_ms;
-                        auto pit = s_last_mqtt_pub_ms.find(rx_msg.identifier);
-                        bool throttle = false;
-                        // For continuous high-frequency telemetry, throttle to max 10Hz (100ms) to protect MQTT outbox
-                        if (rx_msg.identifier == 0x1AC || rx_msg.identifier == 0x0A2 ||
-                            rx_msg.identifier == 0x130 || rx_msg.identifier == 0x2AD ||
-                            rx_msg.identifier == 0x227 || rx_msg.identifier == 0x29C ||
-                            rx_msg.identifier == 0x151 || rx_msg.identifier == 0x152 ||
-                            rx_msg.identifier == 0x258 || rx_msg.identifier == 0x259 ||
-                            rx_msg.identifier == 0x30E || rx_msg.identifier == 0x25C ||
-                            rx_msg.identifier == 0x327 || rx_msg.identifier == 0x328 ||
-                            rx_msg.identifier == 0x324 || rx_msg.identifier == 0x597 ||
-                            rx_msg.identifier == 0x4E2) {
-                            if (pit != s_last_mqtt_pub_ms.end() && (now_ms - pit->second < 100)) {
-                                throttle = true;
-                            }
+                }
+                if (allow_mqtt_pub) {
+                    auto& track = s_mqtt_can_track[rx_msg.identifier];
+                    const uint8_t dlc = rx_msg.data_length_code > 8 ? 8 : rx_msg.data_length_code;
+                    const bool changed_from_pub = !track.has_published ||
+                        track.last_pub_dlc != dlc ||
+                        has_masked_can_data_changed(rx_msg.identifier, track.last_pub_data, rx_msg.data, dlc);
+                    if (changed_from_pub) {
+                        // E-GMP AUTOSAR frames carry CRC/alive counters in D1-D3 (not just D8), so unmasked
+                        // IDs change every frame. Rate-limit everything except discrete button/stalk events.
+                        const uint32_t id = rx_msg.identifier;
+                        const bool is_instant_event = (
+                            id == 0x1CF || id == 0x3C1 || id == 0x448 || id == 0x474 ||
+                            id == 0x476 || id == 0x47F || id == 0x651 || id == 0x652
+                        );
+                        if (is_instant_event || !track.has_published || (now_ms - track.last_pub_ms >= 250)) {
+                            memcpy(track.last_pub_data, rx_msg.data, dlc);
+                            track.last_pub_dlc = dlc;
+                            track.last_pub_ms = now_ms;
+                            track.has_published = true;
+                            track.dirty = false;
+                            mqtt_mgr_publish_can_state(rx_msg.identifier, rx_msg.data, dlc);
+                        } else {
+                            memcpy(track.pending_data, rx_msg.data, dlc);
+                            track.pending_dlc = dlc;
+                            track.dirty = true;
                         }
-                        if (!throttle) {
-                            s_last_mqtt_pub_ms[rx_msg.identifier] = now_ms;
-                            mqtt_mgr_publish_can_state(rx_msg.identifier, rx_msg.data, rx_msg.data_length_code);
-                        }
+                    } else {
+                        track.dirty = false;
                     }
                 }
             }
@@ -4136,7 +4276,7 @@ void can_rx_task(void* arg) {
             }
 
             decode_can_frame_entities(rx_msg.identifier, rx_msg.data, rx_msg.data_length_code, static_cast<uint8_t>(frame_bus));
-            rtc_crash_step_label(900, "frame_done");
+            if (rtc_sample) rtc_crash_step_label(900, "frame_done");
         } else {
             consecutive_rx_frames = 0;
             burst_start_us = esp_timer_get_time();
@@ -4155,6 +4295,23 @@ void can_rx_task(void* arg) {
         if (now_ms - s_last_precon_tick_ms >= 40) {
             s_last_precon_tick_ms = now_ms;
             precondition_tick();
+        }
+
+        static uint32_t s_last_mqtt_flush_ms = 0;
+        if (now_ms - s_last_mqtt_flush_ms >= 50) {
+            s_last_mqtt_flush_ms = now_ms;
+            for (auto& kv : s_mqtt_can_track) {
+                auto& track = kv.second;
+                if (track.dirty && (now_ms - track.last_pub_ms >= 250)) {
+                    memcpy(track.last_pub_data, track.pending_data, track.pending_dlc);
+                    track.last_pub_dlc = track.pending_dlc;
+                    track.last_pub_ms = now_ms;
+                    track.has_published = true;
+                    track.dirty = false;
+                    mqtt_mgr_publish_can_state(kv.first, track.last_pub_data, track.last_pub_dlc);
+                }
+            }
+            flush_pending_live_entity_states(now_ms);
         }
 
         static uint32_t s_last_hud_tick_ms = 0;

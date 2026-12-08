@@ -7,6 +7,7 @@
 #include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <freertos/idf_additions.h>
 #include "freertos/queue.h"
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -591,6 +592,12 @@ esp_err_t gvret_server_init(uint16_t port) {
         if (!s_gvret_queue) return ESP_ERR_NO_MEM;
     }
 
-    BaseType_t res = xTaskCreate(gvret_server_task, "gvret_srv", 4096, (void*)(uintptr_t)port, 4, nullptr);
+    BaseType_t res = pdFAIL;
+#if CONFIG_SPIRAM
+    res = xTaskCreateWithCaps(gvret_server_task, "gvret_srv", 4096, (void*)(uintptr_t)port, 4, nullptr, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
+    if (res != pdPASS) {
+        res = xTaskCreate(gvret_server_task, "gvret_srv", 4096, (void*)(uintptr_t)port, 4, nullptr);
+    }
     return res == pdPASS ? ESP_OK : ESP_FAIL;
 }

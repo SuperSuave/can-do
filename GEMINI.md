@@ -95,5 +95,7 @@ idf.py -p <PORT> flash monitor
      - Never place stacks of tasks that touch Flash, LittleFS, or NVS (`esp_mqtt_task`, `mqtt_cmd`, `httpd`) in PSRAM.
      - Never guard memory using `esp_get_free_heap_size()` alone on PSRAM targets; verify `heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= 48 KB` (`internal_free_heap` in `/api/system/status`).
    - **Wi-Fi + BLE Coex**: Keep `WIFI_ALL_CHANNEL_SCAN` + `WIFI_CONNECT_AP_BY_SIGNAL` + `listen_interval = 1` in `network_mgr.cpp`, and remember `NimBLEScan::setInterval`/`setWindow` take **milliseconds** (not `0.625 ms` units).
-6. **Thread Context Handoff**:
+6. **Home Assistant Cross-Layer Parity**:
+   - Whenever modifying `catalog/can_do_catalog.json`, `firmware/main/` entity decoders or MQTT topics, or `frontend/` entity definitions, inspect `custom_components/can_do/` for impacted decoders/topics, keep any local `custom_components/can_do/can_do_catalog.json` cache synced with `catalog/can_do_catalog.json`, and run `python -m unittest discover -s tests` (including `tests/test_ha_cross_layer_parity.py`) before finishing.
+7. **Thread Context Handoff**:
    - When finishing complex or multi-step tasks, summarize modified files, current state, and the logical next action so new threads can resume without loss of context.

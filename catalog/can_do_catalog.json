@@ -1,5 +1,5 @@
 {
-  "can_do_version": "2026.12.6-r001",
+  "can_do_version": "2026.12.7-r001",
   "vehicles": [
     {
       "id": "all_egmp",
@@ -2037,13 +2037,26 @@
         "type": "can_rx",
         "state_can_id": "0x31B"
       },
-      "match": {
-        "D5": "0x40"
-      },
+      "options": [
+        {
+          "label": "Recirculation On",
+          "match": {
+            "D5": "0x40"
+          },
+          "mask": "0x40",
+          "default": true
+        },
+        {
+          "label": "Recirculation Off",
+          "match": {
+            "D5": "0x00"
+          },
+          "mask": "0x40"
+        }
+      ],
       "roles": [
         "trigger"
       ],
-      "mask": "0xF0",
       "contributor": {
         "name": "Unknown",
         "github": ""
@@ -2126,6 +2139,12 @@
           "label": "Vehicle Awake Not Ready",
           "match": {
             "D1": "0x01"
+          }
+        },
+        {
+          "label": "Vehicle Ready",
+          "match": {
+            "D1": "0x02"
           }
         }
       ],
@@ -9102,20 +9121,20 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "EV System Ready to Drive status flag (CF_Vcu_EvRdy) from VCU frame 0x200 Byte D1 Bit 0 (1 = High Voltage Contactors Closed, Ready to Drive)."
+        "notes": "EV System Ready to Drive status flag (CF_Vcu_EvRdy) from live EV6 frame 0x038 Byte D1 Bit 2 (0x04 = READY in drive, verified live; 0x01 = awake not ready). 0x200 D1-D3 is CRC16/counter and must not be used."
       },
       "network": {
         "bus": 0,
         "type": "can_rx",
-        "state_can_id": "0x200"
+        "state_can_id": "0x038"
       },
       "options": [
         {
           "label": "EV Ready (Drive Mode)",
           "match": {
-            "D1": "0x01"
+            "D1": "0x04"
           },
-          "mask": "0x01",
+          "mask": "0x04",
           "default": true
         },
         {
@@ -9123,10 +9142,10 @@
           "match": {
             "D1": "0x00"
           },
-          "mask": "0x01"
+          "mask": "0x04"
         }
       ],
-      "state_can_id": "0x200"
+      "state_can_id": "0x038"
     },
     {
       "id": "scheduled_charging_departure",

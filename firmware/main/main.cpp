@@ -179,7 +179,7 @@ static void app_ip_event_handler(void* arg, esp_event_base_t event_base, int32_t
 
 #if CONFIG_SPIRAM
 static void* psram_cjson_malloc(size_t sz) {
-    return heap_caps_malloc_prefer(sz, 2, MALLOC_CAP_DEFAULT | MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT);
+    return heap_caps_malloc_prefer(sz, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT);
 }
 #endif
 
@@ -243,7 +243,8 @@ extern "C" void app_main(void) {
 
     // 8. Init TWAI / Dual-CAN Hardware and launch RX/TX tasks immediately to prevent boot RX overflow
     ESP_ERROR_CHECK(init_twai());
-    xTaskCreate(can_rx_task, "CAN_RX", 8192, nullptr, 5, nullptr);
+    // Pin to core 1 so Wi-Fi/lwIP/BLE (core 0) cannot starve the 4000+ fps E-GMP RX drain.
+    xTaskCreatePinnedToCore(can_rx_task, "CAN_RX", 8192, nullptr, 5, nullptr, 1);
     xTaskCreate(can_tx_task, "CAN_TX", 6144, nullptr, 4, nullptr);
     xTaskCreate(time_scheduler_task, "TIME_SCHED", 4096, nullptr, 3, nullptr);
 #if CONFIG_IDF_TARGET_ESP32S3

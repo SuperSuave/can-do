@@ -1,0 +1,263 @@
+"""Cross-layer parity guardrails across catalog, firmware MQTT, frontend, and Home Assistant."""
+
+import json
+import re
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock
+
+# Ensure Home Assistant test stubs are registered via the main HA test harness
+import tests.test_ha_control_and_sync as ha_harness  # noqa: F401
+from custom_components.can_do.binary_sensor import CanDoBinarySensorEntity
+from custom_components.can_do.button import CanDoButtonEntity
+from custom_components.can_do.catalog_loader import (
+    get_monitored_can_ids,
+    get_vehicle_commands,
+    normalize_can_id,
+)
+from custom_components.can_do.climate import CanDoClimateEntity
+from custom_components.can_do.const import PLATFORMS, VERSION as HA_CONST_VERSION
+from custom_components.can_do.coordinator import CanDoDataCoordinator
+from custom_components.can_do.cover import CanDoCoverEntity
+from custom_components.can_do.event import CanDoEventEntity
+from custom_components.can_do.light import CanDoLightEntity
+from custom_components.can_do.lock import CanDoLockEntity
+from custom_components.can_do.notify import CanDoNotifyEntity
+from custom_components.can_do.number import CanDoNumberEntity
+from custom_components.can_do.select import CanDoSelectEntity
+from custom_components.can_do.sensor import CanDoSensorEntity
+from custom_components.can_do.switch import CanDoSwitchEntity
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CATALOG_PATH = REPO_ROOT / "catalog" / "can_do_catalog.json"
+HA_DIR = REPO_ROOT / "custom_components" / "can_do"
+FIRMWARE_MAIN_DIR = REPO_ROOT / "firmware" / "main"
+
+
+class TestHaCrossLayerParity(unittest.TestCase):
+    """Prevent drift between catalog, firmware MQTT, frontend version, and Home Assistant."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+        cls.catalog_ids = {cmd["id"] for cmd in cls.catalog.get("commands", [])}
+        cls.mqtt_mgr_src = (FIRMWARE_MAIN_DIR / "net" / "mqtt_mgr.cpp").read_text(encoding="utf-8")
+        cls.firmware_sources = "\n".join(
+            p.read_text(encoding="utf-8", errors="ignore")
+            for p in FIRMWARE_MAIN_DIR.rglob("*")
+            if p.suffix in (".c", ".cpp", ".h")
+        )
+
+    def _make_coordinator(self, device_id: str = "ev6", vehicle_id: str = "ev6_gtline") -> CanDoDataCoordinator:
+        hass = MagicMock()
+        hass.config.units.temperature_unit = "°F"
+        hass.async_create_task = MagicMock(side_effect=lambda coro: coro.close())
+        return CanDoDataCoordinator(
+            hass,
+            {"device_id": device_id, "vehicle_id": vehicle_id, "base_topic": "cando"},
+        )
+
+    def test_synchronized_versions_and_local_catalog_cache(self):
+        """All 5 versioned files must match, and any local HA catalog cache must match root."""
+        fw_ver = (REPO_ROOT / "firmware" / "version.txt").read_text(encoding="utf-8").strip()
+        cat_ver = self.catalog.get("can_do_version", "").strip()
+        fe_ver = json.loads((REPO_ROOT / "frontend" / "package.json").read_text(encoding="utf-8")).get("version", "").strip()
+        ha_manifest_ver = json.loads((HA_DIR / "manifest.json").read_text(encoding="utf-8")).get("version", "").strip()
+
+        self.assertEqual(cat_ver, fw_ver)
+        self.assertEqual(fe_ver, fw_ver)
+        self.assertEqual(ha_manifest_ver, fw_ver)
+        self.assertEqual(HA_CONST_VERSION, fw_ver)
+
+        local_cache = HA_DIR / "can_do_catalog.json"
+        if local_cache.exists():
+            cached = json.loads(local_cache.read_text(encoding="utf-8"))
+            self.assertEqual(
+                cached,
+                self.catalog,
+                "custom_components/can_do/can_do_catalog.json is out of sync with catalog/can_do_catalog.json",
+            )
+
+    def test_all_catalog_commands_instantiate_and_are_monitored(self):
+        """Every catalog command must map to a valid HA platform, instantiate cleanly, and have monitored state_can_id."""
+        coord = self._make_coordinator(vehicle_id="ev6_gtline")
+        monitored = set(get_monitored_can_ids("ev6_gtline"))
+
+        platform_cls = {
+            "sensor": lambda c: CanDoSensorEntity(coord, c),
+            "binary_sensor": lambda c: CanDoBinarySensorEntity(coord, c),
+            "switch": lambda c: CanDoSwitchEntity(coord, c),
+            "select": lambda c: CanDoSelectEntity(coord, c),
+            "climate": lambda c: CanDoClimateEntity(coord, c, coord.hass),
+            "lock": lambda c: CanDoLockEntity(coord, c),
+            "cover": lambda c: CanDoCoverEntity(coord, c),
+            "light": lambda c: CanDoLightEntity(coord, c),
+            "number": lambda c: CanDoNumberEntity(coord, c),
+            "button": lambda c: CanDoButtonEntity(coord, c),
+            "event": lambda c: CanDoEventEntity(coord, c),
+            "notify": lambda c: CanDoNotifyEntity(coord, c),
+        }
+
+        for cmd in get_vehicle_commands("ev6_gtline"):
+            domain = cmd.get("ha_metadata", {}).get("domain")
+            if domain is not None:
+                self.assertIn(domain, PLATFORMS, f"Command {cmd['id']} has unsupported HA domain {domain!r}")
+                self.assertIn(domain, platform_cls)
+                ent = platform_cls[domain](cmd)
+                self.assertTrue(getattr(ent, "_attr_unique_id", None))
+
+            scid = cmd.get("network", {}).get("state_can_id") or cmd.get("state_can_id")
+            if scid and str(scid).lower().startswith("0x"):
+                self.assertIn(
+                    normalize_can_id(scid),
+                    monitored,
+                    f"Command {cmd['id']} state_can_id {scid} missing from get_monitored_can_ids()",
+                )
+
+    def test_firmware_mqtt_subscribes_to_all_ha_outbound_and_birth_topics(self):
+        """Firmware mqtt_mgr.cpp must subscribe to every outbound control topic HA publishes and homeassistant/status."""
+        required_filters = (
+            "/+/tx",
+            "/+/notify",
+            "/+/nav/set",
+            "/+/subscribe_ids",
+            "/+/set/#",
+            "homeassistant/status",
+        )
+        for filt in required_filters:
+            self.assertIn(filt, self.mqtt_mgr_src, f"Firmware mqtt_mgr.cpp missing subscription filter {filt}")
+
+        # Verify homeassistant/status is subscribed unconditionally (not gated on ha_discovery_enabled)
+        self.assertNotIn(
+            "- (ha_disco_en ? 0 : 1)",
+            self.mqtt_mgr_src,
+            "homeassistant/status must be subscribed even when ha_discovery_enabled is false",
+        )
+
+    def test_ha_hardcoded_entity_keys_exist_in_catalog_or_firmware(self):
+        """Non-0x entity keys queried via get_can_state() in HA must exist in catalog or firmware publishers."""
+        known_virtual_keys = {
+            "vbat",
+            "bms_hv_v",
+            "bms_hv_a",
+            "bms_hv_kw",
+            "remote_climate",
+            "remote_climate_state",
+            "remote_climate_tmu",
+            "battery_preconditioning",
+        }
+        pattern = re.compile(r'get_can_state\(\s*"([a-z0-9_]+)"\s*\)')
+        for py_file in HA_DIR.glob("*.py"):
+            src = py_file.read_text(encoding="utf-8")
+            for key in pattern.findall(src):
+                if key.startswith("0x"):
+                    continue
+                in_catalog = key in self.catalog_ids
+                in_firmware = f'"{key}"' in self.firmware_sources
+                self.assertTrue(
+                    in_catalog or in_firmware or key in known_virtual_keys,
+                    f"{py_file.name} references unknown entity key '{key}' (not in catalog or firmware)",
+                )
+
+    def test_availability_transition_triggers_ha_state_write(self):
+        """Entity snapshot must include self.available so LWT online/offline transitions notify HA."""
+        coord = self._make_coordinator(device_id="ev6")
+        cmds = {c["id"]: c for c in get_vehicle_commands("ev6_gtline")}
+        ent = CanDoBinarySensorEntity(coord, cmds["doors_status"])
+        ent.async_write_ha_state = MagicMock()
+
+        coord.can_states["0x411"] = [0x13, 0x11, 0x10, 0x00, 0x10, 0x04, 0x44, 0x04]
+        ent._handle_can_update()
+        self.assertEqual(ent.async_write_ha_state.call_count, 1)
+
+        # Availability flips offline -> must call async_write_ha_state even though CAN bytes are unchanged
+        coord.available = False
+        ent._handle_can_update()
+        self.assertEqual(ent.async_write_ha_state.call_count, 2)
+
+        # Availability flips online -> must call async_write_ha_state again
+        coord.available = True
+        ent._handle_can_update()
+        self.assertEqual(ent.async_write_ha_state.call_count, 3)
+
+    def test_stale_retained_entity_state_does_not_override_raw_can_frames(self):
+        """Stale retained state/<entity_id> must not override raw state/0x... frames across HA platforms."""
+        coord = self._make_coordinator(device_id="can-do-9560")
+        cmds = {c["id"]: c for c in get_vehicle_commands("ev6_gtline")}
+
+        def _rx(topic_suffix: str, payload: str, retain: bool = True):
+            m = MagicMock()
+            m.topic = f"cando/can-do-9560/state/{topic_suffix}"
+            m.payload = payload
+            m.retain = retain
+            coord._handle_can_state_message(m)
+
+        # 1. Outdoor temperature: stale retained 23.0 C vs raw 0x31C = 16.5 C (0x73 -> 61.7 F)
+        _rx("outdoor_temperature", "23.0 °C", retain=True)
+        _rx("0x31C", "737FFF00007B1B00", retain=True)
+        temp_ent = CanDoSensorEntity(coord, cmds["outdoor_temperature"])
+        self.assertEqual(temp_ent.native_value, 16.5)
+
+        # 2. Turn signal: stale retained "Left Signal Active / On" vs raw 0x413 off (1880000000000000)
+        _rx("turn_signal_left", "Left Signal Active / On", retain=True)
+        _rx("0x413", "1880000000000000", retain=True)
+        blinker = CanDoBinarySensorEntity(coord, cmds["turn_signal_left"])
+        self.assertFalse(blinker.is_on)
+
+        # 3. Audio Quiet Mode switch: stale retained "ON" vs raw 0x60C off (301A00003C030340)
+        _rx("audio_quiet_mode", "ON", retain=True)
+        _rx("0x60C", "301A00003C030340", retain=True)
+        quiet_sw = CanDoSwitchEntity(coord, cmds["audio_quiet_mode"])
+        self.assertFalse(quiet_sw.is_on)
+
+        # 4. Climate: live remote_climate = "OFF" overrides older retained remote_climate_tmu = "Remote Climate On"
+        _rx("remote_climate_tmu", "Remote Climate On", retain=True)
+        _rx("remote_climate", "OFF", retain=False)
+        clim = CanDoClimateEntity(coord, cmds["climate_driver_temp"], coord.hass)
+        self.assertFalse(clim._is_hvac_active())
+        self.assertEqual(clim.native_temperature_unit, "°F")
+        self.assertEqual(clim.native_current_temperature, 61.7)
+
+    def test_auto_device_id_ignores_retained_offline_ghost_device(self):
+        """Coordinator with device_id='auto' must skip retained offline ghost devices and bind to online device."""
+        coord = self._make_coordinator(device_id="auto")
+
+        ghost = MagicMock()
+        ghost.topic = "cando/can-do-202C/status"
+        ghost.payload = "offline"
+        coord._handle_status_message(ghost)
+        self.assertIsNone(coord.active_device_id)
+
+        live = MagicMock()
+        live.topic = "cando/can-do-9560/status"
+        live.payload = "online"
+        coord._handle_status_message(live)
+        self.assertEqual(coord.active_device_id, "can-do-9560")
+        self.assertTrue(coord.available)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestLiveEv6SignalRegressions(unittest.TestCase):
+    """Ground truth from live running EV6: 0x200/0x380 D1-D3 are CRC/counter, not signals."""
+
+    @classmethod
+    def setUpClass(cls):
+        data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+        cls.by_id = {c["id"]: c for c in data["commands"]}
+
+    def _opts(self, cid):
+        return {o["label"]: o["match"] for o in self.by_id[cid]["options"]}
+
+    def test_ev_system_ready_uses_0x038_d1(self):
+        cmd = self.by_id["ev_system_ready"]
+        self.assertEqual(cmd["state_can_id"].lower(), "0x038")
+        self.assertEqual(self._opts("ev_system_ready")["EV Ready (Drive Mode)"], {"D1": "0x04"})
+
+    def test_car_ready_state_accepts_running_d1_0x02(self):
+        self.assertIn({"D1": "0x02"}, self._opts("car_ready_state").values())
+
+    def test_climate_recirc_has_options(self):
+        self.assertEqual(len(self.by_id["climate_recirc_on"]["options"]), 2)

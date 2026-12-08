@@ -69,8 +69,12 @@ class CanDoCoverEntity(CanDoEntity, CoverEntity):
     @property
     def is_closed(self) -> bool | None:
         """Return True if the cover is closed."""
-        # 0. Check direct entity state (e.g. from WiCAN emit_live_entity_state)
-        direct_state = self.coordinator.get_can_state(self.entity_id_str)
+        # 0. Check direct entity state (only when newer than raw CAN or no raw frame cached)
+        direct_state = (
+            self.coordinator.get_can_state(self.entity_id_str)
+            if self.coordinator.prefer_direct_state(self.entity_id_str, self.state_can_id)
+            else None
+        )
         if isinstance(direct_state, bool):
             return direct_state
         if isinstance(direct_state, str):
