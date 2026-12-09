@@ -235,32 +235,32 @@ test('decodeAmbientCanFrame decodes 0x455 brightness level and active color opti
   const ambientCmd = catalog.commands.find(c => c.id === 'ambient_light_colors') as Command;
   assert.ok(ambientCmd, 'ambient_light_colors must exist in catalog');
 
-  // Payload 1: Pure Cyan / Aqua Wave at Level 10
-  // 4B 00 00 64 53 4F 00 00
-  const cyanPayload = [0x4b, 0x00, 0x00, 0x64, 0x53, 0x4f, 0x00, 0x00];
+  // Payload 1: Pure Cyan at Level 10 (ambient.csv empirical)
+  // 4B 00 14 E8 93 4F 00 00
+  const cyanPayload = [0x4b, 0x00, 0x14, 0xe8, 0x93, 0x4f, 0x00, 0x00];
   const res1 = decodeAmbientCanFrame(cyanPayload, ambientCmd.options);
   assert.ok(res1);
   assert.strictEqual(res1.brightness, 10);
-  assert.strictEqual(res1.activeOptionLabel, 'Color 8: Pure Cyan / Aqua Wave');
-  assert.strictEqual(res1.hexColor, '#00ffff');
+  assert.strictEqual(res1.activeOptionLabel, 'Color 20: Pure Cyan');
+  assert.strictEqual(res1.hexColor, '#14faf9');
 
-  // Payload 2: Deep Purple / Violet at Level 0 / Off
-  // 41 00 80 00 F0 4F 00 00
-  const deepPurpleOff = [0x41, 0x00, 0x80, 0x00, 0xf0, 0x4f, 0x00, 0x00];
+  // Payload 2: Deep Purple / Violet at Level 0 / Off (ambient.csv empirical)
+  // 41 00 A9 8C F0 4E 00 00
+  const deepPurpleOff = [0x41, 0x00, 0xa9, 0x8c, 0xf0, 0x4e, 0x00, 0x00];
   const res2 = decodeAmbientCanFrame(deepPurpleOff, ambientCmd.options);
   assert.ok(res2);
   assert.strictEqual(res2.brightness, 0);
-  assert.strictEqual(res2.activeOptionLabel, 'Color 24: Deep Purple / Violet');
-  assert.strictEqual(res2.hexColor, '#b400ff');
+  assert.strictEqual(res2.activeOptionLabel, 'Color 40: Deep Purple / Violet');
+  assert.strictEqual(res2.hexColor, '#a923ef');
 
-  // Payload 3: Crimson Red at Level 10
-  // 4B 00 FE 88 00 40 00 00
-  const crimsonRed = [0x4b, 0x00, 0xfe, 0x88, 0x00, 0x40, 0x00, 0x00];
+  // Payload 3: Crimson Red at Level 10 (ambient.csv empirical)
+  // 4B 00 FE 04 50 44 00 00
+  const crimsonRed = [0x4b, 0x00, 0xfe, 0x04, 0x50, 0x44, 0x00, 0x00];
   const res3 = decodeAmbientCanFrame(crimsonRed, ambientCmd.options);
   assert.ok(res3);
   assert.strictEqual(res3.brightness, 10);
-  assert.strictEqual(res3.activeOptionLabel, 'Color 46: Crimson Red');
-  assert.strictEqual(res3.hexColor, '#ff0000');
+  assert.strictEqual(res3.activeOptionLabel, 'Color 51: Crimson Red');
+  assert.strictEqual(res3.hexColor, '#fe0145');
 
   // Payload 4: Dreamy Purple factory theme at Level 10
   // 4B 00 6B 69 55 59 00 00
@@ -269,23 +269,32 @@ test('decodeAmbientCanFrame decodes 0x455 brightness level and active color opti
   assert.ok(res4);
   assert.strictEqual(res4.brightness, 10);
   assert.strictEqual(res4.activeOptionLabel, 'Dreamy Purple');
-  assert.strictEqual(res4.hexColor, '#800080');
+  assert.strictEqual(res4.hexColor, '#6b5a95');
 
-  // Payload 5: Golden Insight / Orange Delight factory theme at Level 10
+  // Payload 5: Orange Delight factory theme at Level 10
   // 4B 00 D0 C1 75 55 00 00
-  const goldenInsight = [0x4b, 0x00, 0xd0, 0xc1, 0x75, 0x55, 0x00, 0x00];
-  const res5 = decodeAmbientCanFrame(goldenInsight, ambientCmd.options);
+  const orangeDelight = [0x4b, 0x00, 0xd0, 0xc1, 0x75, 0x55, 0x00, 0x00];
+  const res5 = decodeAmbientCanFrame(orangeDelight, ambientCmd.options);
   assert.ok(res5);
   assert.strictEqual(res5.brightness, 10);
-  assert.strictEqual(res5.activeOptionLabel, 'Golden Insight / Orange Delight');
-  assert.strictEqual(res5.hexColor, '#ff8c00');
+  assert.strictEqual(res5.activeOptionLabel, 'Orange Delight');
+  assert.strictEqual(res5.hexColor, '#d07057');
+
+  // Payload 6: Golden Insight factory theme at Level 10
+  // 4B 00 D9 B9 F6 55 00 00
+  const goldenInsight = [0x4b, 0x00, 0xd9, 0xb9, 0xf6, 0x55, 0x00, 0x00];
+  const res6 = decodeAmbientCanFrame(goldenInsight, ambientCmd.options);
+  assert.ok(res6);
+  assert.strictEqual(res6.brightness, 10);
+  assert.strictEqual(res6.activeOptionLabel, 'Golden Insight');
+  assert.strictEqual(res6.hexColor, '#d9ae5f');
 });
 
-test('AMBIENT_LIGHT_THEMES and AMBIENT_PALETTE_64 cover all 70 catalog options', () => {
+test('AMBIENT_LIGHT_THEMES and AMBIENT_PALETTE_64 cover all 71 catalog options', () => {
   const ambientCmd = catalog.commands.find(c => c.id === 'ambient_light_colors') as Command;
   assert.ok(ambientCmd, 'ambient_light_colors must exist in catalog');
-  assert.strictEqual(ambientCmd.options.length, 70);
-  assert.strictEqual(AMBIENT_LIGHT_THEMES.length, 6);
+  assert.strictEqual(ambientCmd.options.length, 71);
+  assert.strictEqual(AMBIENT_LIGHT_THEMES.length, 7);
   assert.strictEqual(AMBIENT_PALETTE_64.length, 64);
 
   // Every theme in AMBIENT_LIGHT_THEMES exists in catalog options
@@ -333,22 +342,22 @@ test('decodeSignedInt8 converts negative two-complement BMS temperatures cleanly
 
 test('isSameAmbientColor matches prefixed catalog labels with unprefixed palette names', () => {
   assert.strictEqual(
-    isSameAmbientColor('Color 8: Pure Cyan / Aqua Wave', 'Pure Cyan / Aqua Wave'),
+    isSameAmbientColor('Color 20: Pure Cyan', 'Pure Cyan'),
     true
   );
   assert.strictEqual(
-    isSameAmbientColor('Color 24: Deep Purple / Violet', 'color 24'),
+    isSameAmbientColor('Color 40: Deep Purple / Violet', 'color 40'),
     true
   );
   assert.strictEqual(
-    isSameAmbientColor('Color 8: Pure Cyan / Aqua Wave', 'Color 46: Crimson Red'),
+    isSameAmbientColor('Color 20: Pure Cyan', 'Color 51: Crimson Red'),
     false
   );
   assert.strictEqual(
-    isSameAmbientColor('Golden Insight / Orange Delight', 'Golden Insight'),
+    isSameAmbientColor('Golden Insight', 'golden insight'),
     true
   );
-  assert.strictEqual(getAmbientColorHex('Blue Flight'), '#0078d4');
+  assert.strictEqual(getAmbientColorHex('Blue Flight'), '#4f8ac3');
 });
 
 test('parseBooleanEntityState never treats "Driver Only Off" as true', () => {

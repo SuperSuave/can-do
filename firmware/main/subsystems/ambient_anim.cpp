@@ -15,92 +15,92 @@
 
 static const char* TAG = "AMBIENT_ANIM";
 
-// Ground-truth 64-color palette captured directly on E-GMP CAN ID 0x4AD
+// Ground-truth 64-color palette captured directly on E-GMP CAN ID 0x4AD (ambient.csv)
 static const uint8_t PALETTE_64[64][4] = {
-    {0xF7, 0xFC, 0x63, 0x0B}, //  1: Lime / Mint Glow
-    {0xE6, 0xF8, 0xA3, 0x0B}, //  2: Spring Lime
-    {0xD2, 0xFC, 0xC3, 0x0B}, //  3: Fresh Grass
-    {0xAF, 0xF8, 0xF3, 0x0B}, //  4: Pastel Mint
-    {0x77, 0xF8, 0x43, 0x0C}, //  5: Light Aqua
-    {0x3A, 0xFC, 0x63, 0x0C}, //  6: Bright Turquoise
-    {0x0A, 0xFC, 0xB3, 0x0E}, //  7: Deep Turquoise
-    {0x00, 0x64, 0x53, 0x0F}, //  8: Pure Cyan / Aqua Wave
-    {0x00, 0xD0, 0xF2, 0x0F}, //  9: Sky Blue Light
-    {0x00, 0x84, 0xF2, 0x0F}, // 10: Sky Blue
-    {0x00, 0x30, 0xF2, 0x0F}, // 11: Glacier Blue
-    {0x00, 0xF4, 0xF1, 0x0F}, // 12: Cerulean
-    {0x00, 0xCC, 0xE1, 0x0F}, // 13: Cobalt Light
-    {0x00, 0x8C, 0xF1, 0x0F}, // 14: Pacific Blue
-    {0x00, 0x54, 0xF1, 0x0F}, // 15: Electric Blue
-    {0x00, 0xF8, 0xF0, 0x0F}, // 16: Royal Blue
-    {0x19, 0x00, 0xF0, 0x0F}, // 17: Deep Blue
-    {0x37, 0x00, 0xF0, 0x0F}, // 18: Indigo Blue
-    {0x51, 0x00, 0xF0, 0x0F}, // 19: Blue Violet
-    {0x64, 0x00, 0xF0, 0x0F}, // 20: Lavender Violet
-    {0x6D, 0xA8, 0xF0, 0x0F}, // 21: Grape Purple
-    {0x7A, 0xD0, 0xF0, 0x0F}, // 22: Electric Purple
-    {0x7D, 0x64, 0xF0, 0x0F}, // 23: Bright Violet
-    {0x80, 0x00, 0xF0, 0x0F}, // 24: Deep Purple / Violet
-    {0x82, 0x00, 0xF0, 0x0F}, // 25: Amethyst
-    {0x8F, 0x00, 0xF0, 0x0F}, // 26: Royal Purple
-    {0x9C, 0x00, 0xF0, 0x0F}, // 27: Purple Orchid
-    {0xA7, 0x00, 0xF0, 0x0F}, // 28: Purple Magenta
-    {0xB0, 0x00, 0xF0, 0x0F}, // 29: Bright Magenta
-    {0xC3, 0x00, 0xE0, 0x0F}, // 30: Deep Fuchsia
-    {0xCD, 0x00, 0xE0, 0x0F}, // 31: Hot Fuchsia
-    {0xE8, 0x00, 0xE0, 0x0F}, // 32: Neon Pink
-    {0xFF, 0x00, 0x10, 0x0F}, // 33: Magenta / Neon Pink
-    {0xFF, 0x00, 0x30, 0x0C}, // 34: Deep Rose Pink
-    {0xFF, 0x00, 0xE0, 0x09}, // 35: Crimson Pink
-    {0xFF, 0x00, 0x90, 0x08}, // 36: Bright Rose Red
-    {0xFF, 0x00, 0x50, 0x07}, // 37: Ruby Red
-    {0xFF, 0x00, 0xF0, 0x06}, // 38: Cherry Red
-    {0xFF, 0x00, 0xA0, 0x06}, // 39: Scarlet
-    {0xFF, 0x00, 0x50, 0x06}, // 40: Carmine Red
-    {0xFE, 0x00, 0xF0, 0x05}, // 41: Pure Red Bright
-    {0xFF, 0x00, 0x80, 0x04}, // 42: Pure Red Strong
-    {0xFE, 0x00, 0xA0, 0x03}, // 43: Deep Crimson
-    {0xFE, 0x00, 0xE0, 0x01}, // 44: Blood Red
-    {0xFF, 0x0C, 0xA0, 0x00}, // 45: Burnt Red
-    {0xFE, 0x88, 0x00, 0x00}, // 46: Crimson Red
-    {0xFF, 0xC0, 0x70, 0x01}, // 47: Vermilion Red-Orange
-    {0xFF, 0xF0, 0xA0, 0x02}, // 48: Deep Orange
-    {0xFF, 0x04, 0x11, 0x03}, // 49: Bright Orange
-    {0xFF, 0x24, 0x91, 0x04}, // 50: Tangerine
-    {0xFF, 0x60, 0x81, 0x05}, // 51: Sunrise Orange
-    {0xFF, 0x80, 0xA1, 0x06}, // 52: Golden Orange
-    {0xFF, 0xAC, 0x41, 0x07}, // 53: Amber Gold
-    {0xFF, 0xC4, 0x11, 0x07}, // 54: Warm Amber
-    {0xFF, 0xF4, 0x31, 0x07}, // 55: Deep Marigold
-    {0xFF, 0x24, 0xB2, 0x06}, // 56: Marigold Orange
-    {0xFF, 0x50, 0x72, 0x07}, // 57: Warm Sunset / Amber
-    {0xFF, 0x80, 0xF2, 0x06}, // 58: Peach Amber
-    {0xFF, 0xB0, 0x12, 0x07}, // 59: Golden Peach
-    {0xFF, 0xC4, 0xC2, 0x06}, // 60: Champagne Gold
-    {0xFF, 0xFC, 0xB2, 0x07}, // 61: Soft Gold
-    {0xFE, 0x3C, 0xA3, 0x08}, // 62: Vanilla Gold
-    {0xFF, 0x60, 0x33, 0x09}, // 63: Warm Ivory
-    {0xFE, 0xB4, 0x53, 0x0A}  // 64: Warm White / Champagne
+    {0xF6, 0xFC, 0x63, 0x0F}, // Color 1: Mint Whisper
+    {0xE9, 0xFC, 0xD3, 0x0D}, // Color 2: Soft Mint
+    {0xDC, 0xFC, 0xC3, 0x0B}, // Color 3: Lime / Mint Glow
+    {0xCA, 0xF0, 0x33, 0x09}, // Color 4: Pastel Lime
+    {0xA6, 0x88, 0xB3, 0x05}, // Color 5: Yellow Lime
+    {0xA8, 0xCC, 0x23, 0x06}, // Color 6: Spring Lime
+    {0x95, 0xAC, 0x23, 0x06}, // Color 7: Chartreuse Green
+    {0x84, 0x94, 0x23, 0x06}, // Color 8: Fresh Grass
+    {0x75, 0x7C, 0x23, 0x06}, // Color 9: Meadow Green
+    {0x68, 0x74, 0x23, 0x06}, // Color 10: Leaf Green
+    {0x5D, 0x78, 0x93, 0x06}, // Color 11: Emerald Green
+    {0x51, 0x84, 0x63, 0x07}, // Color 12: Bright Emerald
+    {0x47, 0x9C, 0x53, 0x08}, // Color 13: Mint Green
+    {0x3E, 0xB8, 0x83, 0x09}, // Color 14: Seafoam Green
+    {0x35, 0xD4, 0x93, 0x0A}, // Color 15: Pastel Mint
+    {0x2C, 0xE8, 0xD3, 0x0B}, // Color 16: Light Aqua
+    {0x25, 0xE8, 0xF3, 0x0C}, // Color 17: Bright Turquoise
+    {0x1E, 0xE8, 0x13, 0x0E}, // Color 18: Deep Turquoise
+    {0x19, 0xE8, 0xD3, 0x0E}, // Color 19: Aqua Wave
+    {0x14, 0xE8, 0x93, 0x0F}, // Color 20: Pure Cyan
+    {0x10, 0xD0, 0xC3, 0x0F}, // Color 21: Electric Cyan
+    {0x10, 0x98, 0xC3, 0x0F}, // Color 22: Sky Blue Light
+    {0x10, 0x48, 0xC3, 0x0F}, // Color 23: Sky Blue
+    {0x10, 0xEC, 0xC2, 0x0F}, // Color 24: Glacier Blue
+    {0x10, 0x8C, 0xC2, 0x0F}, // Color 25: Cerulean
+    {0x10, 0x28, 0xC2, 0x0F}, // Color 26: Cobalt Light
+    {0x10, 0xBC, 0xC1, 0x0F}, // Color 27: Pacific Blue
+    {0x10, 0x64, 0x81, 0x0F}, // Color 28: Electric Blue
+    {0x10, 0x0C, 0x41, 0x0F}, // Color 29: Royal Blue
+    {0x10, 0xB8, 0x20, 0x0F}, // Color 30: Sapphire Blue
+    {0x10, 0x80, 0xF0, 0x0E}, // Color 31: Deep Blue
+    {0x21, 0x70, 0xF0, 0x0E}, // Color 32: Cobalt Indigo
+    {0x2F, 0x70, 0xF0, 0x0E}, // Color 33: Indigo Blue
+    {0x40, 0x70, 0xF0, 0x0E}, // Color 34: Blue Violet
+    {0x52, 0x70, 0xF0, 0x0E}, // Color 35: Electric Indigo
+    {0x64, 0x70, 0xF0, 0x0E}, // Color 36: Lavender Violet
+    {0x78, 0x70, 0xF0, 0x0E}, // Color 37: Grape Purple
+    {0x88, 0x74, 0xF0, 0x0E}, // Color 38: Electric Purple
+    {0x9B, 0x84, 0xF0, 0x0E}, // Color 39: Bright Violet
+    {0xA9, 0x8C, 0xF0, 0x0E}, // Color 40: Deep Purple / Violet
+    {0xB7, 0x8C, 0xA0, 0x0E}, // Color 41: Amethyst
+    {0xC1, 0x84, 0x00, 0x0E}, // Color 42: Royal Purple
+    {0xCC, 0x7C, 0x20, 0x0D}, // Color 43: Purple Orchid
+    {0xD5, 0x6C, 0x00, 0x0C}, // Color 44: Purple Magenta
+    {0xDD, 0x5C, 0xE0, 0x0A}, // Color 45: Bright Magenta
+    {0xE4, 0x4C, 0x90, 0x09}, // Color 46: Deep Fuchsia
+    {0xEB, 0x38, 0x90, 0x09}, // Color 47: Hot Fuchsia
+    {0xEF, 0x28, 0x40, 0x07}, // Color 48: Neon Pink
+    {0xF6, 0x18, 0x00, 0x06}, // Color 49: Deep Rose Pink
+    {0xFA, 0x10, 0x10, 0x05}, // Color 50: Crimson Pink
+    {0xFE, 0x04, 0x50, 0x04}, // Color 51: Crimson Red
+    {0xFF, 0xC8, 0xD0, 0x01}, // Color 52: Scarlet Red
+    {0xFF, 0x10, 0x31, 0x02}, // Color 53: Vermilion Red-Orange
+    {0xFF, 0x40, 0x71, 0x02}, // Color 54: Deep Orange
+    {0xFF, 0xA4, 0x01, 0x03}, // Color 55: Bright Orange
+    {0xFF, 0xE0, 0x51, 0x03}, // Color 56: Tangerine
+    {0xFF, 0x3C, 0xE2, 0x03}, // Color 57: Warm Sunset / Amber
+    {0xFF, 0x98, 0x62, 0x04}, // Color 58: Golden Orange
+    {0xFF, 0x0C, 0x83, 0x05}, // Color 59: Amber Gold
+    {0xFF, 0x34, 0x63, 0x07}, // Color 60: Champagne Gold
+    {0xFF, 0x68, 0xE3, 0x09}, // Color 61: Peach Cream
+    {0xFF, 0xA0, 0x83, 0x0C}, // Color 62: Warm Ivory
+    {0xFE, 0xCC, 0x63, 0x0E}, // Color 63: Warm White
+    {0xFF, 0xFC, 0xF3, 0x0F}  // Color 64: Pure White
 };
 
-// Approximate RGB coordinates for color wheel Euclidean distance matching
+// Decoded 8-bit RGB coordinates from 0x4AD (R=bits 0..7, G=bits 10..17, B=bits 20..27)
 static const uint8_t PALETTE_RGB[64][3] = {
-    {70, 255, 70},   {85, 255, 95},   {100, 255, 120}, {115, 255, 150},
-    {80, 255, 180},  {40, 255, 210},  {10, 255, 235},  {0, 255, 255},
-    {0, 235, 255},   {0, 215, 255},   {0, 195, 255},   {0, 175, 255},
-    {0, 155, 255},   {0, 135, 255},   {0, 120, 255},   {20, 90, 255},
-    {50, 60, 255},   {80, 40, 255},   {105, 30, 255},  {130, 20, 255},
-    {150, 15, 255},  {165, 10, 255},  {175, 5, 255},   {180, 0, 255},
-    {190, 0, 250},   {205, 0, 240},   {220, 0, 230},   {230, 0, 215},
-    {240, 0, 200},   {245, 5, 180},   {250, 10, 160},  {255, 15, 140},
-    {255, 20, 147},  {255, 15, 120},  {255, 10, 100},  {255, 10, 80},
-    {255, 10, 60},   {255, 10, 45},   {255, 10, 35},   {255, 10, 25},
-    {255, 5, 15},    {255, 0, 10},    {255, 0, 5},     {255, 0, 0},
-    {255, 20, 0},    {255, 0, 0},     {255, 45, 0},    {255, 65, 0},
-    {255, 80, 0},    {255, 95, 0},    {255, 110, 0},   {255, 125, 0},
-    {255, 135, 0},   {255, 140, 0},   {255, 145, 0},   {255, 150, 0},
-    {255, 140, 0},   {255, 165, 10},  {255, 180, 30},  {255, 195, 60},
-    {255, 210, 100}, {255, 225, 140}, {255, 235, 180}, {255, 240, 220}
+    {246, 255, 246}, {233, 255, 221}, {220, 255, 188}, {202, 252, 147},
+    {166, 226,  91}, {168, 243,  98}, {149, 235,  98}, {132, 229,  98},
+    {117, 223,  98}, {104, 221,  98}, { 93, 222, 105}, { 81, 225, 118},
+    { 71, 231, 133}, { 62, 238, 152}, { 53, 245, 169}, { 44, 250, 189},
+    { 37, 250, 207}, { 30, 250, 225}, { 25, 250, 237}, { 20, 250, 249},
+    { 16, 244, 252}, { 16, 230, 252}, { 16, 210, 252}, { 16, 187, 252},
+    { 16, 163, 252}, { 16, 138, 252}, { 16, 111, 252}, { 16,  89, 248},
+    { 16,  67, 244}, { 16,  46, 242}, { 16,  32, 239}, { 33,  28, 239},
+    { 47,  28, 239}, { 64,  28, 239}, { 82,  28, 239}, {100,  28, 239},
+    {120,  28, 239}, {136,  29, 239}, {155,  33, 239}, {169,  35, 239},
+    {183,  35, 234}, {193,  33, 224}, {204,  31, 210}, {213,  27, 192},
+    {221,  23, 174}, {228,  19, 153}, {235,  14, 153}, {239,  10, 116},
+    {246,   6,  96}, {250,   4,  81}, {254,   1,  69}, {255,  50,  29},
+    {255,  68,  35}, {255,  80,  39}, {255, 105,  48}, {255, 120,  53},
+    {255, 143,  62}, {255, 166,  70}, {255, 195,  88}, {255, 205, 118},
+    {255, 218, 158}, {255, 232, 200}, {254, 243, 230}, {255, 255, 255}
 };
 
 static std::atomic<bool> s_running{false};
@@ -126,21 +126,21 @@ static void send_raw_frame(uint32_t id, const uint8_t* data, uint8_t dlc) {
 void ambient_anim_send_burst(uint32_t can_id, const uint8_t* payload_4bytes) {
     if (!payload_4bytes) return;
 
-    // Stage 1: Active color burst (3 frames @ 25ms delay)
+    // Stage 1: Active color burst (3 frames @ 40ms OEM Head Unit cadence)
     uint8_t stage1[8] = {
         payload_4bytes[0], payload_4bytes[1], payload_4bytes[2], payload_4bytes[3],
         0x00, 0x00, 0x00, 0x00
     };
     for (int i = 0; i < 3; i++) {
         send_raw_frame(can_id, stage1, 8);
-        vTaskDelay(pdMS_TO_TICKS(25));
+        vTaskDelay(pdMS_TO_TICKS(40));
     }
 
-    // Stage 2: Latch commit frame (3 frames @ 25ms delay: 00 02 08 20 00 00 00 00)
+    // Stage 2: Latch commit frame (3 frames @ 40ms: 00 02 08 20 00 00 00 00)
     const uint8_t stage2[8] = { 0x00, 0x02, 0x08, 0x20, 0x00, 0x00, 0x00, 0x00 };
     for (int i = 0; i < 3; i++) {
         send_raw_frame(can_id, stage2, 8);
-        vTaskDelay(pdMS_TO_TICKS(25));
+        vTaskDelay(pdMS_TO_TICKS(40));
     }
 }
 
@@ -172,11 +172,10 @@ static void ambient_anim_task(void* pvParameters) {
 
     uint32_t step_count = 0;
 
-    // Anchor colors for dynamic modes
-    const uint8_t* c_cyan    = PALETTE_64[7];  // #8  Pure Cyan
-    const uint8_t* c_blue    = PALETTE_64[14]; // #15 Electric Blue
-    const uint8_t* c_red     = PALETTE_64[45]; // #46 Crimson Red
-    const uint8_t* c_white   = PALETTE_64[63]; // #64 Warm White / Champagne
+    // Anchor colors for dynamic modes (0-based indices into PALETTE_64)
+    const uint8_t* c_blue    = PALETTE_64[27]; // #28 Electric Blue
+    const uint8_t* c_red     = PALETTE_64[50]; // #51 Crimson Red
+    const uint8_t* c_white   = PALETTE_64[63]; // #64 Pure White
 
     while (true) {
         if (!s_running.load()) {
@@ -224,8 +223,8 @@ static void ambient_anim_task(void* pvParameters) {
             }
 
             case AmbientEffect::OCEAN_TIDE: {
-                // 🌊 Swells through Cyan, Sky Blue, and Electric Blue
-                uint8_t ocean_indices[4] = { 7, 9, 14, 11 };
+                // 🌊 Swells through Pure Cyan, Sky Blue, Electric Blue, and Cerulean
+                uint8_t ocean_indices[4] = { 19, 22, 27, 24 };
                 uint8_t cur = ocean_indices[step_count % 4];
 
                 ambient_anim_send_burst(AMBIENT_CAN_ID_DASH, PALETTE_64[cur]);
@@ -236,8 +235,8 @@ static void ambient_anim_task(void* pvParameters) {
             }
 
             case AmbientEffect::SUNSET_GLOW: {
-                // 🌅 Warm embers flowing from Crimson Red to Warm Amber to Champagne Gold
-                uint8_t sunset_indices[4] = { 45, 52, 56, 63 };
+                // 🌅 Warm embers flowing from Scarlet Red to Warm Sunset to Amber/Champagne Gold
+                uint8_t sunset_indices[4] = { 51, 56, 58, 59 };
                 uint8_t cur = sunset_indices[step_count % 4];
 
                 ambient_anim_send_burst(AMBIENT_CAN_ID_DASH, PALETTE_64[cur]);
@@ -248,8 +247,8 @@ static void ambient_anim_task(void* pvParameters) {
             }
 
             case AmbientEffect::AURORA_BOREALIS: {
-                // 🌲 Shifting hues between Emerald Lime and Pure Cyan
-                uint8_t aurora_indices[4] = { 0, 3, 5, 7 };
+                // 🌲 Shifting hues between Spring Lime, Bright Emerald, Turquoise, and Pure Cyan
+                uint8_t aurora_indices[4] = { 5, 11, 16, 19 };
                 uint8_t cur = aurora_indices[step_count % 4];
 
                 ambient_anim_send_burst(AMBIENT_CAN_ID_DASH, PALETTE_64[cur]);
@@ -260,15 +259,25 @@ static void ambient_anim_task(void* pvParameters) {
             }
 
             case AmbientEffect::BREATHE: {
-                // 💓 Modulate intensity level (D4) smoothly on active color
-                uint8_t breathe_d4[6] = { 0x02, 0x05, 0x08, 0x0C, 0x08, 0x04 };
-                uint8_t d4_val = breathe_d4[step_count % 6];
-
-                uint8_t p_mod[4];
-                memcpy(p_mod, c_cyan, 4);
-                p_mod[3] = d4_val;
-
-                ambient_anim_send_burst(AMBIENT_CAN_ID_DASH, p_mod);
+                // 💓 Modulate OEM brightness levels (2 -> 5 -> 8 -> 10 -> 8 -> 5) on 0x4AD
+                static const uint8_t breathe_frames[6][8] = {
+                    { 0x00, 0x02, 0x08, 0xA0, 0x01, 0x00, 0x00, 0x00 }, // Level 2
+                    { 0x00, 0x02, 0x08, 0x20, 0x03, 0x00, 0x00, 0x00 }, // Level 5
+                    { 0x00, 0x02, 0x08, 0xA0, 0x04, 0x00, 0x00, 0x00 }, // Level 8
+                    { 0x00, 0x02, 0x08, 0xA0, 0x05, 0x00, 0x00, 0x00 }, // Level 10 (Max)
+                    { 0x00, 0x02, 0x08, 0xA0, 0x04, 0x00, 0x00, 0x00 }, // Level 8
+                    { 0x00, 0x02, 0x08, 0x20, 0x03, 0x00, 0x00, 0x00 }  // Level 5
+                };
+                static const uint8_t latch[8] = { 0x00, 0x02, 0x08, 0x20, 0x00, 0x00, 0x00, 0x00 };
+                const uint8_t* frame = breathe_frames[step_count % 6];
+                for (int i = 0; i < 3; i++) {
+                    send_raw_frame(AMBIENT_CAN_ID_DASH, frame, 8);
+                    vTaskDelay(pdMS_TO_TICKS(40));
+                }
+                for (int i = 0; i < 3; i++) {
+                    send_raw_frame(AMBIENT_CAN_ID_DASH, latch, 8);
+                    vTaskDelay(pdMS_TO_TICKS(40));
+                }
 
                 uint32_t delay_ms = interval > 0 ? interval : 1000;
                 vTaskDelay(pdMS_TO_TICKS(delay_ms));

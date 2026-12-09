@@ -571,115 +571,117 @@ Vehicle user settings for welcome accessories and hands-free automatic trunk ope
 Ambient lighting in E-GMP vehicles (Kia EV6, Hyundai Ioniq 5/6, Genesis GV60) is commanded directly from the Head Unit MICOM over M-CAN via a verified **2-Stage State Machine**. The Mood Lamp Units require a latch/commit frame following the active color burst to commit the PWM color register into EEPROM/RAM.
 
 * **Target CAN ID**: **`0x4AD` (`MLU_01`)**
-* **Timing**: Spacing of 20–25 ms between consecutive frames
+* **Timing**: ~40 ms spacing between consecutive frames (empirical Head Unit MICOM median 36–42 ms across 73 captured bursts)
 
 ### 8.1 Two-Stage Transmission Protocol:
-1. **Stage 1 (Active Color Burst)**: 3 frames @ 25 ms delay:
+1. **Stage 1 (Active Color Burst)**: 3 frames @ 40 ms delay:
    * `[D1, D2, D3, D4, 0x00, 0x00, 0x00, 0x00]`
-   * Byte `D1`: Red channel or primary theme code
-   * Byte `D2`: Green channel or secondary theme code
-   * Byte `D3`: Blue channel
-   * Byte `D4`: Photopic luminous efficiency & brightness scaling (`0x0F` = 100%, `0x07` = 50%, `0x03` = 25%, `0x00` = Off)
-2. **Stage 2 (Latch / Commit Frame)**: 3 frames @ 25 ms delay:
+   * Packed as a 32-bit little-endian word (`D1 | (D2 << 8) | (D3 << 16) | (D4 << 24)`) containing **three 10-bit channels** (8-bit RGB + 2-bit preset mode flag per channel):
+     * Bits `0–7` (`D1`): **Red** (`0–255`), Bits `8–9` (`D2 & 0x03`): `f1` (`0` = Custom Color, `1` = Factory Preset)
+     * Bits `10–17` (`(D2 >> 2) | ((D3 & 0x03) << 6)`): **Green** (`0–255`), Bits `18–19` (`(D3 >> 2) & 0x03`): `f2` (`0` = Custom, `1` = Preset)
+     * Bits `20–27` (`(D3 >> 4) | ((D4 & 0x0F) << 4)`): **Blue** (`0–255`), Bits `28–29` (`(D4 >> 4) & 0x03`): `f3` (`0` = Custom, `1` = Preset)
+   * Tapping Custom Color vs. Factory Preset on the AVN sends **only** `0x4AD` (no separate mode CAN ID); the `f1=f2=f3` bits distinguish Factory Presets (`1,1,1`) from Custom Colors (`0,0,0`).
+2. **Stage 2 (Latch / Commit Frame)**: 3 frames @ 40 ms delay:
    * **`00 02 08 20 00 00 00 00`**
    * *Critical*: Without this latch burst, the MLU microcontroller discards the RGB burst after 200 ms timeout.
 
 ### 8.2 Valid Message Payloads:
 
-#### Factory Theme Presets (Single-Color OEM Presets):
-| Theme Name | Stage 1 Payload (`0x4AD`) | Stage 2 Latch Payload | Description |
-| :--- | :--- | :--- | :--- |
-| **Golden Insight / Orange Delight** | `D0 C1 75 15 00 00 00 00` | `00 02 08 20 00 00 00 00` | Warm Gold / Amber tone |
-| **Blue Flight** | `4F 29 36 1C 00 00 00 00` | `00 02 08 20 00 00 00 00` | Sky Blue tone |
-| **Peaceful Forest** | `7F 69 A6 17 00 00 00 00` | `00 02 08 20 00 00 00 00` | Emerald Green tone |
-| **Dreamy Purple** | `6B 69 55 19 00 00 00 00` | `00 02 08 20 00 00 00 00` | Rich Magenta / Violet tone |
-| **Violet Cloud** | `A7 89 F5 17 00 00 00 00` | `00 02 08 20 00 00 00 00` | Soft Lavender tone |
-| **Refreshing Sea** | `32 69 E6 19 00 00 00 00` | `00 02 08 20 00 00 00 00` | Turquoise / Cyan tone |
+#### Factory Theme Presets (7 Verified Single-Color OEM Presets, `f1=f2=f3=1`):
+| Factory Theme | Stage 1 Color Burst (`0x4AD`) | Stage 2 Latch (`0x4AD`) | `0x455` Match (`D3–D6`) | Decoded RGB |
+| :--- | :--- | :--- | :--- | :--- |
+| **Blue Flight** | `4F 29 36 1C 00 00 00 00` | `00 02 08 20 00 00 00 00` | `4F 29 36 5C` | `(79, 138, 195)` |
+| **Peaceful Forest** | `7F 69 A6 17 00 00 00 00` | `00 02 08 20 00 00 00 00` | `7F 69 A6 57` | `(127, 154, 122)` |
+| **Dreamy Purple** | `6B 69 55 19 00 00 00 00` | `00 02 08 20 00 00 00 00` | `6B 69 55 59` | `(107, 90, 149)` |
+| **Violet Cloud** | `A7 89 F5 17 00 00 00 00` | `00 02 08 20 00 00 00 00` | `A7 89 F5 57` | `(167, 98, 127)` |
+| **Orange Delight** | `D0 C1 75 15 00 00 00 00` | `00 02 08 20 00 00 00 00` | `D0 C1 75 55` | `(208, 112, 87)` |
+| **Golden Insight** | `D9 B9 F6 15 00 00 00 00` | `00 02 08 20 00 00 00 00` | `D9 B9 F6 55` | `(217, 174, 95)` |
+| **Refreshing Sea** | `32 69 E6 19 00 00 00 00` | `00 02 08 20 00 00 00 00` | `32 69 E6 59` | `(50, 154, 158)` |
 
 #### Single-Zone E-GMP Architecture Note:
 > [!NOTE]
-> Dual-tone ambient lighting (two simultaneous colors across dash/doors) is **not supported** on single-zone E-GMP hardware (e.g. Kia EV6, which features a single continuous dash and console ambient LED channel). All ambient commands and telemetry in CAN Do—including the 6 single-color Factory Themes above, 64 verified empirical palette colors, and dynamic edge animations—operate strictly on single-zone `0x4AD`.
+> Dual-tone ambient lighting (two simultaneous colors across dash/doors) is **not supported** on single-zone E-GMP hardware (e.g. Kia EV6, which features a single continuous dash and console ambient LED channel). All ambient commands and telemetry in CAN Do—including the 7 single-color Factory Themes above, 64 verified empirical palette colors, and dynamic edge animations—operate strictly on single-zone `0x4AD`.
 
 #### Dynamic Edge Animation Modes (`firmware/main/subsystems/ambient_anim.cpp`):
 The ESP32 firmware features an edge-first FreeRTOS background task (`ambient_anim_task`) that executes dynamic animations locally without requiring continuous Home Assistant, Wi-Fi, or MQTT connectivity:
 * **Rainbow Spectrum Wave**: Smoothly sweeps through all 64 palette colors on single-zone `0x4AD`.
-* **4th of July Patriotic Wave**: 3-stage rotating sequence cycling Red, Champagne White, and Electric Blue.
+* **4th of July Patriotic Wave**: 3-stage rotating sequence cycling Crimson Red, Pure White, and Electric Blue.
 * **Police Strobe**: High-visibility 350ms alternating strobe between Crimson Red and Electric Blue.
-* **Ocean Tide**: Marine surge oscillating between Cyan, Sky Blue, and Electric Blue.
-* **Sunset Glow**: Warm transitions from Crimson Red to Warm Amber and Champagne Gold.
-* **Northern Lights Aurora**: Shifting hues between Emerald Lime and Pure Cyan.
-* **Ambient Breathe**: Smooth luminous intensity modulation (Byte D4) on the active color.
+* **Ocean Tide**: Marine surge oscillating between Pure Cyan, Sky Blue, Electric Blue, and Cerulean.
+* **Sunset Glow**: Warm transitions from Scarlet Red to Warm Sunset and Amber/Champagne Gold.
+* **Northern Lights Aurora**: Shifting hues between Spring Lime, Bright Emerald, Turquoise, and Pure Cyan.
+* **Ambient Breathe**: Smooth OEM brightness level modulation (Level 2 → 5 → 8 → 10 → 8 → 5) on `0x4AD`.
 
-#### Verified 64-Color Factory Palette Reference:
-Captured empirically from real E-GMP vehicle CAN bus logs while cycling through the complete 64-color infotainment wheel:
+#### Verified 64-Color OEM Custom Palette (`0x4AD`, `f1=f2=f3=0`):
+Captured empirically from real E-GMP vehicle CAN bus logs (`ambient.csv`) while cycling through all 64 steps of the infotainment custom color wheel:
 
-| Index | Color Name | Stage 1 Payload (`0x4AD`) | RGB Equivalent | Tone Description |
-| :---: | :--- | :--- | :---: | :--- |
-| **1** | **Lime / Mint Glow** | `F7 FC 63 0B 00 00 00 00` | `(70, 255, 70)` | Vibrant Lime Green anchor |
-| **2** | Spring Lime | `E6 F8 A3 0B 00 00 00 00` | `(85, 255, 95)` | Soft Spring Green |
-| **3** | Fresh Grass | `D2 FC C3 0B 00 00 00 00` | `(100, 255, 120)` | Grass Green |
-| **4** | Pastel Mint | `AF F8 F3 0B 00 00 00 00` | `(115, 255, 150)` | Pastel Mint Green |
-| **5** | Light Aqua | `77 F8 43 0C 00 00 00 00` | `(80, 255, 180)` | Light Aqua Green |
-| **6** | Bright Turquoise | `3A FC 63 0C 00 00 00 00` | `(40, 255, 210)` | Turquoise Cyan |
-| **7** | Deep Turquoise | `0A FC B3 0E 00 00 00 00` | `(10, 255, 235)` | Deep Turquoise |
-| **8** | **Pure Cyan / Aqua Wave** | `00 64 53 0F 00 00 00 00` | `(0, 255, 255)` | Pure Cyan anchor |
-| **9** | Sky Blue Light | `00 D0 F2 0F 00 00 00 00` | `(0, 235, 255)` | Light Sky Blue |
-| **10** | Sky Blue | `00 84 F2 0F 00 00 00 00` | `(0, 215, 255)` | Medium Sky Blue |
-| **11** | Glacier Blue | `00 30 F2 0F 00 00 00 00` | `(0, 195, 255)` | Glacier Ice Blue |
-| **12** | Cerulean | `00 F4 F1 0F 00 00 00 00` | `(0, 175, 255)` | Cerulean Blue |
-| **13** | Cobalt Light | `00 CC E1 0F 00 00 00 00` | `(0, 155, 255)` | Cobalt Blue Light |
-| **14** | Pacific Blue | `00 8C F1 0F 00 00 00 00` | `(0, 135, 255)` | Pacific Ocean Blue |
-| **15** | **Electric Blue** | `00 54 F1 0F 00 00 00 00` | `(0, 120, 255)` | Pure EV Blue anchor |
-| **16** | Royal Blue | `00 F8 F0 0F 00 00 00 00` | `(20, 90, 255)` | Royal Blue |
-| **17** | Deep Blue | `19 00 F0 0F 00 00 00 00` | `(50, 60, 255)` | Deep Indigo Blue |
-| **18** | Indigo Blue | `37 00 F0 0F 00 00 00 00` | `(80, 40, 255)` | Indigo |
-| **19** | Blue Violet | `51 00 F0 0F 00 00 00 00` | `(105, 30, 255)` | Blue-Violet |
-| **20** | Lavender Violet | `64 00 F0 0F 00 00 00 00` | `(130, 20, 255)` | Medium Lavender Violet |
-| **21** | Grape Purple | `6D A8 F0 0F 00 00 00 00` | `(150, 15, 255)` | Grape Purple |
-| **22** | Electric Purple | `7A D0 F0 0F 00 00 00 00` | `(165, 10, 255)` | Electric Purple |
-| **23** | Bright Violet | `7D 64 F0 0F 00 00 00 00` | `(175, 5, 255)` | Bright Violet |
-| **24** | **Deep Purple / Violet** | `80 00 F0 0F 00 00 00 00` | `(180, 0, 255)` | Rich Purple anchor |
-| **25** | Amethyst | `82 00 F0 0F 00 00 00 00` | `(190, 0, 250)` | Amethyst |
-| **26** | Royal Purple | `8F 00 F0 0F 00 00 00 00` | `(205, 0, 240)` | Royal Purple |
-| **27** | Purple Orchid | `9C 00 F0 0F 00 00 00 00` | `(220, 0, 230)` | Orchid Purple |
-| **28** | Purple Magenta | `A7 00 F0 0F 00 00 00 00` | `(230, 0, 215)` | Purple Magenta |
-| **29** | Bright Magenta | `B0 00 F0 0F 00 00 00 00` | `(240, 0, 200)` | Bright Magenta |
-| **30** | Deep Fuchsia | `C3 00 E0 0F 00 00 00 00` | `(245, 5, 180)` | Deep Fuchsia |
-| **31** | Hot Fuchsia | `CD 00 E0 0F 00 00 00 00` | `(250, 10, 160)` | Hot Fuchsia |
-| **32** | Neon Pink | `E8 00 E0 0F 00 00 00 00` | `(255, 15, 140)` | Vivid Neon Pink |
-| **33** | **Magenta / Neon Pink** | `FF 00 10 0F 00 00 00 00` | `(255, 20, 147)` | Hot Pink anchor |
-| **34** | Deep Rose Pink | `FF 00 30 0C 00 00 00 00` | `(255, 15, 120)` | Deep Rose Pink |
-| **35** | Crimson Pink | `FF 00 E0 09 00 00 00 00` | `(255, 10, 100)` | Crimson Pink |
-| **36** | Bright Rose Red | `FF 00 90 08 00 00 00 00` | `(255, 10, 80)` | Rose Red |
-| **37** | Ruby Red | `FF 00 50 07 00 00 00 00` | `(255, 10, 60)` | Ruby Red |
-| **38** | Cherry Red | `FF 00 F0 06 00 00 00 00` | `(255, 10, 45)` | Cherry Red |
-| **39** | Scarlet | `FF 00 A0 06 00 00 00 00` | `(255, 10, 35)` | Scarlet Red |
-| **40** | Carmine Red | `FF 00 50 06 00 00 00 00` | `(255, 10, 25)` | Carmine Red |
-| **41** | Pure Red Bright | `FE 00 F0 05 00 00 00 00` | `(255, 5, 15)` | Vivid Pure Red |
-| **42** | Pure Red Strong | `FF 00 80 04 00 00 00 00` | `(255, 0, 10)` | Deep Red |
-| **43** | Deep Crimson | `FE 00 A0 03 00 00 00 00` | `(255, 0, 5)` | Dark Crimson |
-| **44** | Blood Red | `FE 00 E0 01 00 00 00 00` | `(255, 0, 0)` | Blood Red |
-| **45** | Burnt Red | `FF 0C A0 00 00 00 00 00` | `(255, 20, 0)` | Burnt Red-Orange |
-| **46** | **Crimson Red** | `FE 88 00 00 00 00 00 00` | `(255, 0, 0)` | Sport / Warning Red anchor |
-| **47** | Vermilion Red-Orange | `FF C0 70 01 00 00 00 00` | `(255, 45, 0)` | Reddish Orange |
-| **48** | Deep Orange | `FF F0 A0 02 00 00 00 00` | `(255, 65, 0)` | Deep Orange |
-| **49** | Bright Orange | `FF 04 11 03 00 00 00 00` | `(255, 80, 0)` | Vivid Orange |
-| **50** | Tangerine | `FF 24 91 04 00 00 00 00` | `(255, 95, 0)` | Tangerine |
-| **51** | Sunrise Orange | `FF 60 81 05 00 00 00 00` | `(255, 110, 0)` | Sunrise Orange |
-| **52** | Golden Orange | `FF 80 A1 06 00 00 00 00` | `(255, 125, 0)` | Golden Orange |
-| **53** | Amber Gold | `FF AC 41 07 00 00 00 00` | `(255, 135, 0)` | Amber Gold |
-| **54** | Warm Amber | `FF C4 11 07 00 00 00 00` | `(255, 140, 0)` | Warm Amber |
-| **55** | Deep Marigold | `FF F4 31 07 00 00 00 00` | `(255, 145, 0)` | Deep Marigold Yellow |
-| **56** | Marigold Orange | `FF 24 B2 06 00 00 00 00` | `(255, 150, 0)` | Marigold |
-| **57** | **Warm Sunset / Amber** | `FF 50 72 07 00 00 00 00` | `(255, 140, 0)` | Amber / Sunset anchor |
-| **58** | Peach Amber | `FF 80 F2 06 00 00 00 00` | `(255, 165, 10)` | Peach Amber |
-| **59** | Golden Peach | `FF B0 12 07 00 00 00 00` | `(255, 180, 30)` | Golden Peach |
-| **60** | Champagne Gold | `FF C4 C2 06 00 00 00 00` | `(255, 195, 60)` | Champagne Gold |
-| **61** | Soft Gold | `FF FC B2 07 00 00 00 00` | `(255, 210, 100)` | Soft Warm Gold |
-| **62** | Vanilla Gold | `FE 3C A3 08 00 00 00 00` | `(255, 225, 140)` | Vanilla Gold |
-| **63** | Warm Ivory | `FF 60 33 09 00 00 00 00` | `(255, 235, 180)` | Warm Ivory |
-| **64** | **Champagne White** | `FE B4 53 0A 00 00 00 00` | `(255, 240, 220)` | Neutral Warm White anchor |
-| **—** | **Mood Light Off** | `00 00 00 00 00 00 00 00` | `(0, 0, 0)` | Complete Illumination Cutoff |
+| Index | Color Name | Stage 1 Payload (`0x4AD`) | Decoded RGB | Hex |
+| :---: | :--- | :--- | :--- | :--- |
+| **1** | Mint Whisper | `F6 FC 63 0F 00 00 00 00` | `(246, 255, 246)` | `#F6FFF6` |
+| **2** | Soft Mint | `E9 FC D3 0D 00 00 00 00` | `(233, 255, 221)` | `#E9FFDD` |
+| **3** | Lime / Mint Glow | `DC FC C3 0B 00 00 00 00` | `(220, 255, 188)` | `#DCFFBC` |
+| **4** | Pastel Lime | `CA F0 33 09 00 00 00 00` | `(202, 252, 147)` | `#CAFC93` |
+| **5** | Yellow Lime | `A6 88 B3 05 00 00 00 00` | `(166, 226, 91)` | `#A6E25B` |
+| **6** | Spring Lime | `A8 CC 23 06 00 00 00 00` | `(168, 243, 98)` | `#A8F362` |
+| **7** | Chartreuse Green | `95 AC 23 06 00 00 00 00` | `(149, 235, 98)` | `#95EB62` |
+| **8** | Fresh Grass | `84 94 23 06 00 00 00 00` | `(132, 229, 98)` | `#84E562` |
+| **9** | Meadow Green | `75 7C 23 06 00 00 00 00` | `(117, 223, 98)` | `#75DF62` |
+| **10** | Leaf Green | `68 74 23 06 00 00 00 00` | `(104, 221, 98)` | `#68DD62` |
+| **11** | Emerald Green | `5D 78 93 06 00 00 00 00` | `(93, 222, 105)` | `#5DDE69` |
+| **12** | Bright Emerald | `51 84 63 07 00 00 00 00` | `(81, 225, 118)` | `#51E176` |
+| **13** | Mint Green | `47 9C 53 08 00 00 00 00` | `(71, 231, 133)` | `#47E785` |
+| **14** | Seafoam Green | `3E B8 83 09 00 00 00 00` | `(62, 238, 152)` | `#3EEE98` |
+| **15** | Pastel Mint | `35 D4 93 0A 00 00 00 00` | `(53, 245, 169)` | `#35F5A9` |
+| **16** | Light Aqua | `2C E8 D3 0B 00 00 00 00` | `(44, 250, 189)` | `#2CFABD` |
+| **17** | Bright Turquoise | `25 E8 F3 0C 00 00 00 00` | `(37, 250, 207)` | `#25FACF` |
+| **18** | Deep Turquoise | `1E E8 13 0E 00 00 00 00` | `(30, 250, 225)` | `#1EFAE1` |
+| **19** | Aqua Wave | `19 E8 D3 0E 00 00 00 00` | `(25, 250, 237)` | `#19FAED` |
+| **20** | Pure Cyan | `14 E8 93 0F 00 00 00 00` | `(20, 250, 249)` | `#14FAF9` |
+| **21** | Electric Cyan | `10 D0 C3 0F 00 00 00 00` | `(16, 244, 252)` | `#10F4FC` |
+| **22** | Sky Blue Light | `10 98 C3 0F 00 00 00 00` | `(16, 230, 252)` | `#10E6FC` |
+| **23** | Sky Blue | `10 48 C3 0F 00 00 00 00` | `(16, 210, 252)` | `#10D2FC` |
+| **24** | Glacier Blue | `10 EC C2 0F 00 00 00 00` | `(16, 187, 252)` | `#10BBFC` |
+| **25** | Cerulean | `10 8C C2 0F 00 00 00 00` | `(16, 163, 252)` | `#10A3FC` |
+| **26** | Cobalt Light | `10 28 C2 0F 00 00 00 00` | `(16, 138, 252)` | `#108AFC` |
+| **27** | Pacific Blue | `10 BC C1 0F 00 00 00 00` | `(16, 111, 252)` | `#106FFC` |
+| **28** | Electric Blue | `10 64 81 0F 00 00 00 00` | `(16, 89, 248)` | `#1059F8` |
+| **29** | Royal Blue | `10 0C 41 0F 00 00 00 00` | `(16, 67, 244)` | `#1043F4` |
+| **30** | Sapphire Blue | `10 B8 20 0F 00 00 00 00` | `(16, 46, 242)` | `#102EF2` |
+| **31** | Deep Blue | `10 80 F0 0E 00 00 00 00` | `(16, 32, 239)` | `#1020EF` |
+| **32** | Cobalt Indigo | `21 70 F0 0E 00 00 00 00` | `(33, 28, 239)` | `#211CEF` |
+| **33** | Indigo Blue | `2F 70 F0 0E 00 00 00 00` | `(47, 28, 239)` | `#2F1CEF` |
+| **34** | Blue Violet | `40 70 F0 0E 00 00 00 00` | `(64, 28, 239)` | `#401CEF` |
+| **35** | Electric Indigo | `52 70 F0 0E 00 00 00 00` | `(82, 28, 239)` | `#521CEF` |
+| **36** | Lavender Violet | `64 70 F0 0E 00 00 00 00` | `(100, 28, 239)` | `#641CEF` |
+| **37** | Grape Purple | `78 70 F0 0E 00 00 00 00` | `(120, 28, 239)` | `#781CEF` |
+| **38** | Electric Purple | `88 74 F0 0E 00 00 00 00` | `(136, 29, 239)` | `#881DEF` |
+| **39** | Bright Violet | `9B 84 F0 0E 00 00 00 00` | `(155, 33, 239)` | `#9B21EF` |
+| **40** | Deep Purple / Violet | `A9 8C F0 0E 00 00 00 00` | `(169, 35, 239)` | `#A923EF` |
+| **41** | Amethyst | `B7 8C A0 0E 00 00 00 00` | `(183, 35, 234)` | `#B723EA` |
+| **42** | Royal Purple | `C1 84 00 0E 00 00 00 00` | `(193, 33, 224)` | `#C121E0` |
+| **43** | Purple Orchid | `CC 7C 20 0D 00 00 00 00` | `(204, 31, 210)` | `#CC1FD2` |
+| **44** | Purple Magenta | `D5 6C 00 0C 00 00 00 00` | `(213, 27, 192)` | `#D51BC0` |
+| **45** | Bright Magenta | `DD 5C E0 0A 00 00 00 00` | `(221, 23, 174)` | `#DD17AE` |
+| **46** | Deep Fuchsia | `E4 4C 90 09 00 00 00 00` | `(228, 19, 153)` | `#E41399` |
+| **47** | Hot Fuchsia | `EB 38 90 09 00 00 00 00` | `(235, 14, 153)` | `#EB0E99` |
+| **48** | Neon Pink | `EF 28 40 07 00 00 00 00` | `(239, 10, 116)` | `#EF0A74` |
+| **49** | Deep Rose Pink | `F6 18 00 06 00 00 00 00` | `(246, 6, 96)` | `#F60660` |
+| **50** | Crimson Pink | `FA 10 10 05 00 00 00 00` | `(250, 4, 81)` | `#FA0451` |
+| **51** | Crimson Red | `FE 04 50 04 00 00 00 00` | `(254, 1, 69)` | `#FE0145` |
+| **52** | Scarlet Red | `FF C8 D0 01 00 00 00 00` | `(255, 50, 29)` | `#FF321D` |
+| **53** | Vermilion Red-Orange | `FF 10 31 02 00 00 00 00` | `(255, 68, 35)` | `#FF4423` |
+| **54** | Deep Orange | `FF 40 71 02 00 00 00 00` | `(255, 80, 39)` | `#FF5027` |
+| **55** | Bright Orange | `FF A4 01 03 00 00 00 00` | `(255, 105, 48)` | `#FF6930` |
+| **56** | Tangerine | `FF E0 51 03 00 00 00 00` | `(255, 120, 53)` | `#FF7835` |
+| **57** | Warm Sunset / Amber | `FF 3C E2 03 00 00 00 00` | `(255, 143, 62)` | `#FF8F3E` |
+| **58** | Golden Orange | `FF 98 62 04 00 00 00 00` | `(255, 166, 70)` | `#FFA646` |
+| **59** | Amber Gold | `FF 0C 83 05 00 00 00 00` | `(255, 195, 88)` | `#FFC358` |
+| **60** | Champagne Gold | `FF 34 63 07 00 00 00 00` | `(255, 205, 118)` | `#FFCD76` |
+| **61** | Peach Cream | `FF 68 E3 09 00 00 00 00` | `(255, 218, 158)` | `#FFDA9E` |
+| **62** | Warm Ivory | `FF A0 83 0C 00 00 00 00` | `(255, 232, 200)` | `#FFE8C8` |
+| **63** | Warm White | `FE CC 63 0E 00 00 00 00` | `(254, 243, 230)` | `#FEF3E6` |
+| **64** | Pure White | `FF FC F3 0F 00 00 00 00` | `(255, 255, 255)` | `#FFFFFF` |
+| **—** | **Mood Light Off** | `00 00 00 00 00 00 00 00` | `(0, 0, 0)` | `#000000` |
 
 ---
 
@@ -1797,32 +1799,42 @@ E-GMP vehicles feature an Integrated Charging Control Unit (ICCU) capable of bid
 1. **Discharge Threshold Protection & Edge Control**:
    - Direct edge control of the minimum V2L reserve threshold is commanded over CAN ID `0x0C7` (`D2`) with telemetry feedback monitored on `0x151` (`D7`) (see **Section 4.6** for full command and timing details).
    - When the High-Voltage Battery System drains down to the configured cutoff SOC, the ICCU immediately de-energizes the bi-directional inverter, trips the adapter output relay, and posts an acoustic/visual banner on the instrument cluster.
-2. **AC Charging Current Derating (`0x578`)**:
+2. **AC Charging Current Derating (`0x0C7` Command / `0x30E` Status)**:
    - Configures maximum continuous current draw during Level 2 AC charging:
-     - `0x02`: **Maximum (100%)** — Full 32A / 48A circuit capacity.
-     - `0x01`: **Reduced (90%)** — Derates current draw by ~10% to protect aging household branch circuits.
-     - `0x00`: **Minimum (60%)** — Derates current draw by ~40% (e.g. 16A on a 32A circuit).
+     - `0x01`: **Maximum (100%)** — Full 32A / 48A circuit capacity.
+     - `0x02`: **Reduced (90%)** — Derates current draw by ~10% to protect aging household branch circuits.
+     - `0x03`: **Minimum (60%)** — Derates current draw by ~40% (e.g. 16A on a 32A circuit).
 3. **Hardware Adapter Detection & Mode Negotiation**:
    - The exterior V2L adapter contains a specific passive resistance encoding between the Proximity Pilot (PP) and PE pins. When inserted into the vehicle's charge receptacle, the ICCU detects the V2L impedance, locks the charge inlet motorized latch, and signals the VCU to approve high-voltage contactor closure.
 
 ---
 
-### 23.2 Message Specifications: EV Configuration (`0x578`, `EV_CP5`)
+### 23.2 Message Specifications: AC Charging Current Limit (`0x0C7` / `0x30E`)
 
-Broadcast periodically at 100 ms (10 Hz). DLC = 8 bytes. Transmitting node: **Head Unit (`AVN`) / Central Gateway**. Receiving nodes: **VCU (`0x4F0`), ICCU / OBC (`0x598`)**.
+Empirically verified from E-GMP M-CAN / E-CAN captures (`charging current.csv`).
+
+* **Command Frame (`0x0C7`, Head Unit / M-CAN, DLC = 8)**:
+  * Byte `D4` (0-indexed Byte 3): sent as a 3-frame burst (~40 ms spacing) followed by `00 00 00 00 00 00 00 00` release:
+    * `00 00 00 01 00 00 00 00` → **Maximum (100%)**
+    * `00 00 00 02 00 00 00 00` → **Reduced (90%)**
+    * `00 00 00 03 00 00 00 00` → **Minimum (60%)**
+
+* **Status Frame (`0x30E`, `VCMS_02_100ms_4`, Bus 0 & Bus 1, DLC = 8)**:
 
 | 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name | Values & Functional Description |
 | :---: | :---: | :---: | :--- | :--- |
-| `D3` | [1:0] | `0x03` | `AC_Current_Limit` | AC Charging Current Derate Mode:<br>`0x00`: Minimum (60% derated current draw)<br>`0x01`: Reduced (90% derated current draw)<br>`0x02`: Maximum (100% full rating) |
-| `D4` | [7:0] | `0xFF` | `V2L_Discharge_SOC_Limit` | Head Unit Displayed Cutoff Threshold (telemetry mirror; active bus actuation via `0x0C7` / `0x151`) |
+| `D5` | [1:0] | `0x03` | `AC_Current_Limit` | AC Charging Current Derate Mode (raw `D5` observed as `0x21`/`0x22`/`0x23`):<br>`0x01`: Maximum (100% full rating)<br>`0x02`: Reduced (90% derated current draw)<br>`0x03`: Minimum (60% derated current draw) |
 
-#### Verified Frame Examples (`0x578`)
-* **Standard Factory Default (Max AC Current)**:
-  `[00 00 02 14 00 00 00 00]`
+#### Verified Frame Examples (`0x30E`)
+* **Maximum AC Current (100%)**:
+  `[00 00 28 05 21 00 00 XX]`
 * **Reduced AC Current (90%)**:
-  `[00 00 01 14 00 00 00 00]`
+  `[00 00 28 05 22 00 00 XX]`
 * **Minimum AC Current (60%)**:
-  `[00 00 00 14 00 00 00 00]`
+  `[00 00 28 05 23 00 00 XX]`
+
+> [!NOTE]
+> Charge-time estimate frames (`0x328`, `0x329`, `0x1F7`–`0x1F9`, `0x338`) recalculate ~2–3 s after `0x30E` changes, scaling inversely with the current limit (e.g., `0x329` `D2`–`D3` LE = `265 min` at 100%, `295 min` at 90%, `440 min` at 60%). Because those values depend on SOC, always read the current-limit setting from `0x30E` `D5 & 0x03`.
 ---
 
 ## 24. Active Air Flaps (AAF) & Thermal Aerodynamics (`0x584`)

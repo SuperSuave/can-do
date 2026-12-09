@@ -5125,45 +5125,23 @@
         "bus": 0,
         "type": "can_rx_tx",
         "action_can_id": "0x4AD",
-        "delay_ms": 25,
+        "delay_ms": 40,
         "state_can_id": "0x455"
       },
       "popup_message": "Ambient Light: {option}",
       "options": [
-        {
-          "label": "Golden Insight / Orange Delight",
-          "steps": [
-            {
-              "payload": "D0C1751500000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Golden Insight",
-          "match": {
-            "D3": "0xD0",
-            "D4": "0xC1",
-            "D5": "0x75",
-            "D6": "0x55"
-          }
-        },
         {
           "label": "Blue Flight",
           "steps": [
             {
               "payload": "4F29361C00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Blue Flight",
@@ -5180,12 +5158,12 @@
             {
               "payload": "7F69A61700000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Peaceful Forest",
@@ -5202,12 +5180,12 @@
             {
               "payload": "6B69551900000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Dreamy Purple",
@@ -5224,12 +5202,12 @@
             {
               "payload": "A789F51700000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Violet Cloud",
@@ -5241,17 +5219,61 @@
           }
         },
         {
+          "label": "Orange Delight",
+          "steps": [
+            {
+              "payload": "D0C1751500000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Orange Delight",
+          "match": {
+            "D3": "0xD0",
+            "D4": "0xC1",
+            "D5": "0x75",
+            "D6": "0x55"
+          }
+        },
+        {
+          "label": "Golden Insight",
+          "steps": [
+            {
+              "payload": "D9B9F61500000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Golden Insight",
+          "match": {
+            "D3": "0xD9",
+            "D4": "0xB9",
+            "D5": "0xF6",
+            "D6": "0x55"
+          }
+        },
+        {
           "label": "Refreshing Sea",
           "steps": [
             {
               "payload": "3269E61900000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Refreshing Sea",
@@ -5263,1412 +5285,1411 @@
           }
         },
         {
-          "label": "Color 1: Lime / Mint Glow",
+          "label": "Color 1: Mint Whisper",
           "steps": [
             {
-              "payload": "F7FC630B00000000",
+              "payload": "F6FC630F00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Mint Whisper",
+          "match": {
+            "D3": "0xF6",
+            "D4": "0xFC",
+            "D5": "0x63",
+            "D6": "0x4F"
+          }
+        },
+        {
+          "label": "Color 2: Soft Mint",
+          "steps": [
+            {
+              "payload": "E9FCD30D00000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Soft Mint",
+          "match": {
+            "D3": "0xE9",
+            "D4": "0xFC",
+            "D5": "0xD3",
+            "D6": "0x4D"
+          }
+        },
+        {
+          "label": "Color 3: Lime / Mint Glow",
+          "steps": [
+            {
+              "payload": "DCFCC30B00000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Lime Glow",
           "match": {
-            "D3": "0xF7",
-            "D4": "0xFC",
-            "D5": "0x63",
-            "D6": "0x4B"
-          }
-        },
-        {
-          "label": "Color 2: Spring Lime",
-          "steps": [
-            {
-              "payload": "E6F8A30B00000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Spring Lime",
-          "match": {
-            "D3": "0xE6",
-            "D4": "0xF8",
-            "D5": "0xA3",
-            "D6": "0x4B"
-          }
-        },
-        {
-          "label": "Color 3: Fresh Grass",
-          "steps": [
-            {
-              "payload": "D2FCC30B00000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Fresh Grass",
-          "match": {
-            "D3": "0xD2",
+            "D3": "0xDC",
             "D4": "0xFC",
             "D5": "0xC3",
             "D6": "0x4B"
           }
         },
         {
-          "label": "Color 4: Pastel Mint",
+          "label": "Color 4: Pastel Lime",
           "steps": [
             {
-              "payload": "AFF8F30B00000000",
+              "payload": "CAF0330900000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Pastel Lime",
+          "match": {
+            "D3": "0xCA",
+            "D4": "0xF0",
+            "D5": "0x33",
+            "D6": "0x49"
+          }
+        },
+        {
+          "label": "Color 5: Yellow Lime",
+          "steps": [
+            {
+              "payload": "A688B30500000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Yellow Lime",
+          "match": {
+            "D3": "0xA6",
+            "D4": "0x88",
+            "D5": "0xB3",
+            "D6": "0x45"
+          }
+        },
+        {
+          "label": "Color 6: Spring Lime",
+          "steps": [
+            {
+              "payload": "A8CC230600000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Spring Lime",
+          "match": {
+            "D3": "0xA8",
+            "D4": "0xCC",
+            "D5": "0x23",
+            "D6": "0x46"
+          }
+        },
+        {
+          "label": "Color 7: Chartreuse Green",
+          "steps": [
+            {
+              "payload": "95AC230600000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Chartreuse",
+          "match": {
+            "D3": "0x95",
+            "D4": "0xAC",
+            "D5": "0x23",
+            "D6": "0x46"
+          }
+        },
+        {
+          "label": "Color 8: Fresh Grass",
+          "steps": [
+            {
+              "payload": "8494230600000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Fresh Grass",
+          "match": {
+            "D3": "0x84",
+            "D4": "0x94",
+            "D5": "0x23",
+            "D6": "0x46"
+          }
+        },
+        {
+          "label": "Color 9: Meadow Green",
+          "steps": [
+            {
+              "payload": "757C230600000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Meadow Green",
+          "match": {
+            "D3": "0x75",
+            "D4": "0x7C",
+            "D5": "0x23",
+            "D6": "0x46"
+          }
+        },
+        {
+          "label": "Color 10: Leaf Green",
+          "steps": [
+            {
+              "payload": "6874230600000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Leaf Green",
+          "match": {
+            "D3": "0x68",
+            "D4": "0x74",
+            "D5": "0x23",
+            "D6": "0x46"
+          }
+        },
+        {
+          "label": "Color 11: Emerald Green",
+          "steps": [
+            {
+              "payload": "5D78930600000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Emerald Green",
+          "match": {
+            "D3": "0x5D",
+            "D4": "0x78",
+            "D5": "0x93",
+            "D6": "0x46"
+          }
+        },
+        {
+          "label": "Color 12: Bright Emerald",
+          "steps": [
+            {
+              "payload": "5184630700000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Bright Emerald",
+          "match": {
+            "D3": "0x51",
+            "D4": "0x84",
+            "D5": "0x63",
+            "D6": "0x47"
+          }
+        },
+        {
+          "label": "Color 13: Mint Green",
+          "steps": [
+            {
+              "payload": "479C530800000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Mint Green",
+          "match": {
+            "D3": "0x47",
+            "D4": "0x9C",
+            "D5": "0x53",
+            "D6": "0x48"
+          }
+        },
+        {
+          "label": "Color 14: Seafoam Green",
+          "steps": [
+            {
+              "payload": "3EB8830900000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Seafoam Green",
+          "match": {
+            "D3": "0x3E",
+            "D4": "0xB8",
+            "D5": "0x83",
+            "D6": "0x49"
+          }
+        },
+        {
+          "label": "Color 15: Pastel Mint",
+          "steps": [
+            {
+              "payload": "35D4930A00000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Pastel Mint",
           "match": {
-            "D3": "0xAF",
-            "D4": "0xF8",
-            "D5": "0xF3",
-            "D6": "0x4B"
+            "D3": "0x35",
+            "D4": "0xD4",
+            "D5": "0x93",
+            "D6": "0x4A"
           }
         },
         {
-          "label": "Color 5: Light Aqua",
+          "label": "Color 16: Light Aqua",
           "steps": [
             {
-              "payload": "77F8430C00000000",
+              "payload": "2CE8D30B00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Light Aqua",
           "match": {
-            "D3": "0x77",
-            "D4": "0xF8",
-            "D5": "0x43",
-            "D6": "0x4C"
+            "D3": "0x2C",
+            "D4": "0xE8",
+            "D5": "0xD3",
+            "D6": "0x4B"
           }
         },
         {
-          "label": "Color 6: Bright Turquoise",
+          "label": "Color 17: Bright Turquoise",
           "steps": [
             {
-              "payload": "3AFC630C00000000",
+              "payload": "25E8F30C00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Bright Turquoise",
           "match": {
-            "D3": "0x3A",
-            "D4": "0xFC",
-            "D5": "0x63",
+            "D3": "0x25",
+            "D4": "0xE8",
+            "D5": "0xF3",
             "D6": "0x4C"
           }
         },
         {
-          "label": "Color 7: Deep Turquoise",
+          "label": "Color 18: Deep Turquoise",
           "steps": [
             {
-              "payload": "0AFCB30E00000000",
+              "payload": "1EE8130E00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Deep Turquoise",
           "match": {
-            "D3": "0x0A",
-            "D4": "0xFC",
-            "D5": "0xB3",
+            "D3": "0x1E",
+            "D4": "0xE8",
+            "D5": "0x13",
             "D6": "0x4E"
           }
         },
         {
-          "label": "Color 8: Pure Cyan / Aqua Wave",
+          "label": "Color 19: Aqua Wave",
           "steps": [
             {
-              "payload": "0064530F00000000",
+              "payload": "19E8D30E00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Aqua Wave",
+          "match": {
+            "D3": "0x19",
+            "D4": "0xE8",
+            "D5": "0xD3",
+            "D6": "0x4E"
+          }
+        },
+        {
+          "label": "Color 20: Pure Cyan",
+          "steps": [
+            {
+              "payload": "14E8930F00000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Pure Cyan",
           "match": {
-            "D3": "0x00",
-            "D4": "0x64",
-            "D5": "0x53",
+            "D3": "0x14",
+            "D4": "0xE8",
+            "D5": "0x93",
             "D6": "0x4F"
           }
         },
         {
-          "label": "Color 9: Sky Blue Light",
+          "label": "Color 21: Electric Cyan",
           "steps": [
             {
-              "payload": "00D0F20F00000000",
+              "payload": "10D0C30F00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Electric Cyan",
+          "match": {
+            "D3": "0x10",
+            "D4": "0xD0",
+            "D5": "0xC3",
+            "D6": "0x4F"
+          }
+        },
+        {
+          "label": "Color 22: Sky Blue Light",
+          "steps": [
+            {
+              "payload": "1098C30F00000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Sky Blue Light",
           "match": {
-            "D3": "0x00",
-            "D4": "0xD0",
-            "D5": "0xF2",
+            "D3": "0x10",
+            "D4": "0x98",
+            "D5": "0xC3",
             "D6": "0x4F"
           }
         },
         {
-          "label": "Color 10: Sky Blue",
+          "label": "Color 23: Sky Blue",
           "steps": [
             {
-              "payload": "0084F20F00000000",
+              "payload": "1048C30F00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Sky Blue",
           "match": {
-            "D3": "0x00",
-            "D4": "0x84",
-            "D5": "0xF2",
+            "D3": "0x10",
+            "D4": "0x48",
+            "D5": "0xC3",
             "D6": "0x4F"
           }
         },
         {
-          "label": "Color 11: Glacier Blue",
+          "label": "Color 24: Glacier Blue",
           "steps": [
             {
-              "payload": "0030F20F00000000",
+              "payload": "10ECC20F00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Glacier Blue",
           "match": {
-            "D3": "0x00",
-            "D4": "0x30",
-            "D5": "0xF2",
+            "D3": "0x10",
+            "D4": "0xEC",
+            "D5": "0xC2",
             "D6": "0x4F"
           }
         },
         {
-          "label": "Color 12: Cerulean",
+          "label": "Color 25: Cerulean",
           "steps": [
             {
-              "payload": "00F4F10F00000000",
+              "payload": "108CC20F00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Cerulean",
           "match": {
-            "D3": "0x00",
-            "D4": "0xF4",
-            "D5": "0xF1",
+            "D3": "0x10",
+            "D4": "0x8C",
+            "D5": "0xC2",
             "D6": "0x4F"
           }
         },
         {
-          "label": "Color 13: Cobalt Light",
+          "label": "Color 26: Cobalt Light",
           "steps": [
             {
-              "payload": "00CCE10F00000000",
+              "payload": "1028C20F00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Cobalt Light",
           "match": {
-            "D3": "0x00",
-            "D4": "0xCC",
-            "D5": "0xE1",
+            "D3": "0x10",
+            "D4": "0x28",
+            "D5": "0xC2",
             "D6": "0x4F"
           }
         },
         {
-          "label": "Color 14: Pacific Blue",
+          "label": "Color 27: Pacific Blue",
           "steps": [
             {
-              "payload": "008CF10F00000000",
+              "payload": "10BCC10F00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Pacific Blue",
           "match": {
-            "D3": "0x00",
-            "D4": "0x8C",
-            "D5": "0xF1",
+            "D3": "0x10",
+            "D4": "0xBC",
+            "D5": "0xC1",
             "D6": "0x4F"
           }
         },
         {
-          "label": "Color 15: Electric Blue",
+          "label": "Color 28: Electric Blue",
           "steps": [
             {
-              "payload": "0054F10F00000000",
+              "payload": "1064810F00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Electric Blue",
           "match": {
-            "D3": "0x00",
-            "D4": "0x54",
-            "D5": "0xF1",
+            "D3": "0x10",
+            "D4": "0x64",
+            "D5": "0x81",
             "D6": "0x4F"
           }
         },
         {
-          "label": "Color 16: Royal Blue",
+          "label": "Color 29: Royal Blue",
           "steps": [
             {
-              "payload": "00F8F00F00000000",
+              "payload": "100C410F00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Royal Blue",
           "match": {
-            "D3": "0x00",
-            "D4": "0xF8",
-            "D5": "0xF0",
+            "D3": "0x10",
+            "D4": "0x0C",
+            "D5": "0x41",
             "D6": "0x4F"
           }
         },
         {
-          "label": "Color 17: Deep Blue",
+          "label": "Color 30: Sapphire Blue",
           "steps": [
             {
-              "payload": "1900F00F00000000",
+              "payload": "10B8200F00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Sapphire Blue",
+          "match": {
+            "D3": "0x10",
+            "D4": "0xB8",
+            "D5": "0x20",
+            "D6": "0x4F"
+          }
+        },
+        {
+          "label": "Color 31: Deep Blue",
+          "steps": [
+            {
+              "payload": "1080F00E00000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Deep Blue",
           "match": {
-            "D3": "0x19",
-            "D4": "0x00",
+            "D3": "0x10",
+            "D4": "0x80",
             "D5": "0xF0",
-            "D6": "0x4F"
+            "D6": "0x4E"
           }
         },
         {
-          "label": "Color 18: Indigo Blue",
+          "label": "Color 32: Cobalt Indigo",
           "steps": [
             {
-              "payload": "3700F00F00000000",
+              "payload": "2170F00E00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Cobalt Indigo",
+          "match": {
+            "D3": "0x21",
+            "D4": "0x70",
+            "D5": "0xF0",
+            "D6": "0x4E"
+          }
+        },
+        {
+          "label": "Color 33: Indigo Blue",
+          "steps": [
+            {
+              "payload": "2F70F00E00000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Indigo Blue",
           "match": {
-            "D3": "0x37",
-            "D4": "0x00",
+            "D3": "0x2F",
+            "D4": "0x70",
             "D5": "0xF0",
-            "D6": "0x4F"
+            "D6": "0x4E"
           }
         },
         {
-          "label": "Color 19: Blue Violet",
+          "label": "Color 34: Blue Violet",
           "steps": [
             {
-              "payload": "5100F00F00000000",
+              "payload": "4070F00E00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Blue Violet",
           "match": {
-            "D3": "0x51",
-            "D4": "0x00",
+            "D3": "0x40",
+            "D4": "0x70",
             "D5": "0xF0",
-            "D6": "0x4F"
+            "D6": "0x4E"
           }
         },
         {
-          "label": "Color 20: Lavender Violet",
+          "label": "Color 35: Electric Indigo",
           "steps": [
             {
-              "payload": "6400F00F00000000",
+              "payload": "5270F00E00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Electric Indigo",
+          "match": {
+            "D3": "0x52",
+            "D4": "0x70",
+            "D5": "0xF0",
+            "D6": "0x4E"
+          }
+        },
+        {
+          "label": "Color 36: Lavender Violet",
+          "steps": [
+            {
+              "payload": "6470F00E00000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Lavender Violet",
           "match": {
             "D3": "0x64",
-            "D4": "0x00",
+            "D4": "0x70",
             "D5": "0xF0",
-            "D6": "0x4F"
+            "D6": "0x4E"
           }
         },
         {
-          "label": "Color 21: Grape Purple",
+          "label": "Color 37: Grape Purple",
           "steps": [
             {
-              "payload": "6DA8F00F00000000",
+              "payload": "7870F00E00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Grape Purple",
           "match": {
-            "D3": "0x6D",
-            "D4": "0xA8",
+            "D3": "0x78",
+            "D4": "0x70",
             "D5": "0xF0",
-            "D6": "0x4F"
+            "D6": "0x4E"
           }
         },
         {
-          "label": "Color 22: Electric Purple",
+          "label": "Color 38: Electric Purple",
           "steps": [
             {
-              "payload": "7AD0F00F00000000",
+              "payload": "8874F00E00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Electric Purple",
           "match": {
-            "D3": "0x7A",
-            "D4": "0xD0",
+            "D3": "0x88",
+            "D4": "0x74",
             "D5": "0xF0",
-            "D6": "0x4F"
+            "D6": "0x4E"
           }
         },
         {
-          "label": "Color 23: Bright Violet",
+          "label": "Color 39: Bright Violet",
           "steps": [
             {
-              "payload": "7D64F00F00000000",
+              "payload": "9B84F00E00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Bright Violet",
           "match": {
-            "D3": "0x7D",
-            "D4": "0x64",
+            "D3": "0x9B",
+            "D4": "0x84",
             "D5": "0xF0",
-            "D6": "0x4F"
+            "D6": "0x4E"
           }
         },
         {
-          "label": "Color 24: Deep Purple / Violet",
+          "label": "Color 40: Deep Purple / Violet",
           "steps": [
             {
-              "payload": "8000F00F00000000",
+              "payload": "A98CF00E00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Deep Purple",
-          "default": true,
           "match": {
-            "D3": "0x80",
-            "D4": "0x00",
+            "D3": "0xA9",
+            "D4": "0x8C",
             "D5": "0xF0",
-            "D6": "0x4F"
+            "D6": "0x4E"
           }
         },
         {
-          "label": "Color 25: Amethyst",
+          "label": "Color 41: Amethyst",
           "steps": [
             {
-              "payload": "8200F00F00000000",
+              "payload": "B78CA00E00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Amethyst",
           "match": {
-            "D3": "0x82",
-            "D4": "0x00",
-            "D5": "0xF0",
-            "D6": "0x4F"
+            "D3": "0xB7",
+            "D4": "0x8C",
+            "D5": "0xA0",
+            "D6": "0x4E"
           }
         },
         {
-          "label": "Color 26: Royal Purple",
+          "label": "Color 42: Royal Purple",
           "steps": [
             {
-              "payload": "8F00F00F00000000",
+              "payload": "C184000E00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Royal Purple",
           "match": {
-            "D3": "0x8F",
-            "D4": "0x00",
-            "D5": "0xF0",
-            "D6": "0x4F"
+            "D3": "0xC1",
+            "D4": "0x84",
+            "D5": "0x00",
+            "D6": "0x4E"
           }
         },
         {
-          "label": "Color 27: Purple Orchid",
+          "label": "Color 43: Purple Orchid",
           "steps": [
             {
-              "payload": "9C00F00F00000000",
+              "payload": "CC7C200D00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Purple Orchid",
           "match": {
-            "D3": "0x9C",
-            "D4": "0x00",
-            "D5": "0xF0",
-            "D6": "0x4F"
+            "D3": "0xCC",
+            "D4": "0x7C",
+            "D5": "0x20",
+            "D6": "0x4D"
           }
         },
         {
-          "label": "Color 28: Purple Magenta",
+          "label": "Color 44: Purple Magenta",
           "steps": [
             {
-              "payload": "A700F00F00000000",
+              "payload": "D56C000C00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Purple Magenta",
           "match": {
-            "D3": "0xA7",
-            "D4": "0x00",
-            "D5": "0xF0",
-            "D6": "0x4F"
-          }
-        },
-        {
-          "label": "Color 29: Bright Magenta",
-          "steps": [
-            {
-              "payload": "B000F00F00000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Bright Magenta",
-          "match": {
-            "D3": "0xB0",
-            "D4": "0x00",
-            "D5": "0xF0",
-            "D6": "0x4F"
-          }
-        },
-        {
-          "label": "Color 30: Deep Fuchsia",
-          "steps": [
-            {
-              "payload": "C300E00F00000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Deep Fuchsia",
-          "match": {
-            "D3": "0xC3",
-            "D4": "0x00",
-            "D5": "0xE0",
-            "D6": "0x4F"
-          }
-        },
-        {
-          "label": "Color 31: Hot Fuchsia",
-          "steps": [
-            {
-              "payload": "CD00E00F00000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Hot Fuchsia",
-          "match": {
-            "D3": "0xCD",
-            "D4": "0x00",
-            "D5": "0xE0",
-            "D6": "0x4F"
-          }
-        },
-        {
-          "label": "Color 32: Neon Pink",
-          "steps": [
-            {
-              "payload": "E800E00F00000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Neon Pink",
-          "match": {
-            "D3": "0xE8",
-            "D4": "0x00",
-            "D5": "0xE0",
-            "D6": "0x4F"
-          }
-        },
-        {
-          "label": "Color 33: Magenta / Neon Pink",
-          "steps": [
-            {
-              "payload": "FF00100F00000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Magenta",
-          "match": {
-            "D3": "0xFF",
-            "D4": "0x00",
-            "D5": "0x10",
-            "D6": "0x4F"
-          }
-        },
-        {
-          "label": "Color 34: Deep Rose Pink",
-          "steps": [
-            {
-              "payload": "FF00300C00000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Deep Rose Pink",
-          "match": {
-            "D3": "0xFF",
-            "D4": "0x00",
-            "D5": "0x30",
+            "D3": "0xD5",
+            "D4": "0x6C",
+            "D5": "0x00",
             "D6": "0x4C"
           }
         },
         {
-          "label": "Color 35: Crimson Pink",
+          "label": "Color 45: Bright Magenta",
           "steps": [
             {
-              "payload": "FF00E00900000000",
+              "payload": "DD5CE00A00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
-          "popup": "Ambient: Crimson Pink",
+          "popup": "Ambient: Bright Magenta",
           "match": {
-            "D3": "0xFF",
-            "D4": "0x00",
+            "D3": "0xDD",
+            "D4": "0x5C",
             "D5": "0xE0",
+            "D6": "0x4A"
+          }
+        },
+        {
+          "label": "Color 46: Deep Fuchsia",
+          "steps": [
+            {
+              "payload": "E44C900900000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Deep Fuchsia",
+          "match": {
+            "D3": "0xE4",
+            "D4": "0x4C",
+            "D5": "0x90",
             "D6": "0x49"
           }
         },
         {
-          "label": "Color 36: Bright Rose Red",
+          "label": "Color 47: Hot Fuchsia",
           "steps": [
             {
-              "payload": "FF00900800000000",
+              "payload": "EB38900900000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
-          "popup": "Ambient: Bright Rose Red",
+          "popup": "Ambient: Hot Fuchsia",
           "match": {
-            "D3": "0xFF",
-            "D4": "0x00",
+            "D3": "0xEB",
+            "D4": "0x38",
             "D5": "0x90",
-            "D6": "0x48"
+            "D6": "0x49"
           }
         },
         {
-          "label": "Color 37: Ruby Red",
+          "label": "Color 48: Neon Pink",
           "steps": [
             {
-              "payload": "FF00500700000000",
+              "payload": "EF28400700000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
-          "popup": "Ambient: Ruby Red",
+          "popup": "Ambient: Neon Pink",
           "match": {
-            "D3": "0xFF",
-            "D4": "0x00",
-            "D5": "0x50",
+            "D3": "0xEF",
+            "D4": "0x28",
+            "D5": "0x40",
             "D6": "0x47"
           }
         },
         {
-          "label": "Color 38: Cherry Red",
+          "label": "Color 49: Deep Rose Pink",
           "steps": [
             {
-              "payload": "FF00F00600000000",
+              "payload": "F618000600000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
-          "popup": "Ambient: Cherry Red",
+          "popup": "Ambient: Deep Rose Pink",
           "match": {
-            "D3": "0xFF",
-            "D4": "0x00",
-            "D5": "0xF0",
+            "D3": "0xF6",
+            "D4": "0x18",
+            "D5": "0x00",
             "D6": "0x46"
           }
         },
         {
-          "label": "Color 39: Scarlet",
+          "label": "Color 50: Crimson Pink",
           "steps": [
             {
-              "payload": "FF00A00600000000",
+              "payload": "FA10100500000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
-          "popup": "Ambient: Scarlet",
+          "popup": "Ambient: Crimson Pink",
           "match": {
-            "D3": "0xFF",
-            "D4": "0x00",
-            "D5": "0xA0",
-            "D6": "0x46"
-          }
-        },
-        {
-          "label": "Color 40: Carmine Red",
-          "steps": [
-            {
-              "payload": "FF00500600000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Carmine Red",
-          "match": {
-            "D3": "0xFF",
-            "D4": "0x00",
-            "D5": "0x50",
-            "D6": "0x46"
-          }
-        },
-        {
-          "label": "Color 41: Pure Red Bright",
-          "steps": [
-            {
-              "payload": "FE00F00500000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Pure Red Bright",
-          "match": {
-            "D3": "0xFE",
-            "D4": "0x00",
-            "D5": "0xF0",
+            "D3": "0xFA",
+            "D4": "0x10",
+            "D5": "0x10",
             "D6": "0x45"
           }
         },
         {
-          "label": "Color 42: Pure Red Strong",
+          "label": "Color 51: Crimson Red",
           "steps": [
             {
-              "payload": "FF00800400000000",
+              "payload": "FE04500400000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Pure Red Strong",
-          "match": {
-            "D3": "0xFF",
-            "D4": "0x00",
-            "D5": "0x80",
-            "D6": "0x44"
-          }
-        },
-        {
-          "label": "Color 43: Deep Crimson",
-          "steps": [
-            {
-              "payload": "FE00A00300000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Deep Crimson",
-          "match": {
-            "D3": "0xFE",
-            "D4": "0x00",
-            "D5": "0xA0",
-            "D6": "0x43"
-          }
-        },
-        {
-          "label": "Color 44: Blood Red",
-          "steps": [
-            {
-              "payload": "FE00E00100000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Blood Red",
-          "match": {
-            "D3": "0xFE",
-            "D4": "0x00",
-            "D5": "0xE0",
-            "D6": "0x41"
-          }
-        },
-        {
-          "label": "Color 45: Burnt Red",
-          "steps": [
-            {
-              "payload": "FF0CA00000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Burnt Red",
-          "match": {
-            "D3": "0xFF",
-            "D4": "0x0C",
-            "D5": "0xA0",
-            "D6": "0x40"
-          }
-        },
-        {
-          "label": "Color 46: Crimson Red",
-          "steps": [
-            {
-              "payload": "FE88000000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Crimson Red",
           "match": {
             "D3": "0xFE",
-            "D4": "0x88",
-            "D5": "0x00",
-            "D6": "0x40"
+            "D4": "0x04",
+            "D5": "0x50",
+            "D6": "0x44"
           }
         },
         {
-          "label": "Color 47: Vermilion Red-Orange",
+          "label": "Color 52: Scarlet Red",
           "steps": [
             {
-              "payload": "FFC0700100000000",
+              "payload": "FFC8D00100000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Scarlet Red",
+          "match": {
+            "D3": "0xFF",
+            "D4": "0xC8",
+            "D5": "0xD0",
+            "D6": "0x41"
+          }
+        },
+        {
+          "label": "Color 53: Vermilion Red-Orange",
+          "steps": [
+            {
+              "payload": "FF10310200000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Vermilion",
           "match": {
             "D3": "0xFF",
-            "D4": "0xC0",
-            "D5": "0x70",
-            "D6": "0x41"
+            "D4": "0x10",
+            "D5": "0x31",
+            "D6": "0x42"
           }
         },
         {
-          "label": "Color 48: Deep Orange",
+          "label": "Color 54: Deep Orange",
           "steps": [
             {
-              "payload": "FFF0A00200000000",
+              "payload": "FF40710200000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Deep Orange",
           "match": {
             "D3": "0xFF",
-            "D4": "0xF0",
-            "D5": "0xA0",
+            "D4": "0x40",
+            "D5": "0x71",
             "D6": "0x42"
           }
         },
         {
-          "label": "Color 49: Bright Orange",
+          "label": "Color 55: Bright Orange",
           "steps": [
             {
-              "payload": "FF04110300000000",
+              "payload": "FFA4010300000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Bright Orange",
           "match": {
             "D3": "0xFF",
-            "D4": "0x04",
-            "D5": "0x11",
+            "D4": "0xA4",
+            "D5": "0x01",
             "D6": "0x43"
           }
         },
         {
-          "label": "Color 50: Tangerine",
+          "label": "Color 56: Tangerine",
           "steps": [
             {
-              "payload": "FF24910400000000",
+              "payload": "FFE0510300000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Tangerine",
           "match": {
             "D3": "0xFF",
-            "D4": "0x24",
-            "D5": "0x91",
-            "D6": "0x44"
-          }
-        },
-        {
-          "label": "Color 51: Sunrise Orange",
-          "steps": [
-            {
-              "payload": "FF60810500000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Sunrise Orange",
-          "match": {
-            "D3": "0xFF",
-            "D4": "0x60",
-            "D5": "0x81",
-            "D6": "0x45"
-          }
-        },
-        {
-          "label": "Color 52: Golden Orange",
-          "steps": [
-            {
-              "payload": "FF80A10600000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Golden Orange",
-          "match": {
-            "D3": "0xFF",
-            "D4": "0x80",
-            "D5": "0xA1",
-            "D6": "0x46"
-          }
-        },
-        {
-          "label": "Color 53: Amber Gold",
-          "steps": [
-            {
-              "payload": "FFAC410700000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Amber Gold",
-          "match": {
-            "D3": "0xFF",
-            "D4": "0xAC",
-            "D5": "0x41",
-            "D6": "0x47"
-          }
-        },
-        {
-          "label": "Color 54: Warm Amber",
-          "steps": [
-            {
-              "payload": "FFC4110700000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Warm Amber",
-          "match": {
-            "D3": "0xFF",
-            "D4": "0xC4",
-            "D5": "0x11",
-            "D6": "0x47"
-          }
-        },
-        {
-          "label": "Color 55: Deep Marigold",
-          "steps": [
-            {
-              "payload": "FFF4310700000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Deep Marigold",
-          "match": {
-            "D3": "0xFF",
-            "D4": "0xF4",
-            "D5": "0x31",
-            "D6": "0x47"
-          }
-        },
-        {
-          "label": "Color 56: Marigold Orange",
-          "steps": [
-            {
-              "payload": "FF24B20600000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Marigold Orange",
-          "match": {
-            "D3": "0xFF",
-            "D4": "0x24",
-            "D5": "0xB2",
-            "D6": "0x46"
+            "D4": "0xE0",
+            "D5": "0x51",
+            "D6": "0x43"
           }
         },
         {
           "label": "Color 57: Warm Sunset / Amber",
           "steps": [
             {
-              "payload": "FF50720700000000",
+              "payload": "FF3CE20300000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
-          "popup": "Ambient: Sunset Orange",
+          "popup": "Ambient: Warm Sunset",
           "match": {
             "D3": "0xFF",
-            "D4": "0x50",
-            "D5": "0x72",
-            "D6": "0x47"
+            "D4": "0x3C",
+            "D5": "0xE2",
+            "D6": "0x43"
           }
         },
         {
-          "label": "Color 58: Peach Amber",
+          "label": "Color 58: Golden Orange",
           "steps": [
             {
-              "payload": "FF80F20600000000",
+              "payload": "FF98620400000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
-          "popup": "Ambient: Peach Amber",
+          "popup": "Ambient: Golden Orange",
           "match": {
             "D3": "0xFF",
-            "D4": "0x80",
-            "D5": "0xF2",
-            "D6": "0x46"
+            "D4": "0x98",
+            "D5": "0x62",
+            "D6": "0x44"
           }
         },
         {
-          "label": "Color 59: Golden Peach",
+          "label": "Color 59: Amber Gold",
           "steps": [
             {
-              "payload": "FFB0120700000000",
+              "payload": "FF0C830500000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
-          "popup": "Ambient: Golden Peach",
+          "popup": "Ambient: Amber Gold",
           "match": {
             "D3": "0xFF",
-            "D4": "0xB0",
-            "D5": "0x12",
-            "D6": "0x47"
+            "D4": "0x0C",
+            "D5": "0x83",
+            "D6": "0x45"
           }
         },
         {
           "label": "Color 60: Champagne Gold",
           "steps": [
             {
-              "payload": "FFC4C20600000000",
+              "payload": "FF34630700000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Champagne Gold",
           "match": {
             "D3": "0xFF",
-            "D4": "0xC4",
-            "D5": "0xC2",
-            "D6": "0x46"
-          }
-        },
-        {
-          "label": "Color 61: Soft Gold",
-          "steps": [
-            {
-              "payload": "FFFCB20700000000",
-              "repeat": 3,
-              "delay_ms": 25
-            },
-            {
-              "payload": "0002082000000000",
-              "repeat": 3,
-              "delay_ms": 25
-            }
-          ],
-          "popup": "Ambient: Soft Gold",
-          "match": {
-            "D3": "0xFF",
-            "D4": "0xFC",
-            "D5": "0xB2",
+            "D4": "0x34",
+            "D5": "0x63",
             "D6": "0x47"
           }
         },
         {
-          "label": "Color 62: Vanilla Gold",
+          "label": "Color 61: Peach Cream",
           "steps": [
             {
-              "payload": "FE3CA30800000000",
+              "payload": "FF68E30900000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
-          "popup": "Ambient: Vanilla Gold",
+          "popup": "Ambient: Peach Cream",
           "match": {
-            "D3": "0xFE",
-            "D4": "0x3C",
-            "D5": "0xA3",
-            "D6": "0x48"
+            "D3": "0xFF",
+            "D4": "0x68",
+            "D5": "0xE3",
+            "D6": "0x49"
           }
         },
         {
-          "label": "Color 63: Warm Ivory",
+          "label": "Color 62: Warm Ivory",
           "steps": [
             {
-              "payload": "FF60330900000000",
+              "payload": "FFA0830C00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "popup": "Ambient: Warm Ivory",
           "match": {
             "D3": "0xFF",
-            "D4": "0x60",
-            "D5": "0x33",
-            "D6": "0x49"
+            "D4": "0xA0",
+            "D5": "0x83",
+            "D6": "0x4C"
           }
         },
         {
-          "label": "Color 64: Warm White / Champagne",
+          "label": "Color 63: Warm White",
           "steps": [
             {
-              "payload": "FEB4530A00000000",
+              "payload": "FECC630E00000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": "0002082000000000",
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
-          "popup": "Ambient: Champagne",
+          "popup": "Ambient: Warm White",
           "match": {
             "D3": "0xFE",
-            "D4": "0xB4",
-            "D5": "0x53",
-            "D6": "0x4A"
+            "D4": "0xCC",
+            "D5": "0x63",
+            "D6": "0x4E"
+          }
+        },
+        {
+          "label": "Color 64: Pure White",
+          "steps": [
+            {
+              "payload": "FFFCF30F00000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0002082000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "popup": "Ambient: Pure White",
+          "match": {
+            "D3": "0xFF",
+            "D4": "0xFC",
+            "D5": "0xF3",
+            "D6": "0x4F"
           }
         }
       ],
@@ -13576,42 +13597,91 @@
       "category": "High Voltage & Charging",
       "subcategory": "AC Charging",
       "roles": [
+        "action",
+        "condition",
         "select",
         "state"
       ],
       "network": {
         "bus": 0,
-        "type": "can_rx",
-        "state_can_id": "0x578",
-        "state_byte": "D3",
-        "state_mask": "0x03"
+        "type": "can_rx_tx",
+        "state_can_id": "0x30E",
+        "action_can_id": "0x0C7",
+        "state_byte": "D5",
+        "action_byte": "D4",
+        "state_mask": "0x03",
+        "delay_ms": 40
       },
       "options": [
         {
           "label": "Minimum (60% Current Draw)",
           "match": {
-            "D3": "0x00"
-          }
+            "D5": "0x03"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D4": "0x03"
+              },
+              "repeat": 3
+            },
+            {
+              "payload": {
+                "D4": "0x00"
+              },
+              "repeat": 3
+            }
+          ]
         },
         {
           "label": "Reduced (90% Current Draw)",
           "match": {
-            "D3": "0x01"
-          }
+            "D5": "0x02"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D4": "0x02"
+              },
+              "repeat": 3
+            },
+            {
+              "payload": {
+                "D4": "0x00"
+              },
+              "repeat": 3
+            }
+          ]
         },
         {
           "label": "Maximum (100% Full Rating)",
           "match": {
-            "D3": "0x02"
-          }
+            "D5": "0x01"
+          },
+          "default": true,
+          "steps": [
+            {
+              "payload": {
+                "D4": "0x01"
+              },
+              "repeat": 3
+            },
+            {
+              "payload": {
+                "D4": "0x00"
+              },
+              "repeat": 3
+            }
+          ]
         }
       ],
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "EV_CP5 (0x578) Byte 2 (D3 bits 1:0) setting maximum continuous current draw during Level 2 AC charging."
+        "notes": "Empirically verified E-GMP AC charging current limit: VCMS 0x30E Byte 4 (D5 bits 1:0, mask 0x03: 0x01=100%, 0x02=90%, 0x03=60%; raw 0x21/0x22/0x23) reports state; Head Unit 0x0C7 Byte 3 (D4: 0x01=100%, 0x02=90%, 0x03=60%, 3x burst @ 40 ms then 0x00 release) commands changes."
       },
-      "state_can_id": "0x578"
+      "action_can_id": "0x0C7",
+      "state_can_id": "0x30E"
     },
     {
       "id": "mlu_ambient_light_status",

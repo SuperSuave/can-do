@@ -2880,7 +2880,7 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
             s1.bus = mcan_bus;
             s1.mask = 0xFF;
             s1.repeat = 3;
-            s1.delay_ms = 25;
+            s1.delay_ms = 40;
             if (!is_off_req) {
                 s1.payload[0] = payload_4ad[0];
                 s1.payload[1] = payload_4ad[1];
@@ -2895,14 +2895,14 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
             s2.bus = mcan_bus;
             s2.mask = 0xFF;
             s2.repeat = 3;
-            s2.delay_ms = 25;
+            s2.delay_ms = 40;
             s2.payload[0] = 0x00;
             s2.payload[1] = 0x02;
             s2.payload[2] = 0x08;
             s2.payload[3] = 0x20;
             amb_steps.push_back(s2);
 
-            bool ok = queue_action_steps(AMBIENT_CAN_ID_DASH, 25, amb_steps, "ambient_light");
+            bool ok = queue_action_steps(AMBIENT_CAN_ID_DASH, 40, amb_steps, "ambient_light");
             if (ok) {
                 {
                     std::lock_guard<std::mutex> lock(g_catalog_mutex);

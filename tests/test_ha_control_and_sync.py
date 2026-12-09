@@ -438,23 +438,23 @@ class TestHaControlAndSync(unittest.TestCase):
 
         # Direct entity fallbacks when 0x455 is unavailable
         self.coordinator.can_states["ambient_light_brightness"] = 7.0
-        self.coordinator.can_states["ambient_light_colors"] = "Color 8: Pure Cyan / Aqua Wave"
+        self.coordinator.can_states["ambient_light_colors"] = "Color 20: Pure Cyan"
         self.assertTrue(ent.is_on)
-        self.assertEqual(ent.effect, "Color 8: Pure Cyan / Aqua Wave")
+        self.assertEqual(ent.effect, "Color 20: Pure Cyan")
         self.assertEqual(ent.brightness, round((7 / 10.0) * 255))
 
         # Selecting color while ON dispatches only async_send_entity_command with resolved preset label
         self.coordinator.async_send_entity_command = AsyncMock()
         self.coordinator.async_send_action = AsyncMock()
-        _run(ent.async_turn_on(rgb_color=(0, 255, 255)))
+        _run(ent.async_turn_on(rgb_color=(20, 250, 249)))
         self.coordinator.async_send_entity_command.assert_awaited_once_with(
-            "ambient_light_colors", "Color 8: Pure Cyan / Aqua Wave"
+            "ambient_light_colors", "Color 20: Pure Cyan"
         )
         self.coordinator.async_send_action.assert_not_awaited()
 
-        # Bug 5: Picking Dreamy Purple RGB (128, 0, 128) resolves OEM theme label instead of raw RGB JSON
+        # Bug 5: Picking Dreamy Purple RGB (107, 90, 149) resolves OEM theme label instead of raw RGB JSON
         self.coordinator.async_send_entity_command.reset_mock()
-        _run(ent.async_turn_on(rgb_color=(128, 0, 128)))
+        _run(ent.async_turn_on(rgb_color=(107, 90, 149)))
         self.coordinator.async_send_entity_command.assert_awaited_once_with(
             "ambient_light_colors", "Dreamy Purple"
         )
@@ -510,23 +510,24 @@ class TestHaControlAndSync(unittest.TestCase):
         self.coordinator.async_send_action.assert_not_awaited()
 
     def test_light_single_zone_effects_and_factory_themes(self):
-        """Ambient light exposes 64 palette colors + 6 single-color factory themes + 7 single-zone animations (no dual-tone)."""
+        """Ambient light exposes 64 palette colors + 7 single-color factory themes + 7 single-zone animations (no dual-tone)."""
         light_cmd = self.commands["ambient_light_colors"]
         ent = CanDoLightEntity(self.coordinator, light_cmd)
         effects = getattr(ent, "effect_list", None) or ent._attr_effect_list
 
-        self.assertEqual(len(effects), 77)
+        self.assertEqual(len(effects), 78)
         for effect in effects:
             lower = effect.lower()
             self.assertNotIn("dual-tone", lower)
             self.assertNotIn("dual tone", lower)
 
         factory_themes = (
-            "Golden Insight / Orange Delight",
             "Blue Flight",
             "Peaceful Forest",
             "Dreamy Purple",
             "Violet Cloud",
+            "Orange Delight",
+            "Golden Insight",
             "Refreshing Sea",
         )
         for theme in factory_themes:
@@ -540,7 +541,7 @@ class TestHaControlAndSync(unittest.TestCase):
         # Verify 0x455 Dreamy Purple telemetry decodes accurately
         self.coordinator.can_states["0x455"] = [0x4B, 0x00, 0x6B, 0x69, 0x55, 0x59, 0x00, 0x00]
         self.assertEqual(ent.effect, "Dreamy Purple")
-        self.assertEqual(ent.rgb_color, (128, 0, 128))
+        self.assertEqual(ent.rgb_color, (107, 90, 149))
 
     def test_select_lock_cover_button_bus_and_fallbacks(self):
         """Verify 0x49c select fallback, scalar match, bus forwarding on lock/cover/button, and button entity fallback."""

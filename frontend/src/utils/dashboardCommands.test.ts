@@ -108,8 +108,9 @@ test('all discrete dashboard controls resolve valid CAN IDs and payloads/steps',
     ['ac_charging_limit', '80%', '0x4C5'],
     ['dc_charging_limit', '90%', '0x4C5'],
     ['ambient_light_colors', 'Dreamy Purple', '0x4AD'],
-    ['ambient_light_colors', 'Golden Insight / Orange Delight', '0x4AD'],
-    ['ambient_light_colors', 'Color 24: Deep Purple / Violet', '0x4AD'],
+    ['ambient_light_colors', 'Orange Delight', '0x4AD'],
+    ['ambient_light_colors', 'Golden Insight', '0x4AD'],
+    ['ambient_light_colors', 'Color 40: Deep Purple / Violet', '0x4AD'],
   ];
 
   for (const [entity, command, expectedCanId] of cases) {

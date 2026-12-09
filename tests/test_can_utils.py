@@ -379,9 +379,9 @@ class TestOptionMatchesMaskFallback(unittest.TestCase):
             ["Flashing Warning (Turn Signal Active)"],
         )
 
-        # ac_charging_current_limit (0x578 D3 mask 0x03) with upper bits set
+        # ac_charging_current_limit (0x30E D5 mask 0x03) with upper bits set (e.g. raw 0x21)
         ac_cmd = by_id["ac_charging_current_limit"]
-        ac_frame = [0x00, 0x00, 0xFC | 0x02, 0x00, 0x00, 0x00, 0x00, 0x00]
+        ac_frame = [0x00, 0x00, 0x28, 0x05, 0x20 | 0x01, 0x00, 0x00, 0x00]
         self.assertEqual(
             [o["label"] for o in ac_cmd["options"] if option_matches(ac_frame, o, ac_cmd)],
             ["Maximum (100% Full Rating)"],

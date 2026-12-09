@@ -224,7 +224,7 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertIn("ambient_light_brightness", cmds)
         self.assertNotIn("ha_metadata", cmds["ambient_light_brightness"])
 
-        # 3. Verify all 70 color options (6 factory themes + 64 palette colors) have unique 4-byte match blocks
+        # 3. Verify all 71 color options (7 factory themes + 64 palette colors) have unique 4-byte match blocks
         color_cmd = cmds["ambient_light_colors"]
         seen_matches = set()
         for opt in color_cmd.get("options", []):
@@ -237,7 +237,7 @@ class TestRemoteClimate(unittest.TestCase):
             match_key = (match["D3"], match["D4"], match["D5"], match["D6"])
             self.assertNotIn(match_key, seen_matches, f"Duplicate match key for {opt.get('label')}")
             seen_matches.add(match_key)
-        self.assertEqual(len(seen_matches), 70)
+        self.assertEqual(len(seen_matches), 71)
 
         # 4. Verify all 10 brightness level steps match the formula
         brightness_cmd = cmds["ambient_light_brightness"]
@@ -1088,7 +1088,7 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertTrue(check_match(p_pdw_rctr_z3, {"D2": "0x18"}, mask_spec="0x38"))
 
     def test_v2l_discharge_and_ac_current_limits(self) -> None:
-        """Verify V2L minimum SOC reserve cutoff on 0x0C7/0x151 and AC current limit configuration on 0x578."""
+        """Verify V2L minimum SOC reserve cutoff on 0x0C7/0x151 and AC current limit on 0x0C7/0x30E."""
         cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"
         with open(cat_path, "r", encoding="utf-8") as f:
             cat = json.load(f)
@@ -1104,14 +1104,17 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertTrue(check_match(p_v2l_50, {"D7": "0x64"}, mask_spec="0xFF"))
         self.assertTrue(check_match(p_v2l_80, {"D7": "0xA0"}, mask_spec="0xFF"))
 
-        # 2. 0x578 AC Current Limit Level (D3 bits 1:0)
+        # 2. 0x30E AC Current Limit Level (D5 bits 1:0; 0x0C7 D4 command)
         self.assertIn("ac_charging_current_limit", cmds)
-        p_ac_min = [0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00, 0x00]
-        p_ac_reduced = [0x00, 0x00, 0x01, 0x14, 0x00, 0x00, 0x00, 0x00]
-        p_ac_max = [0x00, 0x00, 0x02, 0x14, 0x00, 0x00, 0x00, 0x00]
-        self.assertTrue(check_match(p_ac_min, {"D3": "0x00"}, mask_spec="0x03"))
-        self.assertTrue(check_match(p_ac_reduced, {"D3": "0x01"}, mask_spec="0x03"))
-        self.assertTrue(check_match(p_ac_max, {"D3": "0x02"}, mask_spec="0x03"))
+        ac_cmd = cmds["ac_charging_current_limit"]
+        self.assertEqual(ac_cmd["network"]["state_can_id"], "0x30E")
+        self.assertEqual(ac_cmd["network"]["action_can_id"], "0x0C7")
+        p_ac_max = [0x00, 0x00, 0x28, 0x05, 0x21, 0x00, 0x00, 0x00]
+        p_ac_reduced = [0x00, 0x00, 0x28, 0x05, 0x22, 0x00, 0x00, 0x00]
+        p_ac_min = [0x00, 0x00, 0x28, 0x05, 0x23, 0x00, 0x00, 0x00]
+        self.assertTrue(check_match(p_ac_max, {"D5": "0x01"}, mask_spec="0x03"))
+        self.assertTrue(check_match(p_ac_reduced, {"D5": "0x02"}, mask_spec="0x03"))
+        self.assertTrue(check_match(p_ac_min, {"D5": "0x03"}, mask_spec="0x03"))
 
     def test_active_air_flaps_0x584(self) -> None:
         """Verify Active Air Flap (AAF) positions and drag reduction states on 0x584."""
