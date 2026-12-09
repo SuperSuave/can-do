@@ -2401,7 +2401,6 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
 
 
         if (step.type == ActionType::PRECONDITION) {
-            mitm_arm_entity("battery_preconditioning");
             precondition_execute_action(step.precon_mode.c_str(), step.precon_action.c_str());
             continue;
         }
@@ -2709,6 +2708,9 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
             if (c_lower.find("stop") != std::string::npos || c_lower.find("cancel") != std::string::npos || c_lower.find("off") != std::string::npos) {
                 act = "stop";
                 mode = "cancel";
+            } else if (c_lower.find("toggle") != std::string::npos) {
+                act = "toggle";
+                mode = "";
             } else if (c_lower.find("continuous") != std::string::npos) {
                 mode = "continuous";
             } else if (c_lower.find("once") != std::string::npos || c_lower.find("single") != std::string::npos) {
@@ -2717,7 +2719,6 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
                 mode = "persistent";
             }
         }
-        mitm_arm_entity("battery_preconditioning");
         precondition_execute_action(mode.c_str(), act.c_str());
         return true;
     }
@@ -4080,6 +4081,23 @@ void can_rx_task(void* arg) {
 
             if (rtc_sample) rtc_crash_record(rx_msg.identifier, rx_msg.data_length_code, rx_msg.data, 1, "rx_decode");
             precondition_can_rx_hook(&rx_msg, frame_bus);
+            if (rx_msg.identifier == 0x0A82AA03U && rx_msg.data_length_code >= 2 &&
+                frame_bus == can_get_mitm_vehicle_bus()) {
+                uint8_t precon_masked = rx_msg.data[1] & 0x1FU;
+                const char* state_lbl = nullptr;
+                if (precon_masked == 0x01U) {
+                    state_lbl = "Preconditioning Off / Idle";
+                } else if (precon_masked == 0x05U) {
+                    state_lbl = "Preconditioning Starting / Handshake";
+                } else if (precon_masked == 0x15U) {
+                    state_lbl = "Preconditioning Active / Heating Running";
+                }
+                static const char* s_last_i6_precon_state = nullptr;
+                if (state_lbl && state_lbl != s_last_i6_precon_state) {
+                    s_last_i6_precon_state = state_lbl;
+                    emit_live_entity_state_throttled("battery_preconditioning_state", state_lbl, now_ms, 100);
+                }
+            }
 
             if (rtc_sample) s_rtc_crash.step_marker = 3;
             hud_nav_rx(&rx_msg, frame_bus);
@@ -4300,6 +4318,12 @@ void can_rx_task(void* arg) {
         if (now_ms - s_last_precon_tick_ms >= 40) {
             s_last_precon_tick_ms = now_ms;
             precondition_tick();
+            const char* precon_opt = precondition_get_active_option_label();
+            static const char* s_last_precon_opt = nullptr;
+            if (precon_opt && precon_opt != s_last_precon_opt) {
+                s_last_precon_opt = precon_opt;
+                emit_live_entity_state_throttled("battery_preconditioning", precon_opt, now_ms, 0);
+            }
         }
 
         static uint32_t s_last_mqtt_flush_ms = 0;

@@ -39,7 +39,11 @@ _Static_assert(pdMS_TO_TICKS(BEEP_RELEASE_DELAY_MS) > 0U
 static QueueHandle_t beep_queue = NULL;
 
 static bool send_frame(uint8_t value) {
-    can_bus_t beep_bus = can_get_mcan_bus();
+    // Head unit is on the MITM module port in bridge mode, and on the primary
+    // M-CAN bus in parallel or single-bus mode (matches upstream beep.c).
+    can_bus_t beep_bus = can_is_mitm_bridge_active()
+        ? can_get_mitm_module_bus()
+        : can_get_mcan_bus();
     twai_message_t frame = {
         .identifier = BEEP_FRAME_ID,
         .data_length_code = 8U,

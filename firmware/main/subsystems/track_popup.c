@@ -9,6 +9,7 @@
  * Modified and maintained in sync for CAN Do (https://github.com/SuperSuave/can-do).
  */
 
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -30,7 +31,11 @@
 #define TRACK_POPUP_MEDIA_OFF_TYPE 0x14U
 #define TRACK_POPUP_MEDIA_FRAME_ID 0x4CEU
 
-// "Sounds of Nature" as fallback category
+// Media type pinned on the 0x4CE frame when nothing is playing, or the playing
+// type has no known channel: "Sounds of Nature" by default. An Ioniq 6 shows
+// only its built-in label for 0x04 and 0x05, ignoring our text, so
+// precondition.c switches it to 0x02 (labelled "Apps", then our text) with
+// track_popup_set_fallback_media_type().
 #define TRACK_POPUP_FALLBACK_MEDIA_TYPE 0x04U
 #define TRACK_POPUP_FALLBACK_ISOTP_TX_ID 0x6E0U
 #define TRACK_POPUP_FALLBACK_ISOTP_FLOW_CONTROL_ID 0x6BEU
@@ -220,6 +225,8 @@ typedef struct {
     track_popup_request_t pending_request;
     track_popup_transport_t active_transport;
     bool media_type_owned;
+    // fallback type for the current popup, latched when the strategy is chosen
+    uint8_t owned_media_type;
 } track_popup_t;
 
 typedef struct {
@@ -233,6 +240,9 @@ typedef struct {
 
 static track_popup_t popup;
 static trigger_ctx_t trigger_ctx;  // owned by TRIGGER state
+// Set from the CAN task and read when a popup picks its strategy; relaxed is
+// enough because nothing else is published with it.
+static _Atomic uint8_t fallback_media_type = TRACK_POPUP_FALLBACK_MEDIA_TYPE;
 static const sm_state_t S_IDLE, S_TRIGGER, S_SENDING, S_HOLD;
 
 _Static_assert(offsetof(track_popup_t, sm) == 0,
@@ -317,7 +327,11 @@ static void select_fallback_strategy(track_popup_t *service) {
     };
     set_active_transport(service, &fallback);
     service->media_type_owned = true;
+    service->owned_media_type =
+        atomic_load_explicit(&fallback_media_type, memory_order_relaxed);
     trigger_ctx.strategy_selected = true;
+    ESP_LOGI(TAG, "fallback media type 0x%02X with ISO-TP 0x%03X/0x%03X",
+             service->owned_media_type, fallback.tx_id, fallback.flow_control_id);
 }
 
 static bool select_active_media_strategy(track_popup_t *service,
@@ -341,7 +355,7 @@ static fwd_result_t pin_media_type(track_popup_t *service,
             || !is_media_frame(msg, fwd_bus)) {
         return FWD_PASSTHROUGH;
     }
-    msg->data[0] = TRACK_POPUP_FALLBACK_MEDIA_TYPE;
+    msg->data[0] = service->owned_media_type;
     return FWD_MODIFIED;
 }
 
@@ -383,37 +397,39 @@ static void trigger_enter(sm_t *sm) {
     trigger_ctx.trigger_frames_remaining = TRACK_POPUP_TRIGGER_FRAME_COUNT;
     trigger_ctx.requested_at_us = sm_now(sm);
 
-    // If an active media strategy was observed recently (within 10s), reuse it.
-    // Otherwise fallback to Nature (0x04) with ISO-TP 0x6E0/0x6BE.
-    if (s_last_media_seen_us > 0
-            && (sm_now(sm) - s_last_media_seen_us <= 10000000LL)
-            && select_active_media_strategy(service, s_last_media_type)) {
-        // Active media strategy selected
-    } else {
-        select_fallback_strategy(service);
-    }
+    // In MITM bridge mode, match upstream 1:1: defer strategy selection and
+    // 0x4CE pulsing to trigger_fwd() on the head unit's bridged 0x4CE frames.
+    // In parallel/single-bus mode (no MITM bridge), actively inject 0x4CE.
+    if (!can_is_mitm_bridge_active()) {
+        if (s_last_media_seen_us > 0
+                && (sm_now(sm) - s_last_media_seen_us <= 10000000LL)
+                && select_active_media_strategy(service, s_last_media_type)) {
+            // Active media strategy selected
+        } else {
+            select_fallback_strategy(service);
+        }
 
-    uint8_t mtype = service->media_type_owned ? TRACK_POPUP_FALLBACK_MEDIA_TYPE : s_last_media_type;
-    trigger_ctx.trigger_media_type = mtype;
+        uint8_t mtype = service->media_type_owned ? service->owned_media_type : s_last_media_type;
+        trigger_ctx.trigger_media_type = mtype;
 
-    // Actively transmit 1st 0x4CE trigger frame immediately; remaining frames send on subsequent ticks
-    twai_message_t inj = {
-        .identifier = TRACK_POPUP_MEDIA_FRAME_ID,
-        .data_length_code = 8,
-        .data = { mtype, 0x11U, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }
-    };
-    can_send(TRACK_POPUP_TARGET_BUS, &inj, 1);
-    trigger_ctx.trigger_frames_remaining =
-        (TRACK_POPUP_TRIGGER_FRAME_COUNT > 0U) ? (TRACK_POPUP_TRIGGER_FRAME_COUNT - 1U) : 0U;
-    if (trigger_ctx.trigger_frames_remaining == 0U) {
-        trigger_ctx.trigger_forwarded_at_us = sm_now(sm);
+        twai_message_t inj = {
+            .identifier = TRACK_POPUP_MEDIA_FRAME_ID,
+            .data_length_code = 8,
+            .data = { mtype, 0x11U, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }
+        };
+        can_send(TRACK_POPUP_TARGET_BUS, &inj, 1);
+        trigger_ctx.trigger_frames_remaining =
+            (TRACK_POPUP_TRIGGER_FRAME_COUNT > 0U) ? (TRACK_POPUP_TRIGGER_FRAME_COUNT - 1U) : 0U;
+        if (trigger_ctx.trigger_frames_remaining == 0U) {
+            trigger_ctx.trigger_forwarded_at_us = sm_now(sm);
+        }
+        ESP_LOGI(TAG, "Sent 0x4CE trigger injection (media=0x%02X)", mtype);
     }
-    ESP_LOGI(TAG, "Sent 0x4CE trigger injection (media=0x%02X)", mtype);
 }
 
 static void trigger_tick(sm_t *sm) {
     track_popup_t *service = owner(sm);
-    if (trigger_ctx.trigger_frames_remaining > 0U) {
+    if (!can_is_mitm_bridge_active() && trigger_ctx.trigger_frames_remaining > 0U) {
         twai_message_t inj = {
             .identifier = TRACK_POPUP_MEDIA_FRAME_ID,
             .data_length_code = 8,
@@ -497,7 +513,7 @@ static void popup_owned_rx(sm_t *sm, const twai_message_t *msg, can_bus_t rx_bus
         twai_message_t inj = *msg;
         inj.extd = 0;
         inj.rtr = 0;
-        inj.data[0] = TRACK_POPUP_FALLBACK_MEDIA_TYPE;
+        inj.data[0] = service->owned_media_type;
         can_send(TRACK_POPUP_TARGET_BUS, &inj, pdMS_TO_TICKS(10));
     }
 }
@@ -551,13 +567,15 @@ static void hold_tick(sm_t *sm) {
         ? ((int64_t)service->pending_request.hold_ms * 1000LL)
         : TRACK_POPUP_DISPLAY_HOLD_US;
     if (sm_time_in_us(sm, &S_HOLD) >= hold_us) {
-        uint8_t mtype = service->media_type_owned ? TRACK_POPUP_FALLBACK_MEDIA_TYPE : s_last_media_type;
-        twai_message_t dis = {
-            .identifier = TRACK_POPUP_MEDIA_FRAME_ID,
-            .data_length_code = 8,
-            .data = { mtype, 0x00U, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }
-        };
-        can_send(TRACK_POPUP_TARGET_BUS, &dis, pdMS_TO_TICKS(10));
+        if (!can_is_mitm_bridge_active()) {
+            uint8_t mtype = service->media_type_owned ? service->owned_media_type : s_last_media_type;
+            twai_message_t dis = {
+                .identifier = TRACK_POPUP_MEDIA_FRAME_ID,
+                .data_length_code = 8,
+                .data = { mtype, 0x00U, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }
+            };
+            can_send(TRACK_POPUP_TARGET_BUS, &dis, pdMS_TO_TICKS(10));
+        }
         sm_transition(sm, &S_IDLE);
     }
 }
@@ -600,6 +618,22 @@ static const sm_state_t S_HOLD = {
 };
 
 // ********************* public API *********************
+
+bool track_popup_set_fallback_media_type(uint8_t media_type) {
+    // the fallback always sends on its fixed channel, so only types that the
+    // head unit also routes there fit
+    track_popup_transport_t transport;
+    if (media_type == TRACK_POPUP_MEDIA_OFF_TYPE
+            || !transport_for_media_type(media_type, &transport)
+            || transport.tx_id != TRACK_POPUP_FALLBACK_ISOTP_TX_ID
+            || transport.flow_control_id
+                    != TRACK_POPUP_FALLBACK_ISOTP_FLOW_CONTROL_ID) {
+        ESP_LOGW(TAG, "media type 0x%02X can't be the fallback", media_type);
+        return false;
+    }
+    atomic_store_explicit(&fallback_media_type, media_type, memory_order_relaxed);
+    return true;
+}
 
 void track_popup_init(void) {
     memset(&popup, 0, sizeof(popup));

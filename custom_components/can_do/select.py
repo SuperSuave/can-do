@@ -39,9 +39,15 @@ class CanDoSelectEntity(CanDoEntity, SelectEntity):
         self._attr_options = [
             opt["label"] for opt in self.command.get("options", []) if "label" in opt
         ]
-        self._current_option: str | None = (
-            self._attr_options[0] if self._attr_options else None
-        )
+        if (
+            self.entity_id_str == "battery_preconditioning"
+            and "Cancel / Off" in self._attr_options
+        ):
+            self._current_option: str | None = "Cancel / Off"
+        else:
+            self._current_option = (
+                self._attr_options[0] if self._attr_options else None
+            )
 
     def _match_direct_option(self, entity_val: Any) -> str | None:
         """Resolve a direct entity state value into a valid select option."""

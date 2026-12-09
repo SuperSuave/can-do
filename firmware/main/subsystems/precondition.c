@@ -193,6 +193,10 @@ static bool is_utility_request(const twai_message_t *frame) {
 #define POWER_STATUS_MASK 0x0FU
 #define POWER_STATUS_READY(power_status_byte) \
     (((power_status_byte) & POWER_STATUS_MASK) == 0x04U)
+// Byte 0's low nibble 0x06 means "plugged in or remotely woken up", and byte 1
+// does not cleanly separate those two cases.
+#define POWER_STATUS_CHARGING_OR_WAKE(power_status_byte) \
+    (((power_status_byte) & POWER_STATUS_MASK) == 0x06U)
 
 #define PRECONDITION_DEBOUNCE_US 1000000U  // 1 second
 #define PRECONDITION_LONG_PRESS_US 1000000U  // short/long press threshold: 1 second
@@ -205,6 +209,8 @@ static bool is_utility_request(const twai_message_t *frame) {
 #define PRECONDITION_RETRY_US 10000000U  // 10 seconds
 #define PRECONDITION_MAX_RETRIES 4U
 #define PRECONDITION_STARTED_TIMEOUT_US 70000000U  // 70 seconds
+// the Ioniq 6 takes about 90 s from the start command to fully started
+#define PRECONDITION_STARTED_TIMEOUT_IONIQ6_US 90000000U  // 90 seconds
 #define PRECONDITION_CAR_START_DELAY_US 8000000U  // wait 8 seconds after READY before startup actions
 #define REPEATING_MODE_COOL_WAIT_US (3LL * 60LL * 1000000LL)  // continuously below cutoff before first re-nudge
 #define REPEATING_MODE_RETRY_INTERVAL_US (5LL * 60LL * 1000000LL)  // 5 minutes between re-nudges
@@ -228,6 +234,80 @@ static bool is_utility_request(const twai_message_t *frame) {
 #define IS_BATTERY_SOC_FRAME(frame_id) \
     ((frame_id) == 0x2FCU || (frame_id) == 0x0BC2FA02U)
 
+// Battery conditioning mode is a latched vehicle setting. The car broadcasts
+// it on 0x25D D6 bit 7, so the check needs no probe: 0x80 = enabled,
+// 0x40 = disabled. The Ioniq 6 CCU hub re-addresses the frame to the 29-bit
+// 0x09425A03 (BMS_04_100ms_1..4 family, base 0x25A, index 3); same bytes.
+#define CONDITIONING_MODE_FRAME_ID 0x25DU
+#define CONDITIONING_MODE_FRAME_ID_IONIQ6 0x09425A03U
+#define CONDITIONING_MODE_INDEX 5U
+#define CONDITIONING_MODE_DATA_LENGTH 6U
+#define CONDITIONING_MODE_ENABLED_MASK 0x80U
+
+// Enabling the mode is a 0x0C7 command pair, the same shape and cadence as the
+// preconditioning start burst.
+#define CONDITIONING_MODE_PHASE1_TICKS 3U // F007 message
+#define CONDITIONING_MODE_PHASE2_TICKS 3U // E007 message
+#define CONDITIONING_MODE_TICKS (CONDITIONING_MODE_PHASE1_TICKS + CONDITIONING_MODE_PHASE2_TICKS)
+// How long the start burst waits for the car to report the mode enabled (0x25D
+// is a ~200 ms broadcast). Falls back to the start command if it never does.
+#define CONDITIONING_MODE_CONFIRM_TIMEOUT_US 2000000U  // 2 seconds
+// The car flips the mode within a frame period of the enable burst, but it keeps
+// refusing start commands for a while after that transaction. Its own processing
+// is what has to finish, so the start sequence waits this long past the report.
+#define CONDITIONING_MODE_SETTLE_US 3000000LL  // 3 seconds
+
+#define IS_CONDITIONING_MODE_FRAME(frame_id) \
+    ((frame_id) == CONDITIONING_MODE_FRAME_ID || (frame_id) == CONDITIONING_MODE_FRAME_ID_IONIQ6)
+
+// Battery heater power, 0x25D D3 (and the Ioniq 6 0x09425A03 remap) at 0.1 kW
+// per count: 0x00 outside preconditioning, ~0x32-0x35 while 0x2AD reads 0x15.
+#define BATTERY_HEATER_POWER_INDEX 2U
+
+// Charging power: 0x3B7 (OBC_02_200ms_2) byte 3, 0.1 kW per count. On the
+// Ioniq 6 CCU hub the frame is re-addressed to 29-bit 0x0EC3B502; same payload.
+#define AC_CHARGING_POWER_INDEX 3U
+#define AC_CHARGING_POWER_DATA_LENGTH 4U  // index 3 + 1
+#define IS_AC_CHARGING_POWER_FRAME(frame_id) \
+    ((frame_id) == 0x3B7U || (frame_id) == 0x0EC3B502U)
+
+// DC charging power: 0x30E (VCMS_02_100ms_4) byte 6, 1 kW per count.
+// The Ioniq 6 / GV60 CCU hub remaps it to 0x0C030A04; same payload.
+#define DC_CHARGING_POWER_INDEX 6U
+#define DC_CHARGING_POWER_DATA_LENGTH 7U  // index 6 + 1
+#define IS_DC_CHARGING_POWER_FRAME(frame_id) \
+    ((frame_id) == 0x30EU || (frame_id) == 0x0C030A04U)
+#define DC_POWER_THRESHOLD 1U  // kW; 0 is a normal awake reading
+
+static bool power_sample_is_live(int64_t updated_at_us, int64_t now_us) {
+    int64_t age_us = now_us - updated_at_us;
+
+    return age_us >= 0 && age_us <= CHARGING_POWER_STALE_US;
+}
+
+static bool charging_power_is_live(int64_t now_us) {
+    egmp_ac_charging_power_t ac_power;
+    egmp_dc_charging_power_t dc_power;
+
+    if (egmp_get_ac_charging_power(&ac_power)
+            && power_sample_is_live(ac_power.updated_at_us, now_us)) {
+        return true;
+    }
+
+    if (egmp_get_dc_charging_power(&dc_power)
+            && power_sample_is_live(dc_power.updated_at_us, now_us)
+            && dc_power.kw >= DC_POWER_THRESHOLD) {
+        return true;
+    }
+
+    return false;
+}
+
+static bool charging_session_active(uint16_t power_status, int64_t now_us) {
+    return POWER_STATUS_CHARGING_OR_WAKE(power_status)
+           && charging_power_is_live(now_us);
+}
+
 #define CAR_BUS (can_get_mitm_vehicle_bus())
 #if CAN_BUS_COUNT > 1
 #define HEAD_UNIT_BUS (can_get_mitm_module_bus())
@@ -235,9 +315,9 @@ static bool is_utility_request(const twai_message_t *frame) {
 #define HEAD_UNIT_BUS CAN_BUS_0
 #endif
 
-#define SECONDS_UNTIL_START(elapsed) \
-    (((elapsed) >= PRECONDITION_STARTED_TIMEOUT_US) ? 0U : \
-     ((PRECONDITION_STARTED_TIMEOUT_US - (elapsed)) / 1000000U))
+#define SECONDS_UNTIL_START(elapsed, timeout) \
+    (((elapsed) >= (timeout)) ? 0U : \
+     (((timeout) - (elapsed)) / 1000000U))
 
 #define SECONDS_UNTIL_STOP_RETRY(elapsed) \
     (((elapsed) >= PRECONDITION_RETRY_US) ? 0U : \
@@ -247,12 +327,24 @@ static int64_t ts_elapsed(int64_t now, int64_t old) {
     return now - old;
 }
 
+// How long a start may take to reach fully started. The model latches from the
+// first recognised status frame, so until then (and on platforms without status
+// frames) this is the default; if it latches mid-countdown the display jumps up.
+static int64_t started_timeout_us(void) {
+    egmp_car_model_t model;
+    if (egmp_get_car_model(&model) && model == EGMP_CAR_IONIQ6) {
+        return PRECONDITION_STARTED_TIMEOUT_IONIQ6_US;
+    }
+    return PRECONDITION_STARTED_TIMEOUT_US;
+}
+
 // ********************* state machine outline *********************
 //
 // IDLE                       Preconditioning is not requested.
 // REQUESTED                  Owns an enabled session and prevents the car from cancelling it.
 // +- CAR_START_DELAY         Waits briefly after READY before a persistent-mode relaunch.
-// +- START_BURST (initial)   Sends the start command sequence.
+// +- START_BURST (initial)   Enables conditioning mode if needed, then the start sequence.
+// +- WAIT_CONDITIONING_MODE  Waits for the car to report conditioning mode on, then for it to settle.
 // +- WAIT_STARTING           Waits for the car to begin starting.
 // +- WAIT_STARTED            Waits for preconditioning to become fully active.
 // +- ACTIVE                  Monitors active preconditioning in every mode.
@@ -276,8 +368,8 @@ enum {
 };
 
 static const sm_state_t S_IDLE, S_REQUESTED, S_CAR_START_DELAY, S_START_BURST,
-                        S_WAIT_STARTING, S_WAIT_STARTED, S_ACTIVE, S_MANAGED,
-                        S_STOPPING, S_STOP_BURST, S_WAIT_STOPPED;
+                        S_WAIT_CONDITIONING_MODE, S_WAIT_STARTING, S_WAIT_STARTED, S_ACTIVE,
+                        S_MANAGED, S_STOPPING, S_STOP_BURST, S_WAIT_STOPPED;
 
 static sm_t precon_sm;
 
@@ -304,6 +396,13 @@ typedef enum {
     READY_STATUS_READY,
 } ready_status_t;
 
+// Battery conditioning mode as most recently reported by the car on 0x25D.
+typedef enum {
+    CONDITIONING_MODE_UNKNOWN = 0, // no 0x25D seen yet
+    CONDITIONING_MODE_DISABLED,
+    CONDITIONING_MODE_ENABLED,
+} conditioning_mode_t;
+
 // why the current start attempt was launched. MANUAL must be zero: it is the
 // entry argument plain sm_transition supplies
 typedef enum {
@@ -321,6 +420,7 @@ typedef enum {
     STOP_REASON_UNEXPECTED_IDLE,
     STOP_REASON_TEMPERATURE_REACHED,
     STOP_REASON_LOW_SOC,
+    STOP_REASON_CONDITIONING_MODE_OFF,
     STOP_REASON_START_BLOCKED,
     STOP_REASON_RETRIES_EXHAUSTED,
     STOP_REASON_UTILITY_MODE,
@@ -331,10 +431,23 @@ typedef uint8_t precondition_blockers_t;
 enum {
     PRECONDITION_BLOCK_NONE = 0U,
     // Higher bits have higher display and stop-reason priority.
-    PRECONDITION_BLOCK_BATTERY_WARM = 1U << 0,
-    PRECONDITION_BLOCK_BATTERY_LOW_SOC = 1U << 1,
-    PRECONDITION_BLOCK_UTILITY_MODE = 1U << 2,
+    // The car's conditioning mode being off only ranks above nothing: the
+    // firmware turns it back on itself (see PRECONDITION_BLOCK_ABORTS), so a
+    // car-imposed condition is the more useful thing to report.
+    PRECONDITION_BLOCK_CONDITIONING_MODE_OFF = 1U << 0,
+    PRECONDITION_BLOCK_BATTERY_WARM = 1U << 1,
+    PRECONDITION_BLOCK_BATTERY_LOW_SOC = 1U << 2,
+    PRECONDITION_BLOCK_UTILITY_MODE = 1U << 3,
 };
+
+// Blockers that stop a start attempt outright. Conditioning mode off is absent
+// on purpose: the start burst turns the mode back on before its first start
+// frame, so aborting on it would make that fix unreachable and leave the mode
+// off for good. It is still ranked and reported, which is what names the failure
+// when the mode never comes back.
+#define PRECONDITION_BLOCK_ABORTS \
+    (PRECONDITION_BLOCK_BATTERY_WARM | PRECONDITION_BLOCK_BATTERY_LOW_SOC \
+     | PRECONDITION_BLOCK_UTILITY_MODE)
 
 // owned by IDLE
 static struct {
@@ -353,6 +466,17 @@ static struct {
     int64_t last_attempt_ts;
     // number of times we've re-sent the start burst within the current request
     uint8_t retries;
+    // does this attempt have to turn battery conditioning mode on before the
+    // start command? latched on entry to START_BURST so the car's own reply to
+    // the enable burst cannot cut that burst short
+    bool conditioning_mode_first;
+    // the enable burst already went out for this start command: the
+    // confirmation wait timed out, so the follow-up start burst must send the
+    // start sequence instead of repeating the enable (which would loop)
+    bool mode_enable_already_sent;
+    // timestamp of the first report that the car latched conditioning mode on
+    // (zero until it arrives); the settle countdown measures from here
+    int64_t mode_confirmed_ts;
 } requested;
 
 // owned by MANAGED: scheduling for periodic start bursts while a repeating
@@ -381,7 +505,15 @@ static struct {
     // readers; relaxed accesses suffice because this value does not signal that
     // other shared data is ready to read.
     _Atomic ready_status_t ready_status;
+    // raw bytes behind ready_status, kept for egmp_car_power_state() and
+    // car_in_ready_or_above(): byte 0's low nibble in the low byte, byte 1 in
+    // the high byte. Packed so a reader cannot mix bytes from two frames;
+    // power_status_valid latches on the first frame that has byte 0.
+    _Atomic uint16_t power_status;
+    _Atomic bool power_status_valid;
     bool car_in_utility;
+    // most recent battery conditioning mode reported by the car
+    conditioning_mode_t conditioning_mode;
 } platform;
 
 static bool precon_status_available(void) {
@@ -391,6 +523,14 @@ static bool precon_status_available(void) {
 static bool ready_status_available(void) {
     return atomic_load_explicit(&platform.ready_status, memory_order_relaxed)
            != READY_STATUS_UNKNOWN;
+}
+
+// Does a start attempt have to turn battery conditioning mode on first? Only a
+// confirmed "enabled" reading skips the enable burst: with no 0x25D yet (or a
+// platform that never broadcasts one) it is sent anyway, since the command is
+// idempotent and preconditioning depends on the mode being on.
+static bool conditioning_mode_enable_needed(void) {
+    return platform.conditioning_mode != CONDITIONING_MODE_ENABLED;
 }
 
 // activation button edge tracking, owned by the global hooks
@@ -405,9 +545,14 @@ static struct {
 
 static QueueHandle_t battery_temperature_queue = NULL;
 static QueueHandle_t battery_soc_queue = NULL;
+static QueueHandle_t ac_charging_power_queue = NULL;
+static QueueHandle_t dc_charging_power_queue = NULL;
+static QueueHandle_t battery_heater_queue = NULL;
 static QueueHandle_t car_model_queue = NULL;
+static QueueHandle_t car_power_queue = NULL;
 static QueueHandle_t precondition_state_queue = NULL;
 static QueueHandle_t precondition_toggle_queue = NULL;
+static _Atomic uint8_t s_active_option_code = 0U;
 
 // Current reasons that a start attempt cannot proceed.
 static precondition_blockers_t precon_blockers = PRECONDITION_BLOCK_NONE;
@@ -631,6 +776,8 @@ static stop_reason_t once_stop_reason(void) {
             return STOP_REASON_TEMPERATURE_REACHED;
         case PRECONDITION_BLOCK_UTILITY_MODE:
             return STOP_REASON_UTILITY_MODE;
+        case PRECONDITION_BLOCK_CONDITIONING_MODE_OFF:
+            return STOP_REASON_CONDITIONING_MODE_OFF;
         default:
             return STOP_REASON_UNEXPECTED_IDLE;
     }
@@ -677,8 +824,19 @@ static void show_stopping_notice(stop_reason_t reason) {
         case STOP_REASON_START_BLOCKED:
             show_once_blocker_notice(primary_precon_blocker());
             break;
+        case STOP_REASON_CONDITIONING_MODE_OFF:
+            // The session ended and the car reports the mode off: the start
+            // burst's enable phase did not stick.
+            track_popup_show_warning("Once: stopping (cond. mode off)");
+            break;
         case STOP_REASON_RETRIES_EXHAUSTED:
-            track_popup_show_error("Once: start failed (out of retries)");
+            // A mode that never came back is the likelier cause than the retry
+            // budget, so name it instead of blaming the retries.
+            if ((precon_blockers & PRECONDITION_BLOCK_CONDITIONING_MODE_OFF) != 0U) {
+                track_popup_show_error("Once: start failed (cond. mode off)");
+            } else {
+                track_popup_show_error("Once: start failed (out of retries)");
+            }
             break;
         case STOP_REASON_UTILITY_MODE:
             track_popup_show_info("Once: utility mode stopped precon.");
@@ -687,6 +845,22 @@ static void show_stopping_notice(stop_reason_t reason) {
 }
 
 // ********************* CAN tx helpers *********************
+
+// burst_tick counts up from 0 within the burst
+static void send_conditioning_mode_enable_msg(uint32_t burst_tick) {
+    twai_message_t packet = {0};
+    packet.identifier = 0x0C7U;
+    packet.data_length_code = 8U;
+    if (burst_tick < CONDITIONING_MODE_PHASE1_TICKS) {
+        // send 000000F007000000 to 0x0C7
+        packet.data[3] = 0xF0U;
+    } else {
+        // send 000000E007000000 to 0x0C7
+        packet.data[3] = 0xE0U;
+    }
+    packet.data[4] = 0x07U;
+    can_send(CAR_BUS, &packet, 1);
+}
 
 // burst_tick counts up from 0 within the burst
 static void send_precondition_start_msg(uint32_t burst_tick) {
@@ -731,6 +905,11 @@ static fwd_result_t starting_display_fwd(sm_t *sm, twai_message_t *to_send, can_
     if (requested.kind == ATTEMPT_PERIODIC || requested.kind == ATTEMPT_BMU_RESTART) {
         return FWD_PASSTHROUGH;
     }
+    // the countdown belongs to the start command; don't paint it while the mode
+    // is still being enabled
+    if (requested.conditioning_mode_first) {
+        return FWD_PASSTHROUGH;
+    }
     // the display only runs until the car confirms preconditioning fully
     // started, which can happen mid-burst, before we route to ACTIVE
     if (platform.precon_status == PRECON_STATUS_STARTED) {
@@ -738,9 +917,10 @@ static fwd_result_t starting_display_fwd(sm_t *sm, twai_message_t *to_send, can_
     }
     if (to_send->identifier == 0x4E8U) {
         int64_t time_since_last_attempt = ts_elapsed(sm_now(sm), requested.last_attempt_ts);
+        int64_t started_timeout = started_timeout_us();
         set_0x4e8_distance_flag(
             to_send,
-            SECONDS_UNTIL_START(time_since_last_attempt),
+            SECONDS_UNTIL_START(time_since_last_attempt, started_timeout),
             // display retry count in tenths digit
             precon_status_available() ? (requested.retries % 10U) : 0U,
             precon_status_available() ? (requested.retries == 0U ? DIST_UNIT_YD : DIST_UNIT_KM) : DIST_UNIT_M,
@@ -940,10 +1120,12 @@ static void car_start_delay_tick(sm_t *sm) {
 
 // ********************* REQUESTED / START_BURST *********************
 
-// Abort an in-progress start attempt when precon is known to be blocked.
+// Abort an in-progress start attempt when precon is known to be blocked. The
+// conditioning-mode blocker is deliberately not one of these: the start burst
+// turns the mode back on, so aborting would make that unreachable.
 static bool abort_start_if_blocked(sm_t *sm) {
     precondition_blockers_t blocker = primary_precon_blocker();
-    if (blocker == PRECONDITION_BLOCK_NONE) {
+    if ((blocker & PRECONDITION_BLOCK_ABORTS) == PRECONDITION_BLOCK_NONE) {
         return false;
     }
 
@@ -973,7 +1155,24 @@ static bool abort_start_if_blocked(sm_t *sm) {
 
 // retry timers and the countdown display measure from the moment the burst began
 static void start_burst_enter(sm_t *sm) {
-    requested.last_attempt_ts = sm_now(sm);
+    // The enable burst is sent once per start command: WAIT_CONDITIONING_MODE
+    // sets this when it gave up waiting, so the follow-up burst goes straight to
+    // the start sequence instead of enabling the mode again.
+    bool mode_enable_sent = requested.mode_enable_already_sent;
+    requested.mode_enable_already_sent = false;
+    // Latch the conditioning-mode check for the whole burst: the car's reply to
+    // our own enable command flips 0x25D within one frame period, and that must
+    // not truncate the burst still in flight.
+    requested.conditioning_mode_first = !mode_enable_sent && conditioning_mode_enable_needed();
+    if (requested.conditioning_mode_first) {
+        // an earlier attempt's report must not shorten this attempt's settle
+        requested.mode_confirmed_ts = 0;
+    } else {
+        // Only the start sequence itself starts the retry and countdown clocks:
+        // an attempt that has to enable the mode first must not spend that time
+        // out of its retry budget.
+        requested.last_attempt_ts = sm_now(sm);
+    }
     abort_start_if_blocked(sm);
 }
 
@@ -982,6 +1181,19 @@ static void start_burst_tick(sm_t *sm) {
         return;
     }
     uint32_t t = sm_ticks_in_state(sm);
+    // turn the car's battery conditioning mode on before asking it to start
+    // preconditioning; the enable burst keeps the check's pace, one frame per
+    // tick
+    if (requested.conditioning_mode_first) {
+        send_conditioning_mode_enable_msg(t);
+        // The car refuses the start command while its latched mode still reads
+        // off, so the start sequence has to wait for it to confirm (it reports
+        // the new state a frame period or two after the burst).
+        if (t + 1U >= CONDITIONING_MODE_TICKS) {
+            sm_transition(sm, &S_WAIT_CONDITIONING_MODE);
+        }
+        return;
+    }
     send_precondition_start_msg(t);
     // Status events deliberately do not cut the burst short. After all start
     // messages are sent, route using the car's latest reported status.
@@ -1000,6 +1212,34 @@ static void start_burst_tick(sm_t *sm) {
     }
 }
 
+// ********************* REQUESTED / WAIT_CONDITIONING_MODE *********************
+
+// The enable burst asks the car to latch conditioning mode on; it reports the
+// result on 0x25D, and a start command that arrives while the latch still reads
+// off is refused. Wait for the report, then wait CONDITIONING_MODE_SETTLE_US
+// (3 s) past the report so the car's internal processing finishes before the
+// start burst goes out. The 2 s confirmation timeout is a safety valve for
+// platforms that never broadcast 0x25D.
+static void wait_conditioning_mode_tick(sm_t *sm) {
+    if (abort_start_if_blocked(sm)) {
+        return;
+    }
+    if (!conditioning_mode_enable_needed()) {
+        // confirmed: start the settle countdown on the first report seen here
+        if (requested.mode_confirmed_ts == 0) {
+            requested.mode_confirmed_ts = sm_now(sm);
+        }
+        if (ts_elapsed(sm_now(sm), requested.mode_confirmed_ts) < CONDITIONING_MODE_SETTLE_US) {
+            return;
+        }
+        // settled: this entry sees the mode already on, so it sends a bare start burst
+        sm_transition(sm, &S_START_BURST);
+    } else if (sm_time_in_us(sm, &S_WAIT_CONDITIONING_MODE) >= CONDITIONING_MODE_CONFIRM_TIMEOUT_US) {
+        requested.mode_enable_already_sent = true;
+        sm_transition(sm, &S_START_BURST);
+    }
+}
+
 // ********************* REQUESTED / WAIT_STARTING *********************
 
 static void wait_starting_tick(sm_t *sm) {
@@ -1010,7 +1250,7 @@ static void wait_starting_tick(sm_t *sm) {
     if (!precon_status_available()) {
         // without status frames we can't confirm or retry anything; after the
         // timeout, assume it worked so the countdown display goes away
-        if (time_since_last_attempt > PRECONDITION_STARTED_TIMEOUT_US) {
+        if (time_since_last_attempt > started_timeout_us()) {
             sm_transition(sm, &S_ACTIVE);
         }
         return;
@@ -1044,7 +1284,7 @@ static void wait_started_tick(sm_t *sm) {
     // the car said "starting" but hasn't reached fully started
     // (i.e. we got 2AD 05 but not 15 after a long time)
     int64_t time_since_last_attempt = ts_elapsed(sm_now(sm), requested.last_attempt_ts);
-    if (time_since_last_attempt > PRECONDITION_STARTED_TIMEOUT_US) {
+    if (time_since_last_attempt > started_timeout_us()) {
         start_timeout(sm);
     }
 }
@@ -1107,7 +1347,9 @@ static void managed_enter(sm_t *sm) {
 
 static void managed_tick(sm_t *sm) {
     if (car_in_ready() && managed.nudge_at_us != 0
-            && precon_blockers == PRECONDITION_BLOCK_NONE
+            // only car-imposed blockers hold nudges back: a nudge is how the
+            // mode-off blocker gets retried
+            && (precon_blockers & PRECONDITION_BLOCK_ABORTS) == PRECONDITION_BLOCK_NONE
             && sm_now(sm) >= managed.nudge_at_us) {
         // targets the parent, so REQUESTED exits and re-enters: fresh attempt
         // ctx, kind set from the entry argument, descend into START_BURST
@@ -1264,6 +1506,13 @@ static const sm_state_t S_START_BURST = {
     .fwd = starting_display_fwd,
 };
 
+static const sm_state_t S_WAIT_CONDITIONING_MODE = {
+    .name = "wait-conditioning-mode",
+    .parent = &S_REQUESTED,
+    .tick = wait_conditioning_mode_tick,
+    .fwd = starting_display_fwd,
+};
+
 static const sm_state_t S_WAIT_STARTING = {
     .name = "wait-starting",
     .parent = &S_REQUESTED,
@@ -1335,6 +1584,7 @@ static void precondition_global_tick(sm_t *sm) {
             && ts_elapsed(sm_now(sm), s_last_power_status_us) >= 2500000LL) {
         ESP_LOGI(TAG, "0x038 timeout (CAN bus asleep) -> car power: off");
         atomic_store_explicit(&platform.ready_status, READY_STATUS_NOT_READY, memory_order_relaxed);
+        atomic_store_explicit(&platform.power_status, 0U, memory_order_relaxed);
         platform.car_in_utility = false;
         update_precon_blocker(PRECONDITION_BLOCK_UTILITY_MODE, false);
         sm_send_event(sm, EV_CAR_NOT_READY);
@@ -1354,22 +1604,36 @@ static void precondition_global_tick(sm_t *sm) {
     precon_req_t req = {0};
     if (precondition_toggle_queue != NULL
             && xQueueReceive(precondition_toggle_queue, &req, 0) == pdTRUE) {
-        if (req.mode >= 0 && req.mode <= 2) {
-            precon_config.mode = req.mode;
-            if (req.mode == PERSISTENT) {
-                set_repeating_enabled(true);
+        bool mode_changed = false;
+        if (req.mode >= 0 && req.mode <= 2 && req.mode != precon_config.mode) {
+            // Clear the old mode's repeating latch before switching modes so NVS/RAM never leaks
+            if (precon_config.mode == PERSISTENT) {
+                persistent_settings_set_precon_enabled(false);
+            } else if (precon_config.mode == CONTINUOUS) {
+                continuous_enabled = false;
             }
+            precon_config.mode = req.mode;
+            mode_changed = true;
         }
         if (req.cmd == 1) {
             sm_send_event(&precon_sm, EV_TOGGLE);
         } else if (req.cmd == 2) {
-            if (sm_in(&precon_sm, &S_IDLE)) {
+            if (sm_in(&precon_sm, &S_IDLE)
+                    || sm_in(&precon_sm, &S_STOPPING)
+                    || sm_in(&precon_sm, &S_MANAGED)
+                    || sm_in(&precon_sm, &S_CAR_START_DELAY)) {
+                // Enter/re-enter S_REQUESTED (ATTEMPT_MANUAL = 0) so attempt context zeroes,
+                // repeating latch updates, and start notice + burst run cleanly.
                 sm_transition(&precon_sm, &S_REQUESTED);
-            } else if (sm_in(&precon_sm, &S_MANAGED)) {
-                sm_transition(&precon_sm, &S_START_BURST);
+            } else if (sm_in(&precon_sm, &S_REQUESTED) && mode_changed) {
+                // Already actively starting or heating: keep current run alive and sync new latch
+                if (repeating_mode()) {
+                    set_repeating_enabled(true);
+                }
+                show_request_started_notice();
             }
         } else if (req.cmd == 3) {
-            if (!sm_in(&precon_sm, &S_IDLE)) {
+            if (sm_in(&precon_sm, &S_REQUESTED)) {
                 sm_transition_arg(&precon_sm, &S_STOPPING, STOP_REASON_USER);
             }
         }
@@ -1386,7 +1650,23 @@ static void precondition_global_rx(sm_t *sm, const twai_message_t *to_push, can_
     if (IS_POWER_STATUS_FRAME(to_push->identifier)
             && rx_bus == CAR_BUS
             && to_push->data_length_code >= 1U) {
-        s_last_power_status_us = sm_now(sm);
+        int64_t now_us = sm_now(sm);
+        s_last_power_status_us = now_us;
+        // Keep the raw bytes too, for egmp_car_power_state() and
+        // car_in_ready_or_above().
+        uint16_t power_status = (uint16_t)(to_push->data[0] & POWER_STATUS_MASK);
+        if (to_push->data_length_code >= 2U) {
+            power_status |= (uint16_t)to_push->data[1] << 8U;
+        }
+        atomic_store_explicit(&platform.power_status, power_status, memory_order_relaxed);
+        atomic_store_explicit(&platform.power_status_valid, true, memory_order_release);
+
+        egmp_car_power_t power = {
+            .charging_session = charging_session_active(power_status, now_us),
+            .updated_at_us = now_us,
+        };
+        xQueueOverwrite(car_power_queue, &power);
+
         ready_status_t ready = POWER_STATUS_READY(to_push->data[0])
                                ? READY_STATUS_READY : READY_STATUS_NOT_READY;
         // UNKNOWN counts as not-ready, preserving the plain-bool edge behavior:
@@ -1458,6 +1738,9 @@ static void precondition_global_rx(sm_t *sm, const twai_message_t *to_push, can_
             egmp_car_model_t model;
             if (to_push->identifier == 0x0A82AA03U) {
                 model = EGMP_CAR_IONIQ6;
+                // the cluster ignores popup text on 0x04/0x05 here, but shows
+                // it on 0x02 (tested 2026-10-24, 2024 Ioniq 6)
+                (void)track_popup_set_fallback_media_type(0x02U);
             } else if (status & STATUS_EV6_BIT) {
                 model = EGMP_CAR_EV6;
             } else {
@@ -1501,6 +1784,49 @@ static void precondition_global_rx(sm_t *sm, const twai_message_t *to_push, can_
         if (became_low) {
             sm_send_event(sm, EV_SOC_BECAME_LOW);
         }
+    }
+
+    // 0x25D D6 bit 7: the car's latched battery conditioning mode. The frame is
+    // broadcast, so the check needs no probe; only the car's own copy is trusted.
+    if (IS_CONDITIONING_MODE_FRAME(to_push->identifier)
+            && rx_bus == CAR_BUS
+            && to_push->data_length_code >= CONDITIONING_MODE_DATA_LENGTH) {
+        platform.conditioning_mode =
+            (to_push->data[CONDITIONING_MODE_INDEX] & CONDITIONING_MODE_ENABLED_MASK) != 0U
+            ? CONDITIONING_MODE_ENABLED : CONDITIONING_MODE_DISABLED;
+        // Recognized but never pre-empted: a start attempt enables the mode
+        // itself (PRECONDITION_BLOCK_ABORTS), so this only surfaces when the
+        // mode stays off anyway.
+        (void)update_precon_blocker(
+            PRECONDITION_BLOCK_CONDITIONING_MODE_OFF,
+            platform.conditioning_mode == CONDITIONING_MODE_DISABLED
+        );
+
+        egmp_battery_heater_t battery_heater = {
+            .deci_kw = to_push->data[BATTERY_HEATER_POWER_INDEX],
+            .updated_at_us = sm_now(sm),
+        };
+        xQueueOverwrite(battery_heater_queue, &battery_heater);
+    }
+
+    if (IS_AC_CHARGING_POWER_FRAME(to_push->identifier)
+            && rx_bus == CAR_BUS
+            && to_push->data_length_code >= AC_CHARGING_POWER_DATA_LENGTH) {
+        egmp_ac_charging_power_t ac_charging_power = {
+            .deci_kw = to_push->data[AC_CHARGING_POWER_INDEX],
+            .updated_at_us = sm_now(sm),
+        };
+        xQueueOverwrite(ac_charging_power_queue, &ac_charging_power);
+    }
+
+    if (IS_DC_CHARGING_POWER_FRAME(to_push->identifier)
+            && rx_bus == CAR_BUS
+            && to_push->data_length_code >= DC_CHARGING_POWER_DATA_LENGTH) {
+        egmp_dc_charging_power_t dc_charging_power = {
+            .kw = to_push->data[DC_CHARGING_POWER_INDEX],
+            .updated_at_us = sm_now(sm),
+        };
+        xQueueOverwrite(dc_charging_power_queue, &dc_charging_power);
     }
 
     int8_t precon_button_type = precon_config.button_type;
@@ -1547,6 +1873,19 @@ static const sm_hooks_t precondition_global_hooks = {
 
 // push the current state into the queue so the web UI can read it with xQueuePeek
 static void push_precondition_state(void) {
+    bool is_requested = sm_in(&precon_sm, &S_REQUESTED);
+    uint8_t opt_code = 0U;
+    if (is_requested) {
+        if (precon_config.mode == ONCE) {
+            opt_code = 1U;
+        } else if (precon_config.mode == CONTINUOUS) {
+            opt_code = 2U;
+        } else {
+            opt_code = 3U;
+        }
+    }
+    atomic_store_explicit(&s_active_option_code, opt_code, memory_order_relaxed);
+
     if (precondition_state_queue == NULL) {
         return;
     }
@@ -1554,11 +1893,24 @@ static void push_precondition_state(void) {
     // requested is any state under REQUESTED (incl. MANAGED), starting is the
     // two wait states, active only once fully running in ACTIVE
     precondition_state_t state = {
-        .requested = sm_in(&precon_sm, &S_REQUESTED),
+        .requested = is_requested,
         .active = sm_in(&precon_sm, &S_ACTIVE),
         .starting = sm_in(&precon_sm, &S_WAIT_STARTING) || sm_in(&precon_sm, &S_WAIT_STARTED),
     };
     xQueueOverwrite(precondition_state_queue, &state);
+}
+
+const char *precondition_get_active_option_label(void) {
+    switch (atomic_load_explicit(&s_active_option_code, memory_order_relaxed)) {
+        case 1U:
+            return "Single Cycle";
+        case 2U:
+            return "Continuous";
+        case 3U:
+            return "Persistent";
+        default:
+            return "Cancel / Off";
+    }
 }
 
 // web UI polls this with xQueuePeek to display preconditioning status
@@ -1631,15 +1983,23 @@ void precondition_init(void) {
         persistent_settings_init();
     }
 
-    battery_temperature_queue = xQueueCreate(1, sizeof(precondition_temperature_t));
+    battery_temperature_queue = xQueueCreate(1, sizeof(egmp_temperature_t));
     configASSERT(battery_temperature_queue != NULL);
-    battery_soc_queue = xQueueCreate(1, sizeof(precondition_soc_t));
+    battery_soc_queue = xQueueCreate(1, sizeof(egmp_soc_t));
     configASSERT(battery_soc_queue != NULL);
+    ac_charging_power_queue = xQueueCreate(1, sizeof(egmp_ac_charging_power_t));
+    configASSERT(ac_charging_power_queue != NULL);
+    dc_charging_power_queue = xQueueCreate(1, sizeof(egmp_dc_charging_power_t));
+    configASSERT(dc_charging_power_queue != NULL);
+    battery_heater_queue = xQueueCreate(1, sizeof(egmp_battery_heater_t));
+    configASSERT(battery_heater_queue != NULL);
     car_model_queue = xQueueCreate(1, sizeof(egmp_car_model_t));
     configASSERT(car_model_queue != NULL);
+    car_power_queue = xQueueCreate(1, sizeof(egmp_car_power_t));
+    configASSERT(car_power_queue != NULL);
     precondition_state_queue = xQueueCreate(1, sizeof(precondition_state_t));
     configASSERT(precondition_state_queue != NULL);
-    precondition_toggle_queue = xQueueCreate(2, sizeof(precon_req_t));
+    precondition_toggle_queue = xQueueCreate(1, sizeof(precon_req_t));
     configASSERT(precondition_toggle_queue != NULL);
     track_popup_init();
     sm_init(&precon_sm, "precondition", &S_IDLE, &precondition_global_hooks);
@@ -1664,7 +2024,7 @@ fwd_result_t precondition_fwd_hook(twai_message_t *to_send, can_bus_t fwd_bus) {
     return sm_fwd(&precon_sm, to_send, fwd_bus);
 }
 
-bool precondition_get_battery_temperature(precondition_temperature_t *out) {
+bool egmp_get_battery_temperature(egmp_temperature_t *out) {
     if (out == NULL || battery_temperature_queue == NULL) {
         return false;
     }
@@ -1672,7 +2032,11 @@ bool precondition_get_battery_temperature(precondition_temperature_t *out) {
     return xQueuePeek(battery_temperature_queue, out, 0) == pdTRUE;
 }
 
-bool precondition_get_battery_soc(precondition_soc_t *out) {
+bool precondition_get_battery_temperature(precondition_temperature_t *out) {
+    return egmp_get_battery_temperature(out);
+}
+
+bool egmp_get_battery_soc(egmp_soc_t *out) {
     if (out == NULL || battery_soc_queue == NULL) {
         return false;
     }
@@ -1680,7 +2044,43 @@ bool precondition_get_battery_soc(precondition_soc_t *out) {
     return xQueuePeek(battery_soc_queue, out, 0) == pdTRUE;
 }
 
-bool precondition_get_car_model(egmp_car_model_t *out) {
+bool precondition_get_battery_soc(precondition_soc_t *out) {
+    return egmp_get_battery_soc(out);
+}
+
+bool egmp_get_ac_charging_power(egmp_ac_charging_power_t *out) {
+    if (out == NULL || ac_charging_power_queue == NULL) {
+        return false;
+    }
+
+    return xQueuePeek(ac_charging_power_queue, out, 0) == pdTRUE;
+}
+
+bool egmp_get_dc_charging_power(egmp_dc_charging_power_t *out) {
+    if (out == NULL || dc_charging_power_queue == NULL) {
+        return false;
+    }
+
+    return xQueuePeek(dc_charging_power_queue, out, 0) == pdTRUE;
+}
+
+bool egmp_get_battery_heater_power(egmp_battery_heater_t *out) {
+    if (out == NULL || battery_heater_queue == NULL) {
+        return false;
+    }
+
+    return xQueuePeek(battery_heater_queue, out, 0) == pdTRUE;
+}
+
+bool egmp_get_car_power(egmp_car_power_t *out) {
+    if (out == NULL || car_power_queue == NULL) {
+        return false;
+    }
+
+    return xQueuePeek(car_power_queue, out, 0) == pdTRUE;
+}
+
+bool egmp_get_car_model(egmp_car_model_t *out) {
     if (out == NULL || car_model_queue == NULL) {
         return false;
     }
@@ -1688,7 +2088,59 @@ bool precondition_get_car_model(egmp_car_model_t *out) {
     return xQueuePeek(car_model_queue, out, 0) == pdTRUE;
 }
 
+bool precondition_get_car_model(egmp_car_model_t *out) {
+    return egmp_get_car_model(out);
+}
+
 bool car_in_ready(void) {
     return atomic_load_explicit(&platform.ready_status, memory_order_relaxed)
            == READY_STATUS_READY;
+}
+
+// Read the packed power-status bytes. The acquire pairs with the release store
+// in precondition_global_rx, so a reader that sees valid also sees the bytes it
+// was set with.
+static bool load_power_status(uint16_t *out) {
+    if (!atomic_load_explicit(&platform.power_status_valid, memory_order_acquire)) {
+        return false;
+    }
+
+    *out = atomic_load_explicit(&platform.power_status, memory_order_relaxed);
+    return true;
+}
+
+bool car_in_ready_or_above(void) {
+    uint16_t power_status;
+
+    if (!load_power_status(&power_status)) {
+        return false;
+    }
+
+    return (power_status & POWER_STATUS_MASK) >= 0x04U;
+}
+
+int egmp_car_power_state(void) {
+    uint16_t power_status;
+
+    if (!load_power_status(&power_status)) {
+        return CAR_POWER_STATE_UNKNOWN;
+    }
+
+    uint8_t state = (uint8_t)(power_status & POWER_STATUS_MASK);
+
+    switch (state) {
+    case 0x00U:
+        return CAR_POWER_STATE_OFF_ASLEEP;
+    case 0x01U:
+        return CAR_POWER_STATE_OFF_AWAKE;
+    case 0x02U:
+        return CAR_POWER_STATE_ON_NOT_READY;
+    case 0x04U:
+        return CAR_POWER_STATE_READY;
+    case 0x06U:
+        return charging_session_active(power_status, esp_timer_get_time())
+               ? CAR_POWER_STATE_CHARGING_SESSION : CAR_POWER_STATE_REMOTE_WAKE;
+    default:
+        return CAR_POWER_STATE_UNDOCUMENTED;
+    }
 }

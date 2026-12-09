@@ -173,29 +173,37 @@ E-GMP's 800V high-voltage battery architecture integrates the Battery Management
 
 ---
 
-### 4.1 Manual & Navigation Battery Preconditioning (`0x0C7` / `0x4ED` / `0x2AD`)
+### 4.1 Manual & Navigation Battery Preconditioning (`0x0C7` / `0x25D` / `0x4ED` / `0x2AD`)
 
-To achieve peak 800V DC fast-charging speeds (up to 240 kW), the traction battery cells must be preheated to $\ge 21^\circ\text{C}$ ($70^\circ\text{F}$).
+To achieve peak 800V DC fast-charging speeds (up to 240 kW), the traction battery cells must be preheated to $\ge 21^\circ\text{C}$ ($70^\circ\text{F}$). Firmware implements the upstream `L1Z3/wicant-i-precondition` HSM at a **40 ms tick cadence** on M-CAN:
 
-1. **Manual / Automation Trigger Frame (`0x0C7`)**:
-   * **CAN ID**: `0x0C7` (B-CAN / E-CAN, DLC: 8)
-   * Byte 3 (`D4`): `0x40` (Preconditioning Request ON) / `0x00` (OFF)
-   * Byte 4 (`D5`): `0x03` (Control Subtype Latch) / `0x00` (Release)
-   * **Active Payload**: `00 00 00 40 03 00 00 00` (Sent in 3 repeats at 20 ms)
-   * **Idle Payload**: `00 00 00 00 00 00 00 00`
+1. **Head Unit / BMU Control Frame (`0x0C7`, M-CAN, DLC: 8, 40 ms cadence)**:
+   * **Enable Battery Conditioning Mode** (sent automatically before Start whenever `0x25D`/`0x09425A03` has not confirmed `0x80`):
+     * Phase 1 (3 ticks @ 40 ms): `00 00 00 F0 07 00 00 00`
+     * Phase 2 (3 ticks @ 40 ms): `00 00 00 E0 07 00 00 00`
+     * Followed by `WAIT_CONDITIONING_MODE` (up to 2 s confirmation wait on `0x25D` `D6 & 0x80`, then mandatory **3 s settle** before transmitting the Start burst).
+   * **Preconditioning Start Burst**:
+     * Phase 1 (3 ticks @ 40 ms): `00 00 00 40 03 00 00 00`
+     * Phase 2 (3 ticks @ 40 ms): `00 00 00 E0 07 00 00 00`
+   * **Preconditioning Stop Burst**:
+     * Phase 1 (3 ticks @ 40 ms): `00 00 00 00 00 00 00 00`
+     * Phase 2 (3 ticks @ 40 ms): `00 00 00 E0 07 00 00 00`
+   * **Utility Mode Passthrough**: `00 00 80 E0 07 00 00 00` (`D3=0x80, D4=0xE0, D5=0x07`) is always passed through MITM forwarding and cancels active preconditioning without sending a stop burst.
 
-2. **Infotainment Navigation Preconditioning Status (`0x4ED` / `AVN_Precond_Status`)**:
-   * Broadcast by the Head Unit when a DC fast charger is set as destination:
-   * Bytes `D6`–`D7`: 16-bit distance to fast charger (in decameters / meters).
-   * Byte `D8`: Preconditioning activation request: `0x01` = Active, `0x00` = Inactive.
+2. **Battery Conditioning Mode & Heater Power (`0x25D`, Ioniq 6 CCU-hub 29-bit `0x09425A03`)**:
+   * Byte 5 (`D6`), Bit 7 (`mask = 0x80`): Latched EV Settings Battery Conditioning Mode (`0x80` = Enabled, `0x40` = Disabled).
+   * Byte 2 (`D3`): Battery Heater Power (`0.1 kW` per count; `0x00` idle, `0x32`–`0x35` = `5.0–5.3 kW` while heating).
 
-3. **Telemetry Feedback (`0x2AD` / `BMU_Precond_Status`)**:
-   * Broadcast by BMU at 100 ms:
-   * Byte 1 (`D2` in 1-based indexing), Mask `0x1F`:
+3. **Infotainment Navigation Preconditioning Status (`0x4ED` / `AVN_Precond_Status`)**:
+   * Broadcast by the Head Unit when a DC fast charger is set as destination; overridden in MITM while `S_REQUESTED` is active (`D6=0x10`, `D7=0xA0`, `D8=0x00`) to prevent the Head Unit from cancelling an active session.
+
+4. **Telemetry Feedback (`0x2AD` on Ioniq 5/EV6, 29-bit `0x0A82AA03` on Ioniq 6)**:
+   * Broadcast by BMU at 100 ms; Byte 1 (`D2` in 1-based indexing), Mask `0x1F` (EV6 sets bit 6 `0x40` → `0x41`/`0x45`/`0x55`):
      * `0x01`: **Preconditioning Off / Idle** (Coolant heater disabled)
-     * `0x05`: **Preparing / Handshake** (Circulation pump starting)
-     * `0x09` / `0x55`: **Active Conditioning** (High-voltage PTC coolant heater energized)
-     * `0x11`: **Target Temperature Reached** (Cells $\ge 21^\circ\text{C}$, maximum 800V charge rate unlocked)
+     * `0x05`: **Starting / Handshake** (Circulation pump & PTC handshake; 70 s timeout on Ioniq 5/EV6, **90 s** on Ioniq 6)
+     * `0x15`: **Active / Heating Running** (High-voltage PTC coolant heater energized; `0x15` on Ioniq 5/6, `0x55` on EV6)
+   * **Cluster Popup Fallback Media Type**: On Ioniq 6 (`0x0A82AA03`), `track_popup` switches its fallback `0x4CE` media type from `0x04` ("Sounds of Nature") to `0x02` ("Apps", same `0x6E0`/`0x6BE` ISO-TP channel) so cluster toast notifications render text properly.
+   * **Cutoffs & Pack Telemetry**: Pack min/max temperature on `0x152` (`0x05415002` on Ioniq 6; `D1`=min °C, `D2`=max °C, cutoff $\ge 21^\circ\text{C}$) and HV SoC on `0x2FC` (`0x0BC2FA02` on Ioniq 6; `D8 * 0.5%`, cutoff $< 20\%$).
 
 ---
 
