@@ -25,7 +25,9 @@ This file (`GEMINI.md`) is automatically loaded as context into every conversati
      - `catalog/can_do_catalog.json` (`can_do_version`)
      - `frontend/package.json` (`version`)
      - `custom_components/can_do/manifest.json` (`version`) and `const.py` (`VERSION`)
-   - **Always Confirm Before Tagging/Releasing**: Never create, update, or push a git tag or bump release versions without asking and receiving explicit confirmation from the user on the exact tag name first.
+   - **Tag Format & Release Policy (`YYYY.M.D-rNNN`)**:
+     - Tags always follow `YYYY.M.D-rNNN` using the current local year, unpadded month (`1`–`12`), unpadded day (`1`–`31`), and `-r` + 3-digit zero-padded daily release sequence (`-r001`, `-r002`, etc., incremented after checking existing local and `origin` tags for that date).
+     - Never create or push a tag unprompted; when the user explicitly asks to tag or release without specifying a tag name, automatically derive and use the next `YYYY.M.D-rNNN` tag without asking them to name it.
 
 ---
 

@@ -323,24 +323,24 @@ Remote climate start and stop require **I-CAN (Infotainment CAN, Classic 500 kbp
 
 | Byte Index | 1-Based (Catalog) | Bit(s) | Signal Name | Description / Scaling |
 | :---: | :---: | :---: | :--- | :--- |
-| `0` | `D1` | All | Session & Mode | **`0x00`** = Idle / Session Open (asleep) / Stop telegram, **`0x50`** = Running heartbeat, **`0x40`** = Closing |
+| `0` | `D1` | All | Session & Mode | **`0x00`** = Session open before apply (`t < 29`), **`0x50`** = Running heartbeat (`t >= 29`, and pre-stop `t < 26`), **`0x40`** = Stop strobe / closing (`t >= 26`) |
 | `1` | `D2` | All | `CF_Tmu_TempSet` | Target temp code: $\text{raw} = 2T_c - 28$ (`14.0°C` = `0x00`, `17.0°C` = `0x06`, `22.0°C` = `0x10`, `25.0°C` = `0x16`, `32.0°C` = `0x24`) |
 | `2` | `D3` | All | Reserved | `0x00` |
 | `3` | `D4` | Bits 2–5 | `CF_Tmu_AliveCnt1` | 4-bit rolling counter shifted left by 2: `(cnt & 0x0F) << 2` (`0x00, 0x04, ..., 0x3C`) |
 | `4` | `D5` | All | Reserved | `0x00` |
-| `5` | `D6` | All | Command Class | **`0x00`** = Steady heartbeat; **`0x01`** = Session/stop preamble; **`0x03`** = Climate command |
-| `6` | `D7` | All | Command Phase | **`0x00`** = Steady heartbeat; **`0x10`** = Active command / announce; **`0x14`** = Stop apply strobe |
+| `5` | `D6` | All | Command Class | **`0x03`** = Climate command (held throughout START and STOP session windows); **`0x01`** = Lock/Unlock; **`0x00`** = Post-session steady heartbeat |
+| `6` | `D7` | All | Command Phase | **`0x10`** = Active command / session window; **`0x14`** = Stop apply strobe (2 frames at `t = 28, 33`); **`0x00`** = Post-session steady heartbeat |
 | `7` | `D8` | All | Reserved | `0x00` |
 
 #### Dual-Bus Start & Stop Lifecycle (40 ms base tick, ~8.32 s sequence):
-1. **Sleeping Car Pre-Wake (when no M-CAN `0x4F1` seen within 2 s)**: 3.0 s of `0x4F1` `00 C0 ...` on M-CAN, then 3x `0x4A2` `00 00 F3 43 ...` (opening `0x39B` on I-CAN), then 3x `0x4F1` `00 D0 ...` + `0x4A2` `00 00 F3 C3 ...`.
+1. **Sleeping Car Pre-Wake (when no M-CAN `0x4F1` seen within 2 s)**: 3.0 s of `0x4F1` `00 C0 ...` on M-CAN, then 3x `0x4A2` `00 00 F3 43 ...` (opening `0x39B` `00 [sp] 00 00 00 03 10 00` on I-CAN at `since == 0`), then 3x `0x4F1` `00 D0 ...` + `0x4A2` `00 00 F3 C3 ...`. Awake cars skip this preamble.
 2. **Start Sequence**:
-   - **M-CAN**: 3x `0x4F1` `00 D0 ...` (1 Hz keepalive), 5 Hz `0x4DD` (`FE` pending until apply, then `00`), at +1.04 s 3x `0x4A2` request -> 3x `0x4A2` apply + 3x `0x0C7` `00 00 00 01 ...` -> 3x `0x0C7` `00 00 00 00 ...`, closing at ~8.2 s with 3x `0x4F1` `00 C0 ...`.
-   - **I-CAN**: 5 Hz `0x39B` session announce (`50 [sp]` class `0x01`->`0x03` phase `0x10` when awake; `00 00` class `0x03` phase `0x10` when asleep), followed by steady running heartbeat `50 [sp] 00 [cnt] 00 00 00 00`.
-3. **Stop Sequence (I-CAN Stop Telegram, no `0x4A2`)**:
-   - **I-CAN**: 5 Hz `0x39B` stop telegram: `00 00 00 [cnt] 00 01 10 00` (ticks 5..79) -> `00 00 00 [cnt] 00 03 10 00` (ticks 80..104) -> `00 00 00 [cnt] 00 03 14 00` (ticks 105..115, applied within ~90 ms) -> `00 [sp] 00 [cnt] 00 00 00 00`.
-   - **M-CAN**: `0x4F1` `00 D0 ...` session window + `00 C0 ...` close.
-4. **Feedback & Auto-Retry**: Monitors `0x2AD` bytes `0..1` (`04 01` = ON, `00 02` = OFF) and retries once if the car contradicts the requested state.
+   - **M-CAN**: 3x `0x4F1` `00 D0 ...` (1 Hz keepalive), 5 Hz `0x4DD` (`00 00 00 00 08 00 00 00`), at +1.04 s (`t = 26..28`) 3x `0x4A2` request -> (`t = 29..31`) 3x `0x4A2` apply + 3x `0x0C7` `00 00 00 01 ...` -> (`t = 32..34`) 3x `0x0C7` `00 00 00 00 ...`, closing at `t = 205..207` (~8.2 s) with 3x `0x4F1` `00 C0 ...`.
+   - **I-CAN**: 5 Hz `0x39B` (`phase == 3`) with `class = 0x03`, `phase = 0x10` for the entire session window: `00 [sp] 00 [cnt] 00 03 10 00` (`t < 29`, 6 frames) -> `50 [sp] 00 [cnt] 00 03 10 00` (`t >= 29`, 35 frames).
+3. **Stop Sequence (I-CAN Stop Strobe, no `0x4A2` / `0x0C7`)**:
+   - **I-CAN**: 5 Hz `0x39B` (`phase == 3`): `50 [sp] 00 [cnt] 00 03 10 00` (`t < 26`, 5 pre-stop frames) -> `40 [sp] 00 [cnt] 00 03 14 00` (`26 <= t <= 35`, 2-frame stop strobe at `t = 28, 33`) -> `40 [sp] 00 [cnt] 00 03 10 00` (`t > 35`, 34-frame cooldown).
+   - **M-CAN**: 3x `0x4F1` `00 D0 ...` (1 Hz keepalive) + 5 Hz `0x4DD` (`00 00 00 00 08 00 00 00`) + closing 3x `0x4F1` `00 C0 ...`.
+4. **Feedback & Auto-Retry**: Monitors `0x2AD` bytes `0..1` (`04 01` = ON, `00 02` = OFF) and retries once if the car contradicts the requested state (re-evaluating `0x4F1` awake status before retrying).
 
 ---
 

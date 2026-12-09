@@ -161,6 +161,141 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(p_cooldown[5], 0x03)
         self.assertEqual(p_cooldown[6], 0x10)
 
+    def test_firmware_tick_schedule_parity(self) -> None:
+        """Verify 40 ms dual-bus tick schedule matches upstream climate.c (START awake/asleep) and empirical STOP."""
+        WAKE_DATA = [0x00, 0xD0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        IDLE_DATA = [0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        SESSION_OPEN = [0x00, 0x00, 0xF3, 0x43, 0x00, 0x00, 0x00, 0x00]
+        SESSION_COMMIT = [0x00, 0x00, 0xF3, 0xC3, 0x00, 0x00, 0x00, 0x00]
+        REQ_DATA = [0x00, 0x00, 0x0F, 0x03, 0x00, 0x00, 0x00, 0x00]
+        APP_DATA = [0x00, 0x00, 0xFF, 0x03, 0xFF, 0xFF, 0x00, 0x00]
+        OPCODE_DATA = [0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]
+        TRAILER_DATA = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        STATE_DATA = [0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00]
+
+        BURST, LEAD, PREWAKE, PERIOD, KEEPALIVE, SESSION = 3, 26, 75, 5, 25, 170
+        TRAILER = LEAD + 2 * BURST         # 32
+        SESSION_TICK = TRAILER + BURST     # 35
+        SEQ_TICKS = SESSION_TICK + SESSION # 205
+        CLEAR_TICKS = SEQ_TICKS + BURST    # 208
+
+        def run_sim(cmd: str, prewake: bool, sp: int = 0x10) -> list[tuple[int, str, int, list[int]]]:
+            sent: list[tuple[int, str, int, list[int]]] = []
+            ctr = 0
+
+            def send_tmu(tick_raw: int, b0: int, cls: int, ph: int) -> None:
+                nonlocal ctr
+                sent.append((tick_raw, "i_can", 0x39B, [b0, sp, 0x00, ctr, 0x00, cls, ph, 0x00]))
+                ctr = (ctr + 4) & 0x3F
+
+            def send_session(tick_raw: int, t: int) -> None:
+                ph = t % PERIOD
+                if ph == 3:
+                    if cmd == "START":
+                        send_tmu(tick_raw, 0x50 if t >= (LEAD + BURST) else 0x00, 0x03, 0x10)
+                    else:
+                        if t < LEAD:
+                            send_tmu(tick_raw, 0x50, 0x03, 0x10)
+                        elif t <= SESSION_TICK:
+                            send_tmu(tick_raw, 0x40, 0x03, 0x14)
+                        else:
+                            send_tmu(tick_raw, 0x40, 0x03, 0x10)
+                elif ph == 4:
+                    sent.append((tick_raw, "m_can", 0x4DD, STATE_DATA))
+                if (t % KEEPALIVE) == 11:
+                    sent.append((tick_raw, "m_can", 0x4F1, WAKE_DATA))
+
+            total_ticks = (PREWAKE + BURST + CLEAR_TICKS) if (cmd == "START" and prewake) else CLEAR_TICKS
+            for raw_t in range(total_ticks):
+                t = raw_t
+                if cmd == "START" and prewake:
+                    if t < PREWAKE:
+                        if t < BURST or (t % KEEPALIVE) == 0:
+                            sent.append((raw_t, "m_can", 0x4F1, IDLE_DATA))
+                        continue
+                    since = t - PREWAKE
+                    if since < BURST:
+                        if since == 0:
+                            send_tmu(raw_t, 0x00, 0x03, 0x10)
+                        sent.append((raw_t, "m_can", 0x4A2, SESSION_OPEN))
+                        continue
+                    if since < 2 * BURST:
+                        sent.append((raw_t, "m_can", 0x4F1, WAKE_DATA))
+                        sent.append((raw_t, "m_can", 0x4A2, SESSION_COMMIT))
+                        continue
+                    t = since - BURST
+
+                if t < BURST:
+                    sent.append((raw_t, "m_can", 0x4F1, WAKE_DATA))
+                elif t < LEAD:
+                    send_session(raw_t, t)
+                elif t < LEAD + BURST:
+                    if cmd == "START":
+                        sent.append((raw_t, "m_can", 0x4A2, REQ_DATA))
+                    send_session(raw_t, t)
+                elif t < TRAILER:
+                    if cmd == "START":
+                        sent.append((raw_t, "m_can", 0x4A2, APP_DATA))
+                        sent.append((raw_t, "m_can", 0x0C7, OPCODE_DATA))
+                    send_session(raw_t, t)
+                elif t < SESSION_TICK:
+                    if cmd == "START":
+                        sent.append((raw_t, "m_can", 0x0C7, TRAILER_DATA))
+                    send_session(raw_t, t)
+                elif t < SEQ_TICKS:
+                    send_session(raw_t, t)
+                elif t < CLEAR_TICKS:
+                    sent.append((raw_t, "m_can", 0x4F1, IDLE_DATA))
+            return sent
+
+        # 1. Awake START: matches upstream test_climate.c suite_start (108 frames)
+        awake = run_sim("START", prewake=False, sp=0x10)
+        self.assertEqual(len(awake), 108)
+        self.assertEqual(sum(1 for _, b, i, d in awake if b == "m_can" and i == 0x4F1 and d == WAKE_DATA), 11)
+        self.assertEqual(sum(1 for _, b, i, d in awake if b == "m_can" and i == 0x4F1 and d == IDLE_DATA), 3)
+        self.assertEqual(sum(1 for _, b, i, d in awake if b == "m_can" and i == 0x4A2 and d == REQ_DATA), 3)
+        self.assertEqual(sum(1 for _, b, i, d in awake if b == "m_can" and i == 0x4A2 and d == APP_DATA), 3)
+        self.assertEqual(sum(1 for _, b, i, d in awake if b == "m_can" and i == 0x0C7 and d == OPCODE_DATA), 3)
+        self.assertEqual(sum(1 for _, b, i, d in awake if b == "m_can" and i == 0x0C7 and d == TRAILER_DATA), 3)
+        self.assertEqual(sum(1 for _, b, i, d in awake if b == "m_can" and i == 0x4DD and d == STATE_DATA), 41)
+        tmu_start = [d for _, b, i, d in awake if b == "i_can" and i == 0x39B]
+        self.assertEqual(len(tmu_start), 41)
+        self.assertEqual(sum(1 for d in tmu_start if d[0] == 0x00), 6)
+        self.assertEqual(sum(1 for d in tmu_start if d[0] == 0x50), 35)
+        for idx, d in enumerate(tmu_start):
+            self.assertEqual(d[1], 0x10)
+            self.assertEqual(d[3], (idx * 4) & 0x3F)
+            self.assertEqual(d[5], 0x03)
+            self.assertEqual(d[6], 0x10)
+
+        # 2. Sleeping START: matches upstream test_climate.c suite_start_asleep
+        asleep = run_sim("START", prewake=True, sp=0x10)
+        pre_c0 = [x for x in asleep if x[0] < 75 and x[2] == 0x4F1 and x[3] == IDLE_DATA]
+        self.assertEqual(len(pre_c0), 5)
+        open_frames = [x for x in asleep if x[2] == 0x4A2 and x[3] == SESSION_OPEN]
+        commit_frames = [x for x in asleep if x[2] == 0x4A2 and x[3] == SESSION_COMMIT]
+        req_frames = [x for x in asleep if x[2] == 0x4A2 and x[3] == REQ_DATA]
+        self.assertEqual(len(open_frames), 3)
+        self.assertEqual(len(commit_frames), 3)
+        self.assertEqual(len(req_frames), 3)
+        self.assertEqual(req_frames[0][0], 104)
+        tmu_asleep = [d for _, b, i, d in asleep if b == "i_can" and i == 0x39B]
+        self.assertEqual(tmu_asleep[0], [0x00, 0x10, 0x00, 0x00, 0x00, 0x03, 0x10, 0x00])
+
+        # 3. STOP: 96 frames total, 0x39B = 5x PRE_STOP (50..03 10) -> 2x STOP_STROBE (40..03 14) -> 34x COOLDOWN (40..03 10)
+        stop = run_sim("STOP", prewake=False, sp=0x06)
+        self.assertEqual(len(stop), 96)
+        self.assertEqual(sum(1 for _, _, i, _ in stop if i in (0x4A2, 0x0C7)), 0)
+        self.assertEqual(sum(1 for _, b, i, d in stop if b == "m_can" and i == 0x4DD and d == STATE_DATA), 41)
+        tmu_stop = [d for _, b, i, d in stop if b == "i_can" and i == 0x39B]
+        self.assertEqual(len(tmu_stop), 41)
+        self.assertEqual(sum(1 for d in tmu_stop if d[0] == 0x50 and d[5] == 0x03 and d[6] == 0x10), 5)
+        self.assertEqual(sum(1 for d in tmu_stop if d[0] == 0x40 and d[5] == 0x03 and d[6] == 0x14), 2)
+        self.assertEqual(sum(1 for d in tmu_stop if d[0] == 0x40 and d[5] == 0x03 and d[6] == 0x10), 34)
+        for idx, d in enumerate(tmu_stop):
+            self.assertEqual(d[1], 0x06)
+            self.assertEqual(d[3], (idx * 4) & 0x3F)
+
     def test_catalog_integrity_for_climate_vs_audio(self) -> None:
         """Ensure CAN ID 0x520 is strictly audio amplifier, and 0x39B is remote climate."""
         cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"

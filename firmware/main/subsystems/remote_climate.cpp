@@ -44,11 +44,10 @@ static constexpr uint32_t CLIMATE_SESSION_TICK         = CLIMATE_TRAILER_TICK + 
 static constexpr uint32_t CLIMATE_SEQUENCE_TICKS       = CLIMATE_SESSION_TICK + CLIMATE_SESSION_TICKS;       // 205
 static constexpr uint32_t CLIMATE_CLEAR_TICKS          = CLIMATE_SEQUENCE_TICKS + CLIMATE_BURST_TICKS;       // 208 (~8.32 s)
 
-// Stop telegram schedule on I-CAN (in 40 ms ticks from 0x4F1 00 D0 burst)
-static constexpr uint32_t CLIMATE_STOP_PREAMBLE_TICK   = 5U;
-static constexpr uint32_t CLIMATE_STOP_PREAMBLE_END    = 80U;  // class 0x01, phase 0x10
-static constexpr uint32_t CLIMATE_STOP_CLIMATE_END     = 105U; // class 0x03, phase 0x10
-static constexpr uint32_t CLIMATE_STOP_APPLY_END       = 116U; // class 0x03, phase 0x14
+// Stop strobe window on I-CAN (in 40 ms ticks from 0x4F1 00 D0 burst):
+// ticks < 26: 50 <sp> ... 03 10 (5 frames); ticks 26..35: 40 <sp> ... 03 14 (2 frames); ticks > 35: 40 <sp> ... 03 10
+static constexpr uint32_t CLIMATE_STOP_STROBE_START    = CLIMATE_WAKE_LEAD_TICKS; // 26
+static constexpr uint32_t CLIMATE_STOP_STROBE_END      = CLIMATE_SESSION_TICK;    // 35 (covers phase==3 ticks 28 & 33)
 
 static constexpr uint8_t  CLIMATE_RETRIES              = 1U;
 static constexpr int16_t  CLIMATE_SETPOINT_MIN_TENTHS  = 140;  // 14.0 C -> 0x00
@@ -68,7 +67,6 @@ static const uint8_t SESSION_COMMIT_DATA[8] = { 0x00U, 0x00U, 0xF3U, 0xC3U, 0x00
 static const uint8_t OPCODE_DATA[8]         = { 0x00U, 0x00U, 0x00U, 0x01U, 0x00U, 0x00U, 0x00U, 0x00U };
 static const uint8_t TRAILER_DATA[8]        = { 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U };
 static const uint8_t STATE_DATA[8]          = { 0x00U, 0x00U, 0x00U, 0x00U, 0x08U, 0x00U, 0x00U, 0x00U };
-static const uint8_t STATE_PENDING_DATA[8]  = { 0x00U, 0x00U, 0xFEU, 0x00U, 0x08U, 0x00U, 0x00U, 0x00U };
 
 static std::atomic<bool>     s_requested{false};
 static std::atomic<bool>     s_replaying{false};
@@ -81,6 +79,10 @@ static std::atomic<uint16_t> s_options{0};
 static std::atomic<uint32_t> s_duration_sec{900};
 static std::atomic<uint32_t> s_start_time_ms{0};
 static std::atomic<uint8_t>  s_car_climate{0};         // 0=unknown, 1=ON (0x2AD 04 01), 2=OFF (0x2AD 00 02)
+
+static std::atomic<uint32_t> s_last_4f1_ms{0};          // last M-CAN 0x4F1 seen (0 = never)
+static std::atomic<bool>     s_do_prewake{false};        // sleeping-car preamble for this START
+static constexpr uint32_t CLIMATE_AWAKE_WINDOW_MS = 2000U;
 
 static uint8_t  s_session_counter = 0;
 static uint8_t  s_retries = 0;
@@ -183,64 +185,45 @@ static void build_climate_payload(uint8_t out[8], bool apply, uint16_t options) 
     out[7] = 0x00U;
 }
 
-// Matches remote_climate_test/main/climate.c send_tmu_session_open() (default arm = 0):
-// 50 <setpoint> 00 <ctr> 00 <class> <phase> 00
-static void send_tmu_session_open(uint8_t tmu_class, uint8_t phase) {
+// Matches upstream climate.c send_tmu_frame() and the Ioniq 5 I-CAN capture:
+// <b0> <setpoint> 00 <ctr> 00 <class> <phase> 00
+// START keeps class 0x03 / phase 0x10 for the whole ~8.32 s session window (0x00 -> 0x50 at tick 29).
+// STOP sends 50 <sp> ... 03 10 (ticks < 26) -> 40 <sp> ... 03 14 (ticks 26..35) -> 40 <sp> ... 03 10 (ticks > 35).
+static void send_tmu_frame(uint8_t b0, uint8_t tmu_class, uint8_t phase) {
     const uint8_t sp = s_setpoint_raw.load(std::memory_order_relaxed);
-    uint8_t data[8] = { 0x50U, sp, 0x00U, s_session_counter, 0x00U, tmu_class, phase, 0x00U };
+    uint8_t data[8] = { b0, sp, 0x00U, s_session_counter, 0x00U, tmu_class, phase, 0x00U };
     s_session_counter = static_cast<uint8_t>((s_session_counter + 4U) & 0x3FU);
     send_ican_frame(CLIMATE_TMU_FRAME_ID, data);
 }
 
-// Matches remote_climate_test/main/climate.c send_tmu_frame():
-// <running ? tmu_state : 0x00> <setpoint> 00 <ctr> 00 00 00 00
-static void send_tmu_heartbeat(uint8_t tmu_state, bool running) {
-    const uint8_t b0 = running ? tmu_state : 0x00U;
-    const uint8_t sp = s_setpoint_raw.load(std::memory_order_relaxed);
-    uint8_t data[8] = { b0, sp, 0x00U, s_session_counter, 0x00U, 0x00U, 0x00U, 0x00U };
-    s_session_counter = static_cast<uint8_t>((s_session_counter + 4U) & 0x3FU);
-    send_ican_frame(CLIMATE_TMU_FRAME_ID, data);
-}
-
-// I-CAN 0x39B stop telegram: bytes 0..1 are 0x00
-static void send_tmu_stop_telegram(uint8_t tmu_class, uint8_t phase) {
-    uint8_t data[8] = { 0x00U, 0x00U, 0x00U, s_session_counter, 0x00U, tmu_class, phase, 0x00U };
-    s_session_counter = static_cast<uint8_t>((s_session_counter + 4U) & 0x3FU);
-    send_ican_frame(CLIMATE_TMU_FRAME_ID, data);
+static bool is_mcan_awake(void) {
+    const uint32_t last = s_last_4f1_ms.load(std::memory_order_relaxed);
+    if (last == 0U) {
+        return false;
+    }
+    const uint32_t cur_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+    const int32_t age_ms = static_cast<int32_t>(cur_ms - last);
+    return age_ms <= static_cast<int32_t>(CLIMATE_AWAKE_WINDOW_MS);
 }
 
 static void send_session_frames(ClimateCmd cmd, uint32_t tick) {
     const uint32_t phase = tick % CLIMATE_SESSION_PERIOD_TICKS;
 
-    if (cmd == ClimateCmd::STOP) {
-        if (phase == 0U) {
-            if (tick >= CLIMATE_STOP_PREAMBLE_TICK && tick < CLIMATE_STOP_PREAMBLE_END) {
-                send_tmu_stop_telegram(0x01U, 0x10U);
-            } else if (tick >= CLIMATE_STOP_PREAMBLE_END && tick < CLIMATE_STOP_CLIMATE_END) {
-                send_tmu_stop_telegram(0x03U, 0x10U);
-            } else if (tick >= CLIMATE_STOP_CLIMATE_END && tick < CLIMATE_STOP_APPLY_END) {
-                send_tmu_stop_telegram(0x03U, 0x14U);
-            } else if (tick >= CLIMATE_STOP_APPLY_END) {
-                send_tmu_heartbeat(0x40U, false);
+    if (phase == 3U) {
+        if (cmd == ClimateCmd::START) {
+            const bool running = tick >= (CLIMATE_WAKE_LEAD_TICKS + CLIMATE_BURST_TICKS);
+            send_tmu_frame(running ? 0x50U : 0x00U, 0x03U, 0x10U);
+        } else if (cmd == ClimateCmd::STOP) {
+            if (tick < CLIMATE_STOP_STROBE_START) {
+                send_tmu_frame(0x50U, 0x03U, 0x10U);
+            } else if (tick <= CLIMATE_STOP_STROBE_END) {
+                send_tmu_frame(0x40U, 0x03U, 0x14U);
+            } else {
+                send_tmu_frame(0x40U, 0x03U, 0x10U);
             }
         }
-    } else if (cmd == ClimateCmd::START) {
-        const bool running = tick >= (CLIMATE_WAKE_LEAD_TICKS + CLIMATE_BURST_TICKS);
-        if (phase == 3U) {
-            if (tick < CLIMATE_WAKE_LEAD_TICKS) {
-                send_tmu_session_open(0x01U, 0x10U);
-            } else if (tick < CLIMATE_TRAILER_TICK) {
-                send_tmu_session_open(0x03U, 0x10U);
-            } else {
-                send_tmu_heartbeat(0x50U, running);
-            }
-        } else if (phase == 4U) {
-            if (tick < CLIMATE_TRAILER_TICK) {
-                send_mcan_frame(CLIMATE_STATE_FRAME_ID, STATE_PENDING_DATA);
-            } else {
-                send_mcan_frame(CLIMATE_STATE_FRAME_ID, STATE_DATA);
-            }
-        }
+    } else if (phase == 4U) {
+        send_mcan_frame(CLIMATE_STATE_FRAME_ID, STATE_DATA);
     }
 
     if ((tick % CLIMATE_KEEPALIVE_TICKS) == 11U) {
@@ -261,6 +244,12 @@ void remote_climate_rx_hook(const twai_message_t* msg, can_bus_t rx_bus) {
     (void)rx_bus;
     if (!msg || msg->data_length_code < 2U) {
         return;
+    }
+
+    // Track M-CAN session/keepalive traffic (0x4F1 runs at 1 Hz while the car is awake)
+    if (msg->identifier == CLIMATE_WAKE_FRAME_ID && (msg->data[1] & 0xC0U) != 0U) {
+        uint32_t now = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+        s_last_4f1_ms.store(now ? now : 1U, std::memory_order_relaxed);
     }
 
     // Track 0x2AD (or Ioniq 6 0x0A82AA03) byte 0..1: 04 01 = climate ON, 00 02 = climate OFF
@@ -308,10 +297,14 @@ static void remote_climate_step_tick(void) {
         s_session_counter = 0U;
 
         ClimateCmd cmd = static_cast<ClimateCmd>(s_cmd.load(std::memory_order_acquire));
-        ESP_LOGI(TAG, "Remote climate sequence started: %s (setpoint_raw=0x%02X, opts=0x%02X)",
+        // Sleeping car: no 0x4F1 within 2 s -> run the 3 s 00 C0 + F3 43/F3 C3 preamble.
+        // Awake car: the head unit sends no F3 envelope, so neither do we.
+        s_do_prewake.store(cmd == ClimateCmd::START && !is_mcan_awake(), std::memory_order_relaxed);
+        ESP_LOGI(TAG, "Remote climate sequence started: %s (setpoint_raw=0x%02X, opts=0x%02X, prewake=%d)",
                  cmd == ClimateCmd::START ? "START" : "STOP",
                  s_setpoint_raw.load(std::memory_order_relaxed),
-                 s_options.load(std::memory_order_relaxed));
+                 s_options.load(std::memory_order_relaxed),
+                 s_do_prewake.load(std::memory_order_relaxed) ? 1 : 0);
     }
 
     // Abort cleanly if I-CAN was disconnected mid-sequence
@@ -326,8 +319,9 @@ static void remote_climate_step_tick(void) {
     const ClimateCmd cmd = static_cast<ClimateCmd>(s_cmd.load(std::memory_order_acquire));
     uint32_t t = s_tick.fetch_add(1U, std::memory_order_acq_rel);
 
-    // Unconditional pre-wake preamble for START: 3.0 s of 0x4F1 00 C0, then F3 43 / F3 C3 envelope
-    if (cmd == ClimateCmd::START) {
+    // Sleeping-car pre-wake preamble (when no M-CAN 0x4F1 seen within 2 s):
+    // 3.0 s of 0x4F1 00 C0, then F3 43 / F3 C3 envelope
+    if (cmd == ClimateCmd::START && s_do_prewake.load(std::memory_order_relaxed)) {
         if (t < CLIMATE_PREWAKE_TICKS) {
             if (t < CLIMATE_BURST_TICKS || (t % CLIMATE_KEEPALIVE_TICKS) == 0U) {
                 send_mcan_frame(CLIMATE_WAKE_FRAME_ID, IDLE_DATA);
@@ -338,7 +332,7 @@ static void remote_climate_step_tick(void) {
         if (since < CLIMATE_BURST_TICKS) {
             if (since == 0U) {
                 // I-CAN 0x39B opens with the session envelope, ~1 s before the 0x4A2 request
-                send_tmu_heartbeat(0x50U, false);
+                send_tmu_frame(0x00U, 0x03U, 0x10U);
             }
             send_mcan_frame(CLIMATE_REQUEST_FRAME_ID, SESSION_OPEN_DATA);
             return;
@@ -399,6 +393,7 @@ static void remote_climate_step_tick(void) {
             s_tick.store(0U, std::memory_order_release);
             s_session_counter = 0U;
             s_car_climate.store(0U, std::memory_order_relaxed);
+            s_do_prewake.store(cmd == ClimateCmd::START && !is_mcan_awake(), std::memory_order_relaxed);
             return;
         }
 
@@ -484,13 +479,13 @@ esp_err_t remote_climate_start_ex(float target_temp_c, uint16_t options, uint32_
         xSemaphoreTake(s_climate_mutex, portMAX_DELAY);
     }
 
-    // Allow a start to take over the tail of a finished stop telegram (past CLIMATE_STOP_APPLY_END)
+    // Allow a start to take over the cooldown tail of a stop sequence (past CLIMATE_STOP_STROBE_END)
     const bool busy = s_requested.load(std::memory_order_acquire) || s_replaying.load(std::memory_order_acquire);
     if (busy) {
         const ClimateCmd cur = static_cast<ClimateCmd>(s_cmd.load(std::memory_order_acquire));
         const uint32_t t = s_tick.load(std::memory_order_acquire);
         const bool picking_up = !s_replaying.load(std::memory_order_acquire);
-        if (cur == ClimateCmd::STOP && (picking_up || t > CLIMATE_STOP_APPLY_END)) {
+        if (cur == ClimateCmd::STOP && (picking_up || t > CLIMATE_STOP_STROBE_END)) {
             s_replaying.store(false, std::memory_order_release);
             s_requested.store(false, std::memory_order_release);
         } else {
