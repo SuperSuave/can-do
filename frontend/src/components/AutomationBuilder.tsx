@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
 import { createPortal } from 'react-dom';
 import mqtt from 'mqtt';
+import { loadRemoteMqttConfig, saveRemoteMqttConfig } from '../services/remoteMqtt';
 import {
   Switch,
   Button,
@@ -749,14 +750,26 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   }, [clipboard, persistClipboardStorage, showClipboardToast]);
 
   const [useMqttSync, setUseMqttSync] = useState(false);
-  const [mqttRemoteConfig, setMqttRemoteConfig] = useState({
-    wsUrl: 'wss://broker:port',
-    deviceId: 'my_device',
-    user: '',
-    pass: ''
+  const [mqttRemoteConfig, setMqttRemoteConfig] = useState(() => {
+    const saved = loadRemoteMqttConfig();
+    return {
+      wsUrl: saved.wsUrl || 'wss://broker:port',
+      deviceId: saved.deviceId || 'my_device',
+      user: saved.user || '',
+      pass: saved.pass || ''
+    };
   });
   const updateMqttConfig = (patch: any) => {
-    setMqttRemoteConfig(prev => ({ ...prev, ...patch }));
+    setMqttRemoteConfig(prev => {
+      const next = { ...prev, ...patch };
+      saveRemoteMqttConfig({
+        wsUrl: next.wsUrl === 'wss://broker:port' ? '' : next.wsUrl,
+        deviceId: next.deviceId === 'my_device' ? '' : next.deviceId,
+        user: next.user,
+        pass: next.pass,
+      });
+      return next;
+    });
   };
 
   // Section collapse states

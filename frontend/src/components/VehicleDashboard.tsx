@@ -42,7 +42,11 @@ import {
   AIRFLOW_MODE_COMMAND_LABELS,
 } from '../utils/cockpitDecoders';
 import { deviceWs } from '../services/deviceWs';
+import { remoteMqtt, type RemoteMqttSnapshot } from '../services/remoteMqtt';
+import { RemoteMqttModal } from './RemoteMqttModal';
 import {
+  Cloud,
+  CloudOff,
   BatteryCharging,
   BatteryWarning,
   Fan,
@@ -520,6 +524,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const [hasReceivedFrames, setHasReceivedFrames] = useState<boolean>(false);
   const [speedKph, setSpeedKph] = useState<number>(0);
   const [connectedDevice, setConnectedDevice] = useState<boolean>(() => deviceWs.getConnected());
+  const [remoteMqttStatus, setRemoteMqttStatus] = useState<RemoteMqttSnapshot>(() => remoteMqtt.getSnapshot());
+  const [remoteMqttModalOpen, setRemoteMqttModalOpen] = useState<boolean>(false);
+  const remoteMqttActive = remoteMqttStatus.brokerConnected;
+  const isLiveConnected = connectedDevice || remoteMqttActive;
   const [feedbackNotice, setFeedbackNotice] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const appliedDemoRef = useRef<boolean>(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -528,8 +536,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   catalogRef.current = catalog;
   const activeVehicleRef = useRef(activeVehicle);
   activeVehicleRef.current = activeVehicle;
-  const connectedDeviceRef = useRef(connectedDevice);
-  connectedDeviceRef.current = connectedDevice;
+  const connectedDeviceRef = useRef(isLiveConnected);
+  connectedDeviceRef.current = isLiveConnected;
 
   useEffect(() => {
     if (isRunningOnDevice()) {
@@ -852,6 +860,18 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     const send = async () => {
       delete commandTimersRef.current[entity];
       optimisticHoldRef.current.extendHold(activeHoldKey, 1800);
+
+      if (!deviceWs.getConnected() && remoteMqtt.isBrokerConnected()) {
+        try {
+          await remoteMqtt.publishEntityCommand(requestPayload.entity, requestPayload.command);
+          triggerNotice(`${fallbackDesc} (via Remote MQTT)`, 'success');
+        } catch (err: any) {
+          optimisticHoldRef.current.clearHold(activeHoldKey);
+          triggerNotice(`Remote MQTT failed (${err?.message || 'error'}): ${fallbackDesc}`, 'error');
+        }
+        return;
+      }
+
       try {
         const baseUrl = resolveDeviceBaseUrl(localStorage.getItem('cando_device_host'));
         const res = await fetch(`${baseUrl}/api/command`, {
@@ -1217,18 +1237,21 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     };
   }, []);
 
-  // Fallback 3-second REST poll only while WebSocket is disconnected/reconnecting
+  // Fallback 3-second REST poll only while WebSocket and Remote MQTT are disconnected
   useEffect(() => {
-    if (connectedDevice) return;
+    if (isLiveConnected) return;
+    if (typeof window !== 'undefined' && window.location.protocol === 'https:' && !isRunningOnDevice()) {
+      return;
+    }
     const syncInterval = setInterval(() => {
-      if (!deviceWs.getConnected()) {
+      if (!deviceWs.getConnected() && !remoteMqtt.isBrokerConnected()) {
         fetchCurrentStatesRef.current();
       }
     }, 3000);
     return () => {
       clearInterval(syncInterval);
     };
-  }, [connectedDevice]);
+  }, [isLiveConnected]);
 
   // 2. Real-time WebSocket connection to physical CAN Do device via singleton
   useEffect(() => {
@@ -1252,9 +1275,41 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     };
   }, []);
 
+  // 3. Remote MQTT-over-WSS telemetry & command bridge (for GitHub Pages / cellular access)
+  useEffect(() => {
+    if (!isRunningOnDevice()) {
+      remoteMqtt.ensureAutoConnect();
+    }
+
+    // Hydrate any retained states already received before this view mounted
+    remoteMqtt.getCachedStates().forEach(({ entity, state }) => {
+      handleIncomingEntityStateRef.current(entity, state);
+    });
+
+    let prevConnected = remoteMqtt.isBrokerConnected();
+    const unsubStatus = remoteMqtt.onStatusChange((snap) => {
+      setRemoteMqttStatus(snap);
+      if (snap.brokerConnected && !prevConnected) {
+        triggerNotice(`Connected via Remote MQTT (${snap.deviceId})`);
+      }
+      prevConnected = snap.brokerConnected;
+    });
+
+    const unsubState = remoteMqtt.onEntityState((entity, state) => {
+      if (!deviceWs.getConnected()) {
+        handleIncomingEntityStateRef.current(entity, state);
+      }
+    });
+
+    return () => {
+      unsubStatus();
+      unsubState();
+    };
+  }, []);
+
   // Smooth simulation loop when in preview/bench mode and no live vehicle CAN traffic
   useEffect(() => {
-    if (connectedDevice && hasReceivedFrames) return;
+    if (isLiveConnected && hasReceivedFrames) return;
     if (gear !== 'D') return;
 
     const interval = setInterval(() => {
@@ -1543,6 +1598,42 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
             )}
 
             <div className="p-5 sm:p-6 space-y-5">
+              {/* Remote MQTT Status / Connect Pill (shown on external hosts like GitHub Pages or when active) */}
+              {(!isRunningOnDevice() || remoteMqttActive || remoteMqttStatus.connecting) && (
+                <div className="flex items-center justify-end -mb-2">
+                  <button
+                    type="button"
+                    onClick={() => setRemoteMqttModalOpen(true)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                      remoteMqttActive
+                        ? remoteMqttStatus.deviceOnline === false
+                          ? 'bg-warning-soft/70 text-warning-soft-foreground border-warning/40 hover:bg-warning-soft'
+                          : 'bg-success-soft/70 text-success-soft-foreground border-success/40 hover:bg-success-soft'
+                        : remoteMqttStatus.connecting
+                          ? 'bg-accent-soft/70 text-accent-soft-foreground border-accent/40'
+                          : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:border-accent/40'
+                    }`}
+                  >
+                    {remoteMqttActive || remoteMqttStatus.connecting ? (
+                      <Cloud className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <CloudOff className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>
+                      {remoteMqttStatus.connecting
+                        ? 'Connecting MQTT...'
+                        : remoteMqttActive
+                          ? remoteMqttStatus.deviceOnline === true
+                            ? `Remote MQTT · ${remoteMqttStatus.deviceId}`
+                            : remoteMqttStatus.deviceOnline === false
+                              ? `MQTT · ${remoteMqttStatus.deviceId} offline`
+                              : `Remote MQTT · ${remoteMqttStatus.deviceId}`
+                          : 'Connect Remote MQTT'}
+                    </span>
+                  </button>
+                </div>
+              )}
+
               {/* Centered Rivian 3.0 Range Hero Anchor */}
               <div className="flex flex-col items-center text-center space-y-1.5 pt-1">
                 <div className="flex items-baseline justify-center gap-2">
@@ -3442,6 +3533,12 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
           </ModalContainer>
         </ModalBackdrop>
       </Modal>
+
+      <RemoteMqttModal
+        isOpen={remoteMqttModalOpen}
+        status={remoteMqttStatus}
+        onClose={() => setRemoteMqttModalOpen(false)}
+      />
     </div>
   );
 };
