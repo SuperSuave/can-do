@@ -158,6 +158,8 @@ class CanDoCoverEntity(CanDoEntity, CoverEntity):
         steps = build_action_steps(self.command, target_opt)
         if steps and action_can_id != "0x000":
             await self.coordinator.async_send_action(action_can_id, delay_ms, steps, bus=bus)
+        self.coordinator.set_optimistic_state(self.entity_id_str, "Open")
+        self.async_write_ha_state()
 
     async def async_close_cover(self, **kwargs: Any) -> None:
         """Close the tailgate / cover."""
@@ -181,6 +183,8 @@ class CanDoCoverEntity(CanDoEntity, CoverEntity):
         steps = build_action_steps(self.command, target_opt)
         if steps and action_can_id != "0x000":
             await self.coordinator.async_send_action(action_can_id, delay_ms, steps, bus=bus)
+        self.coordinator.set_optimistic_state(self.entity_id_str, "Closed")
+        self.async_write_ha_state()
 
     async def async_open_cover_tilt(self, **kwargs: Any) -> None:
         """Vent / crack the window or cover."""

@@ -379,17 +379,21 @@ class CanDoDataCoordinator:
                 ]
                 prev_vals = self.can_states.get(can_id)
                 self.can_states[can_id] = byte_vals
-                self._record_state_seq(can_id, is_retained)
 
-                # Skip duplicate identical frames
+                # Skip duplicate identical frames without bumping recency sequence over newer optimistic state
                 if isinstance(prev_vals, list) and prev_vals == byte_vals:
+                    if can_id not in self._state_seq:
+                        self._record_state_seq(can_id, is_retained)
                     return
 
                 # Filter out alive counter / checksum changes (E-GMP Byte 7 / D8) on known telemetry IDs
                 if can_id in _CRC_CAN_IDS and isinstance(prev_vals, list) and len(prev_vals) == len(byte_vals) == 8:
                     if prev_vals[:7] == byte_vals[:7]:
+                        if can_id not in self._state_seq:
+                            self._record_state_seq(can_id, is_retained)
                         return
 
+                self._record_state_seq(can_id, is_retained)
                 self._notify_can_listeners(can_id)
             except ValueError:
                 self.can_states[can_id] = hex_payload

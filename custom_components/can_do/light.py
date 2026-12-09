@@ -193,29 +193,87 @@ class CanDoLightEntity(CanDoEntity, LightEntity):
                 unsub = self.coordinator.register_listener(can_id, self._handle_can_update)
                 self._unsub_listeners.append(unsub)
 
-    @property
-    def is_on(self) -> bool:
-        """Return True if light is on."""
-        # 1. Check live MLU hardware power frame 0x2DB (Byte D4: 0xFA = active, 0x00 = off)
-        raw_2db = self.coordinator.get_can_payload("0x2DB")
-        if raw_2db and len(raw_2db) >= 4:
-            return raw_2db[3] > 0
-
-        # 2. Check live infotainment status frame 0x455 (Byte D1: 0x41 = off, 0x42-0x4B = on)
-        raw_455 = self.coordinator.get_can_payload("0x455")
-        if raw_455 and len(raw_455) >= 1:
-            return (raw_455[0] & 0x0F) > 1
-
-        # 3. Check live entity state for ambient_light_brightness if emitted as scalar/label
-        bright_direct = self.coordinator.get_can_state("ambient_light_brightness")
+    @staticmethod
+    def _decode_direct_brightness_on(bright_direct: Any) -> bool | None:
+        """Decode direct ambient_light_brightness state into an on/off boolean."""
+        if isinstance(bright_direct, bool):
+            return bright_direct
         if isinstance(bright_direct, (int, float)):
             return bright_direct > 0
         if isinstance(bright_direct, str):
             bs = bright_direct.strip().lower()
-            if bs == "off" or bs == "0":
+            if bs in ("off", "0", "false"):
                 return False
-            if "brightness" in bs:
+            if "brightness" in bs or bs in ("on", "true"):
                 return True
+        return None
+
+    def _decode_direct_brightness_val(self, bright_direct: Any) -> int | None:
+        """Decode direct ambient_light_brightness state into HA 0-255 brightness."""
+        if isinstance(bright_direct, (int, float)) and not isinstance(bright_direct, bool) and bright_direct > 0:
+            lvl = max(1, min(10, round(bright_direct)))
+            val = int(round((lvl / 10.0) * 255))
+            self._brightness = val
+            return val
+        if isinstance(bright_direct, str):
+            m = re.search(r"level\s*(\d+)", bright_direct, re.IGNORECASE)
+            if m:
+                lvl = max(1, min(10, int(m.group(1))))
+                val = int(round((lvl / 10.0) * 255))
+                self._brightness = val
+                return val
+        return None
+
+    def _decode_direct_effect(self) -> str | None:
+        """Resolve direct ambient light effect/color state from coordinator."""
+        for state_key in (self.entity_id_str, "ambient_light_colors"):
+            direct = self.coordinator.get_can_state(state_key)
+            if isinstance(direct, str) and direct and "off" not in direct.lower():
+                if (
+                    direct in self._options_by_label
+                    or direct in self._dynamic_effects
+                    or direct in DYNAMIC_ANIMATIONS
+                    or direct in PALETTE_64_RGB_MAP
+                ):
+                    self._effect = direct
+                    if direct in PALETTE_64_RGB_MAP:
+                        self._rgb_color = PALETTE_64_RGB_MAP[direct]
+                    return direct
+        return None
+
+    @property
+    def is_on(self) -> bool:
+        """Return True if light is on."""
+        # 0. Prefer direct entity state when newer than raw CAN (e.g. optimistic command or edge publish)
+        if self.coordinator.prefer_direct_state("ambient_light_brightness", ("0x455", "0x2db")):
+            direct_on = self._decode_direct_brightness_on(
+                self.coordinator.get_can_state("ambient_light_brightness")
+            )
+            if direct_on is not None:
+                return direct_on
+
+        # 1. Check live infotainment status frame 0x455 (Byte D1: 0x41 = off, 0x42-0x4B = on)
+        # Checked before 0x2DB because 0x2DB PWM is 0x00 during daytime (headlights off) even when enabled.
+        raw_455 = self.coordinator.get_can_payload("0x455")
+        if raw_455 and len(raw_455) >= 1:
+            if (raw_455[0] & 0x0F) > 1:
+                return True
+            raw_2db = self.coordinator.get_can_payload("0x2DB")
+            if raw_2db and len(raw_2db) >= 4 and raw_2db[3] > 0:
+                return True
+            return False
+
+        # 2. Check live MLU hardware power frame 0x2DB (Byte D4: 0xFA = active, 0x00 = off)
+        raw_2db = self.coordinator.get_can_payload("0x2DB")
+        if raw_2db and len(raw_2db) >= 4:
+            return raw_2db[3] > 0
+
+        # 3. Check live entity state for ambient_light_brightness if emitted as scalar/label
+        direct_on = self._decode_direct_brightness_on(
+            self.coordinator.get_can_state("ambient_light_brightness")
+        )
+        if direct_on is not None:
+            return direct_on
 
         # 4. Fall back to optimistic state
         return self._is_on
@@ -230,6 +288,14 @@ class CanDoLightEntity(CanDoEntity, LightEntity):
     @property
     def effect(self) -> str | None:
         """Return current effect preset decoded from live 0x455 telemetry or entity state."""
+        if self.coordinator.prefer_direct_state(self.entity_id_str, "0x455") or (
+            self.entity_id_str != "ambient_light_colors"
+            and self.coordinator.prefer_direct_state("ambient_light_colors", "0x455")
+        ):
+            direct_eff = self._decode_direct_effect()
+            if direct_eff is not None:
+                return direct_eff
+
         raw_455 = self.coordinator.get_can_payload("0x455")
         if raw_455 and len(raw_455) >= 6:
             color_sig = (raw_455[2], raw_455[3], raw_455[4], raw_455[5])
@@ -241,25 +307,22 @@ class CanDoLightEntity(CanDoEntity, LightEntity):
                 return matched_label
 
         # Fallback to direct entity state published by ESP32 (e.g. animations or preset sync)
-        for state_key in (self.entity_id_str, "ambient_light_colors"):
-            direct = self.coordinator.get_can_state(state_key)
-            if isinstance(direct, str) and direct and "off" not in direct.lower():
-                if (
-                    direct in self._options_by_label
-                    or direct in self._dynamic_effects
-                    or direct in DYNAMIC_ANIMATIONS
-                    or direct in PALETTE_64_RGB_MAP
-                ):
-                    self._effect = direct
-                    if direct in PALETTE_64_RGB_MAP:
-                        self._rgb_color = PALETTE_64_RGB_MAP[direct]
-                    return direct
+        direct_eff = self._decode_direct_effect()
+        if direct_eff is not None:
+            return direct_eff
 
         return self._effect
 
     @property
     def brightness(self) -> int | None:
         """Return current brightness (0-255)."""
+        if self.coordinator.prefer_direct_state("ambient_light_brightness", "0x455"):
+            direct_val = self._decode_direct_brightness_val(
+                self.coordinator.get_can_state("ambient_light_brightness")
+            )
+            if direct_val is not None:
+                return direct_val
+
         raw_455 = self.coordinator.get_can_payload("0x455")
         if raw_455 and len(raw_455) >= 1:
             lvl = (raw_455[0] & 0x0F) - 1
@@ -270,19 +333,11 @@ class CanDoLightEntity(CanDoEntity, LightEntity):
             # When light is off, preserve last non-zero brightness so HA doesn't wipe slider
             return self._brightness
 
-        bright_direct = self.coordinator.get_can_state("ambient_light_brightness")
-        if isinstance(bright_direct, (int, float)) and bright_direct > 0:
-            lvl = max(1, min(10, round(bright_direct)))
-            val = int(round((lvl / 10.0) * 255))
-            self._brightness = val
-            return val
-        if isinstance(bright_direct, str):
-            m = re.search(r"level\s*(\d+)", bright_direct, re.IGNORECASE)
-            if m:
-                lvl = max(1, min(10, int(m.group(1))))
-                val = int(round((lvl / 10.0) * 255))
-                self._brightness = val
-                return val
+        direct_val = self._decode_direct_brightness_val(
+            self.coordinator.get_can_state("ambient_light_brightness")
+        )
+        if direct_val is not None:
+            return direct_val
 
         return self._brightness
 
@@ -324,6 +379,8 @@ class CanDoLightEntity(CanDoEntity, LightEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the ambient lighting on, set color, effect, or brightness."""
         entity_cmd_id = self.entity_id_str or "ambient_light_colors"
+        optimistic_effect: str | None = None
+        optimistic_brightness_cmd: str | None = None
 
         if ATTR_RGB_COLOR in kwargs:
             r, g, b = kwargs[ATTR_RGB_COLOR]
@@ -332,6 +389,7 @@ class CanDoLightEntity(CanDoEntity, LightEntity):
             target_label = target_opt.get("label") if target_opt else None
             if target_label:
                 self._effect = target_label
+                optimistic_effect = target_label
                 _LOGGER.info("Sending Ambient Light preset '%s' for RGB (%d, %d, %d)", target_label, r, g, b)
                 await self.coordinator.async_send_entity_command(entity_cmd_id, target_label)
             else:
@@ -343,6 +401,7 @@ class CanDoLightEntity(CanDoEntity, LightEntity):
         elif ATTR_EFFECT in kwargs:
             effect_name = kwargs[ATTR_EFFECT]
             self._effect = effect_name
+            optimistic_effect = effect_name
             if effect_name in PALETTE_64_RGB_MAP:
                 self._rgb_color = PALETTE_64_RGB_MAP[effect_name]
 
@@ -355,6 +414,7 @@ class CanDoLightEntity(CanDoEntity, LightEntity):
                 self._effect = next(iter(self._options_by_label.values())).get("label")
 
             cmd_name = self._effect or "Color 8: Pure Cyan / Aqua Wave"
+            optimistic_effect = cmd_name
             _LOGGER.info("Turning on Ambient Light with default preset '%s'", cmd_name)
             await self.coordinator.async_send_entity_command(entity_cmd_id, cmd_name)
 
@@ -368,16 +428,22 @@ class CanDoLightEntity(CanDoEntity, LightEntity):
 
             level = max(1, min(10, round((brightness / 255.0) * 10)))
             brightness_cmd = "Brightness Level 10 (Max)" if level == 10 else f"Brightness Level {level}"
+            optimistic_brightness_cmd = brightness_cmd
             _LOGGER.info("Setting ambient light brightness to '%s' (HA %d)", brightness_cmd, brightness)
             await self.coordinator.async_send_entity_command("ambient_light_brightness", brightness_cmd)
         elif not self.is_on:
             # If turning on from OFF without explicit brightness, restore last known brightness level (default 10)
             level = max(1, min(10, round((self._brightness / 255.0) * 10))) if self._brightness > 0 else 10
             brightness_cmd = "Brightness Level 10 (Max)" if level == 10 else f"Brightness Level {level}"
+            optimistic_brightness_cmd = brightness_cmd
             _LOGGER.info("Activating ambient light at '%s'", brightness_cmd)
             await self.coordinator.async_send_entity_command("ambient_light_brightness", brightness_cmd)
 
         self._is_on = True
+        if optimistic_effect is not None:
+            self.coordinator.set_optimistic_state(entity_cmd_id, optimistic_effect)
+        if optimistic_brightness_cmd is not None:
+            self.coordinator.set_optimistic_state("ambient_light_brightness", optimistic_brightness_cmd)
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
@@ -392,4 +458,5 @@ class CanDoLightEntity(CanDoEntity, LightEntity):
         await self.coordinator.async_send_entity_command("ambient_light_brightness", "Off")
 
         self._is_on = False
+        self.coordinator.set_optimistic_state("ambient_light_brightness", "Off")
         self.async_write_ha_state()

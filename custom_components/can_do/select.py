@@ -43,9 +43,29 @@ class CanDoSelectEntity(CanDoEntity, SelectEntity):
             self._attr_options[0] if self._attr_options else None
         )
 
+    def _match_direct_option(self, entity_val: Any) -> str | None:
+        """Resolve a direct entity state value into a valid select option."""
+        if entity_val is None:
+            return None
+        if isinstance(entity_val, str) and entity_val in self.options:
+            return entity_val
+        if isinstance(entity_val, (int, float)) and not isinstance(entity_val, bool):
+            candidates = [str(int(entity_val)) if float(entity_val).is_integer() else str(entity_val)]
+            candidates.append(f"{candidates[0]}%")
+            for cand in candidates:
+                if cand in self.options:
+                    return cand
+        return None
+
     @property
     def current_option(self) -> str | None:
         """Return the selected entity option."""
+        # 0. Direct entity state (only when newer than raw CAN or no raw frame cached, e.g. optimistic or edge-decoded)
+        if self.coordinator.prefer_direct_state(self.entity_id_str, self.state_can_id):
+            matched_direct = self._match_direct_option(self.coordinator.get_can_state(self.entity_id_str))
+            if matched_direct is not None:
+                return matched_direct
+
         # 1. Raw CAN payload matching from vehicle bus (Ground Truth)
         if self.state_can_id:
             payload = self.coordinator.get_can_payload(self.state_can_id)
@@ -84,17 +104,10 @@ class CanDoSelectEntity(CanDoEntity, SelectEntity):
             if isinstance(payload, str) and payload in self.options:
                 return payload
 
-        # 2. Direct decoded entity state from coordinator (e.g. from ESP32 emit_live_entity_state)
-        entity_val = self.coordinator.get_can_state(self.entity_id_str)
-        if entity_val is not None:
-            if isinstance(entity_val, str) and entity_val in self.options:
-                return entity_val
-            if isinstance(entity_val, (int, float)) and not isinstance(entity_val, bool):
-                candidates = [str(int(entity_val)) if float(entity_val).is_integer() else str(entity_val)]
-                candidates.append(f"{candidates[0]}%")
-                for cand in candidates:
-                    if cand in self.options:
-                        return cand
+        # 2. Direct decoded entity state fallback when raw CAN didn't match
+        matched_direct = self._match_direct_option(self.coordinator.get_can_state(self.entity_id_str))
+        if matched_direct is not None:
+            return matched_direct
 
         return self._current_option
 
@@ -117,6 +130,7 @@ class CanDoSelectEntity(CanDoEntity, SelectEntity):
             _LOGGER.info("Sending preconditioning entity command '%s' for '%s'", option, self.name)
             await self.coordinator.async_send_entity_command(self.entity_id_str, option)
             self._current_option = option
+            self.coordinator.set_optimistic_state(self.entity_id_str, option)
             self.async_write_ha_state()
             return
 
@@ -138,4 +152,5 @@ class CanDoSelectEntity(CanDoEntity, SelectEntity):
             await self.coordinator.async_send_action(action_can_id, delay_ms, steps, bus=bus)
 
         self._current_option = option
+        self.coordinator.set_optimistic_state(self.entity_id_str, option)
         self.async_write_ha_state()

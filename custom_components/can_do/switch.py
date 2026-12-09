@@ -102,6 +102,7 @@ class CanDoSwitchEntity(CanDoEntity, SwitchEntity):
                 action="start" if turn_on else "stop"
             )
             self._is_on = turn_on
+            self.coordinator.set_optimistic_state(self.entity_id_str, "ON" if turn_on else "OFF")
             self.async_write_ha_state()
             return
 
@@ -120,6 +121,7 @@ class CanDoSwitchEntity(CanDoEntity, SwitchEntity):
             await self.coordinator.async_send_action(action_can_id, delay_ms, steps, bus=bus)
 
         self._is_on = turn_on
+        self.coordinator.set_optimistic_state(self.entity_id_str, "ON" if turn_on else "OFF")
         self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs: Any) -> None:

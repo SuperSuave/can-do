@@ -487,6 +487,7 @@ class TestHaControlAndSync(unittest.TestCase):
         self.coordinator.async_send_action.assert_not_awaited()
 
         # Fresh light entity starting OFF with default brightness=255 restores Brightness Level 10 (Max)
+        self.coordinator.set_optimistic_state("ambient_light_brightness", "Off")
         fresh_ent = CanDoLightEntity(self.coordinator, light_cmd)
         fresh_ent.async_write_ha_state = MagicMock()
         self.assertFalse(fresh_ent.is_on)
@@ -508,6 +509,80 @@ class TestHaControlAndSync(unittest.TestCase):
             "ambient_light_brightness", "Brightness Level 7"
         )
         self.coordinator.async_send_action.assert_not_awaited()
+
+    def test_optimistic_state_no_snapback_and_daytime_ambient_light(self):
+        """Light, select, switch, and cover must not snap back to stale cached CAN frames on command."""
+        # 1. Ambient light: stale 0x455=0x41 (Off) + 0x2DB D4=0x00 (Off)
+        self.coordinator._handle_can_state_message(
+            MagicMock(topic="cando/test_device/state/0x455", payload="41006B6955590000", retain=False)
+        )
+        self.coordinator._handle_can_state_message(
+            MagicMock(topic="cando/test_device/state/0x2DB", payload="301A00000A0A0200", retain=False)
+        )
+        light_ent = CanDoLightEntity(self.coordinator, self.commands["ambient_light_colors"])
+        light_ent.async_write_ha_state = MagicMock()
+        self.assertFalse(light_ent.is_on)
+
+        self.coordinator.async_send_entity_command = AsyncMock()
+        _run(light_ent.async_turn_on())
+        self.assertTrue(light_ent.is_on)
+
+        # Duplicate identical 0x455 Off frame must NOT override newer optimistic ON
+        self.coordinator._handle_can_state_message(
+            MagicMock(topic="cando/test_device/state/0x455", payload="41006B6955590000", retain=False)
+        )
+        self.assertTrue(light_ent.is_on)
+
+        # Daytime driving: live 0x455 ON (0x4B) with 0x2DB D4=0x00 (headlights off) must still report ON
+        self.coordinator._handle_can_state_message(
+            MagicMock(topic="cando/test_device/state/0x455", payload="4B006B6955590000", retain=False)
+        )
+        self.assertTrue(light_ent.is_on)
+
+        # Live 0x455 transitioning back to OFF (0x41) overrides back to OFF
+        self.coordinator._handle_can_state_message(
+            MagicMock(topic="cando/test_device/state/0x455", payload="41006B6955590000", retain=False)
+        )
+        self.assertFalse(light_ent.is_on)
+
+        # 2. Select (Driver Seat Comfort): stale 0x496=0x16 (Off)
+        self.coordinator._handle_can_state_message(
+            MagicMock(topic="cando/test_device/state/0x496", payload="1600000000000000", retain=False)
+        )
+        seat_ent = CanDoSelectEntity(self.coordinator, self.commands["drivers_seat_comfort"])
+        seat_ent.async_write_ha_state = MagicMock()
+        self.assertEqual(seat_ent.current_option, "Off")
+
+        self.coordinator.async_send_action = AsyncMock()
+        _run(seat_ent.async_select_option("Low Heat"))
+        self.assertEqual(seat_ent.current_option, "Low Heat")
+
+        # Newer live 0x496 frame (Medium Heat = 0x4E) takes precedence as ground truth
+        self.coordinator._handle_can_state_message(
+            MagicMock(topic="cando/test_device/state/0x496", payload="4E00000000000000", retain=False)
+        )
+        self.assertEqual(seat_ent.current_option, "Medium Heat")
+
+        # 3. Switch (Heated Steering Wheel): stale 0x418 Off
+        self.coordinator._handle_can_state_message(
+            MagicMock(topic="cando/test_device/state/0x418", payload="17200000140C0000", retain=False)
+        )
+        wheel_ent = CanDoSwitchEntity(self.coordinator, self.commands["heated_steering_wheel_toggle"])
+        wheel_ent.async_write_ha_state = MagicMock()
+        self.assertFalse(wheel_ent.is_on)
+
+        _run(wheel_ent.async_turn_on())
+        self.assertTrue(wheel_ent.is_on)
+
+        # Newer live 0x418 frame confirming ON (D2 & 0x04) keeps ON, then OFF reverts to OFF
+        self.coordinator._handle_can_state_message(
+            MagicMock(topic="cando/test_device/state/0x418", payload="17240000140C0000", retain=False)
+        )
+        self.assertTrue(wheel_ent.is_on)
+        self.coordinator._handle_can_state_message(
+            MagicMock(topic="cando/test_device/state/0x418", payload="17200000140C0000", retain=False)
+        )
+        self.assertFalse(wheel_ent.is_on)
 
     def test_light_single_zone_effects_and_factory_themes(self):
         """Ambient light exposes 64 palette colors + 7 single-color factory themes + 7 single-zone animations (no dual-tone)."""

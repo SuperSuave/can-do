@@ -349,15 +349,15 @@ static void mqtt_pub_worker_task(void* arg) {
 }
 
 // Non-blocking MQTT enqueue helper: queues to s_mqtt_pub_queue with 0-tick wait so can_rx_task never touches MQTT_API_LOCK
-static void mqtt_enqueue_nonblocking(const char* topic, const char* data, int len, int qos, int retain) {
-    if (!s_mqtt_pub_queue || !global_mqtt_client || !s_mqtt_connected.load(std::memory_order_relaxed) || !topic) return;
-    if (len < 0) return;
+static bool mqtt_enqueue_nonblocking(const char* topic, const char* data, int len, int qos, int retain) {
+    if (!s_mqtt_pub_queue || !global_mqtt_client || !s_mqtt_connected.load(std::memory_order_relaxed) || !topic) return false;
+    if (len < 0) return false;
     const size_t topic_len = strlen(topic);
     if (topic_len == 0 || topic_len >= sizeof(MqttPubItem::topic)) {
         ESP_LOGW(TAG, "Rejecting MQTT publish with %s topic (len=%zu, max=%zu): %.64s",
                  topic_len == 0 ? "empty" : "oversized",
                  topic_len, sizeof(MqttPubItem::topic) - 1, topic);
-        return;
+        return false;
     }
     int actual_len = (!data) ? 0 : ((len > 0) ? len : (int)strlen(data));
     MqttPubItem item = {};
@@ -372,7 +372,7 @@ static void mqtt_enqueue_nonblocking(const char* topic, const char* data, int le
             item.heap_data = alloc_mqtt_pub_buf((size_t)actual_len);
             if (!item.heap_data) {
                 ESP_LOGW(TAG, "OOM allocating %d-byte MQTT publish payload for %s", actual_len, item.topic);
-                return;
+                return false;
             }
             memcpy(item.heap_data, data, actual_len);
         }
@@ -393,7 +393,9 @@ static void mqtt_enqueue_nonblocking(const char* topic, const char* data, int le
         } else {
             s_dropped_pub_count.fetch_add(1, std::memory_order_relaxed);
         }
+        return false;
     }
+    return true;
 }
 
 // Default monitored CAN IDs (Gen5W / E-GMP vehicle telemetry) stored in flash rodata
@@ -519,8 +521,8 @@ static bool save_monitored_ids_to_fs(void) {
     return ok;
 }
 
-void mqtt_mgr_publish_can_state(uint32_t can_id, const uint8_t* data, size_t len) {
-    if (!global_mqtt_client || !s_mqtt_connected.load(std::memory_order_relaxed)) return;
+bool mqtt_mgr_publish_can_state(uint32_t can_id, const uint8_t* data, size_t len) {
+    if (!global_mqtt_client || !s_mqtt_connected.load(std::memory_order_relaxed)) return false;
     char topic[64];
     snprintf(topic, sizeof(topic), "%s/%s/state/0x%03lX", MQTT_BASE_TOPIC, DEVICE_ID.c_str(), (unsigned long)can_id);
     char hex_payload[17] = {0};
@@ -528,13 +530,13 @@ void mqtt_mgr_publish_can_state(uint32_t can_id, const uint8_t* data, size_t len
         snprintf(&hex_payload[i * 2], 3, "%02X", data[i]);
     }
     // QoS 0 + non-blocking enqueue prevents outbox bloat and TCP stalls in can_rx_task
-    mqtt_enqueue_nonblocking(topic, hex_payload, (int)(len > 8 ? 16 : len * 2), 0, 1);
+    return mqtt_enqueue_nonblocking(topic, hex_payload, (int)(len > 8 ? 16 : len * 2), 0, 1);
 }
 
-void mqtt_mgr_publish_entity_state(const std::string& entity_id, const std::string& state) {
-    if (!global_mqtt_client || !s_mqtt_connected.load(std::memory_order_relaxed)) return;
+bool mqtt_mgr_publish_entity_state(const std::string& entity_id, const std::string& state) {
+    if (!global_mqtt_client || !s_mqtt_connected.load(std::memory_order_relaxed)) return false;
     std::string topic = std::string(MQTT_BASE_TOPIC) + "/" + DEVICE_ID + "/state/" + entity_id;
-    mqtt_enqueue_nonblocking(topic.c_str(), state.c_str(), (int)state.length(), 0, 1);
+    return mqtt_enqueue_nonblocking(topic.c_str(), state.c_str(), (int)state.length(), 0, 1);
 }
 
 void mqtt_mgr_publish_active_ids(bool force) {

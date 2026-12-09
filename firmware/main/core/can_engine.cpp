@@ -4218,12 +4218,17 @@ void can_rx_task(void* arg) {
                             id == 0x476 || id == 0x47F || id == 0x651 || id == 0x652
                         );
                         if (is_instant_event || !track.has_published || (now_ms - track.last_pub_ms >= 250)) {
-                            memcpy(track.last_pub_data, rx_msg.data, dlc);
-                            track.last_pub_dlc = dlc;
-                            track.last_pub_ms = now_ms;
-                            track.has_published = true;
-                            track.dirty = false;
-                            mqtt_mgr_publish_can_state(rx_msg.identifier, rx_msg.data, dlc);
+                            if (mqtt_mgr_publish_can_state(rx_msg.identifier, rx_msg.data, dlc)) {
+                                memcpy(track.last_pub_data, rx_msg.data, dlc);
+                                track.last_pub_dlc = dlc;
+                                track.last_pub_ms = now_ms;
+                                track.has_published = true;
+                                track.dirty = false;
+                            } else {
+                                memcpy(track.pending_data, rx_msg.data, dlc);
+                                track.pending_dlc = dlc;
+                                track.dirty = true;
+                            }
                         } else {
                             memcpy(track.pending_data, rx_msg.data, dlc);
                             track.pending_dlc = dlc;
@@ -4300,15 +4305,18 @@ void can_rx_task(void* arg) {
         static uint32_t s_last_mqtt_flush_ms = 0;
         if (now_ms - s_last_mqtt_flush_ms >= 50) {
             s_last_mqtt_flush_ms = now_ms;
-            for (auto& kv : s_mqtt_can_track) {
-                auto& track = kv.second;
-                if (track.dirty && (now_ms - track.last_pub_ms >= 250)) {
-                    memcpy(track.last_pub_data, track.pending_data, track.pending_dlc);
-                    track.last_pub_dlc = track.pending_dlc;
-                    track.last_pub_ms = now_ms;
-                    track.has_published = true;
-                    track.dirty = false;
-                    mqtt_mgr_publish_can_state(kv.first, track.last_pub_data, track.last_pub_dlc);
+            if (mqtt_mgr_is_connected()) {
+                for (auto& kv : s_mqtt_can_track) {
+                    auto& track = kv.second;
+                    if (track.dirty && (!track.has_published || (now_ms - track.last_pub_ms >= 250))) {
+                        if (mqtt_mgr_publish_can_state(kv.first, track.pending_data, track.pending_dlc)) {
+                            memcpy(track.last_pub_data, track.pending_data, track.pending_dlc);
+                            track.last_pub_dlc = track.pending_dlc;
+                            track.last_pub_ms = now_ms;
+                            track.has_published = true;
+                            track.dirty = false;
+                        }
+                    }
                 }
             }
             flush_pending_live_entity_states(now_ms);
