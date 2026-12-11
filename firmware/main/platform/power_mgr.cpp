@@ -59,15 +59,21 @@ void power_mgr_load_preferences(void) {
                 cJSON* root = cJSON_Parse(buf);
                 free(buf);
                 if (root) {
-                    cJSON* item = cJSON_GetObjectItem(root, "low_vbat_cutoff_volts");
-                    if (cJSON_IsNumber(item) && std::isfinite(item->valuedouble)) {
-                        float val = static_cast<float>(item->valuedouble);
-                        if (val <= 0.0f) {
-                            cutoff = 0.0f;
-                        } else {
-                            if (val < MIN_LOW_VBAT_CUTOFF_VOLTS) val = MIN_LOW_VBAT_CUTOFF_VOLTS;
-                            if (val > MAX_LOW_VBAT_CUTOFF_VOLTS) val = MAX_LOW_VBAT_CUTOFF_VOLTS;
-                            cutoff = val;
+                    cJSON* gate_en = cJSON_GetObjectItem(root, "min_12v_gate_enabled");
+                    bool gate_disabled = (cJSON_IsBool(gate_en) && !cJSON_IsTrue(gate_en));
+                    if (gate_disabled) {
+                        cutoff = 0.0f;
+                    } else {
+                        cJSON* item = cJSON_GetObjectItem(root, "low_vbat_cutoff_volts");
+                        if (cJSON_IsNumber(item) && std::isfinite(item->valuedouble)) {
+                            float val = static_cast<float>(item->valuedouble);
+                            if (val <= 0.0f) {
+                                cutoff = 0.0f;
+                            } else {
+                                if (val < MIN_LOW_VBAT_CUTOFF_VOLTS) val = MIN_LOW_VBAT_CUTOFF_VOLTS;
+                                if (val > MAX_LOW_VBAT_CUTOFF_VOLTS) val = MAX_LOW_VBAT_CUTOFF_VOLTS;
+                                cutoff = val;
+                            }
                         }
                     }
                     cJSON_Delete(root);

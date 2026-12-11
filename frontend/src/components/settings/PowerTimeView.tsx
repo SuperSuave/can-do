@@ -97,37 +97,87 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 divide-separator">
           {/* 12V Cutoff Gate */}
           <div className="p-4 sm:p-5 space-y-2.5 sm:border-r sm:border-b border-separator">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ShieldAlert className="w-4 h-4 text-warning shrink-0" />
-                <span className="text-xs font-semibold text-foreground">12V Cutoff Gate</span>
-              </div>
-              <span className="text-xs font-mono font-bold tabular-nums text-warning">
-                {(localPrefs.min_12v_gate_voltage ?? 12.2).toFixed(1)} V
-              </span>
-            </div>
-            <p className="text-[11px] text-muted leading-relaxed">
-              Halts all active UDS diagnostic requests and suspends wake cycles if 12V drops below this threshold.
-            </p>
-            <div className="pt-1">
-              <Slider
-                minValue={11.5}
-                maxValue={12.8}
-                step={0.1}
-                value={localPrefs.min_12v_gate_voltage ?? 12.2}
-                onChange={val => {
-                  const num = typeof val === 'number' ? val : val[0];
-                  onSavePreferences({ min_12v_gate_voltage: num });
-                }}
-                aria-label="12V Cutoff Gate Voltage"
-                className="w-full"
-              >
-                <Slider.Track className="h-1.5 bg-surface-tertiary rounded-full cursor-pointer relative">
-                  <Slider.Fill className="bg-warning rounded-full h-full" />
-                  <Slider.Thumb className="w-3.5 h-3.5 bg-warning border-2 border-surface rounded-full shadow cursor-grab active:cursor-grabbing focus:outline-none" />
-                </Slider.Track>
-              </Slider>
-            </div>
+            {(() => {
+              const is12vGateEnabled = localPrefs.min_12v_gate_enabled !== false;
+              const hwCutoff =
+                typeof status?.low_vbat_cutoff_volts === 'number' && status.low_vbat_cutoff_volts > 0
+                  ? status.low_vbat_cutoff_volts
+                  : 11.5;
+              return (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldAlert
+                        className={`w-4 h-4 shrink-0 ${
+                          is12vGateEnabled ? 'text-warning' : 'text-danger'
+                        }`}
+                      />
+                      <span className="text-xs font-semibold text-foreground">12V Cutoff Gate</span>
+                    </div>
+                    <Switch
+                      isSelected={is12vGateEnabled}
+                      onChange={isSelected =>
+                        onSavePreferences({
+                          min_12v_gate_enabled: isSelected,
+                          low_vbat_cutoff_volts: isSelected ? 11.5 : 0,
+                        })
+                      }
+                      size="sm"
+                      aria-label="Enable 12V Cutoff Gate"
+                    >
+                      <Switch.Content>
+                        <Switch.Control>
+                          <Switch.Thumb />
+                        </Switch.Control>
+                        <span
+                          className={`text-[11px] font-medium ${
+                            is12vGateEnabled ? 'text-muted' : 'text-danger'
+                          }`}
+                        >
+                          {is12vGateEnabled ? 'On' : 'Off'}
+                        </span>
+                      </Switch.Content>
+                    </Switch>
+                  </div>
+                  <p className="text-[11px] text-muted leading-relaxed">
+                    {is12vGateEnabled
+                      ? `Halts active UDS requests below the gate threshold and triggers emergency deep sleep below ${hwCutoff.toFixed(1)}V.`
+                      : 'Completely disabled — the hardware will never shut off into low-12V deep sleep and UDS polling will not pause on low voltage.'}
+                  </p>
+                  {is12vGateEnabled ? (
+                    <div className="pt-1 space-y-2">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-muted font-medium">UDS Cutoff Threshold</span>
+                        <span className="text-xs font-mono font-bold tabular-nums text-warning">
+                          {(localPrefs.min_12v_gate_voltage ?? 12.2).toFixed(1)} V
+                        </span>
+                      </div>
+                      <Slider
+                        minValue={11.5}
+                        maxValue={12.8}
+                        step={0.1}
+                        value={localPrefs.min_12v_gate_voltage ?? 12.2}
+                        onChange={val => {
+                          const num = typeof val === 'number' ? val : val[0];
+                          onSavePreferences({ min_12v_gate_voltage: num });
+                        }}
+                        aria-label="12V Cutoff Gate Voltage"
+                        className="w-full"
+                      >
+                        <Slider.Track className="h-1.5 bg-surface-tertiary rounded-full cursor-pointer relative">
+                          <Slider.Fill className="bg-warning rounded-full h-full" />
+                          <Slider.Thumb className="w-3.5 h-3.5 bg-warning border-2 border-surface rounded-full shadow cursor-grab active:cursor-grabbing focus:outline-none" />
+                        </Slider.Track>
+                      </Slider>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-danger/35 bg-danger-soft/80 px-3 py-2 text-[11px] text-danger-soft-foreground leading-relaxed">
+                      Always-on override active. Extended parking without charging may drain the 12V auxiliary battery.
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
 
           {/* Quiet / Offline Hours */}

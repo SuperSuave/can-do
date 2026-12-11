@@ -1665,6 +1665,7 @@ export default function App() {
         status={liveSystemStatus}
         canTopology={userPreferences.can_topology}
         min12vGateVoltage={userPreferences.min_12v_gate_voltage ?? 12.2}
+        min12vGateEnabled={userPreferences.min_12v_gate_enabled !== false}
         onRefreshStatus={refreshLiveSystemStatus}
         onNavigateToPowerSettings={handleNavigateToPowerSettings}
       />
@@ -1941,6 +1942,7 @@ export default function App() {
         mitmBridgeEnabled={Boolean(userPreferences.mitm_bridge_enabled)}
         systemStatus={liveSystemStatus}
         min12vGateVoltage={userPreferences.min_12v_gate_voltage ?? 12.2}
+        min12vGateEnabled={userPreferences.min_12v_gate_enabled !== false}
         onNavigateToSettings={handleNavigateToBusWiring}
         onNavigateToPowerSettings={handleNavigateToPowerSettings}
       />

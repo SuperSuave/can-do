@@ -363,8 +363,14 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
   );
 
   const powerGate = useMemo(
-    () => evaluatePowerGateStatus(status, localPrefs.min_12v_gate_voltage ?? 12.2),
-    [status, localPrefs.min_12v_gate_voltage]
+    () =>
+      evaluatePowerGateStatus(
+        status,
+        localPrefs.min_12v_gate_voltage ?? 12.2,
+        undefined,
+        localPrefs.min_12v_gate_enabled !== false
+      ),
+    [status, localPrefs.min_12v_gate_voltage, localPrefs.min_12v_gate_enabled]
   );
 
   const activeVehicle = useMemo(() => {

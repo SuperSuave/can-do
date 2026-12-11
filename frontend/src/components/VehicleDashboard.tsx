@@ -101,6 +101,7 @@ export interface VehicleDashboardProps {
   mitmBridgeEnabled?: boolean;
   systemStatus?: SystemStatusSnapshot | null;
   min12vGateVoltage?: number;
+  min12vGateEnabled?: boolean;
   onNavigateToSettings?: () => void;
   onNavigateToPowerSettings?: () => void;
 }
@@ -153,6 +154,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   mitmBridgeEnabled = false,
   systemStatus = null,
   min12vGateVoltage = 12.2,
+  min12vGateEnabled = true,
   onNavigateToSettings,
   onNavigateToPowerSettings
 }) => {
@@ -657,8 +659,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
   // Evaluate 12V safety-gate & power-tier gating for UDS / Remote Climate
   const powerGate = useMemo(
-    () => evaluatePowerGateStatus(systemStatus, min12vGateVoltage, aux12V),
-    [systemStatus, min12vGateVoltage, aux12V]
+    () => evaluatePowerGateStatus(systemStatus, min12vGateVoltage, aux12V, min12vGateEnabled),
+    [systemStatus, min12vGateVoltage, aux12V, min12vGateEnabled]
   );
 
   // Resolve dynamic ambient light effects from active catalog definitions

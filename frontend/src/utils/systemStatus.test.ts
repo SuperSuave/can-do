@@ -169,4 +169,32 @@ describe('systemStatus power gate & global blocking ribbon derivation', () => {
     });
     assert.equal(isAllConnectedBusesAsleep(oneActive), false);
   });
+
+  it('completely disables 12V gating and blocking banners when min12vGateEnabled is false', () => {
+    const lowStatus = makeHealthyStatus({ vbat_volts: 11.1, low_vbat_cutoff_volts: 0 });
+
+    // Gate disabled -> never flags 12V gate even when voltage is well below threshold
+    const disabled = evaluatePowerGateStatus(lowStatus, 12.2, undefined, false);
+    assert.equal(disabled.hasValid12vReading, true);
+    assert.equal(disabled.is12vGateEnabled, false);
+    assert.equal(disabled.is12vGated, false);
+    assert.equal(disabled.isGated, false);
+    assert.equal(disabled.badgeText, null);
+
+    // Global blocking ribbon should omit vbat_gate when disabled
+    const banners = deriveGlobalBlockingStates(lowStatus, TOPO_M_ONLY, 12.2, false);
+    assert.deepEqual(banners, []);
+
+    // Re-enabling immediately restores gating for the same low-voltage reading
+    const reenabled = evaluatePowerGateStatus(lowStatus, 12.2, undefined, true);
+    assert.equal(reenabled.is12vGateEnabled, true);
+    assert.equal(reenabled.is12vGated, true);
+    assert.equal(reenabled.badgeText, 'Paused — 12V at 11.1V, below 12.2V cutoff');
+
+    const reenabledBanners = deriveGlobalBlockingStates(lowStatus, TOPO_M_ONLY, 12.2, true);
+    assert.deepEqual(
+      reenabledBanners.map(i => i.kind),
+      ['vbat_gate']
+    );
+  });
 });

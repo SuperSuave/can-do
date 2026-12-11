@@ -13,6 +13,7 @@ typedef struct {
     bool enabled;
     uint32_t awake_interval_sec;
     uint32_t sleep_delay_sec;
+    bool gate_12v_enabled;
     float min_12v_gate_voltage;
     bool quiet_hours_enabled;
     uint16_t quiet_hours_start_min; // minutes from midnight (0..1439)

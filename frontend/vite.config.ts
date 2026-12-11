@@ -365,7 +365,12 @@ export default defineConfig(() => {
                 mitm_bridge_enabled: rawMitm && mitmAllowed,
                 gvret_clients: devSystemState.gvret_clients,
                 power_tier: 'active',
-                low_vbat_cutoff_volts: 11.8,
+                low_vbat_cutoff_volts:
+                  prefs.min_12v_gate_enabled === false
+                    ? 0
+                    : typeof prefs.low_vbat_cutoff_volts === 'number'
+                      ? prefs.low_vbat_cutoff_volts
+                      : 11.5,
                 vbat_volts: 12.6,
                 free_heap: 1850000,
                 internal_free_heap: 92000,

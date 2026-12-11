@@ -22,6 +22,7 @@ export interface GlobalStatusRibbonProps {
   status: SystemStatusSnapshot | null;
   canTopology?: CanTopologyConfig | null;
   min12vGateVoltage?: number;
+  min12vGateEnabled?: boolean;
   onRefreshStatus: () => Promise<void> | void;
   onNavigateToPowerSettings?: () => void;
 }
@@ -30,13 +31,14 @@ export const GlobalStatusRibbon: React.FC<GlobalStatusRibbonProps> = ({
   status,
   canTopology,
   min12vGateVoltage = 12.2,
+  min12vGateEnabled = true,
   onRefreshStatus,
   onNavigateToPowerSettings,
 }) => {
   const [busyKind, setBusyKind] = useState<BlockingBannerKind | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const items = deriveGlobalBlockingStates(status, canTopology, min12vGateVoltage);
+  const items = deriveGlobalBlockingStates(status, canTopology, min12vGateVoltage, min12vGateEnabled);
   if (items.length === 0) return null;
 
   const runRecoveryAction = async (item: GlobalBlockingBannerItem) => {

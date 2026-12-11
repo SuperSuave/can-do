@@ -43,6 +43,7 @@ static uds_config_t s_config = {
     .enabled = true,
     .awake_interval_sec = 15,
     .sleep_delay_sec = 10,
+    .gate_12v_enabled = true,
     .min_12v_gate_voltage = 12.2f,
     .quiet_hours_enabled = false,
     .quiet_hours_start_min = 22 * 60, // 22:00
@@ -163,7 +164,7 @@ static bool uds_engine_is_gate_open(const uds_config_t& cfg) {
     if (!is_uds_tx_mode_allowed(cfg)) return false;
 
     // Gate 1: 12V Battery Gate (Hardware ADC or fresh <10s CAN 0x1CF telemetry)
-    if (vbat_sensor_is_fresh()) {
+    if (cfg.gate_12v_enabled && vbat_sensor_is_fresh()) {
         float vbat = vbat_sensor_get_last();
         if (vbat > 5.0f && vbat < cfg.min_12v_gate_voltage) {
             return false;
@@ -757,12 +758,26 @@ void uds_engine_load_preferences(void) {
         next_cfg.sleep_delay_sec = (uint32_t)val;
     }
 
+    cJSON* v_gate_en = cJSON_GetObjectItem(root, "min_12v_gate_enabled");
+    bool has_v_gate_en = cJSON_IsBool(v_gate_en);
+    if (has_v_gate_en) {
+        next_cfg.gate_12v_enabled = cJSON_IsTrue(v_gate_en);
+    } else {
+        next_cfg.gate_12v_enabled = true;
+    }
+
     cJSON* v_gate = cJSON_GetObjectItem(root, "min_12v_gate_voltage");
     if (cJSON_IsNumber(v_gate) && std::isfinite(v_gate->valuedouble)) {
         float val = (float)v_gate->valuedouble;
-        if (val < 10.0f) val = 10.0f;
-        if (val > 14.5f) val = 14.5f;
-        next_cfg.min_12v_gate_voltage = val;
+        if (val <= 0.0f) {
+            if (!has_v_gate_en) {
+                next_cfg.gate_12v_enabled = false;
+            }
+        } else {
+            if (val < 10.0f) val = 10.0f;
+            if (val > 14.5f) val = 14.5f;
+            next_cfg.min_12v_gate_voltage = val;
+        }
     }
 
     cJSON* q_en = cJSON_GetObjectItem(root, "quiet_hours_enabled");
@@ -799,12 +814,20 @@ void uds_engine_load_preferences(void) {
         s_config = next_cfg;
     }
 
-    ESP_LOGI(TAG, "UDS preferences loaded: 12V Gate: %.2fV | Quiet: %s (%02d:%02d-%02d:%02d) | Sleep delay: %lus",
-             next_cfg.min_12v_gate_voltage,
-             next_cfg.quiet_hours_enabled ? "ON" : "OFF",
-             next_cfg.quiet_hours_start_min / 60, next_cfg.quiet_hours_start_min % 60,
-             next_cfg.quiet_hours_end_min / 60, next_cfg.quiet_hours_end_min % 60,
-             (unsigned long)next_cfg.sleep_delay_sec);
+    if (next_cfg.gate_12v_enabled) {
+        ESP_LOGI(TAG, "UDS preferences loaded: 12V Gate: %.2fV | Quiet: %s (%02d:%02d-%02d:%02d) | Sleep delay: %lus",
+                 next_cfg.min_12v_gate_voltage,
+                 next_cfg.quiet_hours_enabled ? "ON" : "OFF",
+                 next_cfg.quiet_hours_start_min / 60, next_cfg.quiet_hours_start_min % 60,
+                 next_cfg.quiet_hours_end_min / 60, next_cfg.quiet_hours_end_min % 60,
+                 (unsigned long)next_cfg.sleep_delay_sec);
+    } else {
+        ESP_LOGI(TAG, "UDS preferences loaded: 12V Gate: DISABLED | Quiet: %s (%02d:%02d-%02d:%02d) | Sleep delay: %lus",
+                 next_cfg.quiet_hours_enabled ? "ON" : "OFF",
+                 next_cfg.quiet_hours_start_min / 60, next_cfg.quiet_hours_start_min % 60,
+                 next_cfg.quiet_hours_end_min / 60, next_cfg.quiet_hours_end_min % 60,
+                 (unsigned long)next_cfg.sleep_delay_sec);
+    }
 }
 
 void uds_engine_init(void) {

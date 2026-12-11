@@ -49,7 +49,9 @@ export interface UserPreferences {
   update_schedule: UpdateScheduleConfig;
   ha_prompt_dismissed: boolean;
   last_update_check?: string;
+  min_12v_gate_enabled?: boolean;
   min_12v_gate_voltage?: number;
+  low_vbat_cutoff_volts?: number;
   quiet_hours_enabled?: boolean;
   quiet_hours_start?: string;
   quiet_hours_end?: string;
@@ -135,7 +137,9 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
     time: '03:00',
   },
   ha_prompt_dismissed: false,
+  min_12v_gate_enabled: true,
   min_12v_gate_voltage: 12.2,
+  low_vbat_cutoff_volts: 11.5,
   quiet_hours_enabled: false,
   quiet_hours_start: '22:00',
   quiet_hours_end: '07:00',
@@ -158,9 +162,14 @@ export function getUserPreferences(): UserPreferences {
     const parsed = JSON.parse(raw);
     const mitmEnabled = Boolean(parsed.mitm_bridge_enabled ?? DEFAULT_USER_PREFERENCES.mitm_bridge_enabled);
     const canTopology = normalizeCanTopology(parsed.can_topology, mitmEnabled);
+    const min12vGateEnabled =
+      typeof parsed.min_12v_gate_enabled === 'boolean'
+        ? parsed.min_12v_gate_enabled
+        : parsed.low_vbat_cutoff_volts !== 0;
     return {
       ...DEFAULT_USER_PREFERENCES,
       ...parsed,
+      min_12v_gate_enabled: min12vGateEnabled,
       can_topology: canTopology,
       mitm_bridge_enabled: mitmEnabled && canTopology.can0 !== 'none' && canTopology.can0 === canTopology.can1,
       feature_overrides: {
@@ -195,9 +204,14 @@ export async function fetchDevicePreferences(): Promise<UserPreferences | null> 
       if (data && typeof data === 'object' && Object.keys(data).length > 0) {
         const mitmEnabled = Boolean(data.mitm_bridge_enabled ?? DEFAULT_USER_PREFERENCES.mitm_bridge_enabled);
         const canTopology = normalizeCanTopology(data.can_topology, mitmEnabled);
+        const min12vGateEnabled =
+          typeof data.min_12v_gate_enabled === 'boolean'
+            ? data.min_12v_gate_enabled
+            : data.low_vbat_cutoff_volts !== 0;
         const merged: UserPreferences = {
           ...DEFAULT_USER_PREFERENCES,
           ...data,
+          min_12v_gate_enabled: min12vGateEnabled,
           can_topology: canTopology,
           mitm_bridge_enabled: mitmEnabled && canTopology.can0 !== 'none' && canTopology.can0 === canTopology.can1,
           feature_overrides: {

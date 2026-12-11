@@ -72,6 +72,7 @@ export interface PowerGateStatus {
   vbatVolts: number | null;
   hasValid12vReading: boolean;
   minGateVoltage: number;
+  is12vGateEnabled: boolean;
   is12vGated: boolean;
   powerTier: PowerTierNormalized;
   powerTierLabel: string;
@@ -102,12 +103,14 @@ export function getPowerTierLabel(tier: PowerTierNormalized): string {
 export function evaluatePowerGateStatus(
   status?: Pick<SystemStatusSnapshot, 'vbat_volts' | 'power_tier' | 'low_vbat_cutoff_volts'> | null,
   min12vGateVoltage = 12.2,
-  fallbackAux12v?: number | null
+  fallbackAux12v?: number | null,
+  min12vGateEnabled = true
 ): PowerGateStatus {
   const gateCutoff =
     typeof min12vGateVoltage === 'number' && Number.isFinite(min12vGateVoltage)
       ? min12vGateVoltage
       : 12.2;
+  const is12vGateEnabled = min12vGateEnabled !== false && gateCutoff > 0;
 
   const statusVbat =
     typeof status?.vbat_volts === 'number' && Number.isFinite(status.vbat_volts)
@@ -127,7 +130,7 @@ export function evaluatePowerGateStatus(
       : statusVbat;
 
   const hasValid12vReading = vbatVolts !== null && vbatVolts > MIN_VALID_VBAT_READING_VOLTS;
-  const is12vGated = hasValid12vReading && vbatVolts < gateCutoff;
+  const is12vGated = is12vGateEnabled && hasValid12vReading && vbatVolts < gateCutoff;
 
   const powerTier = normalizePowerTier(status?.power_tier);
   const powerTierLabel = getPowerTierLabel(powerTier);
@@ -152,6 +155,7 @@ export function evaluatePowerGateStatus(
     vbatVolts,
     hasValid12vReading,
     minGateVoltage: gateCutoff,
+    is12vGateEnabled,
     is12vGated,
     powerTier,
     powerTierLabel,
@@ -218,7 +222,8 @@ export function isAllConnectedBusesAsleep(
 export function deriveGlobalBlockingStates(
   status?: SystemStatusSnapshot | null,
   topology?: CanTopologyConfig | null,
-  min12vGateVoltage = 12.2
+  min12vGateVoltage = 12.2,
+  min12vGateEnabled = true
 ): GlobalBlockingBannerItem[] {
   if (!status) return [];
 
@@ -262,7 +267,7 @@ export function deriveGlobalBlockingStates(
   }
 
   // 4. 12V safety-gate triggered
-  const powerGate = evaluatePowerGateStatus(status, min12vGateVoltage);
+  const powerGate = evaluatePowerGateStatus(status, min12vGateVoltage, undefined, min12vGateEnabled);
   if (powerGate.is12vGated && powerGate.badgeText) {
     items.push({
       kind: 'vbat_gate',
