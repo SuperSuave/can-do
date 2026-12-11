@@ -1886,3 +1886,37 @@ Broadcast periodically at 100 ms (10 Hz). DLC = 8 bytes. Transmitting node: **Ac
   `[02 00 00 64 00 00 00 00]` (`D1 = 0x02`, `D4 = 0x64` / 100%)
 * **Ice Jamming / Stall Warning (Failsafe Mode + Warning Lamp Active)**:
   `[2A 00 00 64 00 00 00 00]` (`D1 = 0x2A`: `0x02` open + `0x08` failsafe + `0x20` warning lamp)
+
+---
+
+## 25. Remote Charge Start via Kia Connect (Observed, `remote_charge_start.csv`)
+
+Channel mapping for these captures: **Bus 0 = M-CAN, Bus 1 = I-CAN**. The telematics command itself (`0x39B` / TMU traffic) is **not** present on I-CAN in this capture; only the car's response was recorded.
+
+### 25.1 Observed Timeline (t = seconds from capture start)
+
+| t | Frame | Event |
+| :--- | :--- | :--- |
+| 18.07 | `0x4F1` | `00 F0` → `00 C0` (3 frames) |
+| 19.08 | `0x4F1` | `00 C0` → `00 D0` (1 Hz keepalive) |
+| 19.19 | `0x036`–`0x039`, `0x2AB`–`0x2AE`, `0x151`, `0x25x` | EV powertrain frames begin broadcasting |
+| 20.25–20.65 | `0x2AE` D1 | `00→01→03→06` (contactor closure) |
+| 22.69 | `0x258` | HV output voltage ~3 V → ~673 V |
+| 24.47 | `0x4F1` | back to `00 C0` |
+| 25.96 | `0x0C7` | `00 00 00 01 00 00 00 00` ×3, then all-zero ×3 (same burst as remote climate) |
+| ~31 | `0x258`×`0x259` | steady ~10.4–10.6 kW AC (685 V, ~15.3 A) |
+
+* The `0x4F1` wake sequence, `0x4DD`/`0x4D8`/`0x4E7`/`0x4E8` head-unit state changes and the `0x0C7` burst match the remote climate start (`remote_climate_start_ev6-2.csv`). No `0x4A2` is sent for a charge start.
+* `0x0C7` D4=`0x01` is therefore **not** charge-specific; it is part of every remote wake session.
+
+### 25.2 Candidate "Charging Started" Indicators (UNVERIFIED — no stop capture yet)
+
+Each stays at `00` in the remote-climate capture and latches after charge start in this one:
+
+| Frame | Byte | Idle | Charging |
+| :--- | :--- | :---: | :---: |
+| `0x25D` | `D1` | `0x00` | `0x41` (from t = 19.93 s) |
+| `0x2AD` | `D3` | `0x00` | `0x40` (from t = 20.85 s) |
+| `0x25C` | `D1` | `0x00` | `0x40` (from t = 23.13 s) |
+
+Do **not** add these to the catalog until a charge-stop capture confirms they clear.
