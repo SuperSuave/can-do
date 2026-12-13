@@ -235,6 +235,29 @@ class TestHaCrossLayerParity(unittest.TestCase):
         self.assertEqual(coord.active_device_id, "can-do-9560")
         self.assertTrue(coord.available)
 
+    def test_mqtt_pub_worker_uses_direct_publish_not_enqueue(self):
+        """Guard against regressing mqtt_pub_worker_task to esp_mqtt_client_enqueue (1 msg/sec esp-mqtt outbox stall)."""
+        mqtt_mgr_src = (REPO_ROOT / "firmware" / "main" / "net" / "mqtt_mgr.cpp").read_text(encoding="utf-8")
+        m = re.search(
+            r"static\s+void\s+mqtt_pub_worker_task\s*\([^)]*\)\s*\{(.*?)\n\}",
+            mqtt_mgr_src,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(m, "mqtt_pub_worker_task definition not found in firmware/main/net/mqtt_mgr.cpp")
+        # Strip C/C++ comments so explanatory comments mentioning esp_mqtt_client_enqueue don't trip the check
+        body = re.sub(r"//.*?$|/\*.*?\*/", "", m.group(1), flags=re.MULTILINE | re.DOTALL)
+        self.assertIn(
+            "esp_mqtt_client_publish(",
+            body,
+            "mqtt_pub_worker_task must call esp_mqtt_client_publish() directly for immediate socket TX",
+        )
+        self.assertNotIn(
+            "esp_mqtt_client_enqueue(",
+            body,
+            "Do not use esp_mqtt_client_enqueue() in mqtt_pub_worker_task: esp-mqtt only drains 1 outbox "
+            "item per 1000ms MQTT_POLL_READ_TIMEOUT_MS, throttling telemetry to ~1 msg/sec",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
