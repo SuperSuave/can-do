@@ -16,6 +16,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 
 static const char* TAG = "VBAT_ADC";
@@ -175,6 +176,8 @@ static void vbat_monitor_task(void* arg) {
     ESP_LOGI(TAG, "12V Battery monitor task started");
     float last_vbat = -1.0f;
     bool last_car_on = false;
+    char last_mqtt_vbat_str[16] = "";
+    int64_t last_mqtt_pub_ms = 0;
 
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(3000));
@@ -220,8 +223,13 @@ static void vbat_monitor_task(void* arg) {
         // Broadcast to Web Dashboard WebSocket
         broadcast_ws_state("cond_aux_12v_battery", vbat_str);
 
-        // Publish to MQTT
-        mqtt_mgr_publish_vbat(v);
+        // Publish to MQTT immediately on 0.1 V change, or as a 30 s heartbeat when unchanged
+        int64_t now_ms = esp_timer_get_time() / 1000LL;
+        if (strcmp(vbat_str, last_mqtt_vbat_str) != 0 || (now_ms - last_mqtt_pub_ms >= 30000LL)) {
+            mqtt_mgr_publish_vbat(v);
+            snprintf(last_mqtt_vbat_str, sizeof(last_mqtt_vbat_str), "%s", vbat_str);
+            last_mqtt_pub_ms = now_ms;
+        }
 
         if (std::abs(v - last_vbat) >= 0.2f) {
             ESP_LOGI(TAG, "12V Battery Voltage: %.2f V", v);

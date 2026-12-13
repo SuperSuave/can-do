@@ -304,6 +304,16 @@ static uint8_t* s_mqtt_pub_queue_storage = nullptr;
 static QueueHandle_t s_mqtt_pub_queue = nullptr;
 static std::mutex s_mqtt_pub_mutex;
 
+static void drain_mqtt_pub_queue(void) {
+    if (!s_mqtt_pub_queue) return;
+    MqttPubItem dropped;
+    while (xQueueReceive(s_mqtt_pub_queue, &dropped, 0) == pdTRUE) {
+        if (dropped.heap_data) {
+            free(dropped.heap_data);
+        }
+    }
+}
+
 static void mqtt_pub_worker_task(void* arg) {
     (void)arg;
     MqttPubItem item;
@@ -319,20 +329,17 @@ static void mqtt_pub_worker_task(void* arg) {
                     if (global_mqtt_client && s_mqtt_connected.load(std::memory_order_relaxed)) {
                         attempted = true;
                         const char* payload_ptr = item.heap_data ? item.heap_data : item.inline_data;
-                        const size_t approx_packet_len =
-                            (item.len > 0 ? static_cast<size_t>(item.len) : 0) + strlen(item.topic) + 32;
-                        if (approx_packet_len > static_cast<size_t>(kMqttOutBufSize)) {
-                            // Stream oversized payloads directly so out_buffer/outbox limits do not drop them
-                            res = esp_mqtt_client_publish(global_mqtt_client, item.topic, payload_ptr, item.len, item.qos, item.retain);
-                        } else {
-                            res = esp_mqtt_client_enqueue(global_mqtt_client, item.topic, payload_ptr, item.len, item.qos, item.retain, true);
-                        }
+                        // Publish directly from this dedicated low-priority worker task instead of
+                        // esp_mqtt_client_enqueue(..., store=true): esp-mqtt only drains 1 outbox item per
+                        // 1000ms MQTT_POLL_READ_TIMEOUT_MS, which throttled all telemetry to ~1 msg/sec.
+                        // QoS 0 esp_mqtt_client_publish() bypasses client->outbox and transmits immediately.
+                        res = esp_mqtt_client_publish(global_mqtt_client, item.topic, payload_ptr, item.len, item.qos, item.retain);
                     }
                 }
                 if (attempted && res < 0) {
                     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
                     if (last_err_log_ms == 0 || (now_ms - last_err_log_ms >= 5000)) {
-                        ESP_LOGW(TAG, "MQTT publish/enqueue failed (res=%d, topic=%s, len=%d, suppressed=%lu)",
+                        ESP_LOGW(TAG, "MQTT publish failed (res=%d, topic=%s, len=%d, suppressed=%lu)",
                                  res, item.topic, item.len, (unsigned long)suppressed_errs);
                         last_err_log_ms = now_ms;
                         suppressed_errs = 0;
@@ -879,9 +886,14 @@ static void run_post_connect_sync_pass(MqttSetCmd* cmd_buf) {
         // 1b. Publish active bus manifest (detected CAN IDs)
         mqtt_mgr_publish_active_ids(true);
 
-        // 2. Publish automations state
+        // 2. Publish automations state and re-assert online status (recovers from stale cellular LWT races)
         if (!s_mqtt_connected.load(std::memory_order_relaxed) || is_superseded()) continue;
         publish_automations_json_state();
+        {
+            char status_topic[64];
+            snprintf(status_topic, sizeof(status_topic), "%s/%s/status", MQTT_BASE_TOPIC, DEVICE_ID.c_str());
+            mqtt_enqueue_nonblocking(status_topic, "online", 6, 0, 1);
+        }
         for (int i = 0; i < 5; ++i) {
             drain_queued_entity_cmds(cmd_buf);
             if (!s_mqtt_connected.load(std::memory_order_relaxed) || is_superseded()) break;
@@ -1001,6 +1013,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
 
         case MQTT_EVENT_DISCONNECTED:
             s_mqtt_connected.store(false, std::memory_order_relaxed);
+            drain_mqtt_pub_queue();
             abort_mqtt_automations_rx();
             abort_mqtt_reassembly_rx();
             ESP_LOGW(TAG, "MQTT disconnected from broker");
@@ -1811,12 +1824,12 @@ void mqtt_mgr_init(void) {
         if (s_mqtt_pub_queue) {
             BaseType_t pub_task_ok = pdFAIL;
 #if CONFIG_SPIRAM
-            pub_task_ok = xTaskCreateWithCaps(mqtt_pub_worker_task, "mqtt_pub", 4096, nullptr, 3, nullptr, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            pub_task_ok = xTaskCreateWithCaps(mqtt_pub_worker_task, "mqtt_pub", 6144, nullptr, 3, nullptr, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
             if (pub_task_ok != pdPASS) {
-                pub_task_ok = xTaskCreate(mqtt_pub_worker_task, "mqtt_pub", 3072, nullptr, 3, nullptr);
+                pub_task_ok = xTaskCreate(mqtt_pub_worker_task, "mqtt_pub", 4096, nullptr, 3, nullptr);
             }
 #else
-            pub_task_ok = xTaskCreate(mqtt_pub_worker_task, "mqtt_pub", 3072, nullptr, 3, nullptr);
+            pub_task_ok = xTaskCreate(mqtt_pub_worker_task, "mqtt_pub", 4096, nullptr, 3, nullptr);
 #endif
             if (pub_task_ok != pdPASS) {
                 ESP_LOGE(TAG, "Failed to create mqtt_pub task (free=%lu, internal=%lu)",
