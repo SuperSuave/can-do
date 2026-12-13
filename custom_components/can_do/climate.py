@@ -62,12 +62,14 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
         is_fahrenheit = hass.config.units.temperature_unit == UnitOfTemperature.FAHRENHEIT
         if is_fahrenheit:
             self._attr_native_temperature_unit = UnitOfTemperature.FAHRENHEIT
+            self._attr_temperature_unit = UnitOfTemperature.FAHRENHEIT
             self._attr_min_temp = 62.0
             self._attr_max_temp = 82.0
             self._attr_target_temperature_step = 1.0
             self._target_temp: float = 70.0
         else:
             self._attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+            self._attr_temperature_unit = UnitOfTemperature.CELSIUS
             self._attr_min_temp = 17.0
             self._attr_max_temp = 27.5
             self._attr_target_temperature_step = 0.5

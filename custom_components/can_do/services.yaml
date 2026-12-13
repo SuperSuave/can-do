@@ -236,23 +236,37 @@ set_audio_dsp:
 
 start_remote_climate:
   name: Start Remote Climate
-  description: Start remote cabin preconditioning and climate control via E-GMP Telematics Unit (TMU 0x039B) and UDS keepalive (0x07DF).
+  description: Start remote cabin preconditioning and climate control via dual-bus M-CAN + I-CAN (TMU 0x039B).
   fields:
     temperature:
-      name: Target Temperature (°C)
-      description: Desired cabin setpoint in Celsius (e.g. 21.0 to 24.0).
-      example: 22.0
-      default: 22.0
+      name: Target Temperature
+      description: Desired cabin setpoint in your Home Assistant temperature unit (°F or °C; e.g. 72 for °F or 22 for °C). Defaults to 72°F / 22°C if omitted.
+      example: 72
       required: false
       selector:
         number:
-          min: 17.0
-          max: 27.5
+          min: 14.0
+          max: 90.0
           step: 0.5
-          unit_of_measurement: "°C"
+          mode: box
+          unit_of_measurement: "°"
     defrost:
-      name: Front Defroster Max
-      description: Turn on front windshield max defrost blower while preconditioning.
+      name: Front Defroster
+      description: Turn on front windshield defrost while preconditioning.
+      default: false
+      required: false
+      selector:
+        boolean:
+    rear_defrost:
+      name: Rear Defroster & Heated Mirrors
+      description: Turn on rear window defroster and heated side mirrors while preconditioning.
+      default: false
+      required: false
+      selector:
+        boolean:
+    steering_heat:
+      name: Heated Steering Wheel
+      description: Turn on heated steering wheel while preconditioning.
       default: false
       required: false
       selector:

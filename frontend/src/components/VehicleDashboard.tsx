@@ -45,6 +45,24 @@ import { deviceWs } from '../services/deviceWs';
 import { remoteMqtt, type RemoteMqttSnapshot } from '../services/remoteMqtt';
 import { RemoteMqttModal } from './RemoteMqttModal';
 import {
+  buildRemoteClimateStartPayload,
+  buildRemoteClimateStopPayload,
+  classifyRemoteClimateRelease,
+  computeRemoteClimateHoldProgress,
+  formatRemainingCountdown,
+  formatRemoteClimateSummary,
+  formatRemoteClimateTemp,
+  loadRemoteClimateSettings,
+  matchesRemoteClimatePreset,
+  REMOTE_CLIMATE_DURATIONS,
+  REMOTE_CLIMATE_HOLD_MS,
+  REMOTE_CLIMATE_PRESETS,
+  RemoteClimateSettings,
+  sanitizeRemoteClimateSettings,
+  saveRemoteClimateSettings,
+  stepRemoteClimateTempC,
+} from '../utils/remoteClimateConfig';
+import {
   Cloud,
   CloudOff,
   BatteryCharging,
@@ -69,6 +87,7 @@ import {
   Minus,
   Plus,
   SlidersHorizontal,
+  Timer,
   X,
 } from 'lucide-react';
 import {
@@ -312,8 +331,16 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const acChargeLimitRef = useRef<number | null>(null);
   const dcChargeLimitRef = useRef<number | null>(null);
 
-  // Remote Climate Hold-to-Toggle + Kia Startup Animation (prevents accidental activation)
-  const REMOTE_CLIMATE_HOLD_MS = 1400;
+  // Remote Climate Tap-to-Configure / Hold-to-Quick-Start + Kia Startup Animation
+  const [remoteClimateConfig, setRemoteClimateConfig] = useState<RemoteClimateSettings>(() =>
+    loadRemoteClimateSettings()
+  );
+  const remoteClimateConfigRef = useRef<RemoteClimateSettings>(remoteClimateConfig);
+  const [activeRemoteSession, setActiveRemoteSession] = useState<{
+    settings: RemoteClimateSettings;
+    startedAtMs: number;
+  } | null>(null);
+  const [sessionNowMs, setSessionNowMs] = useState<number>(() => Date.now());
   const [climateStartAnim, setClimateStartAnim] = useState<'idle' | 'starting' | 'stopping'>('idle');
   const [climateAnimKey, setClimateAnimKey] = useState<number>(0);
   const [climateHoldProgress, setClimateHoldProgress] = useState<number>(0);
@@ -322,6 +349,24 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const holdStartRef = useRef<number | null>(null);
   const holdRafRef = useRef<number | null>(null);
   const holdTriggeredRef = useRef<boolean>(false);
+
+  const updateRemoteClimateConfig = (
+    updater: RemoteClimateSettings | ((prev: RemoteClimateSettings) => RemoteClimateSettings)
+  ) => {
+    setRemoteClimateConfig(prev => {
+      const nextRaw = typeof updater === 'function' ? updater(prev) : updater;
+      const next = sanitizeRemoteClimateSettings(nextRaw);
+      remoteClimateConfigRef.current = next;
+      saveRemoteClimateSettings(next);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (hvacPower === false) {
+      setActiveRemoteSession(null);
+    }
+  }, [hvacPower]);
 
   useEffect(() => {
     return () => {
@@ -332,63 +377,98 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     };
   }, []);
 
-  const executeRemoteClimateToggle = () => {
+  const startRemoteClimate = (overrideSettings?: RemoteClimateSettings) => {
     const avail = getEntityAvailability('remote_climate_tmu');
     if (!avail.available) {
       triggerNotice(avail.dimmedReason || 'Requires M-CAN + I-CAN', 'error');
       return;
     }
 
-    const next = hvacPowerRef.current === true ? false : true;
-    hvacPowerRef.current = next;
-    setHvacPower(next);
-    syncHold('remote_climate', String(next), 12500);
-    if (next && driverTempRef.current === null) {
-      const def = tempUnit === 'C' ? 22 : 72;
-      driverTempRef.current = def;
-      passengerTempRef.current = def;
-      setDriverTemp(def);
-      setPassengerTemp(def);
-      driverTempFRef.current = 72;
-      passengerTempFRef.current = 72;
+    const hasHeatedWheel = equippedFeatures.has('heated_wheel');
+    const cfg = sanitizeRemoteClimateSettings(
+      overrideSettings ?? remoteClimateConfigRef.current,
+      { hasHeatedWheel }
+    );
+    if (overrideSettings) {
+      remoteClimateConfigRef.current = cfg;
+      setRemoteClimateConfig(cfg);
+      saveRemoteClimateSettings(cfg);
     }
-    if (next && fanSpeed === null) {
+
+    hvacPowerRef.current = true;
+    setHvacPower(true);
+    syncHold('remote_climate', 'true', 12500);
+    setActiveRemoteSession({ settings: cfg, startedAtMs: Date.now() });
+    setSessionNowMs(Date.now());
+
+    const targetF = Math.round((cfg.tempC * 9) / 5 + 32);
+    const displayT = tempUnit === 'C' ? cfg.tempC : targetF;
+    if (driverTempRef.current === null) {
+      driverTempRef.current = displayT;
+      passengerTempRef.current = displayT;
+      setDriverTemp(displayT);
+      setPassengerTemp(displayT);
+      driverTempFRef.current = targetF;
+      passengerTempFRef.current = targetF;
+    }
+    if (fanSpeed === null) {
       setFanSpeed(3);
     }
+
     if (startAnimTimerRef.current) clearTimeout(startAnimTimerRef.current);
     setClimateAnimKey(k => k + 1);
-    setClimateStartAnim(next ? 'starting' : 'stopping');
+    setClimateStartAnim('starting');
     startAnimTimerRef.current = setTimeout(() => {
       setClimateStartAnim('idle');
-    }, next ? 1650 : 800);
+    }, 1650);
 
-    const targetTempC =
-      tempUnit === 'C' && driverTempRef.current !== null
-        ? driverTempRef.current
-        : driverTempFRef.current !== null
-          ? Math.round((((driverTempFRef.current - 32) * 5) / 9) * 2) / 2
-          : 22;
-
-    const cmdPayload = next
-      ? JSON.stringify({
-          action: 'start',
-          temp: targetTempC,
-          defrost: Boolean(frontDefrost),
-          rear_defrost: Boolean(rearDefrostRef.current),
-          steering_heat: Boolean(steeringWheelHeatRef.current && steeringWheelHeatRef.current !== 'off'),
-        })
-      : JSON.stringify({ action: 'stop' });
-
+    const summary = formatRemoteClimateSummary(cfg, tempUnit, { hasHeatedWheel });
     dispatchCommand(
       'remote_climate_tmu',
-      cmdPayload,
-      next ? 'Cabin Climate Activated' : 'Cabin Climate Turned OFF',
+      buildRemoteClimateStartPayload(cfg, { hasHeatedWheel }),
+      `Remote Climate Started (${summary})`,
       0,
       'remote_climate'
     );
   };
 
-  const cancelClimateHold = (showHint = false) => {
+  const stopRemoteClimate = () => {
+    const avail = getEntityAvailability('remote_climate_tmu');
+    if (!avail.available) {
+      triggerNotice(avail.dimmedReason || 'Requires M-CAN + I-CAN', 'error');
+      return;
+    }
+
+    hvacPowerRef.current = false;
+    setHvacPower(false);
+    syncHold('remote_climate', 'false', 12500);
+    setActiveRemoteSession(null);
+
+    if (startAnimTimerRef.current) clearTimeout(startAnimTimerRef.current);
+    setClimateAnimKey(k => k + 1);
+    setClimateStartAnim('stopping');
+    startAnimTimerRef.current = setTimeout(() => {
+      setClimateStartAnim('idle');
+    }, 800);
+
+    dispatchCommand(
+      'remote_climate_tmu',
+      buildRemoteClimateStopPayload(),
+      'Cabin Climate Turned OFF',
+      0,
+      'remote_climate'
+    );
+  };
+
+  const executeRemoteClimateToggle = () => {
+    if (hvacPowerRef.current === true) {
+      stopRemoteClimate();
+    } else {
+      startRemoteClimate();
+    }
+  };
+
+  const cancelClimateHold = (allowTap = false) => {
     if (holdRafRef.current !== null) {
       cancelAnimationFrame(holdRafRef.current);
       holdRafRef.current = null;
@@ -398,8 +478,20 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     holdStartRef.current = null;
     holdTriggeredRef.current = false;
     setClimateHoldProgress(0);
-    if (showHint && startedAt !== null && !wasTriggered && performance.now() - startedAt >= 40) {
-      triggerNotice('Hold EV button to start or stop climate');
+    if (!allowTap || startedAt === null) return;
+
+    const elapsedMs = performance.now() - startedAt;
+    const outcome = classifyRemoteClimateRelease(elapsedMs, wasTriggered);
+    if (outcome === 'tap') {
+      setActiveOverlay('remote_climate');
+    } else if (outcome === 'aborted_hold') {
+      const hasHeatedWheel = equippedFeatures.has('heated_wheel');
+      const summary = formatRemoteClimateSummary(remoteClimateConfigRef.current, tempUnit, { hasHeatedWheel });
+      triggerNotice(
+        hvacPowerRef.current === true
+          ? 'Keep holding to stop, or tap for status'
+          : `Keep holding to start (${summary}), or tap for settings`
+      );
     }
   };
 
@@ -411,9 +503,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
     const step = (now: number) => {
       if (holdStartRef.current === null) return;
-      const pct = Math.min(100, ((now - startTs) / REMOTE_CLIMATE_HOLD_MS) * 100);
+      const elapsed = now - startTs;
+      const pct = computeRemoteClimateHoldProgress(elapsed);
       setClimateHoldProgress(pct);
-      if (pct >= 100) {
+      if (elapsed >= REMOTE_CLIMATE_HOLD_MS) {
         holdTriggeredRef.current = true;
         holdStartRef.current = null;
         holdRafRef.current = null;
@@ -520,9 +613,16 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   });
 
   // UI / Overlay Sheets
-  type CockpitOverlay = 'climate' | 'charging' | 'ambient' | null;
+  type CockpitOverlay = 'climate' | 'remote_climate' | 'charging' | 'ambient' | null;
 
   const [activeOverlay, setActiveOverlay] = useState<CockpitOverlay>(null);
+
+  useEffect(() => {
+    if (activeOverlay !== 'remote_climate' || hvacPower !== true || !activeRemoteSession) return;
+    setSessionNowMs(Date.now());
+    const id = setInterval(() => setSessionNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [activeOverlay, hvacPower, activeRemoteSession]);
   const [hasReceivedFrames, setHasReceivedFrames] = useState<boolean>(false);
   const [speedKph, setSpeedKph] = useState<number>(0);
   const [connectedDevice, setConnectedDevice] = useState<boolean>(() => deviceWs.getConnected());
@@ -1589,7 +1689,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     <span aria-hidden="true">·</span>
                     <button
                       type="button"
-                      onClick={executeRemoteClimateToggle}
+                      onClick={stopRemoteClimate}
                       className="underline font-semibold hover:text-white cursor-pointer"
                     >
                       Turn Off
@@ -1952,10 +2052,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                             disabled={!remoteClimateAvail.available}
                             aria-label={
                               !remoteClimateAvail.available
-                                ? `Remote Climate unavailable: ${remoteClimateAvail.dimmedReason || 'Bus not connected'}`
-                                : hvacPower === true
-                                ? 'Remote Climate Active — Press and hold to stop'
-                                : 'Press and hold to start Remote Climate'
+                                ? 'Remote Climate unavailable'
+                                : 'Remote Climate'
                             }
                             aria-pressed={hvacPower === true}
                             onPointerDown={() => { if (remoteClimateAvail.available) startClimateHold(); }}
@@ -1987,7 +2085,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                       ? `0 0 10px color-mix(in oklab, ${activeColorHex} 45%, transparent), inset 0 1px 2px rgba(255,255,255,0.2)`
                                       : 'inset 0 1px 2px rgba(255,255,255,0.15)'
                             }}
-                            className={`group relative w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 p-1 select-none touch-none transition-all duration-200 focus:outline-none bg-gradient-to-b from-zinc-800 via-zinc-950 to-black flex items-center justify-center ${
+                            className={`group relative w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 p-1 select-none touch-pan-y transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent bg-gradient-to-b from-zinc-800 via-zinc-950 to-black flex items-center justify-center ${
                               !remoteClimateAvail.available
                                 ? 'opacity-50 pointer-events-none'
                                 : 'cursor-pointer active:scale-95'
@@ -2077,7 +2175,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         </div>
                       </Tooltip.Trigger>
                       <Tooltip.Content className="px-2.5 py-1 text-xs rounded-md bg-overlay border border-border text-overlay-foreground shadow-overlay z-50">
-                        {`Remote Climate (${hvacPower === true ? 'Active — Hold to Stop' : 'Hold to Start'})`}
+                        {hvacPower === true
+                          ? 'Tap for session status · Hold to stop'
+                          : `Tap for settings · Hold to start (${formatRemoteClimateSummary(remoteClimateConfig, tempUnit, { hasHeatedWheel: equippedFeatures.has('heated_wheel') })})`}
                       </Tooltip.Content>
                     </Tooltip>
 
@@ -2090,8 +2190,17 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           ? 'Starting...'
                           : hvacPower === true
                             ? 'Climate ON'
-                            : 'Hold Climate'}
+                            : 'Climate'}
                     </span>
+                    {remoteClimateAvail.available && climateHoldProgress === 0 && climateStartAnim === 'idle' && (
+                      <span className="text-[10px] text-muted font-mono tabular-nums whitespace-nowrap leading-none -mt-0.5">
+                        {hvacPower === true
+                          ? 'Tap status · Hold off'
+                          : formatRemoteClimateSummary(remoteClimateConfig, tempUnit, {
+                              hasHeatedWheel: equippedFeatures.has('heated_wheel'),
+                            })}
+                      </span>
+                    )}
                     {renderAvailabilityPill(remoteClimateAvail, true)}
                     {powerGate.isGated && powerGate.shortBadgeText && (
                       <button
@@ -2422,7 +2531,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       ? isCharging
                         ? 'bg-success text-success-foreground border-success'
                         : 'bg-success-soft text-success border-success/30'
-                      : activeOverlay === 'climate'
+                      : activeOverlay === 'climate' || activeOverlay === 'remote_climate'
                         ? hvacPower === true
                           ? isCoolingBanner
                             ? 'bg-accent text-accent-foreground border-accent'
@@ -2433,7 +2542,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   >
                     {activeOverlay === 'charging' ? (
                       <BatteryCharging className="w-5 h-5" />
-                    ) : activeOverlay === 'climate' ? (
+                    ) : activeOverlay === 'climate' || activeOverlay === 'remote_climate' ? (
                       <Wind className="w-5 h-5" />
                     ) : (
                       <Sparkles className="w-5 h-5" />
@@ -2443,20 +2552,26 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     <ModalHeading className="text-base font-bold text-foreground truncate">
                       {activeOverlay === 'charging'
                         ? 'Energy & Charging'
-                        : activeOverlay === 'climate'
-                          ? 'Cabin Climate & Comfort'
-                          : 'Ambient Mood Lighting'}
+                        : activeOverlay === 'remote_climate'
+                          ? 'Remote Climate'
+                          : activeOverlay === 'climate'
+                            ? 'Cabin Climate & Comfort'
+                            : 'Ambient Mood Lighting'}
                     </ModalHeading>
                     <p className="text-xs text-muted truncate">
                       {activeOverlay === 'charging'
                         ? isCharging
                           ? `Active HV Grid Charge${chargeRateKw > 0 ? ` · +${chargeRateKw} kW` : ''}`
                           : 'HV Pack & 12V Aux'
-                        : activeOverlay === 'climate'
-                          ? `Outside ${displayAmbient} · ${hvacPower === true ? 'Climate Running' : 'Standby'}`
-                          : ambientColor
-                            ? ambientColor.replace(/^Color \d+:\s*/i, '')
-                            : 'OEM Cabin Illumination'}
+                        : activeOverlay === 'remote_climate'
+                          ? hvacPower === true
+                            ? 'Active Session · Settings locked until next start'
+                            : 'Tap Start now, or hold EV button anytime'
+                          : activeOverlay === 'climate'
+                            ? `Outside ${displayAmbient} · ${hvacPower === true ? 'Climate Running' : 'Standby'}`
+                            : ambientColor
+                              ? ambientColor.replace(/^Color \d+:\s*/i, '')
+                              : 'OEM Cabin Illumination'}
                     </p>
                   </div>
                 </div>
@@ -2472,6 +2587,324 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
               </button>
 
               <ModalBody className="m-0 p-0 overflow-y-auto">
+                {activeOverlay === 'remote_climate' && (() => {
+                  const hasHeatedWheel = equippedFeatures.has('heated_wheel');
+                  const remainingSec = activeRemoteSession
+                    ? Math.max(
+                        0,
+                        activeRemoteSession.settings.durationMinutes * 60 -
+                          Math.floor((sessionNowMs - activeRemoteSession.startedAtMs) / 1000)
+                      )
+                    : null;
+                  const activeLatchedTemp =
+                    driverTemp !== null
+                      ? `${driverTemp}°${tempUnit}`
+                      : activeRemoteSession
+                        ? formatRemoteClimateTemp(activeRemoteSession.settings.tempC, tempUnit)
+                        : formatRemoteClimateTemp(remoteClimateConfig.tempC, tempUnit);
+                  const wheelIsOn = steeringWheelHeat !== null && steeringWheelHeat !== 'off';
+
+                  return (
+                    <div id="remote-climate-sheet" className="p-5 space-y-4">
+                      {!remoteClimateAvail.available && (
+                        <div className="p-3 rounded-xl bg-warning-soft/50 border border-warning/40 flex flex-wrap items-center justify-between gap-2 text-xs text-warning-soft-foreground">
+                          <span className="flex items-center gap-2 font-medium">
+                            <AlertTriangle className="w-4 h-4 text-warning shrink-0" />
+                            <span>Remote Climate unavailable ({remoteClimateAvail.dimmedReason || 'Requires M-CAN + I-CAN'}).</span>
+                          </span>
+                          {onNavigateToSettings && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveOverlay(null);
+                                onNavigateToSettings();
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-warning/20 hover:bg-warning/30 border border-warning/40 font-semibold text-[11px] cursor-pointer transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                            >
+                              Bus Wiring Settings
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {hvacPower === true ? (
+                        <div className="space-y-4">
+                          <div className="p-4 rounded-2xl bg-surface-secondary border border-border space-y-3">
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-2">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-success-soft text-success-soft-foreground border border-success/40">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" aria-hidden="true" />
+                                  Running
+                                </span>
+                                {ambientTempC !== null && (
+                                  <span className="text-xs text-muted font-mono tabular-nums">
+                                    Outside {displayAmbient}
+                                  </span>
+                                )}
+                              </div>
+                              {remainingSec !== null && (
+                                <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold tabular-nums text-foreground">
+                                  <Timer className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+                                  {formatRemainingCountdown(remainingSec)} left
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-baseline justify-between gap-3 pt-1">
+                              <div>
+                                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted block">
+                                  Latched Target
+                                </span>
+                                <span className="text-3xl font-bold font-mono tabular-nums text-foreground">
+                                  {activeLatchedTemp}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap justify-end gap-1.5">
+                                {activeRemoteSession?.settings.frontDefrost && (
+                                  <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-warning-soft text-warning-soft-foreground border border-warning/35">
+                                    Front Defrost
+                                  </span>
+                                )}
+                                {activeRemoteSession?.settings.rearDefrost && (
+                                  <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-warning-soft text-warning-soft-foreground border border-warning/35">
+                                    Rear &amp; Mirrors
+                                  </span>
+                                )}
+                                {hasHeatedWheel && (wheelIsOn || activeRemoteSession?.settings.steeringHeat) && (
+                                  <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-warning-soft text-warning-soft-foreground border border-warning/35">
+                                    Heated Wheel
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <p className="text-xs text-muted border-t border-separator pt-2.5">
+                              Target temperature and defrost are locked in at start on E-GMP.
+                            </p>
+                          </div>
+
+                          {hasHeatedWheel && (
+                            <div className="space-y-2">
+                              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted block">
+                                Live Mid-Session Control
+                              </span>
+                              <button
+                                type="button"
+                                id="remote-climate-live-wheel-btn"
+                                aria-pressed={wheelIsOn}
+                                onClick={cycleSteeringHeat}
+                                className={`w-full min-h-[48px] px-4 py-2.5 rounded-2xl border flex items-center justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                  wheelIsOn
+                                    ? 'bg-warning-soft text-warning-soft-foreground border-warning/50'
+                                    : 'bg-surface-secondary text-foreground border-border hover:bg-surface-tertiary'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2.5 text-sm font-semibold">
+                                  <HeatedWheelIcon className="w-5 h-5 shrink-0" />
+                                  <span>Heated Steering Wheel</span>
+                                </span>
+                                <span className="text-xs font-bold uppercase tracking-wide">
+                                  {wheelIsOn ? 'On' : 'Off'}
+                                </span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="space-y-4">
+                          {/* Quick Presets */}
+                          <div className="space-y-1.5">
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted block">
+                              Quick Presets
+                            </span>
+                            <div className="grid grid-cols-3 gap-2">
+                              {REMOTE_CLIMATE_PRESETS.map(preset => {
+                                const isSelected = matchesRemoteClimatePreset(
+                                  remoteClimateConfig,
+                                  preset.settings,
+                                  { hasHeatedWheel }
+                                );
+                                return (
+                                  <button
+                                    key={preset.id}
+                                    type="button"
+                                    aria-pressed={isSelected}
+                                    onClick={() =>
+                                      updateRemoteClimateConfig(
+                                        sanitizeRemoteClimateSettings(preset.settings, { hasHeatedWheel })
+                                      )
+                                    }
+                                    className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                      isSelected
+                                        ? 'bg-accent text-accent-foreground border-accent shadow-sm'
+                                        : 'bg-surface-secondary text-foreground border-border hover:bg-surface-tertiary'
+                                    }`}
+                                  >
+                                    {preset.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Target Temperature Stepper */}
+                          <div className="p-4 rounded-2xl bg-surface-secondary border border-border">
+                            <div className="flex items-center justify-between gap-2 mb-3">
+                              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                                Target Temperature
+                              </span>
+                              {ambientTempC !== null && (
+                                <span className="text-xs font-mono tabular-nums text-muted">
+                                  Outside {displayAmbient}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center justify-center gap-6">
+                              <button
+                                type="button"
+                                id="remote-climate-temp-down"
+                                aria-label="Decrease remote climate temperature"
+                                onClick={() =>
+                                  updateRemoteClimateConfig(prev => ({
+                                    ...prev,
+                                    tempC: stepRemoteClimateTempC(prev.tempC, -1, tempUnit),
+                                  }))
+                                }
+                                className="min-w-[44px] min-h-[44px] rounded-full bg-surface hover:bg-surface-tertiary text-foreground border border-border flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                              >
+                                <Minus className="w-4 h-4" />
+                              </button>
+                              <span className="text-4xl font-bold font-mono tabular-nums tracking-tight text-foreground min-w-[96px] text-center">
+                                {formatRemoteClimateTemp(remoteClimateConfig.tempC, tempUnit)}
+                              </span>
+                              <button
+                                type="button"
+                                id="remote-climate-temp-up"
+                                aria-label="Increase remote climate temperature"
+                                onClick={() =>
+                                  updateRemoteClimateConfig(prev => ({
+                                    ...prev,
+                                    tempC: stepRemoteClimateTempC(prev.tempC, 1, tempUnit),
+                                  }))
+                                }
+                                className="min-w-[44px] min-h-[44px] rounded-full bg-surface hover:bg-surface-tertiary text-foreground border border-border flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                              >
+                                <Plus className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Start Options */}
+                          <div className="space-y-1.5">
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted block">
+                              Start Options
+                            </span>
+                            <div className={`grid gap-2 ${hasHeatedWheel ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                              <button
+                                type="button"
+                                id="remote-climate-opt-front-defrost"
+                                aria-pressed={remoteClimateConfig.frontDefrost}
+                                onClick={() =>
+                                  updateRemoteClimateConfig(prev => ({
+                                    ...prev,
+                                    frontDefrost: !prev.frontDefrost,
+                                  }))
+                                }
+                                className={`min-h-[60px] px-2.5 py-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                  remoteClimateConfig.frontDefrost
+                                    ? 'bg-warning-soft text-warning-soft-foreground border-warning/50'
+                                    : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                                }`}
+                              >
+                                <FrontDefrostIcon className="w-5 h-5" />
+                                <span className="leading-tight text-center">Front Defrost</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                id="remote-climate-opt-rear-defrost"
+                                aria-pressed={remoteClimateConfig.rearDefrost}
+                                onClick={() =>
+                                  updateRemoteClimateConfig(prev => ({
+                                    ...prev,
+                                    rearDefrost: !prev.rearDefrost,
+                                  }))
+                                }
+                                className={`min-h-[60px] px-2.5 py-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                  remoteClimateConfig.rearDefrost
+                                    ? 'bg-warning-soft text-warning-soft-foreground border-warning/50'
+                                    : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                                }`}
+                              >
+                                <RearDefrostIcon className="w-5 h-5" />
+                                <span className="leading-tight text-center">Rear &amp; Mirrors</span>
+                              </button>
+
+                              {hasHeatedWheel && (
+                                <button
+                                  type="button"
+                                  id="remote-climate-opt-steering-heat"
+                                  aria-pressed={remoteClimateConfig.steeringHeat}
+                                  onClick={() =>
+                                    updateRemoteClimateConfig(prev => ({
+                                      ...prev,
+                                      steeringHeat: !prev.steeringHeat,
+                                    }))
+                                  }
+                                  className={`min-h-[60px] px-2.5 py-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                    remoteClimateConfig.steeringHeat
+                                      ? 'bg-warning-soft text-warning-soft-foreground border-warning/50'
+                                      : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                                  }`}
+                                >
+                                  <HeatedWheelIcon className="w-5 h-5" />
+                                  <span className="leading-tight text-center">Heated Wheel</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Auto-Stop Duration */}
+                          <div className="space-y-1.5">
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted block">
+                              Auto-Stop Timer
+                            </span>
+                            <div className="grid grid-cols-4 gap-2">
+                              {REMOTE_CLIMATE_DURATIONS.map(mins => {
+                                const active = remoteClimateConfig.durationMinutes === mins;
+                                return (
+                                  <button
+                                    key={mins}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() =>
+                                      updateRemoteClimateConfig(prev => ({
+                                        ...prev,
+                                        durationMinutes: mins,
+                                      }))
+                                    }
+                                    className={`min-h-[40px] px-2 py-2 rounded-xl border text-xs font-bold font-mono tabular-nums transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                      active
+                                        ? 'bg-foreground text-background border-foreground'
+                                        : 'bg-surface-secondary text-foreground border-border hover:bg-surface-tertiary'
+                                    }`}
+                                  >
+                                    {mins}m
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <p className="text-[11px] text-muted text-center">
+                            Changes auto-save for press-and-hold quick start.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {activeOverlay === 'charging' && (
                   <div id="energy-charging-card">
                     <div className="p-5 space-y-4">
@@ -3522,14 +3955,53 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 )}
               </ModalBody>
 
-              <ModalFooter className="px-5 py-3.5 border-t border-separator bg-surface-secondary/40 flex items-center justify-end">
-                <button
-                  type="button"
-                  onClick={() => setActiveOverlay(null)}
-                  className="px-5 py-2 rounded-xl bg-foreground text-background text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer"
-                >
-                  Done
-                </button>
+              <ModalFooter className="px-5 py-3.5 border-t border-separator bg-surface-secondary/40 flex items-center justify-end gap-2.5">
+                {activeOverlay === 'remote_climate' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setActiveOverlay(null)}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-surface hover:bg-surface-tertiary border border-border text-foreground text-xs font-bold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    >
+                      Close
+                    </button>
+                    {hvacPower === true ? (
+                      <button
+                        type="button"
+                        id="remote-climate-stop-btn"
+                        disabled={!remoteClimateAvail.available}
+                        onClick={() => {
+                          stopRemoteClimate();
+                          setActiveOverlay(null);
+                        }}
+                        className="flex-1 min-h-[44px] px-5 py-2.5 rounded-xl bg-danger text-danger-foreground text-xs font-bold hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                      >
+                        Stop Remote Climate
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        id="remote-climate-start-btn"
+                        disabled={!remoteClimateAvail.available}
+                        onClick={() => {
+                          startRemoteClimate(remoteClimateConfig);
+                          setActiveOverlay(null);
+                        }}
+                        className="flex-1 min-h-[44px] px-5 py-2.5 rounded-xl bg-accent text-accent-foreground text-xs font-bold hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                      >
+                        {`Start Remote Climate · ${formatRemoteClimateTemp(remoteClimateConfig.tempC, tempUnit)}`}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveOverlay(null)}
+                    className="px-5 py-2 rounded-xl bg-foreground text-background text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer"
+                  >
+                    Done
+                  </button>
+                )}
               </ModalFooter>
             </ModalDialog>
           </ModalContainer>

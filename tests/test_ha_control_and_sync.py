@@ -1003,6 +1003,57 @@ class TestMultiDeviceIsolationAndLifecycle(unittest.TestCase):
             coord1.async_send_notification.assert_awaited_once()
             coord2.async_send_notification.assert_awaited_once()
 
+            coord1.async_send_remote_climate = AsyncMock()
+            coord2.async_send_remote_climate = AsyncMock()
+
+            # Imperial Fahrenheit start_remote_climate converts °F -> °C and forwards rear_defrost + steering_heat
+            call_rc_f = MagicMock()
+            call_rc_f.data = {
+                "device_id": "ev6_a",
+                "temperature": 72,
+                "defrost": True,
+                "rear_defrost": True,
+                "steering_heat": True,
+                "duration_minutes": 20,
+            }
+            await hass._services_reg[("can_do", "start_remote_climate")](call_rc_f)
+            coord1.async_send_remote_climate.assert_awaited_once_with(
+                action="start",
+                target_temp=22.2,
+                defrost=True,
+                rear_defrost=True,
+                steering_heat=True,
+                duration_sec=1200,
+            )
+            coord2.async_send_remote_climate.assert_not_awaited()
+
+            # Metric Celsius and omitted temperature default cleanly
+            coord1.async_send_remote_climate.reset_mock()
+            call_rc_c = MagicMock()
+            call_rc_c.data = {"device_id": "ev6_a", "temperature": 22.0}
+            await hass._services_reg[("can_do", "start_remote_climate")](call_rc_c)
+            coord1.async_send_remote_climate.assert_awaited_once_with(
+                action="start",
+                target_temp=22.0,
+                defrost=False,
+                rear_defrost=False,
+                steering_heat=False,
+                duration_sec=900,
+            )
+
+            coord1.async_send_remote_climate.reset_mock()
+            call_rc_default = MagicMock()
+            call_rc_default.data = {"device_id": "ev6_a"}
+            await hass._services_reg[("can_do", "start_remote_climate")](call_rc_default)
+            coord1.async_send_remote_climate.assert_awaited_once_with(
+                action="start",
+                target_temp=22.0,
+                defrost=False,
+                rear_defrost=False,
+                steering_heat=False,
+                duration_sec=900,
+            )
+
             # Targeted set_hud_nav hits only ev6_a and forwards optional fields
             call_hud = MagicMock()
             call_hud.data = {
@@ -1492,6 +1543,46 @@ class TestStateParsingAliasingAndCommands(unittest.TestCase):
             self.coordinator.async_send_action.assert_awaited_once()
 
         _run(_check_climate())
+
+    def test_remote_climate_imperial_mqtt_payload_and_services_yaml(self) -> None:
+        """Verify coordinator normalizes °F, includes rear_defrost/steering_heat, and services.yaml is unit-agnostic."""
+        async def _check() -> None:
+            with patch("custom_components.can_do.coordinator.mqtt.async_publish", new_callable=AsyncMock) as mock_pub:
+                await self.coordinator.async_send_remote_climate(
+                    action="start",
+                    target_temp=72.0,
+                    defrost=True,
+                    rear_defrost=True,
+                    steering_heat=True,
+                    duration_sec=1200,
+                )
+                mock_pub.assert_awaited_once()
+                _, topic, payload_str = mock_pub.await_args.args[:3]
+                self.assertEqual(topic, self.coordinator.climate_topic)
+                payload = json.loads(payload_str)
+                self.assertEqual(payload, {
+                    "action": "start",
+                    "temp": 22.2,
+                    "defrost": True,
+                    "rear_defrost": True,
+                    "steering_heat": True,
+                    "duration": 1200,
+                })
+
+        _run(_check())
+
+        services_yaml = (
+            Path(__file__).resolve().parent.parent
+            / "custom_components"
+            / "can_do"
+            / "services.yaml"
+        ).read_text(encoding="utf-8")
+        rc_section = services_yaml.split("start_remote_climate:", 1)[1].split("stop_remote_climate:", 1)[0]
+        self.assertNotIn('unit_of_measurement: "°C"', rc_section)
+        self.assertNotIn("max: 27.5", rc_section)
+        self.assertIn("max: 90.0", rc_section)
+        self.assertIn("rear_defrost:", rc_section)
+        self.assertIn("steering_heat:", rc_section)
 
 
 if __name__ == "__main__":

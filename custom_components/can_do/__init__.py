@@ -137,15 +137,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def async_handle_start_remote_climate(call: Any) -> None:
         """Handle can_do.start_remote_climate service call."""
         data = call.data
-        temp = data.get("temperature", 22.0)
-        defrost = data.get("defrost", False)
+        raw_temp = data.get("temperature")
+        if raw_temp is None:
+            temp_c = 22.0
+        else:
+            temp_val = float(raw_temp)
+            if temp_val > 40.0:
+                temp_c = round((temp_val - 32.0) * 5.0 / 9.0, 1)
+            else:
+                temp_c = round(temp_val, 1)
+            temp_c = max(14.0, min(32.0, temp_c))
+        defrost = bool(data.get("defrost", False))
+        rear_defrost = bool(data.get("rear_defrost", False))
+        steering_heat = bool(data.get("steering_heat", False))
         duration_min = data.get("duration_minutes", 15)
-        duration_sec = int(duration_min * 60)
+        duration_sec = int(float(duration_min) * 60)
         for coord in _get_target_coordinators(hass, call):
             await coord.async_send_remote_climate(
                 action="start",
-                target_temp=float(temp),
-                defrost=bool(defrost),
+                target_temp=temp_c,
+                defrost=defrost,
+                rear_defrost=rear_defrost,
+                steering_heat=steering_heat,
                 duration_sec=duration_sec,
             )
 

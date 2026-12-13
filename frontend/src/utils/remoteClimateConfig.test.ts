@@ -1,0 +1,191 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildRemoteClimateStartPayload,
+  buildRemoteClimateStopPayload,
+  clampRemoteClimateTempC,
+  classifyRemoteClimateRelease,
+  computeRemoteClimateHoldProgress,
+  DEFAULT_REMOTE_CLIMATE_SETTINGS,
+  formatRemainingCountdown,
+  formatRemoteClimateSummary,
+  formatRemoteClimateTemp,
+  loadRemoteClimateSettings,
+  matchesRemoteClimatePreset,
+  REMOTE_CLIMATE_HOLD_MS,
+  REMOTE_CLIMATE_PRESETS,
+  REMOTE_CLIMATE_RING_DELAY_MS,
+  REMOTE_CLIMATE_STORAGE_KEY,
+  REMOTE_CLIMATE_TAP_MAX_MS,
+  sanitizeRemoteClimateSettings,
+  saveRemoteClimateSettings,
+  stepRemoteClimateTempC,
+} from './remoteClimateConfig';
+
+describe('remoteClimateConfig', () => {
+  it('clamps and rounds temperature to 0.5°C within [14, 32]', () => {
+    assert.equal(clampRemoteClimateTempC(22), 22);
+    assert.equal(clampRemoteClimateTempC(22.24), 22);
+    assert.equal(clampRemoteClimateTempC(22.26), 22.5);
+    assert.equal(clampRemoteClimateTempC(10), 14);
+    assert.equal(clampRemoteClimateTempC(40), 32);
+    assert.equal(clampRemoteClimateTempC(Number.NaN), 22);
+  });
+
+  it('steps temperature cleanly in Fahrenheit and Celsius with bounds', () => {
+    assert.equal(formatRemoteClimateTemp(22, 'F'), '72°F');
+    assert.equal(formatRemoteClimateTemp(22, 'C'), '22°C');
+    assert.equal(formatRemoteClimateTemp(24.5, 'C'), '24.5°C');
+
+    // Step in F: 72°F -> 73°F -> 72°F
+    const upF = stepRemoteClimateTempC(22, 1, 'F');
+    assert.equal(formatRemoteClimateTemp(upF, 'F'), '73°F');
+    const downF = stepRemoteClimateTempC(upF, -1, 'F');
+    assert.equal(formatRemoteClimateTemp(downF, 'F'), '72°F');
+
+    // F bounds: 58°F floor, 90°F ceiling
+    assert.equal(formatRemoteClimateTemp(stepRemoteClimateTempC(14, -1, 'F'), 'F'), '58°F');
+    assert.equal(formatRemoteClimateTemp(stepRemoteClimateTempC(32, 1, 'F'), 'F'), '90°F');
+
+    // C steps & bounds
+    assert.equal(stepRemoteClimateTempC(22, 1, 'C'), 22.5);
+    assert.equal(stepRemoteClimateTempC(14, -1, 'C'), 14);
+    assert.equal(stepRemoteClimateTempC(32, 1, 'C'), 32);
+  });
+
+  it('sanitizes invalid fields and strips steering heat when unequipped', () => {
+    const clean = sanitizeRemoteClimateSettings(
+      {
+        tempC: 99,
+        frontDefrost: true,
+        rearDefrost: false,
+        steeringHeat: true,
+        durationMinutes: 42,
+      },
+      { hasHeatedWheel: false }
+    );
+    assert.deepEqual(clean, {
+      tempC: 32,
+      frontDefrost: true,
+      rearDefrost: false,
+      steeringHeat: false,
+      durationMinutes: 15,
+    });
+  });
+
+  it('builds firmware-compatible start and stop JSON payloads', () => {
+    const startJson = buildRemoteClimateStartPayload(
+      {
+        tempC: 24.5,
+        frontDefrost: true,
+        rearDefrost: true,
+        steeringHeat: true,
+        durationMinutes: 20,
+      },
+      { hasHeatedWheel: true }
+    );
+    assert.deepEqual(JSON.parse(startJson), {
+      action: 'start',
+      temp: 24.5,
+      defrost: true,
+      rear_defrost: true,
+      steering_heat: true,
+      duration: 1200,
+    });
+
+    const noWheelJson = buildRemoteClimateStartPayload(
+      {
+        tempC: 23,
+        frontDefrost: false,
+        rearDefrost: false,
+        steeringHeat: true,
+        durationMinutes: 15,
+      },
+      { hasHeatedWheel: false }
+    );
+    assert.equal(JSON.parse(noWheelJson).steering_heat, false);
+
+    assert.deepEqual(JSON.parse(buildRemoteClimateStopPayload()), { action: 'stop' });
+  });
+
+  it('persists and loads settings safely with fallback on malformed JSON', () => {
+    const map = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v);
+      },
+    };
+
+    assert.deepEqual(loadRemoteClimateSettings(mockStorage), DEFAULT_REMOTE_CLIMATE_SETTINGS);
+
+    const custom = {
+      tempC: 20,
+      frontDefrost: false,
+      rearDefrost: true,
+      steeringHeat: true,
+      durationMinutes: 30,
+    };
+    saveRemoteClimateSettings(custom, mockStorage);
+    assert.deepEqual(loadRemoteClimateSettings(mockStorage), custom);
+
+    map.set(REMOTE_CLIMATE_STORAGE_KEY, '{not-json');
+    assert.deepEqual(loadRemoteClimateSettings(mockStorage), DEFAULT_REMOTE_CLIMATE_SETTINGS);
+  });
+
+  it('classifies 3-zone tap / aborted_hold / ignore releases accurately', () => {
+    assert.equal(classifyRemoteClimateRelease(0, false), 'tap');
+    assert.equal(classifyRemoteClimateRelease(150, false), 'tap');
+    assert.equal(classifyRemoteClimateRelease(REMOTE_CLIMATE_TAP_MAX_MS - 1, false), 'tap');
+    assert.equal(classifyRemoteClimateRelease(REMOTE_CLIMATE_TAP_MAX_MS, false), 'aborted_hold');
+    assert.equal(classifyRemoteClimateRelease(900, false), 'aborted_hold');
+    assert.equal(classifyRemoteClimateRelease(100, true), 'ignore');
+    assert.equal(classifyRemoteClimateRelease(-5, false), 'ignore');
+  });
+
+  it('keeps hold ring hidden during initial tap window and scales cleanly to 100%', () => {
+    assert.equal(computeRemoteClimateHoldProgress(0), 0);
+    assert.equal(computeRemoteClimateHoldProgress(REMOTE_CLIMATE_RING_DELAY_MS - 1), 0);
+    assert.equal(computeRemoteClimateHoldProgress(REMOTE_CLIMATE_RING_DELAY_MS), 0);
+
+    const mid = (REMOTE_CLIMATE_RING_DELAY_MS + REMOTE_CLIMATE_HOLD_MS) / 2;
+    assert.equal(computeRemoteClimateHoldProgress(mid), 50);
+
+    assert.equal(computeRemoteClimateHoldProgress(REMOTE_CLIMATE_HOLD_MS), 100);
+    assert.equal(computeRemoteClimateHoldProgress(REMOTE_CLIMATE_HOLD_MS + 500), 100);
+  });
+
+  it('formats compact summaries, preset matching, and countdowns', () => {
+    assert.equal(
+      formatRemoteClimateSummary(DEFAULT_REMOTE_CLIMATE_SETTINGS, 'F'),
+      '72°F · 15m'
+    );
+    assert.equal(
+      formatRemoteClimateSummary(REMOTE_CLIMATE_PRESETS[2].settings, 'F', { hasHeatedWheel: true }),
+      '76°F · Defrost · Wheel'
+    );
+    assert.equal(
+      formatRemoteClimateSummary(
+        { tempC: 23, frontDefrost: false, rearDefrost: true, steeringHeat: false, durationMinutes: 15 },
+        'C'
+      ),
+      '23°C · Rear'
+    );
+
+    // Preset matching respects hasHeatedWheel: false
+    const warmPreset = REMOTE_CLIMATE_PRESETS[1].settings;
+    assert.equal(
+      matchesRemoteClimatePreset(
+        { ...warmPreset, steeringHeat: false },
+        warmPreset,
+        { hasHeatedWheel: false }
+      ),
+      true
+    );
+
+    assert.equal(formatRemainingCountdown(900), '15:00');
+    assert.equal(formatRemainingCountdown(65), '1:05');
+    assert.equal(formatRemainingCountdown(0), '0:00');
+    assert.equal(formatRemainingCountdown(-12), '0:00');
+  });
+});

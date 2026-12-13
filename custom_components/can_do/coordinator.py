@@ -746,12 +746,20 @@ class CanDoDataCoordinator:
         target_temp: float = 22.0,
         defrost: bool = False,
         duration_sec: int = 900,
+        rear_defrost: bool = False,
+        steering_heat: bool = False,
     ) -> None:
         """Send remote climate command to ESP32 edge device over MQTT."""
+        temp_c = float(target_temp)
+        if temp_c > 40.0:
+            temp_c = round((temp_c - 32.0) * 5.0 / 9.0, 1)
+        temp_c = max(14.0, min(32.0, temp_c))
         payload_obj = {
             "action": action,
-            "temp": target_temp,
-            "defrost": defrost,
+            "temp": temp_c,
+            "defrost": bool(defrost),
+            "rear_defrost": bool(rear_defrost),
+            "steering_heat": bool(steering_heat),
             "duration": duration_sec,
         }
         json_payload = json.dumps(payload_obj)
