@@ -313,3 +313,71 @@ test('discoverRuleSimulationInputs builds mask-aware samplePassBytes for not_equ
   assert.ok(res.traces.some(t => t.title.includes('Mask Differs')));
 });
 
+test('simulateAutomationRule evaluates multiple repeat_until stop conditions with OR semantics matching firmware', () => {
+  const rule: AutomationRule = {
+    id: 'repeat_until_or',
+    name: 'Repeat Until OR Stop',
+    enabled: true,
+    ha_expose: false,
+    ha_icon: 'mdi:repeat',
+    exec_mode: 'one_shot',
+    cooldown_ms: 0,
+    triggers: [{ id: 't1', source: 'ble', type: 'ble_button', ble_button: 'volume_up' }],
+    conditions: [],
+    actions: [
+      {
+        id: 'act_repeat',
+        type: 'repeat_until',
+        interval_ms: 1000,
+        timeout_ms: 30000,
+        conditions: [
+          {
+            id: 'c_high',
+            type: 'can_state',
+            can_id: '0x4A2',
+            source_command_id: 'drivers_seat_comfort',
+            option_label: 'High Heat'
+          },
+          {
+            id: 'c_off',
+            type: 'can_state',
+            can_id: '0x4A2',
+            source_command_id: 'drivers_seat_comfort',
+            option_label: 'Off'
+          }
+        ],
+        sequence: [
+          {
+            id: 'act_cycle',
+            type: 'cycle_entity',
+            entity_id: 'drivers_seat_comfort',
+            states: ['Off', 'Low Heat']
+          }
+        ]
+      }
+    ]
+  };
+
+  // Only one of the two stop conditions ('Off') is true -> OR stop condition must be TRUE
+  const resOrTrue = simulateAutomationRule(rule, {
+    catalog: MOCK_CATALOG,
+    entityStates: new Map([['drivers_seat_comfort', 'Off']]),
+    liveFrames: new Map()
+  });
+  assert.ok(
+    resOrTrue.traces.some(t => t.title.includes('Repeat Until Condition') && t.title.includes('currently TRUE')),
+    'Expected OR stop condition to pass when one condition matches'
+  );
+
+  // Neither stop condition is true ('Low Heat') -> OR stop condition must be FALSE
+  const resOrFalse = simulateAutomationRule(rule, {
+    catalog: MOCK_CATALOG,
+    entityStates: new Map([['drivers_seat_comfort', 'Low Heat']]),
+    liveFrames: new Map()
+  });
+  assert.ok(
+    resOrFalse.traces.some(t => t.title.includes('Repeat Until Condition') && t.title.includes('currently FALSE')),
+    'Expected OR stop condition to be FALSE when no condition matches'
+  );
+});
+

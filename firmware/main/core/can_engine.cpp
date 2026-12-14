@@ -481,6 +481,7 @@ void init_crash_diagnostics(void) {
 struct EvalContext {
     const char* firing_trigger_id = "";
     uint32_t wait_for_start_ms = 0;
+    uint32_t wait_for_start_ble_seq = 0;
     bool mutate_sustained = true;
 };
 
@@ -493,8 +494,13 @@ struct LastBleEvent {
     std::string action;
     uint32_t hold_seconds = 0;
     uint32_t timestamp_ms = 0;
+    uint32_t seq = 0;
 };
-static LastBleEvent s_last_ble_event;
+static constexpr size_t BLE_EVENT_RING_SIZE = 16;
+static LastBleEvent s_ble_event_ring[BLE_EVENT_RING_SIZE];
+static size_t s_ble_event_ring_head = 0;
+static size_t s_ble_event_ring_count = 0;
+static std::atomic<uint32_t> s_ble_event_seq{0};
 
 static bool ble_button_matches(const std::string& target, const std::string& button, const std::string& combo) {
     if (target.empty() || target == "any") return true;
@@ -1359,32 +1365,36 @@ static bool evaluate_condition_raw(const AutomationCondition& cond, const EvalCo
             if (cond.type == "ble_button" || cond.type == "ble" || cond.type == "bluetooth") {
                 std::lock_guard<std::mutex> lock(s_ble_mutex);
                 uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
-                uint32_t threshold_ms = (ctx.wait_for_start_ms > 0) ? ctx.wait_for_start_ms : (now_ms > 2500 ? now_ms - 2500 : 0);
-                if (ctx.wait_for_start_ms > 0) {
-                    if (s_last_ble_event.timestamp_ms <= ctx.wait_for_start_ms) {
-                        return false;
-                    }
-                } else if (s_last_ble_event.timestamp_ms < threshold_ms) {
-                    return false;
-                }
-
                 const std::string& target_btn = !cond.ble_button.empty() ? cond.ble_button : cond.target_string;
-                if (!ble_button_matches(target_btn, s_last_ble_event.button, s_last_ble_event.combo)) {
-                    return false;
-                }
-
-                if (!ble_action_matches(cond.ble_action, s_last_ble_event.action, s_last_ble_event.hold_seconds)) {
-                    return false;
-                }
-
                 const std::string& target_dev = !cond.ble_device.empty() ? cond.ble_device : cond.target_string;
-                if (!target_dev.empty()) {
-                    if (!mac_matches(target_dev, s_last_ble_event.address)) {
-                        return false;
-                    }
-                }
 
-                return true;
+                for (size_t i = 0; i < s_ble_event_ring_count; ++i) {
+                    size_t idx = (s_ble_event_ring_head + BLE_EVENT_RING_SIZE - 1 - i) % BLE_EVENT_RING_SIZE;
+                    const LastBleEvent& ev = s_ble_event_ring[idx];
+                    if (ev.seq == 0) continue;
+
+                    if (ctx.wait_for_start_ms > 0) {
+                        if ((int32_t)(ev.seq - ctx.wait_for_start_ble_seq) <= 0) {
+                            break;
+                        }
+                    } else {
+                        if ((uint32_t)(now_ms - ev.timestamp_ms) > 2500U) {
+                            break;
+                        }
+                    }
+
+                    if (!ble_button_matches(target_btn, ev.button, ev.combo)) {
+                        continue;
+                    }
+                    if (!ble_action_matches(cond.ble_action, ev.action, ev.hold_seconds)) {
+                        continue;
+                    }
+                    if (!target_dev.empty() && !mac_matches(target_dev, ev.address)) {
+                        continue;
+                    }
+                    return true;
+                }
+                return false;
             }
 
             if (cond.type == "ble_beacon" || cond.type == "beacon" || (cond.type == "ble_presence" && (!cond.beacon_uuid.empty() || cond.device_property == "beacon_present" || cond.device_property == "present" || cond.device_property == "away"))) {
@@ -2515,25 +2525,92 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
             uint32_t start_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
             EvalContext wait_ctx = ctx;
             wait_ctx.wait_for_start_ms = start_ms;
-            uint32_t effective_timeout_ms = step.timeout_ms > 0 ? step.timeout_ms : 60000;
-            uint32_t interval = step.interval_ms > 0 ? step.interval_ms : 50;
+            wait_ctx.wait_for_start_ble_seq = s_ble_event_seq.load(std::memory_order_acquire);
+            const uint32_t start_auto_gen = g_automations_gen.load(std::memory_order_acquire);
+            const uint32_t effective_timeout_ms = step.timeout_ms > 0 ? step.timeout_ms : 60000;
+            const uint32_t interval = step.interval_ms > 0 ? step.interval_ms : 50;
+            constexpr uint32_t POLL_SLICE_MS = 25;
+
+            auto should_abort_loop = [&]() -> bool {
+                return power_mgr_is_restarting() ||
+                       !are_automations_active() ||
+                       g_automations_gen.load(std::memory_order_acquire) != start_auto_gen;
+            };
+
             bool condition_met = false;
+            bool aborted = false;
             while (!condition_met) {
+                if (should_abort_loop()) {
+                    aborted = true;
+                    ESP_LOGI(TAG, "Aborting %s loop (automations disabled/reloaded or restarting)",
+                             step.type == ActionType::WAIT_FOR ? "WAIT_FOR" : "REPEAT_UNTIL");
+                    break;
+                }
                 uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
                 if ((now_ms - start_ms) >= effective_timeout_ms) {
-                    ESP_LOGW(TAG, "Timeout waiting for condition in %s (%lu ms elapsed)", 
+                    ESP_LOGW(TAG, "Timeout waiting for condition in %s (%lu ms elapsed)",
                              step.type == ActionType::WAIT_FOR ? "WAIT_FOR" : "REPEAT_UNTIL",
                              (unsigned long)(now_ms - start_ms));
                     break;
                 }
-                if (step.type == ActionType::REPEAT_UNTIL && !step.sequence.empty()) {
+
+                if (step.type == ActionType::WAIT_FOR) {
+                    if (evaluate_condition_ctx(step.condition, wait_ctx)) {
+                        condition_met = true;
+                        break;
+                    }
+                    uint32_t remaining_timeout = effective_timeout_ms - (now_ms - start_ms);
+                    uint32_t sleep_ms = std::min(std::min(interval, POLL_SLICE_MS), remaining_timeout);
+                    if (sleep_ms == 0) sleep_ms = 1;
+                    vTaskDelay(pdMS_TO_TICKS(sleep_ms));
+                    continue;
+                }
+
+                if (!step.sequence.empty()) {
                     execute_can_burst_ctx(can_id, step.sequence, delay_ms, ctx, depth + 1);
+                }
+
+                if (should_abort_loop()) {
+                    aborted = true;
+                    ESP_LOGI(TAG, "Aborting REPEAT_UNTIL loop (automations disabled/reloaded or restarting)");
+                    break;
                 }
                 if (evaluate_condition_ctx(step.condition, wait_ctx)) {
                     condition_met = true;
                     break;
                 }
-                vTaskDelay(pdMS_TO_TICKS(interval));
+
+                uint32_t wait_start_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
+                while (true) {
+                    if (should_abort_loop()) {
+                        aborted = true;
+                        ESP_LOGI(TAG, "Aborting REPEAT_UNTIL wait (automations disabled/reloaded or restarting)");
+                        break;
+                    }
+                    uint32_t poll_now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
+                    if ((poll_now_ms - start_ms) >= effective_timeout_ms) {
+                        break;
+                    }
+                    if (evaluate_condition_ctx(step.condition, wait_ctx)) {
+                        condition_met = true;
+                        break;
+                    }
+                    uint32_t waited_ms = poll_now_ms - wait_start_ms;
+                    if (waited_ms >= interval) {
+                        break;
+                    }
+                    uint32_t remaining_interval = interval - waited_ms;
+                    uint32_t remaining_timeout = effective_timeout_ms - (poll_now_ms - start_ms);
+                    uint32_t slice_ms = std::min(POLL_SLICE_MS, std::min(remaining_interval, remaining_timeout));
+                    if (slice_ms == 0) slice_ms = 1;
+                    vTaskDelay(pdMS_TO_TICKS(slice_ms));
+                }
+                if (aborted || condition_met) {
+                    break;
+                }
+            }
+            if (aborted) {
+                break;
             }
             if (step.type == ActionType::WAIT_FOR && !condition_met) {
                 ESP_LOGW(TAG, "WAIT_FOR condition not met before timeout; aborting remainder of action sequence");
@@ -4593,12 +4670,21 @@ void can_engine_on_ble_event(const std::string& address, const std::string& butt
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
     {
         std::lock_guard<std::mutex> lock(s_ble_mutex);
-        s_last_ble_event.address = address;
-        s_last_ble_event.button = button;
-        s_last_ble_event.combo = combo;
-        s_last_ble_event.action = action;
-        s_last_ble_event.hold_seconds = hold_seconds;
-        s_last_ble_event.timestamp_ms = now_ms;
+        uint32_t next_seq = s_ble_event_seq.load(std::memory_order_relaxed) + 1;
+        if (next_seq == 0) next_seq = 1; // avoid 0 sentinel on 32-bit wrap
+        LastBleEvent& slot = s_ble_event_ring[s_ble_event_ring_head];
+        slot.address = address;
+        slot.button = button;
+        slot.combo = combo;
+        slot.action = action;
+        slot.hold_seconds = hold_seconds;
+        slot.timestamp_ms = now_ms;
+        slot.seq = next_seq;
+        s_ble_event_ring_head = (s_ble_event_ring_head + 1) % BLE_EVENT_RING_SIZE;
+        if (s_ble_event_ring_count < BLE_EVENT_RING_SIZE) {
+            s_ble_event_ring_count++;
+        }
+        s_ble_event_seq.store(next_seq, std::memory_order_release);
     }
 
     mqtt_mgr_publish_ble_button(address, button, action, combo, hold_seconds);

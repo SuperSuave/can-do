@@ -501,9 +501,12 @@ export function simulateAutomationRule(
     });
   };
 
-  const evaluateConditionArray = (list: AutomationCondition[]): { passed: boolean; reasons: string[] } => {
+  const evaluateConditionArray = (
+    list: AutomationCondition[],
+    mode: 'and' | 'or' = 'and'
+  ): { passed: boolean; reasons: string[] } => {
     if (!list || list.length === 0) return { passed: true, reasons: ['No conditions (always true)'] };
-    let passed = true;
+    let passed = mode === 'and';
     const reasons: string[] = [];
     list.forEach((c, i) => {
       const r = evaluateConditionState(
@@ -517,7 +520,11 @@ export function simulateAutomationRule(
       );
       const lbl = describeConditionLabel(c, i, context.catalog);
       reasons.push(`${lbl}: ${r.state.toUpperCase()} (${r.reason || ''})`);
-      if (r.state !== 'valid') passed = false;
+      if (mode === 'and') {
+        if (r.state !== 'valid') passed = false;
+      } else {
+        if (r.state === 'valid') passed = true;
+      }
     });
     return { passed, reasons };
   };
@@ -726,7 +733,7 @@ export function simulateAutomationRule(
 
     if (aType === 'wait_for' || aType === 'repeat_until') {
       const condList = act.conditions && act.conditions.length > 0 ? act.conditions : (act.condition ? [act.condition] : []);
-      const evalRes = evaluateConditionArray(condList);
+      const evalRes = evaluateConditionArray(condList, 'or');
       const label = aType === 'wait_for' ? 'Wait For Condition' : 'Repeat Until Condition';
       traces.push({
         phase: 'action',

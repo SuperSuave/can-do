@@ -2784,7 +2784,7 @@ export function ActionNodeEditor({
                 conditions={condList}
                 depth={depth + 1}
                 label="Stop Condition (Repeat Until True)"
-                emptyText="No stop condition set (will loop until timeout)."
+                emptyText="No stop condition set (required — add at least one stop condition)."
                 availableTriggers={availableTriggers}
                 catalog={catalog}
                 liveFrames={liveFrames}
