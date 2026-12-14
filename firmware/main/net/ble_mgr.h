@@ -12,6 +12,7 @@ extern "C" {
 void ble_mgr_init(void);
 void ble_mgr_set_standby(bool standby);
 void ble_mgr_shutdown(void);
+void ble_mgr_wake_worker(void);
 
 #ifdef __cplusplus
 }

@@ -7,6 +7,7 @@
 #include "can_engine.h"
 #include "mcp2518fd.h"
 #include "ble_mgr.h"
+#include "ble_gatt_srv.h"
 #include "persistent_settings.h"
 #include "cJSON.h"
 #include "esp_log.h"
@@ -233,10 +234,11 @@ static void power_mgr_task(void* arg) {
         // 12V rail >= 13.2V indicates high-voltage LDC converter is energized (vehicle is ON/driving or actively charging)
         bool ldc_active = vbat_fresh && (vbat >= 13.2f);
         bool ws_active = has_active_websocket_clients();
+        bool gatt_interactive = ble_gatt_srv_has_interactive_client();
         bool ota_active = api_is_ota_in_progress();
 
-        // Stay in Active tier if vehicle is awake, ignition/LDC is active, Web UI/OTA is active, OR powered via USB bench power (fresh ADC vbat < 5.0V)
-        if (awake || car_on || ldc_active || ws_active || ota_active || (vbat_fresh && vbat < 5.0f)) {
+        // Stay in Active tier if vehicle is awake, ignition/LDC is active, Web UI/interactive BLE/OTA is active, OR powered via USB bench power (fresh ADC vbat < 5.0V)
+        if (awake || car_on || ldc_active || ws_active || gatt_interactive || ota_active || (vbat_fresh && vbat < 5.0f)) {
             power_mgr_set_tier(POWER_TIER_ACTIVE);
         } else {
             power_mgr_set_tier(POWER_TIER_STANDBY);

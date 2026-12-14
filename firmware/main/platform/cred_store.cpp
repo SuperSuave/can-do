@@ -9,6 +9,7 @@
 #define CANDO_USE_PSA_CRYPTO 1
 #else
 #include "mbedtls/sha256.h"
+#include "mbedtls/md.h"
 #include "mbedtls/pkcs5.h"
 #include "mbedtls/gcm.h"
 #define CANDO_USE_PSA_CRYPTO 0
@@ -314,6 +315,158 @@ bool cred_store_set_mqtt_password(const std::string& password) {
 bool cred_store_get_mqtt_password(std::string& out_password) {
     std::lock_guard<std::mutex> lock(s_cred_mutex);
     return cred_get_string_locked(KEY_MQTT_PASS, out_password);
+}
+
+static bool is_valid_ble_phone_id(const std::string& phone_id) {
+    if (phone_id.size() != 12) return false;
+    for (char c : phone_id) {
+        bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        if (!ok) return false;
+    }
+    return true;
+}
+
+static void make_ble_phone_nvs_key(const std::string& phone_id, char out_key[16]) {
+    snprintf(out_key, 16, "bp_%s", phone_id.c_str());
+}
+
+static int hex_nibble(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+bool cred_store_set_ble_phone_key(const std::string& phone_id, const uint8_t key[32]) {
+    if (!key || !is_valid_ble_phone_id(phone_id)) return false;
+    char nvs_key[16];
+    make_ble_phone_nvs_key(phone_id, nvs_key);
+    static const char kHex[] = "0123456789abcdef";
+    std::string hex(64, '\0');
+    for (size_t i = 0; i < 32; ++i) {
+        hex[i * 2]     = kHex[(key[i] >> 4) & 0x0F];
+        hex[i * 2 + 1] = kHex[key[i] & 0x0F];
+    }
+    std::lock_guard<std::mutex> lock(s_cred_mutex);
+    bool ok = cred_set_string_locked(nvs_key, hex, false);
+    secure_zero_string(hex);
+    return ok;
+}
+
+bool cred_store_get_ble_phone_key(const std::string& phone_id, uint8_t out_key[32]) {
+    if (!out_key || !is_valid_ble_phone_id(phone_id)) return false;
+    memset(out_key, 0, 32);
+    char nvs_key[16];
+    make_ble_phone_nvs_key(phone_id, nvs_key);
+    std::string hex;
+    {
+        std::lock_guard<std::mutex> lock(s_cred_mutex);
+        if (!cred_get_string_locked(nvs_key, hex)) {
+            return false;
+        }
+    }
+    if (hex.size() != 64) {
+        secure_zero_string(hex);
+        return false;
+    }
+    for (size_t i = 0; i < 32; ++i) {
+        int hi = hex_nibble(hex[i * 2]);
+        int lo = hex_nibble(hex[i * 2 + 1]);
+        if (hi < 0 || lo < 0) {
+            mbedtls_platform_zeroize(out_key, 32);
+            secure_zero_string(hex);
+            return false;
+        }
+        out_key[i] = static_cast<uint8_t>((hi << 4) | lo);
+    }
+    secure_zero_string(hex);
+    return true;
+}
+
+bool cred_store_delete_ble_phone_key(const std::string& phone_id) {
+    if (!is_valid_ble_phone_id(phone_id)) return false;
+    char nvs_key[16];
+    make_ble_phone_nvs_key(phone_id, nvs_key);
+    std::lock_guard<std::mutex> lock(s_cred_mutex);
+    return cred_set_string_locked(nvs_key, "", true);
+}
+
+void cred_store_clear_ble_phone_keys(void) {
+    std::lock_guard<std::mutex> lock(s_cred_mutex);
+    std::vector<std::string> keys_to_erase;
+    nvs_iterator_t it = nullptr;
+    esp_err_t res = nvs_entry_find(NVS_DEFAULT_PART_NAME, CRED_NVS_NS, NVS_TYPE_STR, &it);
+    while (res == ESP_OK) {
+        nvs_entry_info_t info;
+        nvs_entry_info(it, &info);
+        if (strncmp(info.key, "bp_", 3) == 0) {
+            keys_to_erase.emplace_back(info.key);
+        }
+        res = nvs_entry_next(&it);
+    }
+    nvs_release_iterator(it);
+
+    if (keys_to_erase.empty()) return;
+
+    nvs_handle_t handle;
+    if (nvs_open(CRED_NVS_NS, NVS_READWRITE, &handle) == ESP_OK) {
+        for (const auto& k : keys_to_erase) {
+            nvs_erase_key(handle, k.c_str());
+        }
+        nvs_commit(handle);
+        nvs_close(handle);
+    }
+}
+
+bool cred_store_hmac_sha256(const uint8_t* key, size_t key_len,
+                            const uint8_t* msg, size_t msg_len,
+                            uint8_t out_mac[32]) {
+    if (!key || key_len == 0 || !out_mac) return false;
+    if (msg_len > 0 && !msg) return false;
+    memset(out_mac, 0, 32);
+#if CANDO_USE_PSA_CRYPTO
+    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attr, PSA_KEY_TYPE_HMAC);
+    psa_set_key_bits(&attr, key_len * 8);
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_MESSAGE);
+    psa_set_key_algorithm(&attr, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+    psa_key_id_t key_id = 0;
+    psa_status_t st = psa_import_key(&attr, key, key_len, &key_id);
+    if (st != PSA_SUCCESS) {
+        ESP_LOGE(TAG, "PSA HMAC import_key failed: %d", (int)st);
+        return false;
+    }
+    size_t mac_len = 0;
+    st = psa_mac_compute(key_id, PSA_ALG_HMAC(PSA_ALG_SHA_256),
+                         msg ? msg : reinterpret_cast<const uint8_t*>(""), msg_len,
+                         out_mac, 32, &mac_len);
+    psa_destroy_key(key_id);
+    if (st != PSA_SUCCESS || mac_len != 32) {
+        mbedtls_platform_zeroize(out_mac, 32);
+        return false;
+    }
+    return true;
+#else
+    const mbedtls_md_info_t* md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    if (!md) return false;
+    int rc = mbedtls_md_hmac(md, key, key_len,
+                             msg ? msg : reinterpret_cast<const unsigned char*>(""), msg_len,
+                             out_mac);
+    if (rc != 0) {
+        mbedtls_platform_zeroize(out_mac, 32);
+        return false;
+    }
+    return true;
+#endif
+}
+
+bool cred_store_ct_equal(const uint8_t* a, const uint8_t* b, size_t len) {
+    if (!a || !b) return false;
+    volatile uint8_t diff = 0;
+    for (size_t i = 0; i < len; ++i) {
+        diff |= static_cast<uint8_t>(a[i] ^ b[i]);
+    }
+    return diff == 0;
 }
 
 // ---------------------------------------------------------------------------

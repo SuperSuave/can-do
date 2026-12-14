@@ -45,6 +45,18 @@ bool cred_store_get_ap_password(std::string& out_password);
 bool cred_store_set_mqtt_password(const std::string& password);
 bool cred_store_get_mqtt_password(std::string& out_password);
 
+// Per-phone BLE GATT secret storage (32-byte key stored as hex under "bp_<phone_id>" in "cando_creds")
+bool cred_store_set_ble_phone_key(const std::string& phone_id, const uint8_t key[32]);
+bool cred_store_get_ble_phone_key(const std::string& phone_id, uint8_t out_key[32]);
+bool cred_store_delete_ble_phone_key(const std::string& phone_id);
+void cred_store_clear_ble_phone_keys(void);
+
+// Portable HMAC-SHA256 (PSA Crypto on IDF 6.x / mbedTLS 3.x on IDF 5.x) & constant-time compare
+bool cred_store_hmac_sha256(const uint8_t* key, size_t key_len,
+                            const uint8_t* msg, size_t msg_len,
+                            uint8_t out_mac[32]);
+bool cred_store_ct_equal(const uint8_t* a, const uint8_t* b, size_t len);
+
 // Passphrase-encrypted backup vault helpers (PBKDF2-SHA256 + AES-256-GCM)
 // Wire-compatible with browser WebCrypto API (ciphertext = ct || 16-byte GCM tag).
 cJSON* cred_store_encrypt_vault(const std::string& passphrase,

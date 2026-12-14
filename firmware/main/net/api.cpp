@@ -1,5 +1,6 @@
 #include "api.h"
 #include "ble_mgr.h"
+#include "ble_gatt_srv.h"
 #include "esp_littlefs.h"
 #include <dirent.h>
 #include "parser.h"
@@ -277,6 +278,7 @@ void broadcast_ws_state(const std::string& entity_id, const std::string& state) 
         }
         s_live_state_cache[entity_id] = state;
     }
+    ble_gatt_srv_on_state_change(entity_id, state);
     if (!s_has_ws_clients_cached.load(std::memory_order_relaxed)) return;
     broadcast_ws_raw(build_ws_state_json(entity_id, state));
 }
@@ -4787,6 +4789,115 @@ static esp_err_t api_ble_beacons_delete_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
+static esp_err_t api_ble_gatt_pairing_mode_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    httpd_resp_set_type(req, "application/json");
+    uint32_t duration_s = 120;
+    if (req->content_len > 0) {
+        std::string body;
+        esp_err_t body_err = ESP_OK;
+        if (!read_req_body(req, 512, body, &body_err)) {
+            return body_err;
+        }
+        cJSON *root = cJSON_Parse(body.c_str());
+        if (root) {
+            cJSON *dur = cJSON_GetObjectItem(root, "duration_s");
+            if (dur && cJSON_IsNumber(dur)) {
+                duration_s = (dur->valueint <= 0) ? 0U : static_cast<uint32_t>(dur->valueint);
+            }
+            cJSON_Delete(root);
+        }
+    }
+    ble_gatt_srv_set_pairing_mode(duration_s);
+    char resp[96];
+    snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"pairing_mode\":%s,\"duration_s\":%u}",
+             duration_s > 0 ? "true" : "false", (unsigned)(duration_s > 300U ? 300U : duration_s));
+    httpd_resp_sendstr(req, resp);
+    return ESP_OK;
+}
+
+static esp_err_t api_ble_gatt_phones_post_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    httpd_resp_set_type(req, "application/json");
+    std::string body;
+    esp_err_t body_err = ESP_OK;
+    if (!read_req_body(req, 1024, body, &body_err)) {
+        return body_err;
+    }
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (root) {
+        cJSON *pid = cJSON_GetObjectItem(root, "phone_id");
+        if (pid && cJSON_IsString(pid) && pid->valuestring[0] != '\0') {
+            std::string phone_id = pid->valuestring;
+            std::string name_val;
+            const std::string *name_ptr = nullptr;
+            cJSON *nm = cJSON_GetObjectItem(root, "name");
+            if (nm && cJSON_IsString(nm)) {
+                name_val = nm->valuestring;
+                name_ptr = &name_val;
+            }
+            bool paak_val = true;
+            const bool *paak_ptr = nullptr;
+            cJSON *pk = cJSON_GetObjectItem(root, "paak_enabled");
+            if (pk && cJSON_IsBool(pk)) {
+                paak_val = cJSON_IsTrue(pk);
+                paak_ptr = &paak_val;
+            }
+            int enter_val = -64, exit_val = -82, timeout_val = 10;
+            const int *enter_ptr = nullptr;
+            const int *exit_ptr = nullptr;
+            const int *timeout_ptr = nullptr;
+            cJSON *er = cJSON_GetObjectItem(root, "enter_rssi");
+            if (er && cJSON_IsNumber(er)) { enter_val = er->valueint; enter_ptr = &enter_val; }
+            cJSON *xr = cJSON_GetObjectItem(root, "exit_rssi");
+            if (xr && cJSON_IsNumber(xr)) { exit_val = xr->valueint; exit_ptr = &exit_val; }
+            cJSON *xt = cJSON_GetObjectItem(root, "exit_timeout_s");
+            if (xt && cJSON_IsNumber(xt)) { timeout_val = xt->valueint; timeout_ptr = &timeout_val; }
+
+            bool ok = ble_gatt_srv_update_phone(phone_id, name_ptr, paak_ptr, enter_ptr, exit_ptr, timeout_ptr);
+            cJSON_Delete(root);
+            if (ok) {
+                httpd_resp_sendstr(req, "{\"status\":\"ok\"}");
+                return ESP_OK;
+            }
+            httpd_resp_set_status(req, "404 Not Found");
+            httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"phone_not_found\"}");
+            return ESP_OK;
+        }
+        cJSON_Delete(root);
+    }
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid GATT phone JSON");
+    return ESP_OK;
+}
+
+static esp_err_t api_ble_gatt_phones_delete_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    httpd_resp_set_type(req, "application/json");
+    std::string body;
+    esp_err_t body_err = ESP_OK;
+    if (!read_req_body(req, 512, body, &body_err)) {
+        return body_err;
+    }
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (root) {
+        cJSON *pid = cJSON_GetObjectItem(root, "phone_id");
+        if (pid && cJSON_IsString(pid) && pid->valuestring[0] != '\0') {
+            bool ok = ble_gatt_srv_delete_phone(pid->valuestring);
+            cJSON_Delete(root);
+            if (ok) {
+                httpd_resp_sendstr(req, "{\"status\":\"ok\"}");
+                return ESP_OK;
+            }
+            httpd_resp_set_status(req, "404 Not Found");
+            httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"phone_not_found\"}");
+            return ESP_OK;
+        }
+        cJSON_Delete(root);
+    }
+    httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid GATT phone delete JSON");
+    return ESP_OK;
+}
+
 httpd_handle_t start_webserver(void) {
     load_crash_diag_cache_once();
     httpd_handle_t server = nullptr;
@@ -4847,6 +4958,9 @@ httpd_handle_t start_webserver(void) {
         reg_uri("/api/ble/clear_events", HTTP_POST, api_ble_clear_events_handler);
         reg_uri("/api/ble/beacons", HTTP_POST, api_ble_beacons_post_handler);
         reg_uri("/api/ble/beacons", HTTP_DELETE, api_ble_beacons_delete_handler);
+        reg_uri("/api/ble/gatt/pairing_mode", HTTP_POST, api_ble_gatt_pairing_mode_handler);
+        reg_uri("/api/ble/gatt/phones", HTTP_POST, api_ble_gatt_phones_post_handler);
+        reg_uri("/api/ble/gatt/phones", HTTP_DELETE, api_ble_gatt_phones_delete_handler);
         reg_uri("/api/mqtt", HTTP_GET, api_mqtt_get_handler);
         reg_uri("/api/mqtt", HTTP_POST, api_mqtt_post_handler);
         reg_uri("/api/can/monitored_ids", HTTP_GET, api_can_monitored_ids_get_handler);

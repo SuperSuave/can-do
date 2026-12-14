@@ -1,0 +1,1686 @@
+#include "ble_gatt_srv.h"
+#include "sdkconfig.h"
+#include "esp_log.h"
+
+static const char* TAG = "BLE_GATT";
+
+#if CONFIG_BT_ENABLED && CONFIG_BT_NIMBLE_ROLE_PERIPHERAL
+
+#include <NimBLEDevice.h>
+#include "host/ble_gap.h"
+#include "esp_app_desc.h"
+#include "esp_heap_caps.h"
+#include "esp_random.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "mbedtls/platform_util.h"
+#include "nvs.h"
+
+#include "api.h"
+#include "ble_mgr.h"
+#include "can_engine.h"
+#include "cred_store.h"
+#include "network_mgr.h"
+#include "psram_alloc.h"
+#include "uds_engine.h"
+#include "vbat_sensor.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+
+extern std::string g_device_id;
+
+namespace {
+
+// ============================================================================
+// Protocol Constants & UUIDs
+// ============================================================================
+static constexpr const char* GATT_SERVICE_UUID     = "CA11D000-0001-4E47-4D50-43414E444F00";
+static constexpr const char* GATT_CHAR_INFO_UUID   = "CA11D000-0002-4E47-4D50-43414E444F00";
+static constexpr const char* GATT_CHAR_AUTH_UUID   = "CA11D000-0003-4E47-4D50-43414E444F00";
+static constexpr const char* GATT_CHAR_CMD_UUID    = "CA11D000-0004-4E47-4D50-43414E444F00";
+static constexpr const char* GATT_CHAR_STATE_UUID  = "CA11D000-0005-4E47-4D50-43414E444F00";
+
+static constexpr uint8_t GATT_PROTO_VER            = 1;
+static constexpr uint8_t GATT_CHAR_ID_AUTH         = 1;
+static constexpr uint8_t GATT_CHAR_ID_CMD          = 2;
+
+static constexpr uint8_t CHUNK_FLAG_START          = 0x01;
+static constexpr uint8_t CHUNK_FLAG_END            = 0x02;
+
+static constexpr size_t MAX_PERIPHERAL_CONNS       = 3; // Reserve 1 of 4 slots for HID button
+static constexpr size_t MAX_ENROLLED_PHONES        = 6;
+static constexpr size_t MAX_PENDING_STATE_UPDATES  = 32;
+static constexpr size_t GATT_RX_MAX_PAYLOAD        = 512;
+static constexpr UBaseType_t GATT_RX_QUEUE_LEN     = 16;
+
+static constexpr uint32_t AUTH_TIMEOUT_MS          = 5000U;
+static constexpr uint8_t  AUTH_MAX_FAILURES        = 3;
+static constexpr uint32_t STATE_NOTIFY_MIN_MS      = 65U;   // <= ~15 notifications/sec
+static constexpr uint32_t INFO_REFRESH_MS          = 2000U;
+static constexpr uint32_t PAAK_POLL_FAST_MS        = 500U;
+static constexpr uint32_t PAAK_POLL_STANDBY_MS     = 1000U;
+static constexpr uint32_t PAAK_PROX_EMIT_MS        = 2500U;
+static constexpr uint32_t PAAK_DISCONNECT_GRACE_MS = 8000U;
+static constexpr int      PAAK_DEFAULT_ENTER_RSSI  = -64;
+static constexpr int      PAAK_DEFAULT_EXIT_RSSI   = -82;
+static constexpr int      PAAK_DEFAULT_EXIT_S      = 10;
+static constexpr uint8_t  PAAK_ENTER_SAMPLES       = 3;
+
+// Advertising intervals in 0.625 ms units (NimBLEAdvertising uses 0.625 ms units)
+static constexpr uint16_t ADV_ITVL_ACTIVE_UNITS    = 244; // 152.5 ms
+static constexpr uint16_t ADV_ITVL_STANDBY_UNITS   = 510; // 318.75 ms (Apple guideline)
+
+static constexpr const char* BLE_NVS_NS            = "ble_cfg";
+static constexpr const char* NVS_KEY_GATT_PHONES   = "gatt_phones";
+
+// ============================================================================
+// Data Structures
+// ============================================================================
+enum class PaakState : uint8_t {
+    AWAY = 0,
+    CONNECTED_FAR = 1,
+    NEAR = 2,
+};
+
+enum class ConnParamProfile : uint8_t {
+    NONE = 0,
+    FAST = 1,
+    STANDBY_FAR = 2,
+};
+
+struct EnrolledPhone {
+    std::string phone_id;
+    std::string name;
+    bool paak_enabled = true;
+    int enter_rssi = PAAK_DEFAULT_ENTER_RSSI;
+    int exit_rssi = PAAK_DEFAULT_EXIT_RSSI;
+    int exit_timeout_s = PAAK_DEFAULT_EXIT_S;
+};
+
+struct GattSession {
+    bool in_use = false;
+    uint16_t conn_handle = BLE_HS_CONN_HANDLE_NONE;
+    std::string peer_addr;
+    uint8_t nonce[16] = {0};
+    uint32_t connected_ms = 0;
+    uint16_t mtu = 23;
+    bool authenticated = false;
+    uint8_t failed_auth_count = 0;
+    bool auth_subscribed = false;
+    bool state_subscribed = false;
+    bool disconnect_requested = false;
+    uint8_t tx_seq = 0;
+    std::string phone_id;
+    std::string phone_name;
+
+    // PaaK runtime state
+    PaakState paak_state = PaakState::CONNECTED_FAR;
+    bool has_rssi = false;
+    int8_t last_rssi = -100;
+    float smoothed_rssi = -100.0f;
+    uint8_t enter_consec_count = 0;
+    uint32_t exit_below_since_ms = 0;
+    uint32_t last_rssi_poll_ms = 0;
+    uint32_t last_prox_emit_ms = 0;
+    ConnParamProfile conn_profile = ConnParamProfile::NONE;
+};
+
+struct PendingPaakExit {
+    std::string phone_id;
+    std::string phone_name;
+    uint32_t deadline_ms = 0;
+};
+
+struct GattRxItem {
+    uint16_t conn_handle;
+    uint8_t char_id;
+    uint8_t sec_ok;
+    uint16_t len;
+    uint8_t data[GATT_RX_MAX_PAYLOAD];
+};
+
+// ============================================================================
+// Module State
+// ============================================================================
+static std::mutex s_gatt_mutex;
+
+// StaticQueue_t MUST live in internal DRAM (.bss); only backing storage goes in PSRAM.
+static StaticQueue_t s_gatt_rx_queue_struct;
+static uint8_t* s_gatt_rx_queue_storage = nullptr;
+static QueueHandle_t s_gatt_rx_queue = nullptr;
+
+static NimBLEServer* s_server = nullptr;
+static NimBLECharacteristic* s_char_info = nullptr;
+static NimBLECharacteristic* s_char_auth = nullptr;
+static NimBLECharacteristic* s_char_cmd = nullptr;
+static NimBLECharacteristic* s_char_state = nullptr;
+
+static std::array<GattSession, MAX_PERIPHERAL_CONNS> s_sessions;
+static PsramVector<EnrolledPhone> s_enrolled_phones;
+static PsramVector<PendingPaakExit> s_pending_paak_exits;
+static PsramUnorderedMap<std::string, std::string> s_pending_state_updates;
+
+static std::string s_cached_device_info_json = "{\"v\":1}";
+static uint8_t s_last_adv_flags = 0xFF;
+
+static std::atomic<bool> s_initialized{false};
+static std::atomic<bool> s_shutting_down{false};
+static std::atomic<bool> s_standby{false};
+static std::atomic<bool> s_adv_restart_needed{false};
+static std::atomic<bool> s_adv_refresh_needed{false};
+static std::atomic<int>  s_gatt_state_subscribers{0};
+static std::atomic<int>  s_gatt_interactive_clients{0};
+
+static bool s_pairing_mode = false;
+static uint32_t s_pairing_deadline_ms = 0; // 0 = indefinite (first-boot unprovisioned)
+static uint32_t s_last_info_refresh_ms = 0;
+static uint32_t s_last_state_flush_ms = 0;
+static uint32_t s_last_adv_retry_ms = 0;
+
+// ============================================================================
+// Utility Helpers
+// ============================================================================
+static inline uint32_t now_ms(void) {
+    return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+}
+
+static void bytes_to_hex(const uint8_t* in, size_t len, std::string& out) {
+    static const char kHex[] = "0123456789abcdef";
+    out.resize(len * 2);
+    for (size_t i = 0; i < len; ++i) {
+        out[i * 2]     = kHex[(in[i] >> 4) & 0x0F];
+        out[i * 2 + 1] = kHex[in[i] & 0x0F];
+    }
+}
+
+static bool hex_to_bytes(const char* hex, uint8_t* out, size_t out_len) {
+    if (!hex || strlen(hex) != out_len * 2) return false;
+    auto nib = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    for (size_t i = 0; i < out_len; ++i) {
+        int hi = nib(hex[i * 2]);
+        int lo = nib(hex[i * 2 + 1]);
+        if (hi < 0 || lo < 0) return false;
+        out[i] = static_cast<uint8_t>((hi << 4) | lo);
+    }
+    return true;
+}
+
+static GattSession* find_session_locked(uint16_t conn_handle) {
+    for (auto& s : s_sessions) {
+        if (s.in_use && s.conn_handle == conn_handle) {
+            return &s;
+        }
+    }
+    return nullptr;
+}
+
+static size_t count_active_sessions_locked(void) {
+    size_t n = 0;
+    for (const auto& s : s_sessions) {
+        if (s.in_use) ++n;
+    }
+    return n;
+}
+
+static void recompute_subscriber_counts_locked(void) {
+    int subs = 0;
+    for (const auto& s : s_sessions) {
+        if (s.in_use && s.authenticated && s.state_subscribed) {
+            ++subs;
+        }
+    }
+    s_gatt_state_subscribers.store(subs, std::memory_order_relaxed);
+    s_gatt_interactive_clients.store(subs, std::memory_order_relaxed);
+}
+
+static const char* paak_state_str(PaakState st) {
+    switch (st) {
+        case PaakState::NEAR: return "near";
+        case PaakState::CONNECTED_FAR: return "far";
+        default: return "away";
+    }
+}
+
+static EnrolledPhone* find_enrolled_locked(const std::string& phone_id) {
+    for (auto& p : s_enrolled_phones) {
+        if (p.phone_id == phone_id) return &p;
+    }
+    return nullptr;
+}
+
+static void load_enrolled_phones(void) {
+    nvs_handle_t h;
+    if (nvs_open(BLE_NVS_NS, NVS_READONLY, &h) != ESP_OK) return;
+    size_t req = 0;
+    if (nvs_get_str(h, NVS_KEY_GATT_PHONES, nullptr, &req) != ESP_OK || req == 0 || req > 4096) {
+        nvs_close(h);
+        return;
+    }
+    std::string json(req, '\0');
+    if (nvs_get_str(h, NVS_KEY_GATT_PHONES, &json[0], &req) != ESP_OK) {
+        nvs_close(h);
+        return;
+    }
+    nvs_close(h);
+
+    cJSON* arr = cJSON_Parse(json.c_str());
+    if (!arr || !cJSON_IsArray(arr)) {
+        if (arr) cJSON_Delete(arr);
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(s_gatt_mutex);
+    s_enrolled_phones.clear();
+    cJSON* item = nullptr;
+    cJSON_ArrayForEach(item, arr) {
+        if (s_enrolled_phones.size() >= MAX_ENROLLED_PHONES) break;
+        cJSON* pid = cJSON_GetObjectItem(item, "phone_id");
+        if (!cJSON_IsString(pid) || strlen(pid->valuestring) != 12) continue;
+        EnrolledPhone ep;
+        ep.phone_id = pid->valuestring;
+        cJSON* nm = cJSON_GetObjectItem(item, "name");
+        ep.name = (cJSON_IsString(nm) && nm->valuestring[0] != '\0') ? nm->valuestring : "Phone";
+        cJSON* pe = cJSON_GetObjectItem(item, "paak_enabled");
+        ep.paak_enabled = cJSON_IsBool(pe) ? cJSON_IsTrue(pe) : true;
+        cJSON* er = cJSON_GetObjectItem(item, "enter_rssi");
+        ep.enter_rssi = cJSON_IsNumber(er) ? std::clamp(er->valueint, -95, -35) : PAAK_DEFAULT_ENTER_RSSI;
+        cJSON* xr = cJSON_GetObjectItem(item, "exit_rssi");
+        ep.exit_rssi = cJSON_IsNumber(xr) ? std::clamp(xr->valueint, -100, -45) : PAAK_DEFAULT_EXIT_RSSI;
+        cJSON* xt = cJSON_GetObjectItem(item, "exit_timeout_s");
+        ep.exit_timeout_s = cJSON_IsNumber(xt) ? std::clamp(xt->valueint, 3, 120) : PAAK_DEFAULT_EXIT_S;
+        s_enrolled_phones.push_back(std::move(ep));
+    }
+    cJSON_Delete(arr);
+    ESP_LOGI(TAG, "Loaded %zu enrolled GATT phone(s) from NVS", s_enrolled_phones.size());
+}
+
+static void persist_enrolled_phones(void) {
+    cJSON* arr = cJSON_CreateArray();
+    if (!arr) return;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        for (const auto& p : s_enrolled_phones) {
+            cJSON* obj = cJSON_CreateObject();
+            if (!obj) continue;
+            cJSON_AddStringToObject(obj, "phone_id", p.phone_id.c_str());
+            cJSON_AddStringToObject(obj, "name", p.name.c_str());
+            cJSON_AddBoolToObject(obj, "paak_enabled", p.paak_enabled);
+            cJSON_AddNumberToObject(obj, "enter_rssi", p.enter_rssi);
+            cJSON_AddNumberToObject(obj, "exit_rssi", p.exit_rssi);
+            cJSON_AddNumberToObject(obj, "exit_timeout_s", p.exit_timeout_s);
+            cJSON_AddItemToArray(arr, obj);
+        }
+    }
+    char* printed = cJSON_PrintUnformatted(arr);
+    cJSON_Delete(arr);
+    if (!printed) return;
+
+    nvs_handle_t h;
+    if (nvs_open(BLE_NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_str(h, NVS_KEY_GATT_PHONES, printed);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    free(printed);
+}
+
+// ============================================================================
+// Targeted Notification & Chunked Framing (Called ONLY from ble_worker_task)
+// ============================================================================
+static bool send_auth_notify(uint16_t conn_handle, const std::string& payload) {
+    if (!s_char_auth || conn_handle == BLE_HS_CONN_HANDLE_NONE) return false;
+    bool subscribed = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(conn_handle);
+        if (!s) return false;
+        subscribed = s->auth_subscribed;
+    }
+    if (!subscribed) return false;
+    return s_char_auth->notify(reinterpret_cast<const uint8_t*>(payload.data()), payload.size(), conn_handle);
+}
+
+static bool send_framed_event(uint16_t conn_handle, const std::string& json) {
+    if (!s_char_state || conn_handle == BLE_HS_CONN_HANDLE_NONE || json.empty()) return false;
+
+    uint16_t mtu = 23;
+    uint8_t seq = 0;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(conn_handle);
+        if (!s || !s->authenticated || !s->state_subscribed) {
+            return false;
+        }
+        mtu = s->mtu;
+        seq = s->tx_seq++;
+    }
+
+    // 3 bytes ATT notify header + 2 bytes chunk header
+    const size_t max_chunk = (mtu > 23) ? static_cast<size_t>(mtu - 5) : 18U;
+    uint8_t pkt[248];
+    const size_t cap = std::min<size_t>(max_chunk, sizeof(pkt) - 2);
+
+    size_t offset = 0;
+    const size_t total = json.size();
+    while (offset < total) {
+        const size_t take = std::min<size_t>(cap, total - offset);
+        uint8_t flags = 0;
+        if (offset == 0) flags |= CHUNK_FLAG_START;
+        if (offset + take >= total) flags |= CHUNK_FLAG_END;
+
+        pkt[0] = seq;
+        pkt[1] = flags;
+        memcpy(pkt + 2, json.data() + offset, take);
+        if (!s_char_state->notify(pkt, take + 2, conn_handle)) {
+            return false;
+        }
+        offset += take;
+    }
+    return true;
+}
+
+// ============================================================================
+// Advertising & Cached Device Info (Called ONLY from ble_worker_task / init)
+// ============================================================================
+static uint8_t compute_adv_flags_and_refresh_info(void) {
+    NetworkStatusInfo net = network_mgr_get_status();
+    const bool wifi_up = net.sta_connected;
+    const bool awake = uds_engine_is_vehicle_awake();
+    const float vbat = vbat_sensor_get_last();
+    const esp_app_desc_t* desc = esp_app_get_description();
+    const char* fw_ver = (desc && desc->version[0]) ? desc->version : "unknown";
+
+    bool has_phones = false;
+    bool pairing_open = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        has_phones = !s_enrolled_phones.empty();
+        pairing_open = s_pairing_mode;
+    }
+    const bool unprov = (!has_phones && !wifi_up && network_mgr_get_known_networks().empty());
+
+    uint8_t flags = 0;
+    if (unprov)       flags |= 0x01;
+    if (pairing_open) flags |= 0x02;
+    if (wifi_up)      flags |= 0x04;
+    if (awake)        flags |= 0x08;
+
+    cJSON* root = cJSON_CreateObject();
+    if (root) {
+        cJSON_AddNumberToObject(root, "v", GATT_PROTO_VER);
+        cJSON_AddStringToObject(root, "fw", fw_ver);
+        cJSON_AddStringToObject(root, "id", g_device_id.c_str());
+        cJSON_AddBoolToObject(root, "paired", has_phones);
+        cJSON_AddBoolToObject(root, "pairing", pairing_open);
+        cJSON_AddBoolToObject(root, "unprov", unprov);
+        cJSON_AddBoolToObject(root, "wifi", wifi_up);
+        cJSON_AddStringToObject(root, "ip", net.sta_ip.c_str());
+        cJSON_AddStringToObject(root, "mdns", net.mdns_host.c_str());
+        cJSON_AddNumberToObject(root, "vbat", std::round(vbat * 100.0f) / 100.0f);
+        char* str = cJSON_PrintUnformatted(root);
+        cJSON_Delete(root);
+        if (str) {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            s_cached_device_info_json = str;
+            free(str);
+        }
+    }
+    return flags;
+}
+
+static void configure_and_start_advertising(bool force_reconfig) {
+    if (s_shutting_down.load(std::memory_order_relaxed) || !s_server) return;
+
+    NimBLEAdvertising* pAdv = NimBLEDevice::getAdvertising();
+    if (!pAdv) return;
+
+    size_t active_conns = 0;
+    bool pairing_open = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        active_conns = count_active_sessions_locked();
+        pairing_open = s_pairing_mode;
+    }
+
+    if (active_conns >= MAX_PERIPHERAL_CONNS) {
+        if (pAdv->isAdvertising()) {
+            pAdv->stop();
+        }
+        return;
+    }
+
+    uint8_t flags = compute_adv_flags_and_refresh_info();
+    const bool flags_changed = (flags != s_last_adv_flags);
+
+    if (force_reconfig || flags_changed) {
+        if (pAdv->isAdvertising()) {
+            pAdv->stop();
+        }
+
+        // Primary ADV packet (<= 31 B): Flags (3 B) + 128-bit Service UUID (18 B) = 21 B
+        NimBLEAdvertisementData advData;
+        advData.setFlags(BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP);
+        advData.addServiceUUID(NimBLEUUID(GATT_SERVICE_UUID));
+
+        // Scan Response packet (<= 31 B): Full device name + compact manufacturer data
+        NimBLEAdvertisementData scanData;
+        scanData.setName(g_device_id);
+        uint8_t mfg[4] = {0xFF, 0xFF, GATT_PROTO_VER, flags};
+        scanData.setManufacturerData(mfg, sizeof(mfg));
+
+        pAdv->enableScanResponse(true);
+        pAdv->setAdvertisementData(advData);
+        pAdv->setScanResponseData(scanData);
+
+        const uint16_t itvl = (s_standby.load(std::memory_order_relaxed) && !pairing_open)
+            ? ADV_ITVL_STANDBY_UNITS
+            : ADV_ITVL_ACTIVE_UNITS;
+        pAdv->setMinInterval(itvl);
+        pAdv->setMaxInterval(itvl);
+        s_last_adv_flags = flags;
+    }
+
+    if (!pAdv->isAdvertising()) {
+        if (!pAdv->start(0)) {
+            // May fail transiently with BLE_HS_EBUSY while central is connecting/scanning; retry next tick
+            s_adv_restart_needed.store(true, std::memory_order_relaxed);
+            s_last_adv_retry_ms = now_ms();
+        }
+    }
+}
+
+// ============================================================================
+// NimBLE Server & Characteristic Callbacks (Executed on nimble_host task!)
+// MUST NEVER call CAN engine, MQTT, WS, NVS, or network_mgr directly.
+// ============================================================================
+class GattServerCallbacks : public NimBLEServerCallbacks {
+    void onConnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo) override {
+        (void)pServer;
+        uint16_t handle = connInfo.getConnHandle();
+        uint16_t mtu = connInfo.getMTU();
+        std::string addr = connInfo.getAddress().toString();
+        uint32_t ts = now_ms();
+
+        bool placed = false;
+        size_t active = 0;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            for (auto& s : s_sessions) {
+                if (!s.in_use) {
+                    s = {};
+                    s.in_use = true;
+                    s.conn_handle = handle;
+                    s.peer_addr = addr;
+                    esp_fill_random(s.nonce, sizeof(s.nonce));
+                    s.connected_ms = ts;
+                    s.mtu = (mtu >= 23) ? mtu : 23;
+                    placed = true;
+                    break;
+                }
+            }
+            active = count_active_sessions_locked();
+        }
+
+        if (!placed) {
+            ESP_LOGW(TAG, "Rejecting peripheral conn handle=%u (%s): max slots reached", handle, addr.c_str());
+            if (s_gatt_rx_queue) {
+                GattRxItem item = {};
+                item.conn_handle = handle;
+                item.char_id = 0xFF; // sentinel: force disconnect
+                xQueueSend(s_gatt_rx_queue, &item, 0);
+            }
+        } else {
+            ESP_LOGI(TAG, "Peripheral client connected: handle=%u addr=%s mtu=%u (active=%zu/%zu)",
+                     handle, addr.c_str(), mtu, active, MAX_PERIPHERAL_CONNS);
+        }
+
+        if (active < MAX_PERIPHERAL_CONNS) {
+            s_adv_restart_needed.store(true, std::memory_order_relaxed);
+        }
+        ble_mgr_wake_worker();
+    }
+
+    void onDisconnect(NimBLEServer* pServer, NimBLEConnInfo& connInfo, int reason) override {
+        (void)pServer;
+        uint16_t handle = connInfo.getConnHandle();
+        uint32_t ts = now_ms();
+        std::string phone_id;
+        std::string phone_name;
+        bool was_near = false;
+
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(handle);
+            if (s) {
+                if (s->authenticated && s->paak_state == PaakState::NEAR && !s->phone_id.empty()) {
+                    was_near = true;
+                    phone_id = s->phone_id;
+                    phone_name = s->phone_name;
+                }
+                *s = {};
+            }
+            if (was_near) {
+                bool updated = false;
+                for (auto& pe : s_pending_paak_exits) {
+                    if (pe.phone_id == phone_id) {
+                        pe.deadline_ms = ts + PAAK_DISCONNECT_GRACE_MS;
+                        updated = true;
+                        break;
+                    }
+                }
+                if (!updated && s_pending_paak_exits.size() < MAX_ENROLLED_PHONES) {
+                    s_pending_paak_exits.push_back({phone_id, phone_name, ts + PAAK_DISCONNECT_GRACE_MS});
+                }
+            }
+            recompute_subscriber_counts_locked();
+        }
+
+        ESP_LOGI(TAG, "Peripheral client disconnected: handle=%u reason=0x%02x%s",
+                 handle, reason, was_near ? " (PaaK grace timer armed)" : "");
+        s_adv_restart_needed.store(true, std::memory_order_relaxed);
+        ble_mgr_wake_worker();
+    }
+
+    void onMTUChange(uint16_t MTU, NimBLEConnInfo& connInfo) override {
+        uint16_t handle = connInfo.getConnHandle();
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(handle);
+        if (s) {
+            s->mtu = (MTU >= 23) ? MTU : 23;
+        }
+    }
+
+    void onAuthenticationComplete(NimBLEConnInfo& connInfo) override {
+        ESP_LOGI(TAG, "BLE link auth complete: handle=%u enc=%d bonded=%d key_sz=%u",
+                 connInfo.getConnHandle(),
+                 connInfo.isEncrypted() ? 1 : 0,
+                 connInfo.isBonded() ? 1 : 0,
+                 (unsigned)connInfo.getSecKeySize());
+    }
+} s_server_callbacks;
+
+class InfoCharCallbacks : public NimBLECharacteristicCallbacks {
+    void onRead(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
+        (void)connInfo;
+        std::string snap;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            snap = s_cached_device_info_json;
+        }
+        pChar->setValue(snap);
+    }
+} s_info_callbacks;
+
+class AuthCharCallbacks : public NimBLECharacteristicCallbacks {
+    void onRead(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
+        if (!connInfo.isEncrypted() || connInfo.getSecKeySize() < 16) {
+            pChar->setValue("{\"err\":\"enc_required\"}");
+            return;
+        }
+        uint8_t nonce[16] = {0};
+        bool pairing_open = false;
+        bool found = false;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(connInfo.getConnHandle());
+            if (s) {
+                memcpy(nonce, s->nonce, sizeof(nonce));
+                found = true;
+            }
+            pairing_open = s_pairing_mode;
+        }
+        if (!found) {
+            pChar->setValue("{\"err\":\"no_session\"}");
+            return;
+        }
+        std::string nonce_hex;
+        bytes_to_hex(nonce, sizeof(nonce), nonce_hex);
+        char buf[96];
+        snprintf(buf, sizeof(buf), "{\"nonce\":\"%s\",\"pairing\":%s}",
+                 nonce_hex.c_str(), pairing_open ? "true" : "false");
+        pChar->setValue(buf);
+    }
+
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
+        if (!s_gatt_rx_queue) return;
+        NimBLEAttValue val = pChar->getValue();
+        if (val.size() == 0 || val.size() >= GATT_RX_MAX_PAYLOAD) return;
+
+        GattRxItem item = {};
+        item.conn_handle = connInfo.getConnHandle();
+        item.char_id = GATT_CHAR_ID_AUTH;
+        item.sec_ok = (connInfo.isEncrypted() && connInfo.getSecKeySize() >= 16) ? 1 : 0;
+        item.len = static_cast<uint16_t>(val.size());
+        memcpy(item.data, val.data(), item.len);
+        item.data[item.len] = '\0';
+
+        if (xQueueSend(s_gatt_rx_queue, &item, 0) == pdTRUE) {
+            ble_mgr_wake_worker();
+        }
+    }
+
+    void onSubscribe(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo, uint16_t subValue) override {
+        (void)pChar;
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(connInfo.getConnHandle());
+        if (s) {
+            s->auth_subscribed = (subValue & 0x0001) != 0;
+        }
+    }
+} s_auth_callbacks;
+
+class CmdCharCallbacks : public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
+        if (!s_gatt_rx_queue) return;
+        NimBLEAttValue val = pChar->getValue();
+        if (val.size() == 0 || val.size() >= GATT_RX_MAX_PAYLOAD) return;
+
+        GattRxItem item = {};
+        item.conn_handle = connInfo.getConnHandle();
+        item.char_id = GATT_CHAR_ID_CMD;
+        item.sec_ok = (connInfo.isEncrypted() && connInfo.getSecKeySize() >= 16) ? 1 : 0;
+        item.len = static_cast<uint16_t>(val.size());
+        memcpy(item.data, val.data(), item.len);
+        item.data[item.len] = '\0';
+
+        if (xQueueSend(s_gatt_rx_queue, &item, 0) == pdTRUE) {
+            ble_mgr_wake_worker();
+        }
+    }
+} s_cmd_callbacks;
+
+class StateCharCallbacks : public NimBLECharacteristicCallbacks {
+    void onSubscribe(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo, uint16_t subValue) override {
+        (void)pChar;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(connInfo.getConnHandle());
+            if (s) {
+                s->state_subscribed = (subValue & 0x0001) != 0;
+            }
+            recompute_subscriber_counts_locked();
+        }
+        ble_mgr_wake_worker();
+    }
+} s_state_callbacks;
+
+// ============================================================================
+// Worker-Thread Handlers (ble_worker_task — NO mutex held across external calls)
+// ============================================================================
+static void handle_auth_write(const GattRxItem& item) {
+    if (!item.sec_ok) {
+        send_auth_notify(item.conn_handle, "{\"t\":\"auth_err\",\"reason\":\"enc_required\"}");
+        bool kick = false;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(item.conn_handle);
+            if (s && ++s->failed_auth_count >= AUTH_MAX_FAILURES) kick = true;
+        }
+        if (kick && s_server) s_server->disconnect(item.conn_handle);
+        return;
+    }
+
+    cJSON* root = cJSON_Parse(reinterpret_cast<const char*>(item.data));
+    if (!root) {
+        send_auth_notify(item.conn_handle, "{\"t\":\"auth_err\",\"reason\":\"bad_json\"}");
+        return;
+    }
+    cJSON* op_item = cJSON_GetObjectItem(root, "op");
+    std::string op = cJSON_IsString(op_item) ? op_item->valuestring : "";
+
+    if (op == "pair") {
+        cJSON* name_item = cJSON_GetObjectItem(root, "name");
+        std::string req_name = (cJSON_IsString(name_item) && name_item->valuestring[0] != '\0')
+            ? std::string(name_item->valuestring).substr(0, 32)
+            : "Phone";
+        cJSON_Delete(root);
+
+        bool allowed = false;
+        const char* deny_reason = "pairing_closed";
+        std::string new_phone_id;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            if (!s_pairing_mode) {
+                deny_reason = "pairing_closed";
+            } else if (s_enrolled_phones.size() >= MAX_ENROLLED_PHONES) {
+                deny_reason = "max_phones";
+            } else if (!find_session_locked(item.conn_handle)) {
+                deny_reason = "no_session";
+            } else {
+                // Generate unique 12-char lowercase hex phone_id
+                for (int attempt = 0; attempt < 8; ++attempt) {
+                    uint8_t id_bytes[6];
+                    esp_fill_random(id_bytes, sizeof(id_bytes));
+                    std::string cand;
+                    bytes_to_hex(id_bytes, sizeof(id_bytes), cand);
+                    if (!find_enrolled_locked(cand)) {
+                        new_phone_id = cand;
+                        allowed = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (!allowed) {
+            char err_buf[64];
+            snprintf(err_buf, sizeof(err_buf), "{\"t\":\"pair_err\",\"reason\":\"%s\"}", deny_reason);
+            send_auth_notify(item.conn_handle, err_buf);
+            return;
+        }
+
+        uint8_t secret[32];
+        esp_fill_random(secret, sizeof(secret));
+        if (!cred_store_set_ble_phone_key(new_phone_id, secret)) {
+            mbedtls_platform_zeroize(secret, sizeof(secret));
+            send_auth_notify(item.conn_handle, "{\"t\":\"pair_err\",\"reason\":\"storage_failed\"}");
+            return;
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            EnrolledPhone ep;
+            ep.phone_id = new_phone_id;
+            ep.name = req_name;
+            s_enrolled_phones.push_back(ep);
+
+            GattSession* s = find_session_locked(item.conn_handle);
+            if (s) {
+                s->authenticated = true;
+                s->failed_auth_count = 0;
+                s->phone_id = new_phone_id;
+                s->phone_name = req_name;
+            }
+            // Close Pairing Mode immediately once a phone enrolls
+            s_pairing_mode = false;
+            s_pairing_deadline_ms = 0;
+            recompute_subscriber_counts_locked();
+        }
+        persist_enrolled_phones();
+        s_adv_refresh_needed.store(true, std::memory_order_relaxed);
+
+        std::string key_hex;
+        bytes_to_hex(secret, sizeof(secret), key_hex);
+        mbedtls_platform_zeroize(secret, sizeof(secret));
+
+        std::string resp = "{\"t\":\"pair_ok\",\"phone_id\":\"" + new_phone_id + "\",\"key\":\"" + key_hex + "\"}";
+        mbedtls_platform_zeroize(&key_hex[0], key_hex.size());
+        send_auth_notify(item.conn_handle, resp);
+        mbedtls_platform_zeroize(&resp[0], resp.size());
+
+        ESP_LOGI(TAG, "Enrolled BLE phone '%s' (id=%s); Pairing Mode closed",
+                 req_name.c_str(), new_phone_id.c_str());
+        return;
+    }
+
+    if (op == "auth") {
+        cJSON* pid_item = cJSON_GetObjectItem(root, "phone_id");
+        cJSON* mac_item = cJSON_GetObjectItem(root, "mac");
+        std::string pid = cJSON_IsString(pid_item) ? pid_item->valuestring : "";
+        std::string mac_hex = cJSON_IsString(mac_item) ? mac_item->valuestring : "";
+        cJSON_Delete(root);
+
+        uint8_t provided_mac[32] = {0};
+        uint8_t nonce[16] = {0};
+        std::string phone_name;
+        bool enrolled_ok = false;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(item.conn_handle);
+            EnrolledPhone* ep = find_enrolled_locked(pid);
+            if (s && ep) {
+                memcpy(nonce, s->nonce, sizeof(nonce));
+                phone_name = ep->name;
+                enrolled_ok = true;
+            }
+        }
+
+        bool valid = false;
+        if (enrolled_ok && hex_to_bytes(mac_hex.c_str(), provided_mac, sizeof(provided_mac))) {
+            uint8_t key[32] = {0};
+            uint8_t expected_mac[32] = {0};
+            if (cred_store_get_ble_phone_key(pid, key) &&
+                cred_store_hmac_sha256(key, sizeof(key), nonce, sizeof(nonce), expected_mac)) {
+                valid = cred_store_ct_equal(expected_mac, provided_mac, sizeof(expected_mac));
+            }
+            mbedtls_platform_zeroize(key, sizeof(key));
+            mbedtls_platform_zeroize(expected_mac, sizeof(expected_mac));
+        }
+
+        if (valid) {
+            bool cancelled_exit = false;
+            {
+                std::lock_guard<std::mutex> lock(s_gatt_mutex);
+                GattSession* s = find_session_locked(item.conn_handle);
+                if (s) {
+                    s->authenticated = true;
+                    s->failed_auth_count = 0;
+                    s->phone_id = pid;
+                    s->phone_name = phone_name;
+                    for (auto it = s_pending_paak_exits.begin(); it != s_pending_paak_exits.end(); ++it) {
+                        if (it->phone_id == pid) {
+                            s->paak_state = PaakState::NEAR;
+                            s_pending_paak_exits.erase(it);
+                            cancelled_exit = true;
+                            break;
+                        }
+                    }
+                }
+                recompute_subscriber_counts_locked();
+            }
+            cJSON* ok_obj = cJSON_CreateObject();
+            if (ok_obj) {
+                cJSON_AddStringToObject(ok_obj, "t", "auth_ok");
+                cJSON_AddStringToObject(ok_obj, "phone_id", pid.c_str());
+                cJSON_AddStringToObject(ok_obj, "name", phone_name.c_str());
+                char* out = cJSON_PrintUnformatted(ok_obj);
+                cJSON_Delete(ok_obj);
+                if (out) {
+                    send_auth_notify(item.conn_handle, out);
+                    free(out);
+                }
+            }
+            ESP_LOGI(TAG, "Authenticated BLE phone '%s' (id=%s, handle=%u%s)",
+                     phone_name.c_str(), pid.c_str(), item.conn_handle,
+                     cancelled_exit ? ", PaaK grace resumed" : "");
+        } else {
+            bool kick = false;
+            {
+                std::lock_guard<std::mutex> lock(s_gatt_mutex);
+                GattSession* s = find_session_locked(item.conn_handle);
+                if (s && ++s->failed_auth_count >= AUTH_MAX_FAILURES) {
+                    kick = true;
+                }
+            }
+            send_auth_notify(item.conn_handle, "{\"t\":\"auth_err\",\"reason\":\"invalid_mac\"}");
+            if (kick && s_server) {
+                ESP_LOGW(TAG, "Disconnecting handle=%u after %u failed auth attempts",
+                         item.conn_handle, (unsigned)AUTH_MAX_FAILURES);
+                s_server->disconnect(item.conn_handle);
+            }
+        }
+        return;
+    }
+
+    if (op == "unpair") {
+        cJSON* pid_item = cJSON_GetObjectItem(root, "phone_id");
+        std::string target_pid = cJSON_IsString(pid_item) ? pid_item->valuestring : "";
+        cJSON_Delete(root);
+
+        bool authed = false;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(item.conn_handle);
+            authed = (s && s->authenticated);
+        }
+        if (!authed) {
+            send_auth_notify(item.conn_handle, "{\"t\":\"auth_err\",\"reason\":\"not_authenticated\"}");
+            return;
+        }
+        bool ok = ble_gatt_srv_delete_phone(target_pid);
+        char buf[96];
+        snprintf(buf, sizeof(buf), "{\"t\":\"%s\",\"phone_id\":\"%s\"}",
+                 ok ? "unpair_ok" : "unpair_err", target_pid.c_str());
+        send_auth_notify(item.conn_handle, buf);
+        return;
+    }
+
+    cJSON_Delete(root);
+    send_auth_notify(item.conn_handle, "{\"t\":\"auth_err\",\"reason\":\"unknown_op\"}");
+}
+
+static void handle_cmd_write(const GattRxItem& item) {
+    bool authed = false;
+    bool kick = false;
+    int8_t last_rssi = -100;
+    PaakState pst = PaakState::AWAY;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(item.conn_handle);
+        if (s && s->authenticated && item.sec_ok) {
+            authed = true;
+            last_rssi = s->last_rssi;
+            pst = s->paak_state;
+        } else if (s) {
+            if (++s->failed_auth_count >= AUTH_MAX_FAILURES) {
+                kick = true;
+            }
+        }
+    }
+    if (!authed) {
+        if (kick && s_server) {
+            ESP_LOGW(TAG, "Disconnecting unauthenticated handle=%u after unauthorized COMMAND writes",
+                     item.conn_handle);
+            s_server->disconnect(item.conn_handle);
+        }
+        return;
+    }
+
+    cJSON* root = cJSON_Parse(reinterpret_cast<const char*>(item.data));
+    if (!root) return;
+
+    cJSON* op_item = cJSON_GetObjectItem(root, "op");
+    cJSON* id_item = cJSON_GetObjectItem(root, "id");
+    std::string op = cJSON_IsString(op_item) ? op_item->valuestring : "";
+    int req_id = cJSON_IsNumber(id_item) ? id_item->valueint : 0;
+
+    if (op == "cmd") {
+        cJSON* entity_item = cJSON_GetObjectItem(root, "entity");
+        cJSON* cmd_item = cJSON_GetObjectItem(root, "command");
+        cJSON* mode_item = cJSON_GetObjectItem(root, "mode");
+        cJSON* action_item = cJSON_GetObjectItem(root, "action");
+
+        bool queued = false;
+        if (cJSON_IsString(entity_item) && entity_item->valuestring[0] != '\0') {
+            std::string entity_str = entity_item->valuestring;
+            std::string cmd_str = cJSON_IsString(cmd_item) ? cmd_item->valuestring : "";
+            const bool has_mode = cJSON_IsString(mode_item) && mode_item->valuestring[0] != '\0';
+            const bool has_action = cJSON_IsString(action_item) && action_item->valuestring[0] != '\0';
+            const bool is_precon = (entity_str == "battery_preconditioning" || entity_str == "precondition");
+            if ((has_mode || has_action) && (is_precon || cmd_str.empty()) &&
+                (cmd_str.empty() || cmd_str[0] != '{')) {
+                cJSON* fwd = cJSON_CreateObject();
+                if (fwd) {
+                    if (has_mode) cJSON_AddStringToObject(fwd, "mode", mode_item->valuestring);
+                    if (has_action) cJSON_AddStringToObject(fwd, "action", action_item->valuestring);
+                    char* fwd_str = cJSON_PrintUnformatted(fwd);
+                    cJSON_Delete(fwd);
+                    if (fwd_str) {
+                        cmd_str = fwd_str;
+                        free(fwd_str);
+                    }
+                }
+            }
+            queued = queue_entity_command(entity_str, cmd_str);
+        }
+        cJSON_Delete(root);
+
+        char ack[64];
+        snprintf(ack, sizeof(ack), "{\"t\":\"ack\",\"id\":%d,\"ok\":%s}", req_id, queued ? "true" : "false");
+        send_framed_event(item.conn_handle, ack);
+        return;
+    }
+
+    if (op == "ping") {
+        cJSON_Delete(root);
+        char pong[96];
+        snprintf(pong, sizeof(pong), "{\"t\":\"pong\",\"id\":%d,\"rssi\":%d,\"paak\":\"%s\"}",
+                 req_id, (int)last_rssi, paak_state_str(pst));
+        send_framed_event(item.conn_handle, pong);
+        return;
+    }
+
+    if (op == "state_sync") {
+        PsramVector<std::string> filter;
+        cJSON* ents = cJSON_GetObjectItem(root, "entities");
+        if (cJSON_IsArray(ents)) {
+            cJSON* e = nullptr;
+            cJSON_ArrayForEach(e, ents) {
+                if (cJSON_IsString(e) && e->valuestring[0] != '\0') {
+                    filter.emplace_back(e->valuestring);
+                }
+            }
+        }
+        cJSON_Delete(root);
+
+        auto cache = get_live_state_cache();
+        cJSON* resp = cJSON_CreateObject();
+        if (resp) {
+            cJSON_AddStringToObject(resp, "t", "sync");
+            cJSON_AddNumberToObject(resp, "id", req_id);
+            cJSON* states = cJSON_CreateObject();
+            if (states) {
+                size_t approx_bytes = 32;
+                constexpr size_t kMaxSyncBytes = 1800;
+                if (!filter.empty()) {
+                    for (const auto& k : filter) {
+                        auto it = cache.find(k);
+                        if (it != cache.end()) {
+                            size_t add = k.size() + it->second.size() + 8;
+                            if (approx_bytes + add > kMaxSyncBytes) break;
+                            cJSON_AddStringToObject(states, k.c_str(), it->second.c_str());
+                            approx_bytes += add;
+                        }
+                    }
+                } else {
+                    for (const auto& kv : cache) {
+                        size_t add = kv.first.size() + kv.second.size() + 8;
+                        if (approx_bytes + add > kMaxSyncBytes) break;
+                        cJSON_AddStringToObject(states, kv.first.c_str(), kv.second.c_str());
+                        approx_bytes += add;
+                    }
+                }
+                cJSON_AddItemToObject(resp, "states", states);
+            }
+            char* out = cJSON_PrintUnformatted(resp);
+            cJSON_Delete(resp);
+            if (out) {
+                send_framed_event(item.conn_handle, out);
+                free(out);
+            }
+        }
+        return;
+    }
+
+    cJSON_Delete(root);
+    char err_ack[64];
+    snprintf(err_ack, sizeof(err_ack), "{\"t\":\"ack\",\"id\":%d,\"ok\":false}", req_id);
+    send_framed_event(item.conn_handle, err_ack);
+}
+
+struct PaakEventDispatch {
+    std::string phone_id;
+    std::string event;
+    int8_t rssi;
+    std::string phone_name;
+};
+
+static void service_sessions_and_paak(uint32_t ts) {
+    PsramVector<uint16_t> to_disconnect;
+    struct ConnParamReq {
+        uint16_t handle;
+        ConnParamProfile profile;
+    };
+    PsramVector<ConnParamReq> param_updates;
+    PsramVector<PaakEventDispatch> paak_events;
+
+    const bool standby = s_standby.load(std::memory_order_relaxed);
+
+    // 1. Check pairing-mode timeout & unauthenticated session timeouts
+    bool pairing_expired = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        if (s_pairing_mode && s_pairing_deadline_ms != 0 &&
+            static_cast<int32_t>(ts - s_pairing_deadline_ms) >= 0) {
+            s_pairing_mode = false;
+            s_pairing_deadline_ms = 0;
+            pairing_expired = true;
+        }
+
+        for (auto& s : s_sessions) {
+            if (!s.in_use) continue;
+            if (!s.authenticated && !s.disconnect_requested &&
+                (ts - s.connected_ms) >= AUTH_TIMEOUT_MS) {
+                s.disconnect_requested = true;
+                to_disconnect.push_back(s.conn_handle);
+            }
+        }
+
+        // Check expired PaaK disconnect grace timers
+        for (auto it = s_pending_paak_exits.begin(); it != s_pending_paak_exits.end(); ) {
+            if (static_cast<int32_t>(ts - it->deadline_ms) >= 0) {
+                paak_events.push_back({it->phone_id, "away", -100, it->phone_name});
+                it = s_pending_paak_exits.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    if (pairing_expired) {
+        ESP_LOGI(TAG, "BLE GATT Pairing Mode timed out; closed");
+        s_adv_refresh_needed.store(true, std::memory_order_relaxed);
+    }
+
+    for (uint16_t h : to_disconnect) {
+        ESP_LOGW(TAG, "Disconnecting unauthenticated handle=%u after %ums auth timeout",
+                 h, (unsigned)AUTH_TIMEOUT_MS);
+        if (s_server) s_server->disconnect(h);
+    }
+
+    // 2. Poll RSSI and evaluate PaaK hysteresis for authenticated sessions
+    struct PollTarget {
+        uint16_t handle;
+        std::string phone_id;
+        std::string phone_name;
+        bool paak_enabled;
+        int enter_rssi;
+        int exit_rssi;
+        int exit_timeout_s;
+        bool state_subscribed;
+        PaakState paak_state;
+        ConnParamProfile conn_profile;
+    };
+    PsramVector<PollTarget> poll_targets;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        for (auto& s : s_sessions) {
+            if (!s.in_use || !s.authenticated) continue;
+            EnrolledPhone* ep = find_enrolled_locked(s.phone_id);
+            const bool paak_en = ep ? ep->paak_enabled : false;
+            const uint32_t poll_ms = (standby && s.paak_state == PaakState::CONNECTED_FAR && !s.state_subscribed)
+                ? PAAK_POLL_STANDBY_MS
+                : PAAK_POLL_FAST_MS;
+
+            // Adaptive Apple-compliant connection parameter profile
+            const ConnParamProfile desired = (standby && s.paak_state == PaakState::CONNECTED_FAR && !s.state_subscribed)
+                ? ConnParamProfile::STANDBY_FAR
+                : ConnParamProfile::FAST;
+            if (s.conn_profile != desired) {
+                s.conn_profile = desired;
+                param_updates.push_back({s.conn_handle, desired});
+            }
+
+            if (paak_en && (s.last_rssi_poll_ms == 0 || (ts - s.last_rssi_poll_ms) >= poll_ms)) {
+                s.last_rssi_poll_ms = ts;
+                poll_targets.push_back({
+                    s.conn_handle, s.phone_id, s.phone_name, paak_en,
+                    ep->enter_rssi, ep->exit_rssi, ep->exit_timeout_s,
+                    s.state_subscribed, s.paak_state, s.conn_profile
+                });
+            }
+        }
+    }
+
+    for (const auto& upd : param_updates) {
+        if (!s_server) break;
+        if (upd.profile == ConnParamProfile::STANDBY_FAR) {
+            // 150-200 ms, latency 3, supervision timeout 5000 ms (Apple compliant: 200*4*3 = 2400 < 5000)
+            s_server->updateConnParams(upd.handle, 120, 160, 3, 500);
+        } else {
+            // 15-30 ms, latency 0, supervision timeout 5000 ms
+            s_server->updateConnParams(upd.handle, 12, 24, 0, 500);
+        }
+    }
+
+    for (const auto& pt : poll_targets) {
+        int8_t raw_rssi = -100;
+        if (ble_gap_conn_rssi(pt.handle, &raw_rssi) != 0) {
+            continue;
+        }
+
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(pt.handle);
+        if (!s || !s->authenticated || s->phone_id != pt.phone_id) continue;
+
+        s->last_rssi = raw_rssi;
+        s->smoothed_rssi = s->has_rssi ? (0.35f * static_cast<float>(raw_rssi) + 0.65f * s->smoothed_rssi)
+                                       : static_cast<float>(raw_rssi);
+        s->has_rssi = true;
+        const int8_t smooth_i8 = static_cast<int8_t>(std::lround(s->smoothed_rssi));
+
+        if (s->paak_state == PaakState::CONNECTED_FAR) {
+            if (smooth_i8 >= pt.enter_rssi) {
+                if (++s->enter_consec_count >= PAAK_ENTER_SAMPLES) {
+                    s->paak_state = PaakState::NEAR;
+                    s->enter_consec_count = 0;
+                    s->exit_below_since_ms = 0;
+                    s->last_prox_emit_ms = ts;
+                    ESP_LOGI(TAG, "[PaaK] '%s' (%s) NEAR (rssi=%d >= %d)",
+                             s->phone_name.c_str(), s->phone_id.c_str(), (int)smooth_i8, pt.enter_rssi);
+                    paak_events.push_back({s->phone_id, "present", smooth_i8, s->phone_name});
+                }
+            } else {
+                s->enter_consec_count = 0;
+            }
+        } else if (s->paak_state == PaakState::NEAR) {
+            if (smooth_i8 <= pt.exit_rssi) {
+                if (s->exit_below_since_ms == 0) {
+                    s->exit_below_since_ms = ts;
+                } else if ((ts - s->exit_below_since_ms) >= static_cast<uint32_t>(pt.exit_timeout_s) * 1000U) {
+                    s->paak_state = PaakState::CONNECTED_FAR;
+                    s->exit_below_since_ms = 0;
+                    s->enter_consec_count = 0;
+                    ESP_LOGI(TAG, "[PaaK] '%s' (%s) AWAY (rssi=%d <= %d for %ds)",
+                             s->phone_name.c_str(), s->phone_id.c_str(), (int)smooth_i8, pt.exit_rssi, pt.exit_timeout_s);
+                    paak_events.push_back({s->phone_id, "away", smooth_i8, s->phone_name});
+                }
+            } else {
+                s->exit_below_since_ms = 0;
+                if ((ts - s->last_prox_emit_ms) >= PAAK_PROX_EMIT_MS) {
+                    s->last_prox_emit_ms = ts;
+                    paak_events.push_back({s->phone_id, "proximity", smooth_i8, s->phone_name});
+                }
+            }
+        }
+    }
+
+    // Dispatch PaaK events with NO mutex held
+    for (const auto& ev : paak_events) {
+        can_engine_on_ble_device_event(ev.phone_id, ev.event, ev.rssi, ev.phone_name);
+    }
+}
+
+static void flush_pending_state_updates(uint32_t ts) {
+    if (s_gatt_state_subscribers.load(std::memory_order_relaxed) == 0) return;
+    if ((ts - s_last_state_flush_ms) < STATE_NOTIFY_MIN_MS) return;
+
+    std::string entity_id;
+    std::string state_val;
+    PsramVector<uint16_t> targets;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        if (s_pending_state_updates.empty()) return;
+        auto it = s_pending_state_updates.begin();
+        entity_id = it->first;
+        state_val = it->second;
+        s_pending_state_updates.erase(it);
+
+        for (const auto& s : s_sessions) {
+            if (s.in_use && s.authenticated && s.state_subscribed) {
+                targets.push_back(s.conn_handle);
+            }
+        }
+    }
+    if (targets.empty()) return;
+
+    cJSON* obj = cJSON_CreateObject();
+    if (!obj) return;
+    cJSON_AddStringToObject(obj, "t", "st");
+    cJSON_AddStringToObject(obj, "e", entity_id.c_str());
+    cJSON_AddStringToObject(obj, "v", state_val.c_str());
+    char* printed = cJSON_PrintUnformatted(obj);
+    cJSON_Delete(obj);
+    if (!printed) return;
+
+    std::string payload(printed);
+    free(printed);
+    for (uint16_t h : targets) {
+        send_framed_event(h, payload);
+    }
+    s_last_state_flush_ms = ts;
+}
+
+} // namespace
+
+// ============================================================================
+// Public API
+// ============================================================================
+void ble_gatt_srv_init(void) {
+    if (s_initialized.exchange(true)) return;
+    s_shutting_down.store(false, std::memory_order_relaxed);
+
+    // Allocate RX queue storage in PSRAM; StaticQueue_t stays in internal DRAM (.bss)
+#if CONFIG_SPIRAM
+    s_gatt_rx_queue_storage = static_cast<uint8_t*>(
+        heap_caps_malloc_prefer(GATT_RX_QUEUE_LEN * sizeof(GattRxItem), 2,
+                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT));
+#else
+    s_gatt_rx_queue_storage = static_cast<uint8_t*>(malloc(GATT_RX_QUEUE_LEN * sizeof(GattRxItem)));
+#endif
+    if (s_gatt_rx_queue_storage) {
+        s_gatt_rx_queue = xQueueCreateStatic(GATT_RX_QUEUE_LEN, sizeof(GattRxItem),
+                                             s_gatt_rx_queue_storage, &s_gatt_rx_queue_struct);
+    } else {
+        ESP_LOGE(TAG, "Failed to allocate GATT RX queue storage");
+        s_initialized.store(false);
+        return;
+    }
+
+    NimBLEDevice::setMTU(247);
+    load_enrolled_phones();
+
+    // Auto-open Pairing Mode on unprovisioned first boot (0 enrolled phones AND 0 saved Wi-Fi networks)
+    bool unprovisioned = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        unprovisioned = s_enrolled_phones.empty() && network_mgr_get_known_networks().empty();
+        if (unprovisioned) {
+            s_pairing_mode = true;
+            s_pairing_deadline_ms = 0; // Stays open until first phone enrolls or explicitly closed
+        }
+    }
+
+    s_server = NimBLEDevice::createServer();
+    if (!s_server) {
+        ESP_LOGE(TAG, "NimBLEDevice::createServer() failed");
+        s_initialized.store(false);
+        return;
+    }
+    s_server->setCallbacks(&s_server_callbacks, false);
+    s_server->advertiseOnDisconnect(false);
+
+    NimBLEService* pSvc = s_server->createService(GATT_SERVICE_UUID);
+    if (!pSvc) {
+        ESP_LOGE(TAG, "Failed to create CAN Do GATT service");
+        s_initialized.store(false);
+        return;
+    }
+
+    s_char_info = pSvc->createCharacteristic(
+        GATT_CHAR_INFO_UUID,
+        NIMBLE_PROPERTY::READ,
+        240);
+    s_char_info->setCallbacks(&s_info_callbacks);
+
+    s_char_auth = pSvc->createCharacteristic(
+        GATT_CHAR_AUTH_UUID,
+        NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC |
+        NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC |
+        NIMBLE_PROPERTY::NOTIFY,
+        256);
+    s_char_auth->setCallbacks(&s_auth_callbacks);
+
+    s_char_cmd = pSvc->createCharacteristic(
+        GATT_CHAR_CMD_UUID,
+        NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC,
+        GATT_RX_MAX_PAYLOAD);
+    s_char_cmd->setCallbacks(&s_cmd_callbacks);
+
+    s_char_state = pSvc->createCharacteristic(
+        GATT_CHAR_STATE_UUID,
+        NIMBLE_PROPERTY::NOTIFY,
+        256);
+    s_char_state->setCallbacks(&s_state_callbacks);
+
+    pSvc->start();
+    s_server->start();
+
+    configure_and_start_advertising(true);
+    s_last_info_refresh_ms = now_ms();
+
+    ESP_LOGI(TAG, "BLE GATT Server initialized (UUID=%s, enrolled=%zu, first_boot_pairing=%s)",
+             GATT_SERVICE_UUID, s_enrolled_phones.size(), unprovisioned ? "OPEN" : "closed");
+}
+
+void ble_gatt_srv_tick(void) {
+    if (!s_initialized.load(std::memory_order_relaxed) ||
+        s_shutting_down.load(std::memory_order_relaxed)) {
+        return;
+    }
+
+    // 1. Drain RX writes offloaded from nimble_host callbacks
+    if (s_gatt_rx_queue) {
+        GattRxItem item;
+        int budget = 8;
+        while (budget-- > 0 && xQueueReceive(s_gatt_rx_queue, &item, 0) == pdTRUE) {
+            if (item.char_id == 0xFF) {
+                if (s_server) s_server->disconnect(item.conn_handle);
+            } else if (item.char_id == GATT_CHAR_ID_AUTH) {
+                handle_auth_write(item);
+            } else if (item.char_id == GATT_CHAR_ID_CMD) {
+                handle_cmd_write(item);
+            }
+        }
+    }
+
+    const uint32_t ts = now_ms();
+
+    // 2. Service auth timeouts, PaaK RSSI hysteresis & adaptive conn params
+    service_sessions_and_paak(ts);
+
+    // 3. Flush rate-limited state notifications
+    flush_pending_state_updates(ts);
+
+    // 4. Refresh cached DEVICE_INFO snapshot & advertising flags periodically
+    if ((ts - s_last_info_refresh_ms) >= INFO_REFRESH_MS) {
+        s_last_info_refresh_ms = ts;
+        uint8_t flags = compute_adv_flags_and_refresh_info();
+        if (flags != s_last_adv_flags) {
+            s_adv_refresh_needed.store(true, std::memory_order_relaxed);
+        }
+    }
+
+    // 5. Manage advertising restarts / reconfigurations safely off ble_worker_task
+    const bool need_refresh = s_adv_refresh_needed.exchange(false, std::memory_order_relaxed);
+    const bool need_restart = s_adv_restart_needed.load(std::memory_order_relaxed);
+    if (need_refresh) {
+        s_adv_restart_needed.store(false, std::memory_order_relaxed);
+        configure_and_start_advertising(true);
+    } else if (need_restart && (ts - s_last_adv_retry_ms) >= 500U) {
+        s_adv_restart_needed.store(false, std::memory_order_relaxed);
+        configure_and_start_advertising(false);
+    }
+}
+
+void ble_gatt_srv_set_standby(bool standby) {
+    if (s_standby.exchange(standby, std::memory_order_relaxed) != standby) {
+        s_adv_refresh_needed.store(true, std::memory_order_relaxed);
+        ble_mgr_wake_worker();
+    }
+}
+
+void ble_gatt_srv_shutdown(void) {
+    if (!s_initialized.load(std::memory_order_relaxed)) return;
+    s_shutting_down.store(true, std::memory_order_relaxed);
+    NimBLEAdvertising* pAdv = NimBLEDevice::getAdvertising();
+    if (pAdv && pAdv->isAdvertising()) {
+        pAdv->stop();
+    }
+}
+
+void ble_gatt_srv_on_state_change(const std::string& entity_id, const std::string& state) {
+    // Fast path: zero lock/allocation cost when no authenticated BLE phone is subscribed
+    if (s_gatt_state_subscribers.load(std::memory_order_relaxed) == 0) return;
+    if (entity_id.empty()) return;
+
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        auto it = s_pending_state_updates.find(entity_id);
+        if (it != s_pending_state_updates.end()) {
+            it->second = state;
+        } else {
+            if (s_pending_state_updates.size() >= MAX_PENDING_STATE_UPDATES) {
+                s_pending_state_updates.erase(s_pending_state_updates.begin());
+            }
+            s_pending_state_updates.emplace(entity_id, state);
+        }
+    }
+    ble_mgr_wake_worker();
+}
+
+void ble_gatt_srv_set_pairing_mode(uint32_t duration_s) {
+    if (!s_initialized.load(std::memory_order_relaxed)) return;
+    if (duration_s > 300U) duration_s = 300U;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        if (duration_s == 0) {
+            s_pairing_mode = false;
+            s_pairing_deadline_ms = 0;
+        } else {
+            s_pairing_mode = true;
+            s_pairing_deadline_ms = now_ms() + duration_s * 1000U;
+        }
+    }
+    ESP_LOGI(TAG, "BLE GATT Pairing Mode %s (%us)",
+             duration_s > 0 ? "OPENED" : "CLOSED", (unsigned)duration_s);
+    s_adv_refresh_needed.store(true, std::memory_order_relaxed);
+    ble_mgr_wake_worker();
+}
+
+bool ble_gatt_srv_update_phone(const std::string& phone_id,
+                               const std::string* name,
+                               const bool* paak_enabled,
+                               const int* enter_rssi,
+                               const int* exit_rssi,
+                               const int* exit_timeout_s) {
+    bool found = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        EnrolledPhone* ep = find_enrolled_locked(phone_id);
+        if (ep) {
+            if (name && !name->empty()) ep->name = name->substr(0, 32);
+            if (paak_enabled) ep->paak_enabled = *paak_enabled;
+            if (enter_rssi) ep->enter_rssi = std::clamp(*enter_rssi, -95, -35);
+            if (exit_rssi) ep->exit_rssi = std::clamp(*exit_rssi, -100, -45);
+            if (exit_timeout_s) ep->exit_timeout_s = std::clamp(*exit_timeout_s, 3, 120);
+            for (auto& s : s_sessions) {
+                if (s.in_use && s.phone_id == phone_id) {
+                    s.phone_name = ep->name;
+                }
+            }
+            found = true;
+        }
+    }
+    if (found) {
+        persist_enrolled_phones();
+    }
+    return found;
+}
+
+bool ble_gatt_srv_delete_phone(const std::string& phone_id) {
+    bool removed = false;
+    uint16_t active_handle = BLE_HS_CONN_HANDLE_NONE;
+    bool was_near = false;
+    std::string old_name;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        for (auto it = s_enrolled_phones.begin(); it != s_enrolled_phones.end(); ++it) {
+            if (it->phone_id == phone_id) {
+                old_name = it->name;
+                s_enrolled_phones.erase(it);
+                removed = true;
+                break;
+            }
+        }
+        for (auto& s : s_sessions) {
+            if (s.in_use && s.phone_id == phone_id) {
+                active_handle = s.conn_handle;
+                was_near = (s.paak_state == PaakState::NEAR);
+                s.authenticated = false;
+                s.paak_state = PaakState::AWAY;
+                s.disconnect_requested = true;
+            }
+        }
+        for (auto it = s_pending_paak_exits.begin(); it != s_pending_paak_exits.end(); ) {
+            if (it->phone_id == phone_id) {
+                was_near = true;
+                it = s_pending_paak_exits.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        recompute_subscriber_counts_locked();
+    }
+
+    if (!removed) return false;
+
+    cred_store_delete_ble_phone_key(phone_id);
+    persist_enrolled_phones();
+    s_adv_refresh_needed.store(true, std::memory_order_relaxed);
+
+    if (active_handle != BLE_HS_CONN_HANDLE_NONE && s_server) {
+        s_server->disconnect(active_handle);
+    }
+    if (was_near) {
+        can_engine_on_ble_device_event(phone_id, "away", -100, old_name);
+    }
+    ESP_LOGI(TAG, "Revoked BLE GATT phone '%s' (id=%s)", old_name.c_str(), phone_id.c_str());
+    return true;
+}
+
+cJSON* ble_gatt_srv_build_status_json(void) {
+    cJSON* obj = cJSON_CreateObject();
+    if (!obj) return nullptr;
+
+    const uint32_t ts = now_ms();
+    NimBLEAdvertising* pAdv = NimBLEDevice::isInitialized() ? NimBLEDevice::getAdvertising() : nullptr;
+    const bool adv_active = (pAdv && pAdv->isAdvertising());
+
+    cJSON_AddBoolToObject(obj, "enabled", s_initialized.load(std::memory_order_relaxed));
+    cJSON_AddStringToObject(obj, "service_uuid", GATT_SERVICE_UUID);
+    cJSON_AddBoolToObject(obj, "advertising", adv_active);
+
+    std::lock_guard<std::mutex> lock(s_gatt_mutex);
+    cJSON_AddBoolToObject(obj, "pairing_mode", s_pairing_mode);
+    uint32_t rem_s = 0;
+    if (s_pairing_mode && s_pairing_deadline_ms != 0 &&
+        static_cast<int32_t>(s_pairing_deadline_ms - ts) > 0) {
+        rem_s = (s_pairing_deadline_ms - ts + 999U) / 1000U;
+    }
+    cJSON_AddNumberToObject(obj, "pairing_remaining_s", rem_s);
+
+    cJSON* conns = cJSON_CreateArray();
+    if (conns) {
+        for (const auto& s : s_sessions) {
+            if (!s.in_use) continue;
+            cJSON* itm = cJSON_CreateObject();
+            if (!itm) continue;
+            cJSON_AddNumberToObject(itm, "handle", s.conn_handle);
+            cJSON_AddStringToObject(itm, "address", s.peer_addr.c_str());
+            cJSON_AddBoolToObject(itm, "authenticated", s.authenticated);
+            cJSON_AddStringToObject(itm, "phone_id", s.phone_id.c_str());
+            cJSON_AddStringToObject(itm, "name", s.phone_name.c_str());
+            cJSON_AddNumberToObject(itm, "mtu", s.mtu);
+            cJSON_AddNumberToObject(itm, "rssi", s.last_rssi);
+            cJSON_AddStringToObject(itm, "paak_state", paak_state_str(s.paak_state));
+            cJSON_AddBoolToObject(itm, "state_subscribed", s.state_subscribed);
+            cJSON_AddItemToArray(conns, itm);
+        }
+        cJSON_AddItemToObject(obj, "connected_phones", conns);
+    }
+
+    cJSON* enrolled = cJSON_CreateArray();
+    if (enrolled) {
+        for (const auto& p : s_enrolled_phones) {
+            cJSON* itm = cJSON_CreateObject();
+            if (!itm) continue;
+            cJSON_AddStringToObject(itm, "phone_id", p.phone_id.c_str());
+            cJSON_AddStringToObject(itm, "name", p.name.c_str());
+            cJSON_AddBoolToObject(itm, "paak_enabled", p.paak_enabled);
+            cJSON_AddNumberToObject(itm, "enter_rssi", p.enter_rssi);
+            cJSON_AddNumberToObject(itm, "exit_rssi", p.exit_rssi);
+            cJSON_AddNumberToObject(itm, "exit_timeout_s", p.exit_timeout_s);
+            cJSON_AddItemToArray(enrolled, itm);
+        }
+        cJSON_AddItemToObject(obj, "enrolled_phones", enrolled);
+    }
+
+    return obj;
+}
+
+bool ble_gatt_srv_has_pending_work(void) {
+    if (!s_initialized.load(std::memory_order_relaxed)) return false;
+    if (s_gatt_rx_queue && uxQueueMessagesWaiting(s_gatt_rx_queue) > 0) return true;
+    if (s_adv_refresh_needed.load(std::memory_order_relaxed)) return true;
+    if (s_gatt_state_subscribers.load(std::memory_order_relaxed) > 0) {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        if (!s_pending_state_updates.empty()) return true;
+    }
+    return false;
+}
+
+bool ble_gatt_srv_has_interactive_client(void) {
+    return s_gatt_interactive_clients.load(std::memory_order_relaxed) > 0;
+}
+
+#else // !(CONFIG_BT_ENABLED && CONFIG_BT_NIMBLE_ROLE_PERIPHERAL)
+
+void ble_gatt_srv_init(void) {}
+void ble_gatt_srv_tick(void) {}
+void ble_gatt_srv_set_standby(bool standby) { (void)standby; }
+void ble_gatt_srv_shutdown(void) {}
+void ble_gatt_srv_on_state_change(const std::string& entity_id, const std::string& state) {
+    (void)entity_id; (void)state;
+}
+void ble_gatt_srv_set_pairing_mode(uint32_t duration_s) { (void)duration_s; }
+bool ble_gatt_srv_update_phone(const std::string& phone_id,
+                               const std::string* name,
+                               const bool* paak_enabled,
+                               const int* enter_rssi,
+                               const int* exit_rssi,
+                               const int* exit_timeout_s) {
+    (void)phone_id; (void)name; (void)paak_enabled; (void)enter_rssi; (void)exit_rssi; (void)exit_timeout_s;
+    return false;
+}
+bool ble_gatt_srv_delete_phone(const std::string& phone_id) { (void)phone_id; return false; }
+
+cJSON* ble_gatt_srv_build_status_json(void) {
+    cJSON* obj = cJSON_CreateObject();
+    if (obj) {
+        cJSON_AddBoolToObject(obj, "enabled", false);
+        cJSON_AddBoolToObject(obj, "advertising", false);
+        cJSON_AddBoolToObject(obj, "pairing_mode", false);
+        cJSON_AddNumberToObject(obj, "pairing_remaining_s", 0);
+        cJSON_AddItemToObject(obj, "connected_phones", cJSON_CreateArray());
+        cJSON_AddItemToObject(obj, "enrolled_phones", cJSON_CreateArray());
+    }
+    return obj;
+}
+
+bool ble_gatt_srv_has_pending_work(void) { return false; }
+bool ble_gatt_srv_has_interactive_client(void) { return false; }
+
+#endif // CONFIG_BT_ENABLED && CONFIG_BT_NIMBLE_ROLE_PERIPHERAL

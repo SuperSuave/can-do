@@ -1,4 +1,5 @@
 #include "ble_mgr.h"
+#include "ble_gatt_srv.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
 #include "nvs.h"
@@ -157,6 +158,10 @@ static inline void wake_ble_worker(void) {
     if (task) {
         xTaskNotifyGive(task);
     }
+}
+
+void ble_mgr_wake_worker(void) {
+    wake_ble_worker();
 }
 
 static std::atomic<bool> s_ble_scanning{false};
@@ -1478,6 +1483,9 @@ static void ble_worker_task(void* pvParameters) {
             start_background_ble_scan(true);
         }
 
+        // 2b. Service BLE GATT Peripheral Server (auth, commands, state notify, PaaK)
+        ble_gatt_srv_tick();
+
         // 3. Beacon Exit Watchdog (runs once per second)
         uint32_t now = get_time_ms();
         if (now - last_exit_check >= 1000) {
@@ -1524,6 +1532,9 @@ static void ble_worker_task(void* pvParameters) {
                 }
             }
         }
+        if (wait_ms > 0 && ble_gatt_srv_has_pending_work()) {
+            wait_ms = 10;
+        }
         if (s_ble_shutting_down.load(std::memory_order_relaxed)) break;
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
     }
@@ -1542,6 +1553,8 @@ void ble_mgr_init(void) {
     }
     NimBLEDevice::setSecurityAuth(true, true, true);
     NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
+
+    ble_gatt_srv_init();
 
     load_paired_ble_devices();
     load_beacon_targets();
@@ -1563,12 +1576,14 @@ void ble_mgr_init(void) {
 void ble_mgr_set_standby(bool standby) {
     if (s_ble_standby.exchange(standby, std::memory_order_relaxed) != standby) {
         s_pending_bg_scan_update.store(true, std::memory_order_relaxed);
+        ble_gatt_srv_set_standby(standby);
         wake_ble_worker();
     }
 }
 
 void ble_mgr_shutdown(void) {
     if (s_ble_shutting_down.exchange(true)) return;
+    ble_gatt_srv_shutdown();
     wake_ble_worker();
     if (NimBLEDevice::isInitialized()) {
         NimBLEScan* pScan = NimBLEDevice::getScan();
@@ -1700,6 +1715,11 @@ std::string ble_mgr_get_status_json(void) {
             }
         }
         cJSON_AddItemToObject(root, "discovered_beacons", dbeacons);
+    }
+
+    cJSON* gatt_status = ble_gatt_srv_build_status_json();
+    if (gatt_status) {
+        cJSON_AddItemToObject(root, "gatt", gatt_status);
     }
 
     char* out = cJSON_PrintUnformatted(root);
@@ -1961,9 +1981,10 @@ void ble_mgr_init(void) {
 
 void ble_mgr_set_standby(bool standby) { (void)standby; }
 void ble_mgr_shutdown(void) {}
+void ble_mgr_wake_worker(void) {}
 
 std::string ble_mgr_get_status_json(void) {
-    return "{\"enabled\":false,\"scanning\":false,\"connected\":false,\"connected_device\":null,\"paired_devices\":[],\"discovered_devices\":[],\"last_event\":null,\"recent_events\":[],\"beacon_targets\":[],\"discovered_beacons\":[]}";
+    return "{\"enabled\":false,\"scanning\":false,\"connected\":false,\"connected_device\":null,\"paired_devices\":[],\"discovered_devices\":[],\"last_event\":null,\"recent_events\":[],\"beacon_targets\":[],\"discovered_beacons\":[],\"gatt\":{\"enabled\":false,\"advertising\":false,\"pairing_mode\":false,\"pairing_remaining_s\":0,\"connected_phones\":[],\"enrolled_phones\":[]}}";
 }
 
 void ble_mgr_start_scan(uint32_t duration_sec) { (void)duration_sec; }
