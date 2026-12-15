@@ -1,5 +1,13 @@
 apply plugin: 'com.android.application'
 
+def ciVersionCode = System.getenv("ANDROID_VERSION_CODE")
+def ciVersionName = System.getenv("ANDROID_VERSION_NAME")
+def ciKeystoreFile = System.getenv("ANDROID_KEYSTORE_FILE")
+def ciKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+def ciKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+def ciKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+def hasPersistentSigning = ciKeystoreFile && new File(ciKeystoreFile).exists() && ciKeystorePassword && ciKeyAlias && ciKeyPassword
+
 android {
     namespace = "io.cando.companion"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +15,8 @@ android {
         applicationId "io.cando.companion"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "2026.12.15-r002"
+        versionCode ciVersionCode ? Integer.parseInt(ciVersionCode) : 2
+        versionName ciVersionName ?: "2026.12.15-r002"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +24,26 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (hasPersistentSigning) {
+            persistent {
+                storeFile file(ciKeystoreFile)
+                storePassword ciKeystorePassword
+                keyAlias ciKeyAlias
+                keyPassword ciKeyPassword
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (hasPersistentSigning) {
+                signingConfig signingConfigs.persistent
+            }
+        }
         release {
+            if (hasPersistentSigning) {
+                signingConfig signingConfigs.persistent
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
