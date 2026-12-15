@@ -342,7 +342,7 @@ async def run_live_test(device_name: Optional[str], phone_id: str, key_hex: str)
         print("FAIL: No advertising CAN Do peripheral found.")
         return 1
 
-    async with BleakClient(found) as client:
+    async with BleakClient(found, pair=(sys.platform != "darwin")) as client:
         info = json.loads((await client.read_gatt_char(GATT_CHAR_INFO_UUID)).decode())
         print(f"PASS: DEVICE_INFO = {info}")
 

@@ -166,7 +166,7 @@ async def run_live_test(device_name: Optional[str], do_pair: bool, phone_id: Opt
     dev, adv = found
     print(f"PASS: Found {dev.name} ({dev.address}) RSSI={adv.rssi} mfg={adv.manufacturer_data}")
 
-    async with BleakClient(dev) as client:
+    async with BleakClient(dev, pair=(sys.platform != "darwin")) as client:
         info_raw = await client.read_gatt_char(GATT_CHAR_INFO_UUID)
         info = json.loads(info_raw.decode())
         print(f"PASS: DEVICE_INFO = {info}")
