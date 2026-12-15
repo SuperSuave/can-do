@@ -27,7 +27,6 @@ static const char* TAG = "BLE_GATT";
 #include "vbat_sensor.h"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -107,7 +106,7 @@ struct EnrolledPhone {
 struct GattSession {
     bool in_use = false;
     uint16_t conn_handle = BLE_HS_CONN_HANDLE_NONE;
-    std::string peer_addr;
+    char peer_addr[20] = {0};
     uint8_t nonce[16] = {0};
     uint32_t connected_ms = 0;
     uint16_t mtu = 23;
@@ -117,8 +116,8 @@ struct GattSession {
     bool state_subscribed = false;
     bool disconnect_requested = false;
     uint8_t tx_seq = 0;
-    std::string phone_id;
-    std::string phone_name;
+    char phone_id[16] = {0};
+    char phone_name[36] = {0};
 
     // PaaK runtime state
     PaakState paak_state = PaakState::CONNECTED_FAR;
@@ -162,12 +161,12 @@ static NimBLECharacteristic* s_char_auth = nullptr;
 static NimBLECharacteristic* s_char_cmd = nullptr;
 static NimBLECharacteristic* s_char_state = nullptr;
 
-static std::array<GattSession, MAX_PERIPHERAL_CONNS> s_sessions;
+static PsramVector<GattSession> s_sessions;
 static PsramVector<EnrolledPhone> s_enrolled_phones;
 static PsramVector<PendingPaakExit> s_pending_paak_exits;
 static PsramUnorderedMap<std::string, std::string> s_pending_state_updates;
 
-static std::string s_cached_device_info_json = "{\"v\":1}";
+static PsramString s_cached_device_info_json;
 static uint8_t s_last_adv_flags = 0xFF;
 
 static std::atomic<bool> s_initialized{false};
@@ -189,6 +188,11 @@ static uint32_t s_last_adv_retry_ms = 0;
 // ============================================================================
 static inline uint32_t now_ms(void) {
     return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+}
+
+static inline void copy_cstr(char* dst, size_t dst_sz, const std::string& src) {
+    if (dst_sz == 0) return;
+    snprintf(dst, dst_sz, "%s", src.c_str());
 }
 
 static void bytes_to_hex(const uint8_t* in, size_t len, std::string& out) {
@@ -433,7 +437,7 @@ static uint8_t compute_adv_flags_and_refresh_info(void) {
         cJSON_Delete(root);
         if (str) {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
-            s_cached_device_info_json = str;
+            s_cached_device_info_json.assign(str);
             free(str);
         }
     }
@@ -522,7 +526,7 @@ class GattServerCallbacks : public NimBLEServerCallbacks {
                     s = {};
                     s.in_use = true;
                     s.conn_handle = handle;
-                    s.peer_addr = addr;
+                    copy_cstr(s.peer_addr, sizeof(s.peer_addr), addr);
                     esp_fill_random(s.nonce, sizeof(s.nonce));
                     s.connected_ms = ts;
                     s.mtu = (mtu >= 23) ? mtu : 23;
@@ -564,7 +568,7 @@ class GattServerCallbacks : public NimBLEServerCallbacks {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
             GattSession* s = find_session_locked(handle);
             if (s) {
-                if (s->authenticated && s->paak_state == PaakState::NEAR && !s->phone_id.empty()) {
+                if (s->authenticated && s->paak_state == PaakState::NEAR && s->phone_id[0] != '\0') {
                     was_near = true;
                     phone_id = s->phone_id;
                     phone_name = s->phone_name;
@@ -614,12 +618,16 @@ class GattServerCallbacks : public NimBLEServerCallbacks {
 class InfoCharCallbacks : public NimBLECharacteristicCallbacks {
     void onRead(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
         (void)connInfo;
-        std::string snap;
+        PsramString snap;
         {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
             snap = s_cached_device_info_json;
         }
-        pChar->setValue(snap);
+        if (snap.empty()) {
+            pChar->setValue("{\"v\":1}");
+        } else {
+            pChar->setValue(reinterpret_cast<const uint8_t*>(snap.data()), snap.size());
+        }
     }
 } s_info_callbacks;
 
@@ -800,8 +808,8 @@ static void handle_auth_write(const GattRxItem& item) {
             if (s) {
                 s->authenticated = true;
                 s->failed_auth_count = 0;
-                s->phone_id = new_phone_id;
-                s->phone_name = req_name;
+                copy_cstr(s->phone_id, sizeof(s->phone_id), new_phone_id);
+                copy_cstr(s->phone_name, sizeof(s->phone_name), req_name);
             }
             // Close Pairing Mode immediately once a phone enrolls
             s_pairing_mode = false;
@@ -867,8 +875,8 @@ static void handle_auth_write(const GattRxItem& item) {
                 if (s) {
                     s->authenticated = true;
                     s->failed_auth_count = 0;
-                    s->phone_id = pid;
-                    s->phone_name = phone_name;
+                    copy_cstr(s->phone_id, sizeof(s->phone_id), pid);
+                    copy_cstr(s->phone_name, sizeof(s->phone_name), phone_name);
                     for (auto it = s_pending_paak_exits.begin(); it != s_pending_paak_exits.end(); ++it) {
                         if (it->phone_id == pid) {
                             s->paak_state = PaakState::NEAR;
@@ -1158,7 +1166,7 @@ static void service_sessions_and_paak(uint32_t ts) {
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
         for (auto& s : s_sessions) {
             if (!s.in_use || !s.authenticated) continue;
-            EnrolledPhone* ep = find_enrolled_locked(s.phone_id);
+            EnrolledPhone* ep = find_enrolled_locked(std::string(s.phone_id));
             const bool paak_en = ep ? ep->paak_enabled : false;
             const uint32_t poll_ms = (standby && s.paak_state == PaakState::CONNECTED_FAR && !s.state_subscribed)
                 ? PAAK_POLL_STANDBY_MS
@@ -1176,7 +1184,7 @@ static void service_sessions_and_paak(uint32_t ts) {
             if (paak_en && (s.last_rssi_poll_ms == 0 || (ts - s.last_rssi_poll_ms) >= poll_ms)) {
                 s.last_rssi_poll_ms = ts;
                 poll_targets.push_back({
-                    s.conn_handle, s.phone_id, s.phone_name, paak_en,
+                    s.conn_handle, std::string(s.phone_id), std::string(s.phone_name), paak_en,
                     ep->enter_rssi, ep->exit_rssi, ep->exit_timeout_s,
                     s.state_subscribed, s.paak_state, s.conn_profile
                 });
@@ -1203,7 +1211,7 @@ static void service_sessions_and_paak(uint32_t ts) {
 
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
         GattSession* s = find_session_locked(pt.handle);
-        if (!s || !s->authenticated || s->phone_id != pt.phone_id) continue;
+        if (!s || !s->authenticated || pt.phone_id != s->phone_id) continue;
 
         s->last_rssi = raw_rssi;
         s->smoothed_rssi = s->has_rssi ? (0.35f * static_cast<float>(raw_rssi) + 0.65f * s->smoothed_rssi)
@@ -1219,7 +1227,7 @@ static void service_sessions_and_paak(uint32_t ts) {
                     s->exit_below_since_ms = 0;
                     s->last_prox_emit_ms = ts;
                     ESP_LOGI(TAG, "[PaaK] '%s' (%s) NEAR (rssi=%d >= %d)",
-                             s->phone_name.c_str(), s->phone_id.c_str(), (int)smooth_i8, pt.enter_rssi);
+                             s->phone_name, s->phone_id, (int)smooth_i8, pt.enter_rssi);
                     paak_events.push_back({s->phone_id, "present", smooth_i8, s->phone_name});
                 }
             } else {
@@ -1234,7 +1242,7 @@ static void service_sessions_and_paak(uint32_t ts) {
                     s->exit_below_since_ms = 0;
                     s->enter_consec_count = 0;
                     ESP_LOGI(TAG, "[PaaK] '%s' (%s) AWAY (rssi=%d <= %d for %ds)",
-                             s->phone_name.c_str(), s->phone_id.c_str(), (int)smooth_i8, pt.exit_rssi, pt.exit_timeout_s);
+                             s->phone_name, s->phone_id, (int)smooth_i8, pt.exit_rssi, pt.exit_timeout_s);
                     paak_events.push_back({s->phone_id, "away", smooth_i8, s->phone_name});
                 }
             } else {
@@ -1317,6 +1325,12 @@ void ble_gatt_srv_init(void) {
         ESP_LOGE(TAG, "Failed to allocate GATT RX queue storage");
         s_initialized.store(false);
         return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        s_sessions.assign(MAX_PERIPHERAL_CONNS, GattSession{});
+        s_cached_device_info_json = "{\"v\":1}";
     }
 
     NimBLEDevice::setMTU(247);
@@ -1507,8 +1521,8 @@ bool ble_gatt_srv_update_phone(const std::string& phone_id,
             if (exit_rssi) ep->exit_rssi = std::clamp(*exit_rssi, -100, -45);
             if (exit_timeout_s) ep->exit_timeout_s = std::clamp(*exit_timeout_s, 3, 120);
             for (auto& s : s_sessions) {
-                if (s.in_use && s.phone_id == phone_id) {
-                    s.phone_name = ep->name;
+                if (s.in_use && phone_id == s.phone_id) {
+                    copy_cstr(s.phone_name, sizeof(s.phone_name), ep->name);
                 }
             }
             found = true;
@@ -1536,7 +1550,7 @@ bool ble_gatt_srv_delete_phone(const std::string& phone_id) {
             }
         }
         for (auto& s : s_sessions) {
-            if (s.in_use && s.phone_id == phone_id) {
+            if (s.in_use && phone_id == s.phone_id) {
                 active_handle = s.conn_handle;
                 was_near = (s.paak_state == PaakState::NEAR);
                 s.authenticated = false;
@@ -1599,10 +1613,10 @@ cJSON* ble_gatt_srv_build_status_json(void) {
             cJSON* itm = cJSON_CreateObject();
             if (!itm) continue;
             cJSON_AddNumberToObject(itm, "handle", s.conn_handle);
-            cJSON_AddStringToObject(itm, "address", s.peer_addr.c_str());
+            cJSON_AddStringToObject(itm, "address", s.peer_addr);
             cJSON_AddBoolToObject(itm, "authenticated", s.authenticated);
-            cJSON_AddStringToObject(itm, "phone_id", s.phone_id.c_str());
-            cJSON_AddStringToObject(itm, "name", s.phone_name.c_str());
+            cJSON_AddStringToObject(itm, "phone_id", s.phone_id);
+            cJSON_AddStringToObject(itm, "name", s.phone_name);
             cJSON_AddNumberToObject(itm, "mtu", s.mtu);
             cJSON_AddNumberToObject(itm, "rssi", s.last_rssi);
             cJSON_AddStringToObject(itm, "paak_state", paak_state_str(s.paak_state));

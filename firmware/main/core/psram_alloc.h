@@ -5,6 +5,7 @@
 #include <functional>
 #include <limits>
 #include <list>
+#include <string>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
@@ -89,3 +90,5 @@ using PsramUnorderedSet = std::unordered_set<
     std::hash<K>,
     std::equal_to<K>,
     PsramAllocator<K>>;
+
+using PsramString = std::basic_string<char, std::char_traits<char>, PsramAllocator<char>>;
