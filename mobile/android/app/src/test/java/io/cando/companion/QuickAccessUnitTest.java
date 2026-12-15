@@ -37,7 +37,7 @@ public class QuickAccessUnitTest {
 
         // Sequence mismatch resets cleanly
         assertNull(reasm.feed(packet(5, BleFramedReassembler.CHUNK_FLAG_START, "{\"partial\":")));
-        assertNull(reasm.feed(packet(6, BleFramedReassembler.CHUNK_FLAG_END, "1}"));
+        assertNull(reasm.feed(packet(6, BleFramedReassembler.CHUNK_FLAG_END, "1}")));
 
         // Short/malformed packet returns null
         assertNull(reasm.feed(new byte[]{0x01}));
