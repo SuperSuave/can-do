@@ -497,7 +497,7 @@ struct LastBleEvent {
     uint32_t seq = 0;
 };
 static constexpr size_t BLE_EVENT_RING_SIZE = 16;
-static LastBleEvent s_ble_event_ring[BLE_EVENT_RING_SIZE];
+static PsramVector<LastBleEvent> s_ble_event_ring;
 static size_t s_ble_event_ring_head = 0;
 static size_t s_ble_event_ring_count = 0;
 static std::atomic<uint32_t> s_ble_event_seq{0};
@@ -906,6 +906,12 @@ bool can_engine_inject_frame(const twai_message_t* msg, can_bus_t bus) {
 
 void init_can_engine(void) {
     (void)get_or_create_twai_mutex();
+    {
+        std::lock_guard<std::mutex> lock(s_ble_mutex);
+        if (s_ble_event_ring.size() < BLE_EVENT_RING_SIZE) {
+            s_ble_event_ring.assign(BLE_EVENT_RING_SIZE, LastBleEvent{});
+        }
+    }
     if (!tx_command_queue) {
         tx_command_queue = xQueueCreate(32, sizeof(CanBurstCmd*));
     }
@@ -1001,8 +1007,24 @@ struct BusProbeState {
     uint32_t ext_seen_ms[CAN_BUS_PROBE_MAX_EXT_IDS];
 };
 
-static BusProbeState s_bus_probe[CAN_BUS_COUNT] = {};
+static BusProbeState* s_bus_probe = nullptr;
 static std::mutex s_bus_probe_mutex;
+
+static BusProbeState* ensure_bus_probe_locked(void) {
+    if (!s_bus_probe) {
+        const size_t bytes = CAN_BUS_COUNT * sizeof(BusProbeState);
+#if CONFIG_SPIRAM
+        s_bus_probe = static_cast<BusProbeState*>(
+            heap_caps_malloc_prefer(bytes, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT));
+#else
+        s_bus_probe = static_cast<BusProbeState*>(malloc(bytes));
+#endif
+        if (s_bus_probe) {
+            memset(s_bus_probe, 0, bytes);
+        }
+    }
+    return s_bus_probe;
+}
 
 static void advance_bus_probe_locked(BusProbeState& st, uint32_t now_ms) {
     if (st.epoch_ms == 0) {
@@ -1028,7 +1050,9 @@ void can_engine_record_bus_probe_id(can_bus_t bus, uint32_t can_id, uint32_t now
     if (bus >= CAN_BUS_COUNT) return;
     if (now_ms == 0) now_ms = 1U;
     std::lock_guard<std::mutex> lock(s_bus_probe_mutex);
-    BusProbeState& st = s_bus_probe[bus];
+    BusProbeState* probe = ensure_bus_probe_locked();
+    if (!probe) return;
+    BusProbeState& st = probe[bus];
     advance_bus_probe_locked(st, now_ms);
     st.frame_count[st.cur_bucket]++;
 
@@ -1068,7 +1092,9 @@ void can_engine_get_bus_probe(can_bus_t bus, BusProbeSnapshot* out_snap) {
     if (now_ms == 0) now_ms = 1U;
     {
         std::lock_guard<std::mutex> lock(s_bus_probe_mutex);
-        BusProbeState& st = s_bus_probe[bus];
+        BusProbeState* probe = ensure_bus_probe_locked();
+        if (!probe) return;
+        BusProbeState& st = probe[bus];
         advance_bus_probe_locked(st, now_ms);
         for (size_t i = 0; i < 64; ++i) {
             out_snap->std_bits[i] = st.std_bits[0][i] | st.std_bits[1][i];
@@ -1368,6 +1394,9 @@ static bool evaluate_condition_raw(const AutomationCondition& cond, const EvalCo
                 const std::string& target_btn = !cond.ble_button.empty() ? cond.ble_button : cond.target_string;
                 const std::string& target_dev = !cond.ble_device.empty() ? cond.ble_device : cond.target_string;
 
+                if (s_ble_event_ring.size() < BLE_EVENT_RING_SIZE) {
+                    return false;
+                }
                 for (size_t i = 0; i < s_ble_event_ring_count; ++i) {
                     size_t idx = (s_ble_event_ring_head + BLE_EVENT_RING_SIZE - 1 - i) % BLE_EVENT_RING_SIZE;
                     const LastBleEvent& ev = s_ble_event_ring[idx];
@@ -4670,6 +4699,9 @@ void can_engine_on_ble_event(const std::string& address, const std::string& butt
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
     {
         std::lock_guard<std::mutex> lock(s_ble_mutex);
+        if (s_ble_event_ring.size() < BLE_EVENT_RING_SIZE) {
+            s_ble_event_ring.assign(BLE_EVENT_RING_SIZE, LastBleEvent{});
+        }
         uint32_t next_seq = s_ble_event_seq.load(std::memory_order_relaxed) + 1;
         if (next_seq == 0) next_seq = 1; // avoid 0 sentinel on 32-bit wrap
         LastBleEvent& slot = s_ble_event_ring[s_ble_event_ring_head];

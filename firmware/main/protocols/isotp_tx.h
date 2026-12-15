@@ -65,7 +65,7 @@ typedef struct {
     uint8_t block_sent;
     uint8_t sequence_number;
     uint8_t wait_frames;
-    uint8_t payload[ISOTP_TX_MAX_PAYLOAD_SIZE];
+    uint8_t *payload;
 } isotp_tx_t;
 
 // Initialize an instance. config and tag are copied/referenced respectively;

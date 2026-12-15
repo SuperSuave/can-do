@@ -2,8 +2,11 @@
 #include "serial_cli.h"
 #include <unistd.h>
 #include <fcntl.h>
+#include <cstdlib>
 #include <cstring>
 #include <cstdint>
+#include "sdkconfig.h"
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "can_engine.h"
@@ -25,8 +28,24 @@ static void usb_can_task(void* pvParameters) {
     usb_serial_jtag_vfs_set_rx_line_endings(ESP_LINE_ENDINGS_LF);
 #endif
 
-    static uint8_t rx_buf[256];
-    static uint8_t accum[1024];
+    static constexpr size_t kUsbRxBufSize = 256;
+    static constexpr size_t kUsbAccumSize = 1024;
+    static constexpr size_t kUsbLineBufSize = 256;
+#if CONFIG_SPIRAM
+    uint8_t* mem = static_cast<uint8_t*>(
+        heap_caps_malloc_prefer(kUsbRxBufSize + kUsbAccumSize + kUsbLineBufSize, 2,
+                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT));
+#else
+    uint8_t* mem = static_cast<uint8_t*>(malloc(kUsbRxBufSize + kUsbAccumSize + kUsbLineBufSize));
+#endif
+    if (!mem) {
+        ESP_LOGE(TAG, "Failed to allocate USB_CAN buffers");
+        vTaskDelete(nullptr);
+        return;
+    }
+    uint8_t* rx_buf = mem;
+    uint8_t* accum = mem + kUsbRxBufSize;
+    char* line_buf = reinterpret_cast<char*>(mem + kUsbRxBufSize + kUsbAccumSize);
     size_t accum_len = 0;
 
     ESP_LOGI(TAG, "USB Serial CAN ingestion & CLI task started (SLCAN, GVRET & CLI on COM/USB)");
@@ -35,9 +54,9 @@ static void usb_can_task(void* pvParameters) {
     static uint32_t s_injected_count = 0;
 
     while (true) {
-        int n = read(STDIN_FILENO, rx_buf, sizeof(rx_buf));
+        int n = read(STDIN_FILENO, rx_buf, kUsbRxBufSize);
         if (n > 0) {
-            if (accum_len + n <= sizeof(accum)) {
+            if (accum_len + n <= kUsbAccumSize) {
                 memcpy(accum + accum_len, rx_buf, n);
                 accum_len += n;
             } else {
@@ -95,7 +114,7 @@ static void usb_can_task(void* pvParameters) {
 
                 if (eol >= accum_len) {
                     // Line is not complete yet, wait for more data
-                    if (accum_len >= sizeof(accum)) {
+                    if (accum_len >= kUsbAccumSize) {
                         accum_len = 0;
                     }
                     break;
@@ -143,9 +162,8 @@ static void usb_can_task(void* pvParameters) {
 
                 if (!handled_slcan) {
                     // Text command or JSON
-                    static char line_buf[256];
                     size_t line_len = eol - idx;
-                    if (line_len >= sizeof(line_buf)) line_len = sizeof(line_buf) - 1;
+                    if (line_len >= kUsbLineBufSize) line_len = kUsbLineBufSize - 1;
                     memcpy(line_buf, accum + idx, line_len);
                     line_buf[line_len] = '\0';
                     serial_cli_process_line(line_buf, line_len);

@@ -182,15 +182,17 @@ static void pack_can_frame(uint8_t* dest, size_t& offset, const can_fd_frame_t* 
     dest[offset++] = 0x00; // Checksum / trailing byte
 }
 
-static uint8_t s_rx_accum[1024];
+static constexpr size_t kGvretRxAccumSize = 1024;
+static uint8_t* s_rx_accum = nullptr;
 static size_t s_accum_len = 0;
 
 static bool handle_client_rx(GvretConnState& st) {
-    if (sizeof(s_rx_accum) - s_accum_len < 256) {
+    if (!s_rx_accum) return false;
+    if (kGvretRxAccumSize - s_accum_len < 256) {
         s_accum_len = 0;
     }
 
-    int r = recv(st.sock, s_rx_accum + s_accum_len, sizeof(s_rx_accum) - s_accum_len, MSG_DONTWAIT);
+    int r = recv(st.sock, s_rx_accum + s_accum_len, kGvretRxAccumSize - s_accum_len, MSG_DONTWAIT);
     if (r == 0) {
         s_accum_len = 0;
         return false; // Client closed connection
@@ -578,6 +580,16 @@ static void gvret_server_task(void* pvParameters) {
 }
 
 esp_err_t gvret_server_init(uint16_t port) {
+    if (!s_rx_accum) {
+#if CONFIG_SPIRAM
+        s_rx_accum = static_cast<uint8_t*>(
+            heap_caps_malloc_prefer(kGvretRxAccumSize, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT));
+#else
+        s_rx_accum = static_cast<uint8_t*>(malloc(kGvretRxAccumSize));
+#endif
+        if (!s_rx_accum) return ESP_ERR_NO_MEM;
+    }
+
     if (!s_gvret_queue) {
 #if CONFIG_SPIRAM
         s_gvret_queue_storage = static_cast<uint8_t*>(

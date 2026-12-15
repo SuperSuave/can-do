@@ -13,6 +13,9 @@
 #endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <freertos/idf_additions.h>
+#include "sdkconfig.h"
+#include "esp_heap_caps.h"
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -360,8 +363,14 @@ void vbat_sensor_init(void) {
                  (int)VBAT_ADC_PIN, (int)s_adc_channel, VBAT_SCALE_NUM / VBAT_SCALE_DEN);
     }
 
-    // Spawn 24/7 background voltage monitor task
-    xTaskCreate(vbat_monitor_task, "VBAT_MON", 4096, nullptr, 2, nullptr);
+    // Spawn 24/7 background voltage monitor task (no Flash/NVS/DMA calls -> safe on PSRAM stack)
+    BaseType_t vbat_ok = pdFAIL;
+#if CONFIG_SPIRAM
+    vbat_ok = xTaskCreateWithCaps(vbat_monitor_task, "VBAT_MON", 4096, nullptr, 2, nullptr, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
+    if (vbat_ok != pdPASS) {
+        xTaskCreate(vbat_monitor_task, "VBAT_MON", 4096, nullptr, 2, nullptr);
+    }
 }
 
 float vbat_sensor_read(void) {

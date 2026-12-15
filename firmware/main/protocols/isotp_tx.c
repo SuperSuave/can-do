@@ -10,7 +10,12 @@
  */
 
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
+#include "sdkconfig.h"
+#if CONFIG_SPIRAM
+#include "esp_heap_caps.h"
+#endif
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "isotp_tx.h"
@@ -270,6 +275,13 @@ void isotp_tx_init(isotp_tx_t *tx, const char *tag, const isotp_tx_config_t *con
     configASSERT(config->tx_id <= 0x7FFU);
     configASSERT(config->flow_control_id <= 0x7FFU);
     memset(tx, 0, sizeof(*tx));
+#if CONFIG_SPIRAM
+    tx->payload = (uint8_t *)heap_caps_malloc_prefer(
+        ISOTP_TX_MAX_PAYLOAD_SIZE, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT);
+#else
+    tx->payload = (uint8_t *)malloc(ISOTP_TX_MAX_PAYLOAD_SIZE);
+#endif
+    configASSERT(tx->payload != NULL);
     tx->config = *config;
     tx->request_lock = xSemaphoreCreateMutex();
     tx->deadline_lock = xSemaphoreCreateMutex();
@@ -283,7 +295,7 @@ void isotp_tx_init(isotp_tx_t *tx, const char *tag, const isotp_tx_config_t *con
 }
 
 bool isotp_tx_start(isotp_tx_t *tx, const uint8_t *payload, size_t payload_size) {
-    if (tx == NULL || payload == NULL || payload_size == 0U
+    if (tx == NULL || tx->payload == NULL || payload == NULL || payload_size == 0U
             || payload_size > ISOTP_TX_MAX_PAYLOAD_SIZE) {
         return false;
     }
