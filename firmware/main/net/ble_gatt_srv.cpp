@@ -14,6 +14,7 @@ static const char* TAG = "BLE_GATT";
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/task.h"
 #include "mbedtls/platform_util.h"
 #include "nvs.h"
 
@@ -22,6 +23,7 @@ static const char* TAG = "BLE_GATT";
 #include "can_engine.h"
 #include "cred_store.h"
 #include "network_mgr.h"
+#include "parser.h"
 #include "psram_alloc.h"
 #include "uds_engine.h"
 #include "vbat_sensor.h"
@@ -45,10 +47,14 @@ static constexpr const char* GATT_CHAR_INFO_UUID   = "CA11D000-0002-4E47-4D50-43
 static constexpr const char* GATT_CHAR_AUTH_UUID   = "CA11D000-0003-4E47-4D50-43414E444F00";
 static constexpr const char* GATT_CHAR_CMD_UUID    = "CA11D000-0004-4E47-4D50-43414E444F00";
 static constexpr const char* GATT_CHAR_STATE_UUID  = "CA11D000-0005-4E47-4D50-43414E444F00";
+static constexpr const char* GATT_CHAR_PROV_UUID   = "CA11D000-0006-4E47-4D50-43414E444F00";
+static constexpr const char* GATT_CHAR_CATALOG_UUID = "CA11D000-0007-4E47-4D50-43414E444F00";
 
 static constexpr uint8_t GATT_PROTO_VER            = 1;
 static constexpr uint8_t GATT_CHAR_ID_AUTH         = 1;
 static constexpr uint8_t GATT_CHAR_ID_CMD          = 2;
+static constexpr uint8_t GATT_CHAR_ID_PROV         = 3;
+static constexpr uint8_t GATT_CHAR_ID_CATALOG      = 4;
 
 static constexpr uint8_t CHUNK_FLAG_START          = 0x01;
 static constexpr uint8_t CHUNK_FLAG_END            = 0x02;
@@ -58,6 +64,14 @@ static constexpr size_t MAX_ENROLLED_PHONES        = 6;
 static constexpr size_t MAX_PENDING_STATE_UPDATES  = 32;
 static constexpr size_t GATT_RX_MAX_PAYLOAD        = 512;
 static constexpr UBaseType_t GATT_RX_QUEUE_LEN     = 16;
+
+static constexpr uint32_t WIFI_SCAN_TIMEOUT_MS     = 12000U;
+static constexpr uint32_t WIFI_WATCH_TIMEOUT_MS    = 35000U;
+static constexpr uint32_t WIFI_WATCH_POLL_MS       = 250U;
+static constexpr size_t   WIFI_SCAN_MAX_APS        = 24;
+static constexpr size_t   WIFI_SCAN_PAGE_SIZE      = 8;
+static constexpr size_t   CATALOG_DEFAULT_PAGE_SIZE = 8;
+static constexpr size_t   CATALOG_MAX_PAGE_SIZE    = 16;
 
 static constexpr uint32_t AUTH_TIMEOUT_MS          = 5000U;
 static constexpr uint8_t  AUTH_MAX_FAILURES        = 3;
@@ -114,6 +128,8 @@ struct GattSession {
     uint8_t failed_auth_count = 0;
     bool auth_subscribed = false;
     bool state_subscribed = false;
+    bool prov_subscribed = false;
+    bool catalog_subscribed = false;
     bool disconnect_requested = false;
     uint8_t tx_seq = 0;
     char phone_id[16] = {0};
@@ -160,6 +176,29 @@ static NimBLECharacteristic* s_char_info = nullptr;
 static NimBLECharacteristic* s_char_auth = nullptr;
 static NimBLECharacteristic* s_char_cmd = nullptr;
 static NimBLECharacteristic* s_char_state = nullptr;
+static NimBLECharacteristic* s_char_prov = nullptr;
+static NimBLECharacteristic* s_char_catalog = nullptr;
+
+// Worker-only async provisioning trackers (accessed strictly from ble_worker_task)
+struct WifiScanWait {
+    bool active = false;
+    uint16_t conn_handle = BLE_HS_CONN_HANDLE_NONE;
+    int req_id = 0;
+    uint32_t started_ms = 0;
+};
+
+struct WifiWatchState {
+    bool active = false;
+    uint16_t conn_handle = BLE_HS_CONN_HANDLE_NONE;
+    int req_id = 0;
+    char target_ssid[36] = {0};
+    char last_state[16] = {0};
+    uint32_t started_ms = 0;
+    uint32_t last_poll_ms = 0;
+};
+
+static WifiScanWait s_wifi_scan_wait;
+static WifiWatchState s_wifi_watch;
 
 static PsramVector<GattSession> s_sessions;
 static PsramVector<EnrolledPhone> s_enrolled_phones;
@@ -356,15 +395,40 @@ static bool send_auth_notify(uint16_t conn_handle, const std::string& payload) {
     return s_char_auth->notify(reinterpret_cast<const uint8_t*>(payload.data()), payload.size(), conn_handle);
 }
 
-static bool send_framed_event(uint16_t conn_handle, const std::string& json) {
-    if (!s_char_state || conn_handle == BLE_HS_CONN_HANDLE_NONE || json.empty()) return false;
+enum class NotifyChannel : uint8_t {
+    STATE = 0,
+    PROVISION = 1,
+    CATALOG = 2,
+};
+
+static bool is_channel_subscribed_locked(const GattSession& s, NotifyChannel ch) {
+    switch (ch) {
+        case NotifyChannel::STATE:     return s.state_subscribed;
+        case NotifyChannel::PROVISION: return s.prov_subscribed;
+        case NotifyChannel::CATALOG:   return s.catalog_subscribed;
+        default:                       return false;
+    }
+}
+
+static NimBLECharacteristic* channel_char(NotifyChannel ch) {
+    switch (ch) {
+        case NotifyChannel::STATE:     return s_char_state;
+        case NotifyChannel::PROVISION: return s_char_prov;
+        case NotifyChannel::CATALOG:   return s_char_catalog;
+        default:                       return nullptr;
+    }
+}
+
+static bool send_framed_notify(NotifyChannel ch, uint16_t conn_handle, const std::string& json) {
+    NimBLECharacteristic* pChar = channel_char(ch);
+    if (!pChar || conn_handle == BLE_HS_CONN_HANDLE_NONE || json.empty()) return false;
 
     uint16_t mtu = 23;
     uint8_t seq = 0;
     {
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
         GattSession* s = find_session_locked(conn_handle);
-        if (!s || !s->authenticated || !s->state_subscribed) {
+        if (!s || !s->authenticated || !is_channel_subscribed_locked(*s, ch)) {
             return false;
         }
         mtu = s->mtu;
@@ -387,12 +451,42 @@ static bool send_framed_event(uint16_t conn_handle, const std::string& json) {
         pkt[0] = seq;
         pkt[1] = flags;
         memcpy(pkt + 2, json.data() + offset, take);
-        if (!s_char_state->notify(pkt, take + 2, conn_handle)) {
-            return false;
+
+        bool sent = false;
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            if (pChar->notify(pkt, take + 2, conn_handle)) {
+                sent = true;
+                break;
+            }
+            if (s_shutting_down.load(std::memory_order_relaxed)) {
+                return false;
+            }
+            vTaskDelay(pdMS_TO_TICKS(15));
+            // Confirm peer is still connected & subscribed before retrying
+            bool still_ok = false;
+            {
+                std::lock_guard<std::mutex> lock(s_gatt_mutex);
+                GattSession* s = find_session_locked(conn_handle);
+                still_ok = (s && s->authenticated && is_channel_subscribed_locked(*s, ch));
+            }
+            if (!still_ok) return false;
         }
+        if (!sent) return false;
         offset += take;
     }
     return true;
+}
+
+static bool send_framed_event(uint16_t conn_handle, const std::string& json) {
+    return send_framed_notify(NotifyChannel::STATE, conn_handle, json);
+}
+
+static bool send_framed_provision(uint16_t conn_handle, const std::string& json) {
+    return send_framed_notify(NotifyChannel::PROVISION, conn_handle, json);
+}
+
+static bool send_framed_catalog(uint16_t conn_handle, const std::string& json) {
+    return send_framed_notify(NotifyChannel::CATALOG, conn_handle, json);
 }
 
 // ============================================================================
@@ -405,6 +499,7 @@ static uint8_t compute_adv_flags_and_refresh_info(void) {
     const float vbat = vbat_sensor_get_last();
     const esp_app_desc_t* desc = esp_app_get_description();
     const char* fw_ver = (desc && desc->version[0]) ? desc->version : "unknown";
+    const std::string cat_ver = parser_get_catalog_version();
 
     bool has_phones = false;
     bool pairing_open = false;
@@ -425,6 +520,7 @@ static uint8_t compute_adv_flags_and_refresh_info(void) {
     if (root) {
         cJSON_AddNumberToObject(root, "v", GATT_PROTO_VER);
         cJSON_AddStringToObject(root, "fw", fw_ver);
+        cJSON_AddStringToObject(root, "cat_ver", cat_ver.c_str());
         cJSON_AddStringToObject(root, "id", g_device_id.c_str());
         cJSON_AddBoolToObject(root, "paired", has_phones);
         cJSON_AddBoolToObject(root, "pairing", pairing_open);
@@ -723,6 +819,70 @@ class StateCharCallbacks : public NimBLECharacteristicCallbacks {
         ble_mgr_wake_worker();
     }
 } s_state_callbacks;
+
+class ProvCharCallbacks : public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
+        if (!s_gatt_rx_queue) return;
+        NimBLEAttValue val = pChar->getValue();
+        if (val.size() == 0 || val.size() >= GATT_RX_MAX_PAYLOAD) return;
+
+        GattRxItem item = {};
+        item.conn_handle = connInfo.getConnHandle();
+        item.char_id = GATT_CHAR_ID_PROV;
+        item.sec_ok = (connInfo.isEncrypted() && connInfo.getSecKeySize() >= 16) ? 1 : 0;
+        item.len = static_cast<uint16_t>(val.size());
+        memcpy(item.data, val.data(), item.len);
+        item.data[item.len] = '\0';
+
+        if (xQueueSend(s_gatt_rx_queue, &item, 0) == pdTRUE) {
+            ble_mgr_wake_worker();
+        }
+    }
+
+    void onSubscribe(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo, uint16_t subValue) override {
+        (void)pChar;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(connInfo.getConnHandle());
+            if (s) {
+                s->prov_subscribed = (subValue & 0x0001) != 0;
+            }
+        }
+        ble_mgr_wake_worker();
+    }
+} s_prov_callbacks;
+
+class CatalogCharCallbacks : public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
+        if (!s_gatt_rx_queue) return;
+        NimBLEAttValue val = pChar->getValue();
+        if (val.size() == 0 || val.size() >= GATT_RX_MAX_PAYLOAD) return;
+
+        GattRxItem item = {};
+        item.conn_handle = connInfo.getConnHandle();
+        item.char_id = GATT_CHAR_ID_CATALOG;
+        item.sec_ok = (connInfo.isEncrypted() && connInfo.getSecKeySize() >= 16) ? 1 : 0;
+        item.len = static_cast<uint16_t>(val.size());
+        memcpy(item.data, val.data(), item.len);
+        item.data[item.len] = '\0';
+
+        if (xQueueSend(s_gatt_rx_queue, &item, 0) == pdTRUE) {
+            ble_mgr_wake_worker();
+        }
+    }
+
+    void onSubscribe(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo, uint16_t subValue) override {
+        (void)pChar;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(connInfo.getConnHandle());
+            if (s) {
+                s->catalog_subscribed = (subValue & 0x0001) != 0;
+            }
+        }
+        ble_mgr_wake_worker();
+    }
+} s_catalog_callbacks;
 
 // ============================================================================
 // Worker-Thread Handlers (ble_worker_task — NO mutex held across external calls)
@@ -1088,6 +1248,581 @@ static void handle_cmd_write(const GattRxItem& item) {
     send_framed_event(item.conn_handle, err_ack);
 }
 
+static bool require_authenticated_session(const GattRxItem& item, std::string* out_phone_id = nullptr) {
+    bool authed = false;
+    bool kick = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(item.conn_handle);
+        if (s && s->authenticated && item.sec_ok) {
+            authed = true;
+            if (out_phone_id) {
+                *out_phone_id = s->phone_id;
+            }
+        } else if (s) {
+            if (++s->failed_auth_count >= AUTH_MAX_FAILURES) {
+                kick = true;
+            }
+        }
+    }
+    if (!authed && kick && s_server) {
+        ESP_LOGW(TAG, "Disconnecting unauthenticated handle=%u after unauthorized GATT write (char_id=%u)",
+                 item.conn_handle, (unsigned)item.char_id);
+        s_server->disconnect(item.conn_handle);
+    }
+    return authed;
+}
+
+static bool is_session_channel_ready(uint16_t conn_handle, NotifyChannel ch) {
+    std::lock_guard<std::mutex> lock(s_gatt_mutex);
+    GattSession* s = find_session_locked(conn_handle);
+    return (s && s->authenticated && is_channel_subscribed_locked(*s, ch));
+}
+
+static const char* map_wifi_state(const NetworkStatusInfo& net) {
+    if (net.switching || net.switch_state == "switching") return "connecting";
+    if (net.sta_connected) return "connected";
+    if (net.switch_state == "failed") return "failed";
+    return "disconnected";
+}
+
+static void send_wifi_status_notify(uint16_t conn_handle,
+                                    int req_id,
+                                    bool include_known,
+                                    const char* state_override = nullptr,
+                                    const char* ssid_override = nullptr,
+                                    const char* error_override = nullptr) {
+    NetworkStatusInfo net = network_mgr_get_status();
+    const char* state_str = state_override ? state_override : map_wifi_state(net);
+    const std::string ssid_val = ssid_override
+        ? std::string(ssid_override)
+        : ((strcmp(state_str, "connecting") == 0 || strcmp(state_str, "failed") == 0) && !net.target_ssid.empty()
+               ? net.target_ssid
+               : net.sta_ssid);
+    const std::string err_val = error_override ? std::string(error_override) : net.switch_error;
+
+    cJSON* obj = cJSON_CreateObject();
+    if (!obj) return;
+    cJSON_AddStringToObject(obj, "t", "wifi_status");
+    cJSON_AddNumberToObject(obj, "id", req_id);
+    cJSON_AddStringToObject(obj, "state", state_str);
+    cJSON_AddStringToObject(obj, "ssid", ssid_val.c_str());
+    cJSON_AddStringToObject(obj, "ip", net.sta_connected ? net.sta_ip.c_str() : "");
+    cJSON_AddNumberToObject(obj, "rssi", net.sta_connected ? net.sta_rssi : 0);
+    cJSON_AddStringToObject(obj, "mdns", net.mdns_host.c_str());
+    cJSON_AddBoolToObject(obj, "ap_active", net.ap_active);
+    cJSON_AddStringToObject(obj, "ap_ssid", net.ap_ssid.c_str());
+    if (!err_val.empty() && strcmp(state_str, "failed") == 0) {
+        cJSON_AddStringToObject(obj, "error", err_val.c_str());
+    }
+
+    if (include_known) {
+        std::vector<KnownNetwork> known = network_mgr_get_known_networks();
+        cJSON* arr = cJSON_CreateArray();
+        if (arr) {
+            for (const auto& kn : known) {
+                cJSON* itm = cJSON_CreateObject();
+                if (!itm) continue;
+                cJSON_AddStringToObject(itm, "ssid", kn.ssid.c_str());
+                cJSON_AddNumberToObject(itm, "priority", kn.priority);
+                cJSON_AddItemToArray(arr, itm);
+            }
+            cJSON_AddItemToObject(obj, "known", arr);
+        }
+    }
+
+    char* printed = cJSON_PrintUnformatted(obj);
+    cJSON_Delete(obj);
+    if (printed) {
+        send_framed_provision(conn_handle, printed);
+        free(printed);
+    }
+}
+
+static void handle_provision_write(const GattRxItem& item) {
+    std::string session_phone_id;
+    if (!require_authenticated_session(item, &session_phone_id)) {
+        return;
+    }
+
+    cJSON* root = cJSON_Parse(reinterpret_cast<const char*>(item.data));
+    if (!root) {
+        send_framed_provision(item.conn_handle, "{\"t\":\"prov_err\",\"id\":0,\"reason\":\"bad_json\"}");
+        return;
+    }
+
+    cJSON* op_item = cJSON_GetObjectItem(root, "op");
+    cJSON* id_item = cJSON_GetObjectItem(root, "id");
+    std::string op = cJSON_IsString(op_item) ? op_item->valuestring : "";
+    int req_id = cJSON_IsNumber(id_item) ? id_item->valueint : 0;
+
+    if (op == "wifi_scan") {
+        cJSON_Delete(root);
+        bool started = network_mgr_start_scan();
+        if (started || network_mgr_is_scanning()) {
+            s_wifi_scan_wait.active = true;
+            s_wifi_scan_wait.conn_handle = item.conn_handle;
+            s_wifi_scan_wait.req_id = req_id;
+            s_wifi_scan_wait.started_ms = now_ms();
+            char buf[80];
+            snprintf(buf, sizeof(buf), "{\"t\":\"wifi_scan\",\"id\":%d,\"state\":\"scanning\"}", req_id);
+            send_framed_provision(item.conn_handle, buf);
+        } else {
+            char buf[96];
+            snprintf(buf, sizeof(buf), "{\"t\":\"wifi_scan\",\"id\":%d,\"state\":\"error\",\"reason\":\"busy\"}", req_id);
+            send_framed_provision(item.conn_handle, buf);
+        }
+        return;
+    }
+
+    if (op == "wifi_add") {
+        cJSON* ssid_item = cJSON_GetObjectItem(root, "ssid");
+        cJSON* pass_item = cJSON_GetObjectItem(root, "password");
+        cJSON* prio_item = cJSON_GetObjectItem(root, "priority");
+        cJSON* keep_item = cJSON_GetObjectItem(root, "keep_password");
+        cJSON* conn_item = cJSON_GetObjectItem(root, "connect");
+
+        std::string ssid = cJSON_IsString(ssid_item) ? ssid_item->valuestring : "";
+        std::string password = cJSON_IsString(pass_item) ? pass_item->valuestring : "";
+        int priority = cJSON_IsNumber(prio_item) ? std::clamp(prio_item->valueint, 1, 100) : 50;
+        bool keep_password = cJSON_IsBool(keep_item) ? cJSON_IsTrue(keep_item) : false;
+        bool connect_now = cJSON_IsBool(conn_item) ? cJSON_IsTrue(conn_item) : true;
+        cJSON_Delete(root);
+
+        if (ssid.empty() || ssid.size() > 32 || password.size() > 64) {
+            if (!password.empty()) mbedtls_platform_zeroize(&password[0], password.size());
+            char buf[96];
+            snprintf(buf, sizeof(buf), "{\"t\":\"wifi_add_err\",\"id\":%d,\"reason\":\"invalid_params\"}", req_id);
+            send_framed_provision(item.conn_handle, buf);
+            return;
+        }
+
+        bool ok = network_mgr_add_known_network(ssid, password, priority, keep_password, connect_now);
+        if (!password.empty()) mbedtls_platform_zeroize(&password[0], password.size());
+
+        if (!ok) {
+            char buf[96];
+            snprintf(buf, sizeof(buf), "{\"t\":\"wifi_add_err\",\"id\":%d,\"reason\":\"save_failed\"}", req_id);
+            send_framed_provision(item.conn_handle, buf);
+            return;
+        }
+
+        s_adv_refresh_needed.store(true, std::memory_order_relaxed);
+        if (connect_now) {
+            const uint32_t ts = now_ms();
+            s_wifi_watch.active = true;
+            s_wifi_watch.conn_handle = item.conn_handle;
+            s_wifi_watch.req_id = req_id;
+            copy_cstr(s_wifi_watch.target_ssid, sizeof(s_wifi_watch.target_ssid), ssid);
+            copy_cstr(s_wifi_watch.last_state, sizeof(s_wifi_watch.last_state), "connecting");
+            s_wifi_watch.started_ms = ts;
+            s_wifi_watch.last_poll_ms = ts;
+            send_wifi_status_notify(item.conn_handle, req_id, false, "connecting", ssid.c_str());
+        } else {
+            send_wifi_status_notify(item.conn_handle, req_id, true);
+        }
+        return;
+    }
+
+    if (op == "wifi_remove") {
+        cJSON* ssid_item = cJSON_GetObjectItem(root, "ssid");
+        std::string ssid = cJSON_IsString(ssid_item) ? ssid_item->valuestring : "";
+        cJSON_Delete(root);
+
+        bool ok = !ssid.empty() && network_mgr_remove_known_network(ssid);
+        if (ok) {
+            s_adv_refresh_needed.store(true, std::memory_order_relaxed);
+        }
+        cJSON* resp = cJSON_CreateObject();
+        if (resp) {
+            cJSON_AddStringToObject(resp, "t", "wifi_remove");
+            cJSON_AddNumberToObject(resp, "id", req_id);
+            cJSON_AddBoolToObject(resp, "ok", ok);
+            cJSON_AddStringToObject(resp, "ssid", ssid.c_str());
+            char* printed = cJSON_PrintUnformatted(resp);
+            cJSON_Delete(resp);
+            if (printed) {
+                send_framed_provision(item.conn_handle, printed);
+                free(printed);
+            }
+        }
+        return;
+    }
+
+    if (op == "wifi_status") {
+        cJSON_Delete(root);
+        send_wifi_status_notify(item.conn_handle, req_id, true);
+        return;
+    }
+
+    if (op == "set_paak") {
+        cJSON* pid_item = cJSON_GetObjectItem(root, "phone_id");
+        std::string target_pid = (cJSON_IsString(pid_item) && pid_item->valuestring[0] != '\0')
+            ? std::string(pid_item->valuestring)
+            : session_phone_id;
+
+        std::string name_val;
+        const std::string* name_ptr = nullptr;
+        cJSON* nm = cJSON_GetObjectItem(root, "name");
+        if (cJSON_IsString(nm) && nm->valuestring[0] != '\0') {
+            name_val = nm->valuestring;
+            name_ptr = &name_val;
+        }
+
+        bool paak_val = true;
+        const bool* paak_ptr = nullptr;
+        cJSON* pe = cJSON_GetObjectItem(root, "paak_enabled");
+        if (cJSON_IsBool(pe)) {
+            paak_val = cJSON_IsTrue(pe);
+            paak_ptr = &paak_val;
+        }
+
+        int enter_val = PAAK_DEFAULT_ENTER_RSSI;
+        int exit_val = PAAK_DEFAULT_EXIT_RSSI;
+        int timeout_val = PAAK_DEFAULT_EXIT_S;
+        const int* enter_ptr = nullptr;
+        const int* exit_ptr = nullptr;
+        const int* timeout_ptr = nullptr;
+        cJSON* er = cJSON_GetObjectItem(root, "enter_rssi");
+        if (cJSON_IsNumber(er)) { enter_val = er->valueint; enter_ptr = &enter_val; }
+        cJSON* xr = cJSON_GetObjectItem(root, "exit_rssi");
+        if (cJSON_IsNumber(xr)) { exit_val = xr->valueint; exit_ptr = &exit_val; }
+        cJSON* xt = cJSON_GetObjectItem(root, "exit_timeout_s");
+        if (cJSON_IsNumber(xt)) { timeout_val = xt->valueint; timeout_ptr = &timeout_val; }
+        cJSON_Delete(root);
+
+        bool ok = ble_gatt_srv_update_phone(target_pid, name_ptr, paak_ptr, enter_ptr, exit_ptr, timeout_ptr);
+        if (!ok) {
+            char buf[96];
+            snprintf(buf, sizeof(buf), "{\"t\":\"paak_err\",\"id\":%d,\"reason\":\"phone_not_found\"}", req_id);
+            send_framed_provision(item.conn_handle, buf);
+            return;
+        }
+
+        EnrolledPhone snap;
+        bool found = false;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            EnrolledPhone* ep = find_enrolled_locked(target_pid);
+            if (ep) {
+                snap = *ep;
+                found = true;
+            }
+        }
+        if (found) {
+            cJSON* resp = cJSON_CreateObject();
+            if (resp) {
+                cJSON_AddStringToObject(resp, "t", "paak_ok");
+                cJSON_AddNumberToObject(resp, "id", req_id);
+                cJSON_AddStringToObject(resp, "phone_id", snap.phone_id.c_str());
+                cJSON_AddStringToObject(resp, "name", snap.name.c_str());
+                cJSON_AddBoolToObject(resp, "paak_enabled", snap.paak_enabled);
+                cJSON_AddNumberToObject(resp, "enter_rssi", snap.enter_rssi);
+                cJSON_AddNumberToObject(resp, "exit_rssi", snap.exit_rssi);
+                cJSON_AddNumberToObject(resp, "exit_timeout_s", snap.exit_timeout_s);
+                char* printed = cJSON_PrintUnformatted(resp);
+                cJSON_Delete(resp);
+                if (printed) {
+                    send_framed_provision(item.conn_handle, printed);
+                    free(printed);
+                }
+            }
+        }
+        return;
+    }
+
+    cJSON_Delete(root);
+    char buf[96];
+    snprintf(buf, sizeof(buf), "{\"t\":\"prov_err\",\"id\":%d,\"reason\":\"unknown_op\"}", req_id);
+    send_framed_provision(item.conn_handle, buf);
+}
+
+static void service_provisioning(uint32_t ts) {
+    // 1. Async Wi-Fi scan completion -> chunked paginated NOTIFY
+    if (s_wifi_scan_wait.active) {
+        if (!is_session_channel_ready(s_wifi_scan_wait.conn_handle, NotifyChannel::PROVISION)) {
+            s_wifi_scan_wait.active = false;
+        } else if (!network_mgr_is_scanning() || (ts - s_wifi_scan_wait.started_ms) >= WIFI_SCAN_TIMEOUT_MS) {
+            const uint16_t conn_handle = s_wifi_scan_wait.conn_handle;
+            const int req_id = s_wifi_scan_wait.req_id;
+            s_wifi_scan_wait.active = false;
+
+            std::vector<WifiScanResult> aps = network_mgr_get_scan_results();
+            std::sort(aps.begin(), aps.end(), [](const WifiScanResult& a, const WifiScanResult& b) {
+                return a.rssi > b.rssi;
+            });
+            if (aps.size() > WIFI_SCAN_MAX_APS) {
+                aps.resize(WIFI_SCAN_MAX_APS);
+            }
+
+            const size_t total_pages = std::max<size_t>(1, (aps.size() + WIFI_SCAN_PAGE_SIZE - 1) / WIFI_SCAN_PAGE_SIZE);
+            for (size_t p = 0; p < total_pages; ++p) {
+                const size_t start = p * WIFI_SCAN_PAGE_SIZE;
+                const size_t end = std::min<size_t>(aps.size(), start + WIFI_SCAN_PAGE_SIZE);
+                cJSON* resp = cJSON_CreateObject();
+                if (!resp) break;
+                cJSON_AddStringToObject(resp, "t", "wifi_scan_result");
+                cJSON_AddNumberToObject(resp, "id", req_id);
+                cJSON_AddNumberToObject(resp, "page", static_cast<double>(p));
+                cJSON_AddNumberToObject(resp, "pages", static_cast<double>(total_pages));
+                cJSON_AddBoolToObject(resp, "done", (p + 1) == total_pages);
+                cJSON* arr = cJSON_CreateArray();
+                if (arr) {
+                    for (size_t i = start; i < end; ++i) {
+                        cJSON* ap = cJSON_CreateObject();
+                        if (!ap) continue;
+                        cJSON_AddStringToObject(ap, "ssid", aps[i].ssid.c_str());
+                        cJSON_AddNumberToObject(ap, "rssi", aps[i].rssi);
+                        cJSON_AddNumberToObject(ap, "auth", aps[i].authmode);
+                        cJSON_AddBoolToObject(ap, "known", aps[i].in_known_list);
+                        cJSON_AddItemToArray(arr, ap);
+                    }
+                    cJSON_AddItemToObject(resp, "networks", arr);
+                }
+                char* printed = cJSON_PrintUnformatted(resp);
+                cJSON_Delete(resp);
+                if (!printed) break;
+                bool sent = send_framed_provision(conn_handle, printed);
+                free(printed);
+                if (!sent) break;
+            }
+        }
+    }
+
+    // 2. Async Wi-Fi connect/transition watcher
+    if (s_wifi_watch.active && (ts - s_wifi_watch.last_poll_ms) >= WIFI_WATCH_POLL_MS) {
+        s_wifi_watch.last_poll_ms = ts;
+        if (!is_session_channel_ready(s_wifi_watch.conn_handle, NotifyChannel::PROVISION)) {
+            s_wifi_watch.active = false;
+            return;
+        }
+        if ((ts - s_wifi_watch.started_ms) >= WIFI_WATCH_TIMEOUT_MS) {
+            send_wifi_status_notify(s_wifi_watch.conn_handle, s_wifi_watch.req_id, false,
+                                    "failed", s_wifi_watch.target_ssid, "Connection timed out");
+            s_wifi_watch.active = false;
+            return;
+        }
+        NetworkStatusInfo net = network_mgr_get_status();
+        const char* cur = map_wifi_state(net);
+        if (strcmp(cur, s_wifi_watch.last_state) != 0) {
+            copy_cstr(s_wifi_watch.last_state, sizeof(s_wifi_watch.last_state), cur);
+            send_wifi_status_notify(s_wifi_watch.conn_handle, s_wifi_watch.req_id, false);
+            s_adv_refresh_needed.store(true, std::memory_order_relaxed);
+            if (strcmp(cur, "connected") == 0 || strcmp(cur, "failed") == 0) {
+                s_wifi_watch.active = false;
+            }
+        }
+    }
+}
+
+static bool entity_is_controllable(const CanEntity& e) {
+    for (const auto& opt : e.options) {
+        if (!opt.steps.empty()) return true;
+    }
+    return e.ha_domain == "switch" || e.ha_domain == "select" ||
+           e.ha_domain == "button" || e.ha_domain == "lock" ||
+           e.ha_domain == "cover"  || e.ha_domain == "light" ||
+           e.ha_domain == "climate" || e.ha_domain == "number";
+}
+
+static bool entity_in_scope(const CanEntity& e, const std::string& scope) {
+    if (scope == "all") return true;
+    const bool ctrl = entity_is_controllable(e);
+    if (scope == "controllable") return ctrl;
+    return ctrl || e.ha_domain == "sensor" || e.ha_domain == "binary_sensor";
+}
+
+struct CatalogSummarySnap {
+    PsramString id;
+    PsramString name;
+    PsramString domain;
+    uint8_t category_idx = 0;
+    bool controllable = false;
+    PsramVector<PsramString> options;
+};
+
+static void handle_catalog_write(const GattRxItem& item) {
+    if (!require_authenticated_session(item)) {
+        return;
+    }
+
+    cJSON* root = cJSON_Parse(reinterpret_cast<const char*>(item.data));
+    if (!root) {
+        send_framed_catalog(item.conn_handle, "{\"t\":\"catalog_err\",\"id\":0,\"reason\":\"bad_json\"}");
+        return;
+    }
+
+    cJSON* op_item = cJSON_GetObjectItem(root, "op");
+    cJSON* id_item = cJSON_GetObjectItem(root, "id");
+    std::string op = cJSON_IsString(op_item) ? op_item->valuestring : "";
+    int req_id = cJSON_IsNumber(id_item) ? id_item->valueint : 0;
+
+    if (op.empty() && cJSON_GetObjectItem(root, "page") != nullptr) {
+        op = "page";
+    }
+
+    const std::string cat_ver = parser_get_catalog_version();
+
+    if (op == "meta" || op == "version") {
+        cJSON_Delete(root);
+        size_t total_all = 0;
+        size_t total_dashboard = 0;
+        size_t total_ctrl = 0;
+        {
+            std::lock_guard<std::mutex> lock(g_catalog_mutex);
+            total_all = global_catalog.size();
+            for (const auto& e : global_catalog) {
+                const bool ctrl = entity_is_controllable(e);
+                if (ctrl) ++total_ctrl;
+                if (ctrl || e.ha_domain == "sensor" || e.ha_domain == "binary_sensor") {
+                    ++total_dashboard;
+                }
+            }
+        }
+        cJSON* resp = cJSON_CreateObject();
+        if (resp) {
+            cJSON_AddStringToObject(resp, "t", "catalog_meta");
+            cJSON_AddNumberToObject(resp, "id", req_id);
+            cJSON_AddStringToObject(resp, "can_do_version", cat_ver.c_str());
+            cJSON_AddNumberToObject(resp, "total", static_cast<double>(total_dashboard));
+            cJSON_AddNumberToObject(resp, "controllable", static_cast<double>(total_ctrl));
+            cJSON_AddNumberToObject(resp, "all", static_cast<double>(total_all));
+            char* printed = cJSON_PrintUnformatted(resp);
+            cJSON_Delete(resp);
+            if (printed) {
+                send_framed_catalog(item.conn_handle, printed);
+                free(printed);
+            }
+        }
+        return;
+    }
+
+    if (op == "page" || op == "get") {
+        cJSON* page_item = cJSON_GetObjectItem(root, "page");
+        cJSON* psize_item = cJSON_GetObjectItem(root, "page_size");
+        cJSON* scope_item = cJSON_GetObjectItem(root, "scope");
+        cJSON* if_ver_item = cJSON_GetObjectItem(root, "if_version");
+
+        const int page_req = cJSON_IsNumber(page_item) ? std::max(0, page_item->valueint) : 0;
+        const size_t page_size = cJSON_IsNumber(psize_item)
+            ? static_cast<size_t>(std::clamp(psize_item->valueint, 1, static_cast<int>(CATALOG_MAX_PAGE_SIZE)))
+            : CATALOG_DEFAULT_PAGE_SIZE;
+        std::string scope = cJSON_IsString(scope_item) ? scope_item->valuestring : "dashboard";
+        if (scope != "dashboard" && scope != "controllable" && scope != "all") {
+            scope = "dashboard";
+        }
+        std::string if_version = cJSON_IsString(if_ver_item) ? if_ver_item->valuestring : "";
+        cJSON_Delete(root);
+
+        const bool cache_hit = (!if_version.empty() && if_version == cat_ver);
+        const size_t slice_start = static_cast<size_t>(page_req) * page_size;
+        const size_t slice_end = slice_start + page_size;
+
+        size_t total_matching = 0;
+        PsramVector<CatalogSummarySnap> page_items;
+        if (!cache_hit) {
+            page_items.reserve(page_size);
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(g_catalog_mutex);
+            for (const auto& e : global_catalog) {
+                if (!entity_in_scope(e, scope)) continue;
+                const size_t idx = total_matching++;
+                if (!cache_hit && idx >= slice_start && idx < slice_end) {
+                    CatalogSummarySnap snap;
+                    snap.id.assign(e.id.c_str());
+                    snap.name.assign((!e.ha_name.empty() ? e.ha_name : e.id).c_str());
+                    snap.domain.assign(e.ha_domain.c_str());
+                    snap.category_idx = e.category_idx;
+                    snap.controllable = entity_is_controllable(e);
+                    if (snap.controllable && !e.options.empty()) {
+                        snap.options.reserve(e.options.size());
+                        for (const auto& opt : e.options) {
+                            if (!opt.label.empty()) {
+                                snap.options.emplace_back(opt.label.c_str());
+                            }
+                        }
+                    }
+                    page_items.push_back(std::move(snap));
+                }
+            }
+        }
+
+        if (cache_hit) {
+            cJSON* resp = cJSON_CreateObject();
+            if (resp) {
+                cJSON_AddStringToObject(resp, "t", "catalog_not_modified");
+                cJSON_AddNumberToObject(resp, "id", req_id);
+                cJSON_AddStringToObject(resp, "can_do_version", cat_ver.c_str());
+                cJSON_AddStringToObject(resp, "scope", scope.c_str());
+                cJSON_AddNumberToObject(resp, "total", static_cast<double>(total_matching));
+                char* printed = cJSON_PrintUnformatted(resp);
+                cJSON_Delete(resp);
+                if (printed) {
+                    send_framed_catalog(item.conn_handle, printed);
+                    free(printed);
+                }
+            }
+            return;
+        }
+
+        const size_t total_pages = std::max<size_t>(1, (total_matching + page_size - 1) / page_size);
+        const bool is_done = (static_cast<size_t>(page_req + 1) >= total_pages);
+
+        cJSON* resp = cJSON_CreateObject();
+        if (resp) {
+            cJSON_AddStringToObject(resp, "t", "catalog_page");
+            cJSON_AddNumberToObject(resp, "id", req_id);
+            cJSON_AddStringToObject(resp, "can_do_version", cat_ver.c_str());
+            cJSON_AddStringToObject(resp, "scope", scope.c_str());
+            cJSON_AddNumberToObject(resp, "page", page_req);
+            cJSON_AddNumberToObject(resp, "page_size", static_cast<double>(page_size));
+            cJSON_AddNumberToObject(resp, "total", static_cast<double>(total_matching));
+            cJSON_AddNumberToObject(resp, "total_pages", static_cast<double>(total_pages));
+            cJSON_AddBoolToObject(resp, "done", is_done);
+
+            cJSON* ents = cJSON_CreateArray();
+            if (ents) {
+                for (const auto& snap : page_items) {
+                    cJSON* eo = cJSON_CreateObject();
+                    if (!eo) continue;
+                    std::string cat_name = parser_get_category_name(snap.category_idx);
+                    cJSON_AddStringToObject(eo, "id", snap.id.c_str());
+                    cJSON_AddStringToObject(eo, "name", snap.name.c_str());
+                    cJSON_AddStringToObject(eo, "category", cat_name.c_str());
+                    cJSON_AddStringToObject(eo, "domain", snap.domain.c_str());
+                    cJSON_AddBoolToObject(eo, "controllable", snap.controllable);
+                    if (!snap.options.empty()) {
+                        cJSON* opts = cJSON_CreateArray();
+                        if (opts) {
+                            for (const auto& lbl : snap.options) {
+                                cJSON_AddItemToArray(opts, cJSON_CreateString(lbl.c_str()));
+                            }
+                            cJSON_AddItemToObject(eo, "options", opts);
+                        }
+                    }
+                    cJSON_AddItemToArray(ents, eo);
+                }
+                cJSON_AddItemToObject(resp, "entities", ents);
+            }
+
+            char* printed = cJSON_PrintUnformatted(resp);
+            cJSON_Delete(resp);
+            if (printed) {
+                send_framed_catalog(item.conn_handle, printed);
+                free(printed);
+            }
+        }
+        return;
+    }
+
+    cJSON_Delete(root);
+    char buf[96];
+    snprintf(buf, sizeof(buf), "{\"t\":\"catalog_err\",\"id\":%d,\"reason\":\"unknown_op\"}", req_id);
+    send_framed_catalog(item.conn_handle, buf);
+}
+
 struct PaakEventDispatch {
     std::string phone_id;
     std::string event;
@@ -1337,10 +2072,11 @@ void ble_gatt_srv_init(void) {
     load_enrolled_phones();
 
     // Auto-open Pairing Mode on unprovisioned first boot (0 enrolled phones AND 0 saved Wi-Fi networks)
+    const bool no_saved_wifi = network_mgr_get_known_networks().empty();
     bool unprovisioned = false;
     {
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
-        unprovisioned = s_enrolled_phones.empty() && network_mgr_get_known_networks().empty();
+        unprovisioned = s_enrolled_phones.empty() && no_saved_wifi;
         if (unprovisioned) {
             s_pairing_mode = true;
             s_pairing_deadline_ms = 0; // Stays open until first phone enrolls or explicitly closed
@@ -1366,7 +2102,7 @@ void ble_gatt_srv_init(void) {
     s_char_info = pSvc->createCharacteristic(
         GATT_CHAR_INFO_UUID,
         NIMBLE_PROPERTY::READ,
-        240);
+        256);
     s_char_info->setCallbacks(&s_info_callbacks);
 
     s_char_auth = pSvc->createCharacteristic(
@@ -1388,6 +2124,18 @@ void ble_gatt_srv_init(void) {
         NIMBLE_PROPERTY::NOTIFY,
         256);
     s_char_state->setCallbacks(&s_state_callbacks);
+
+    s_char_prov = pSvc->createCharacteristic(
+        GATT_CHAR_PROV_UUID,
+        NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::NOTIFY,
+        GATT_RX_MAX_PAYLOAD);
+    s_char_prov->setCallbacks(&s_prov_callbacks);
+
+    s_char_catalog = pSvc->createCharacteristic(
+        GATT_CHAR_CATALOG_UUID,
+        NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::NOTIFY,
+        GATT_RX_MAX_PAYLOAD);
+    s_char_catalog->setCallbacks(&s_catalog_callbacks);
 
     pSvc->start();
     s_server->start();
@@ -1416,6 +2164,10 @@ void ble_gatt_srv_tick(void) {
                 handle_auth_write(item);
             } else if (item.char_id == GATT_CHAR_ID_CMD) {
                 handle_cmd_write(item);
+            } else if (item.char_id == GATT_CHAR_ID_PROV) {
+                handle_provision_write(item);
+            } else if (item.char_id == GATT_CHAR_ID_CATALOG) {
+                handle_catalog_write(item);
             }
         }
     }
@@ -1424,6 +2176,9 @@ void ble_gatt_srv_tick(void) {
 
     // 2. Service auth timeouts, PaaK RSSI hysteresis & adaptive conn params
     service_sessions_and_paak(ts);
+
+    // 2b. Service async Wi-Fi scan completion & Wi-Fi connection status notifications
+    service_provisioning(ts);
 
     // 3. Flush rate-limited state notifications
     flush_pending_state_updates(ts);

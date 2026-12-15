@@ -428,6 +428,7 @@ struct CanEntity {
     uint8_t rx_bus_fallbacks = 0;
     LogicalBus tx_bus_primary = LogicalBus::NONE;
     uint8_t tx_bus_fallbacks = 0;
+    uint8_t category_idx = 0; // 0 = uncategorized, 1..N = index into parser category table
     EntityMitmConfig mitm;
 
     PsramVector<EntityOption> options;

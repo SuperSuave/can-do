@@ -38,3 +38,7 @@ bool load_automations_from_fs(const char* filepath = "/spiffs/automations.json")
 bool stream_catalog_entities(std::function<bool(const CanEntity&)> callback);
 bool find_entity_in_catalog(const std::string& entity_id, CanEntity& out_entity);
 
+std::string parser_get_catalog_version(void);
+uint8_t parser_intern_category(const char* name);
+std::string parser_get_category_name(uint8_t idx);
+

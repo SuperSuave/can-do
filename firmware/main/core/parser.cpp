@@ -11,6 +11,7 @@
 #include <unordered_set>
 #include <algorithm>
 #include <type_traits>
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
@@ -31,6 +32,49 @@ std::atomic<bool> g_has_mitm_rules{false};
 
 static std::mutex s_topology_mutex;
 static CanTopology s_can_topology;
+
+static PsramString s_catalog_version;
+static std::mutex s_cat_table_mutex;
+static PsramVector<PsramString> s_category_table;
+
+uint8_t parser_intern_category(const char* name) {
+    if (!name || name[0] == '\0') return 0;
+    std::lock_guard<std::mutex> lock(s_cat_table_mutex);
+    for (size_t i = 0; i < s_category_table.size(); ++i) {
+        if (std::strcmp(s_category_table[i].c_str(), name) == 0) {
+            return static_cast<uint8_t>(i + 1);
+        }
+    }
+    if (s_category_table.size() >= 254) {
+        return 0;
+    }
+    s_category_table.emplace_back(name);
+    return static_cast<uint8_t>(s_category_table.size());
+}
+
+std::string parser_get_category_name(uint8_t idx) {
+    if (idx == 0) return "";
+    std::lock_guard<std::mutex> lock(s_cat_table_mutex);
+    const size_t pos = static_cast<size_t>(idx - 1);
+    if (pos < s_category_table.size()) {
+        return std::string(s_category_table[pos].c_str());
+    }
+    return "";
+}
+
+std::string parser_get_catalog_version(void) {
+    {
+        std::lock_guard<std::mutex> lock(g_catalog_mutex);
+        if (!s_catalog_version.empty()) {
+            return std::string(s_catalog_version.c_str());
+        }
+    }
+    const esp_app_desc_t* desc = esp_app_get_description();
+    if (desc && desc->version[0] != '\0') {
+        return std::string(desc->version);
+    }
+    return "unknown";
+}
 
 CanTopology parser_get_can_topology(void) {
     std::lock_guard<std::mutex> lock(s_topology_mutex);
@@ -1668,6 +1712,11 @@ bool parse_entity(cJSON* entity_json, CanEntity& out_entity, bool include_discov
     if (cJSON_IsString(id)) out_entity.id = id->valuestring;
     else return false;
 
+    cJSON* cat = cJSON_GetObjectItem(entity_json, "category");
+    if (cJSON_IsString(cat) && cat->valuestring && cat->valuestring[0] != '\0') {
+        out_entity.category_idx = parser_intern_category(cat->valuestring);
+    }
+
     // HA Metadata
     cJSON* ha_meta = cJSON_GetObjectItem(entity_json, "ha_metadata");
     if (ha_meta) {
@@ -2303,6 +2352,93 @@ struct CatalogStreamSource {
     }
 };
 
+static bool stream_parse_root_string(CatalogStreamSource& src, const char* target_key, std::string& out_val) {
+    if (!target_key) return false;
+    const size_t target_len = strlen(target_key);
+    if (target_len == 0 || target_len > MAX_STREAM_KEY_LEN) return false;
+
+    int c;
+    bool in_quote = false;
+    bool escape = false;
+    bool key_invalid = false;
+    int nest_depth = 0;
+    char key_buf[MAX_STREAM_KEY_LEN + 1];
+    size_t key_len = 0;
+
+    auto skip_ws = [&]() -> int {
+        int ch;
+        while ((ch = src.get_char()) != EOF) {
+            if (ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n') return ch;
+        }
+        return EOF;
+    };
+
+    while ((c = src.get_char()) != EOF) {
+        if (escape) {
+            escape = false;
+            if (in_quote) key_invalid = true;
+            continue;
+        }
+        if (c == '\\' && in_quote) {
+            escape = true;
+            continue;
+        }
+        if (c == '"') {
+            if (!in_quote) {
+                in_quote = true;
+                key_len = 0;
+                key_invalid = false;
+            } else {
+                in_quote = false;
+                if (nest_depth == 1 && !key_invalid && key_len == target_len &&
+                    memcmp(key_buf, target_key, target_len) == 0) {
+                    int next = skip_ws();
+                    if (next == ':') {
+                        int val_start = skip_ws();
+                        if (val_start == '"') {
+                            out_val.clear();
+                            bool val_esc = false;
+                            while ((c = src.get_char()) != EOF) {
+                                if (val_esc) {
+                                    if (out_val.size() < 64) out_val.push_back(static_cast<char>(c));
+                                    val_esc = false;
+                                } else if (c == '\\') {
+                                    val_esc = true;
+                                } else if (c == '"') {
+                                    return !out_val.empty();
+                                } else {
+                                    if (out_val.size() < 64) out_val.push_back(static_cast<char>(c));
+                                }
+                            }
+                            return false;
+                        }
+                        if (val_start == EOF) break;
+                        src.unget_char(val_start);
+                    } else {
+                        if (next == EOF) break;
+                        src.unget_char(next);
+                    }
+                }
+            }
+        } else if (in_quote) {
+            if (nest_depth == 1 && !key_invalid) {
+                if (key_len < target_len && key_len < MAX_STREAM_KEY_LEN) {
+                    key_buf[key_len++] = static_cast<char>(c);
+                } else {
+                    key_invalid = true;
+                }
+            }
+        } else {
+            if (c == '{' || c == '[') {
+                nest_depth++;
+            } else if (c == '}' || c == ']') {
+                if (nest_depth > 0) nest_depth--;
+            }
+        }
+    }
+    return false;
+}
+
 template<typename Handler>
 static bool stream_parse_array(CatalogStreamSource& src, const char* target_key, Handler handler) {
     if (!target_key) return false;
@@ -2547,6 +2683,7 @@ bool load_catalog_from_fs(const char* filepath) {
 
     PsramVector<CanEntity> new_catalog;
     PsramVector<AutomationRule> new_autos;
+    std::string parsed_version;
 
     auto commit_catalog = [&]() {
         size_t cat_count = 0;
@@ -2556,6 +2693,9 @@ bool load_catalog_from_fs(const char* filepath) {
             std::lock_guard<std::mutex> cat_lock(g_catalog_mutex);
             std::lock_guard<std::mutex> auto_lock(g_automations_mutex);
             global_catalog.swap(new_catalog);
+            if (!parsed_version.empty()) {
+                s_catalog_version.assign(parsed_version.c_str());
+            }
             s_dynamic_entities.clear();
             rebuild_catalog_can_id_index_locked();
             if (!new_autos.empty()) {
@@ -2585,6 +2725,10 @@ bool load_catalog_from_fs(const char* filepath) {
         }
         ESP_LOGI(TAG, "Parsing large catalog (%ld bytes, %s)",
                  size, src.ram_buf ? "PSRAM buffer" : "LittleFS stream");
+
+        // 0. Parse root "can_do_version" (near top of file)
+        src.rewind();
+        stream_parse_root_string(src, "can_do_version", parsed_version);
 
         // 1. Parse "commands" (fallback to "entities")
         stream_parse_catalog_items(src, [&](cJSON* cmd_json) {
@@ -2646,6 +2790,11 @@ bool load_catalog_from_fs(const char* filepath) {
     if (!root) {
         ESP_LOGE(TAG, "Failed to parse catalog JSON");
         return false;
+    }
+
+    cJSON* ver_item = cJSON_GetObjectItem(root, "can_do_version");
+    if (cJSON_IsString(ver_item) && ver_item->valuestring && ver_item->valuestring[0] != '\0') {
+        parsed_version = ver_item->valuestring;
     }
 
     // Check "commands" first, fall back to "entities"

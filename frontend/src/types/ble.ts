@@ -30,6 +30,37 @@ export interface DiscoveredBeacon {
   last_seen_ms?: number;
 }
 
+export interface BleGattConnectedPhone {
+  handle: number;
+  address: string;
+  authenticated: boolean;
+  phone_id: string;
+  name: string;
+  mtu: number;
+  rssi: number;
+  paak_state: 'near' | 'far' | 'away' | string;
+  state_subscribed: boolean;
+}
+
+export interface BleGattEnrolledPhone {
+  phone_id: string;
+  name: string;
+  paak_enabled: boolean;
+  enter_rssi: number;
+  exit_rssi: number;
+  exit_timeout_s: number;
+}
+
+export interface BleGattStatus {
+  enabled: boolean;
+  service_uuid?: string;
+  advertising: boolean;
+  pairing_mode: boolean;
+  pairing_remaining_s: number;
+  connected_phones: BleGattConnectedPhone[];
+  enrolled_phones: BleGattEnrolledPhone[];
+}
+
 export interface BleStatus {
   enabled: boolean;
   scanning: boolean;
@@ -40,6 +71,7 @@ export interface BleStatus {
   recent_events?: BleButtonEvent[];
   beacon_targets?: BeaconTarget[];
   discovered_beacons?: DiscoveredBeacon[];
+  gatt?: BleGattStatus;
 }
 
 export interface BleButtonEvent {

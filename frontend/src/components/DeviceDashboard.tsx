@@ -1380,7 +1380,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
                   Bluetooth
                 </h2>
                 <p className="text-xs text-muted mt-0.5">
-                  Pair ESP32-S3 BLE HID media remotes, configure button combos, and track proximity beacons
+                  Pair companion phones (BLE GATT &amp; Phone-as-a-Key), BLE HID media remotes, and proximity beacons
                 </p>
               </div>
 

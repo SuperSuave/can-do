@@ -100,6 +100,37 @@ export default defineConfig(() => {
             connected: false,
           };
 
+          const devGattState = {
+            enabled: true,
+            service_uuid: 'CA11D000-0001-4E47-4D50-43414E444F00',
+            advertising: true,
+            pairing_mode: false,
+            pairing_expires_at: 0,
+            connected_phones: [
+              {
+                handle: 1,
+                address: 'AA:BB:CC:DD:EE:01',
+                authenticated: true,
+                phone_id: 'a1b2c3d4e5f6',
+                name: 'Dev iPhone',
+                mtu: 247,
+                rssi: -61,
+                paak_state: 'near',
+                state_subscribed: true,
+              },
+            ],
+            enrolled_phones: [
+              {
+                phone_id: 'a1b2c3d4e5f6',
+                name: 'Dev iPhone',
+                paak_enabled: true,
+                enter_rssi: -64,
+                exit_rssi: -82,
+                exit_timeout_s: 10,
+              },
+            ],
+          };
+
           server.middlewares.use((req, res, next) => {
             const cleanUrl = (req.url || '').split('?')[0];
             const method = req.method || 'GET';
@@ -831,6 +862,14 @@ export default defineConfig(() => {
               res.setHeader('Content-Type', 'application/json');
               res.setHeader('Access-Control-Allow-Origin', '*');
               res.statusCode = 200;
+              const nowMs = Date.now();
+              if (devGattState.pairing_mode && devGattState.pairing_expires_at > 0 && nowMs >= devGattState.pairing_expires_at) {
+                devGattState.pairing_mode = false;
+                devGattState.pairing_expires_at = 0;
+              }
+              const remS = devGattState.pairing_mode && devGattState.pairing_expires_at > nowMs
+                ? Math.ceil((devGattState.pairing_expires_at - nowMs) / 1000)
+                : 0;
               return res.end(JSON.stringify({
                 enabled: true,
                 scanning: false,
@@ -840,8 +879,84 @@ export default defineConfig(() => {
                 last_event: null,
                 recent_events: [],
                 beacon_targets: [],
-                discovered_beacons: []
+                discovered_beacons: [],
+                gatt: {
+                  enabled: devGattState.enabled,
+                  service_uuid: devGattState.service_uuid,
+                  advertising: devGattState.advertising,
+                  pairing_mode: devGattState.pairing_mode,
+                  pairing_remaining_s: remS,
+                  connected_phones: devGattState.connected_phones,
+                  enrolled_phones: devGattState.enrolled_phones,
+                },
               }));
+            }
+
+            // Local development mocks for /api/ble/gatt/pairing_mode and /api/ble/gatt/phones
+            if (cleanUrl === '/api/ble/gatt/pairing_mode' && method === 'POST') {
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              let body = '';
+              req.on('data', chunk => { body += chunk; });
+              req.on('end', () => {
+                try {
+                  const parsed = body ? JSON.parse(body) : {};
+                  const rawDur = typeof parsed.duration_s === 'number' ? parsed.duration_s : 120;
+                  const dur = rawDur <= 0 ? 0 : Math.min(300, Math.round(rawDur));
+                  devGattState.pairing_mode = dur > 0;
+                  devGattState.pairing_expires_at = dur > 0 ? Date.now() + dur * 1000 : 0;
+                  res.statusCode = 200;
+                  return res.end(JSON.stringify({ status: 'ok', pairing_mode: dur > 0, duration_s: dur }));
+                } catch (err: any) {
+                  res.statusCode = 400;
+                  return res.end(JSON.stringify({ status: 'error', message: err.message || 'Invalid JSON' }));
+                }
+              });
+              return;
+            }
+
+            if (cleanUrl === '/api/ble/gatt/phones' && (method === 'POST' || method === 'DELETE')) {
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              let body = '';
+              req.on('data', chunk => { body += chunk; });
+              req.on('end', () => {
+                try {
+                  const parsed = body ? JSON.parse(body) : {};
+                  const pid = typeof parsed.phone_id === 'string' ? parsed.phone_id : '';
+                  if (!pid) {
+                    res.statusCode = 400;
+                    return res.end(JSON.stringify({ status: 'error', message: 'Missing phone_id' }));
+                  }
+                  if (method === 'POST') {
+                    const ep = devGattState.enrolled_phones.find(p => p.phone_id === pid);
+                    if (!ep) {
+                      res.statusCode = 404;
+                      return res.end(JSON.stringify({ status: 'error', message: 'phone_not_found' }));
+                    }
+                    if (typeof parsed.name === 'string' && parsed.name.trim()) ep.name = parsed.name.trim().slice(0, 32);
+                    if (typeof parsed.paak_enabled === 'boolean') ep.paak_enabled = parsed.paak_enabled;
+                    if (typeof parsed.enter_rssi === 'number') ep.enter_rssi = Math.max(-95, Math.min(-35, Math.round(parsed.enter_rssi)));
+                    if (typeof parsed.exit_rssi === 'number') ep.exit_rssi = Math.max(-100, Math.min(-45, Math.round(parsed.exit_rssi)));
+                    if (typeof parsed.exit_timeout_s === 'number') ep.exit_timeout_s = Math.max(3, Math.min(120, Math.round(parsed.exit_timeout_s)));
+                    res.statusCode = 200;
+                    return res.end(JSON.stringify({ status: 'ok' }));
+                  }
+                  const idx = devGattState.enrolled_phones.findIndex(p => p.phone_id === pid);
+                  if (idx < 0) {
+                    res.statusCode = 404;
+                    return res.end(JSON.stringify({ status: 'error', message: 'phone_not_found' }));
+                  }
+                  devGattState.enrolled_phones.splice(idx, 1);
+                  devGattState.connected_phones = devGattState.connected_phones.filter(c => c.phone_id !== pid);
+                  res.statusCode = 200;
+                  return res.end(JSON.stringify({ status: 'ok' }));
+                } catch (err: any) {
+                  res.statusCode = 400;
+                  return res.end(JSON.stringify({ status: 'error', message: err.message || 'Invalid JSON' }));
+                }
+              });
+              return;
             }
 
             // Local development mock for /api/notify
