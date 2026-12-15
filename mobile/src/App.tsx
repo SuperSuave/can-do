@@ -870,51 +870,6 @@ export function App() {
     }
   }, [disconnectRemote, hydrateDashboard, startScan]);
 
-  if (screen === 'wizard' && deviceInfo) {
-    return (
-      <SetupWizard
-        client={clientRef.current}
-        deviceInfo={deviceInfo}
-        authenticated={authenticated}
-        pairingOpen={pairingOpen}
-        initialVehicleId={settings.vehicleId}
-        initialStep={wizardStartStep}
-        onPaired={async (refreshed) => {
-          setDeviceInfo(refreshed);
-          setAuthenticated(true);
-          setSavedDeviceIds(await credStoreRef.current.listDeviceIds());
-          if (activeBleIdRef.current) {
-            void syncNativePaakConfig(refreshed.id, activeBleIdRef.current, settingsRef.current.paak);
-          }
-        }}
-        onComplete={async ({ vehicleId }) => {
-          const completed = new Set(settings.onboardingCompletedDevices);
-          completed.add(deviceInfo.id);
-          const next = await appStoreRef.current.saveSettings({
-            vehicleId,
-            onboardingCompletedDevices: [...completed],
-          });
-          setSettings(next);
-          setWizardStartStep(undefined);
-          setScreen('dashboard');
-          await hydrateDashboard();
-        }}
-        onCancel={
-          authenticated
-            ? () => {
-                setWizardStartStep(undefined);
-                setScreen('dashboard');
-              }
-            : async () => {
-                await clientRef.current.disconnect();
-                setScreen('scanner');
-                await startScan();
-              }
-        }
-      />
-    );
-  }
-
   const handleUpdatePaakSettings = useCallback(
     async (patch: Partial<PaakSettings>, syncToEsp = false) => {
       setPaakError(null);
@@ -962,6 +917,51 @@ export function App() {
       void PaakBackgroundBridge.getStatus().then(setBgStatus);
     }, 1500);
   }, []);
+
+  if (screen === 'wizard' && deviceInfo) {
+    return (
+      <SetupWizard
+        client={clientRef.current}
+        deviceInfo={deviceInfo}
+        authenticated={authenticated}
+        pairingOpen={pairingOpen}
+        initialVehicleId={settings.vehicleId}
+        initialStep={wizardStartStep}
+        onPaired={async (refreshed) => {
+          setDeviceInfo(refreshed);
+          setAuthenticated(true);
+          setSavedDeviceIds(await credStoreRef.current.listDeviceIds());
+          if (activeBleIdRef.current) {
+            void syncNativePaakConfig(refreshed.id, activeBleIdRef.current, settingsRef.current.paak);
+          }
+        }}
+        onComplete={async ({ vehicleId }) => {
+          const completed = new Set(settings.onboardingCompletedDevices);
+          completed.add(deviceInfo.id);
+          const next = await appStoreRef.current.saveSettings({
+            vehicleId,
+            onboardingCompletedDevices: [...completed],
+          });
+          setSettings(next);
+          setWizardStartStep(undefined);
+          setScreen('dashboard');
+          await hydrateDashboard();
+        }}
+        onCancel={
+          authenticated
+            ? () => {
+                setWizardStartStep(undefined);
+                setScreen('dashboard');
+              }
+            : async () => {
+                await clientRef.current.disconnect();
+                setScreen('scanner');
+                await startScan();
+              }
+        }
+      />
+    );
+  }
 
   const remoteReady = isRemoteConfigReady(settings.remote);
   const transportConnected =
