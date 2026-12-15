@@ -103,6 +103,15 @@ import {
   HeatedWheelIcon
 } from './AirflowIcons';
 
+export interface DashboardExternalTransport {
+  connected: boolean;
+  label?: string;
+  sendCommand: (entity: string, command: string) => Promise<boolean>;
+  subscribeStates: (cb: (entity: string, state: string) => void) => () => void;
+  initialStates?: Record<string, string>;
+  disableLanPolling?: boolean;
+}
+
 export interface VehicleDashboardProps {
   catalog: Catalog;
   activeVehicle?: Vehicle;
@@ -123,6 +132,7 @@ export interface VehicleDashboardProps {
   min12vGateEnabled?: boolean;
   onNavigateToSettings?: () => void;
   onNavigateToPowerSettings?: () => void;
+  externalTransport?: DashboardExternalTransport;
 }
 
 // Seat comfort level
@@ -175,7 +185,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   min12vGateVoltage = 12.2,
   min12vGateEnabled = true,
   onNavigateToSettings,
-  onNavigateToPowerSettings
+  onNavigateToPowerSettings,
+  externalTransport
 }) => {
   // 0. Model Architecture
   const [selectedModel, setSelectedModel] = useState<EgmpModel>(() => detectEgmpModel(activeVehicle));
@@ -629,7 +640,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const [remoteMqttStatus, setRemoteMqttStatus] = useState<RemoteMqttSnapshot>(() => remoteMqtt.getSnapshot());
   const [remoteMqttModalOpen, setRemoteMqttModalOpen] = useState<boolean>(false);
   const remoteMqttActive = remoteMqttStatus.brokerConnected;
-  const isLiveConnected = connectedDevice || remoteMqttActive;
+  const externalTransportRef = useRef(externalTransport);
+  externalTransportRef.current = externalTransport;
+  const isLiveConnected = Boolean(externalTransport?.connected) || connectedDevice || remoteMqttActive;
   const [feedbackNotice, setFeedbackNotice] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
   const appliedDemoRef = useRef<boolean>(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -783,7 +796,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
   // Bench preview helper for telemetry-only cockpit items that have no CAN TX actuator
   const runPreviewOrReadOnly = (label: string, previewFn: () => void) => {
-    if (connectedDevice) {
+    if (connectedDevice || externalTransportRef.current?.connected) {
       triggerNotice(`${label}: Read-only CAN telemetry (no TX actuator)`);
       return;
     }
@@ -962,6 +975,24 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     const send = async () => {
       delete commandTimersRef.current[entity];
       optimisticHoldRef.current.extendHold(activeHoldKey, 1800);
+
+      const ext = externalTransportRef.current;
+      if (ext?.connected) {
+        try {
+          const ok = await ext.sendCommand(requestPayload.entity, requestPayload.command);
+          if (!ok) {
+            optimisticHoldRef.current.clearHold(activeHoldKey);
+            triggerNotice(`Command failed: ${fallbackDesc}`, 'error');
+            return;
+          }
+          triggerNotice(fallbackDesc, 'success');
+        } catch (err: any) {
+          optimisticHoldRef.current.clearHold(activeHoldKey);
+          const lbl = ext.label || 'BLE';
+          triggerNotice(`${lbl} failed (${err?.message || 'error'}): ${fallbackDesc}`, 'error');
+        }
+        return;
+      }
 
       if (!deviceWs.getConnected() && remoteMqtt.isBrokerConnected()) {
         try {
@@ -1310,8 +1341,29 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   handleIncomingEntityStateRef.current = handleIncomingEntityState;
   const fetchCurrentStatesRef = useRef<() => Promise<void>>(async () => { });
 
+  // 0. Optional External Transport (e.g. BLE GATT in mobile companion app)
+  useEffect(() => {
+    if (!externalTransport) return;
+    if (externalTransport.initialStates) {
+      for (const [ent, st] of Object.entries(externalTransport.initialStates)) {
+        if (ent && st) {
+          handleIncomingEntityStateRef.current(ent, st);
+        }
+      }
+    }
+    const unsub = externalTransport.subscribeStates((ent, st) => {
+      if (ent && st) {
+        handleIncomingEntityStateRef.current(ent, st);
+      }
+    });
+    return () => {
+      unsub();
+    };
+  }, [externalTransport]);
+
   // 1. Initial State Synchronization & Fallback Polling via /api/states REST endpoint
   useEffect(() => {
+    if (externalTransport?.disableLanPolling) return;
     let cancelled = false;
     const fetchCurrentStates = async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -1341,6 +1393,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
   // Fallback 3-second REST poll only while WebSocket and Remote MQTT are disconnected
   useEffect(() => {
+    if (externalTransport?.disableLanPolling) return;
     if (isLiveConnected) return;
     if (typeof window !== 'undefined' && window.location.protocol === 'https:' && !isRunningOnDevice()) {
       return;
@@ -1357,6 +1410,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
   // 2. Real-time WebSocket connection to physical CAN Do device via singleton
   useEffect(() => {
+    if (externalTransport?.disableLanPolling) return;
     const unsubscribeConn = deviceWs.onConnectionChange((conn) => {
       setConnectedDevice(conn);
       if (conn) {
@@ -1379,6 +1433,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
   // 3. Remote MQTT-over-WSS telemetry & command bridge (for GitHub Pages / cellular access)
   useEffect(() => {
+    if (externalTransport?.disableLanPolling) return;
     if (!isRunningOnDevice()) {
       remoteMqtt.ensureAutoConnect();
     }
@@ -1701,7 +1756,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
             <div className="p-5 sm:p-6 space-y-5">
               {/* Remote MQTT Status / Connect Pill (shown on external hosts like GitHub Pages or when active) */}
-              {(!isRunningOnDevice() || remoteMqttActive || remoteMqttStatus.connecting) && (
+              {(!externalTransport?.disableLanPolling || remoteMqttActive) &&
+                (!isRunningOnDevice() || remoteMqttActive || remoteMqttStatus.connecting) && (
                 <div className="flex items-center justify-end -mb-2">
                   <button
                     type="button"

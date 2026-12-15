@@ -1,0 +1,329 @@
+import type { BleGattEnrolledPhone, BleGattStatus } from '@frontend/types/ble';
+import type { Vehicle } from '@frontend/types/catalog';
+
+export type { BleGattEnrolledPhone, BleGattStatus, Vehicle };
+
+// ============================================================================
+// CAN Do BLE GATT Service & Characteristic UUIDs
+// Mirrors firmware/main/net/ble_gatt_srv.cpp & tests/test_ble_gatt_phase{1,2}.py
+// ============================================================================
+export const GATT_SERVICE_UUID = 'ca11d000-0001-4e47-4d50-43414e444f00';
+export const GATT_CHAR_INFO_UUID = 'ca11d000-0002-4e47-4d50-43414e444f00';
+export const GATT_CHAR_AUTH_UUID = 'ca11d000-0003-4e47-4d50-43414e444f00';
+export const GATT_CHAR_CMD_UUID = 'ca11d000-0004-4e47-4d50-43414e444f00';
+export const GATT_CHAR_STATE_UUID = 'ca11d000-0005-4e47-4d50-43414e444f00';
+export const GATT_CHAR_PROV_UUID = 'ca11d000-0006-4e47-4d50-43414e444f00';
+export const GATT_CHAR_CATALOG_UUID = 'ca11d000-0007-4e47-4d50-43414e444f00';
+
+export const GATT_PROTO_VER = 1;
+export const CHUNK_FLAG_START = 0x01;
+export const CHUNK_FLAG_END = 0x02;
+
+export const ADV_FLAG_UNPROV = 0x01;
+export const ADV_FLAG_PAIRING = 0x02;
+export const ADV_FLAG_WIFI = 0x04;
+export const ADV_FLAG_AWAKE = 0x08;
+
+export interface AdvFlags {
+  protoVer: number;
+  raw: number;
+  unprovisioned: boolean;
+  pairingOpen: boolean;
+  wifiConnected: boolean;
+  vehicleAwake: boolean;
+}
+
+export interface ScannedCanDoDevice {
+  bleDeviceId: string;
+  name: string;
+  rssi: number;
+  advFlags: AdvFlags | null;
+  lastSeenMs: number;
+}
+
+export interface DeviceInfo {
+  v: number;
+  fw: string;
+  cat_ver: string;
+  id: string;
+  paired: boolean;
+  pairing: boolean;
+  unprov: boolean;
+  wifi: boolean;
+  ip: string;
+  mdns: string;
+  vbat: number;
+}
+
+export type AuthChallenge =
+  | { nonce: string; pairing: boolean; err?: undefined }
+  | { err: string; nonce?: undefined; pairing?: undefined };
+
+export type AuthNotifyMessage =
+  | { t: 'pair_ok'; phone_id: string; key: string }
+  | { t: 'pair_err'; reason: string }
+  | { t: 'auth_ok'; phone_id: string; name: string }
+  | { t: 'auth_err'; reason: string }
+  | { t: 'unpair_ok'; phone_id: string }
+  | { t: 'unpair_err'; phone_id: string };
+
+export type StateNotifyMessage =
+  | { t: 'ack'; id: number; ok: boolean }
+  | { t: 'pong'; id: number; rssi: number; paak: 'near' | 'far' | 'away' | string }
+  | { t: 'sync'; id: number; states: Record<string, string> }
+  | { t: 'st'; e: string; v: string };
+
+export interface WifiScanAp {
+  ssid: string;
+  rssi: number;
+  auth: number;
+  known: boolean;
+}
+
+export interface KnownWifiNetwork {
+  ssid: string;
+  priority: number;
+}
+
+export interface WifiStatusMessage {
+  t: 'wifi_status';
+  id: number;
+  state: 'connecting' | 'connected' | 'failed' | 'disconnected' | string;
+  ssid: string;
+  ip: string;
+  rssi: number;
+  mdns: string;
+  ap_active: boolean;
+  ap_ssid: string;
+  error?: string;
+  known?: KnownWifiNetwork[];
+}
+
+export type ProvisionNotifyMessage =
+  | { t: 'wifi_scan'; id: number; state: 'scanning' | 'error' | string; reason?: string }
+  | { t: 'wifi_scan_result'; id: number; page: number; pages: number; done: boolean; networks: WifiScanAp[] }
+  | WifiStatusMessage
+  | { t: 'wifi_add_err'; id: number; reason: string }
+  | { t: 'wifi_remove'; id: number; ok: boolean; ssid: string }
+  | {
+      t: 'paak_ok';
+      id: number;
+      phone_id: string;
+      name: string;
+      paak_enabled: boolean;
+      enter_rssi: number;
+      exit_rssi: number;
+      exit_timeout_s: number;
+    }
+  | { t: 'paak_err'; id: number; reason: string }
+  | { t: 'prov_err'; id: number; reason: string };
+
+export type CatalogScope = 'dashboard' | 'controllable' | 'all';
+
+export interface CatalogSummaryEntity {
+  id: string;
+  name: string;
+  category: string;
+  domain: string;
+  controllable: boolean;
+  options?: string[];
+}
+
+export type CatalogNotifyMessage =
+  | {
+      t: 'catalog_meta';
+      id: number;
+      can_do_version: string;
+      total: number;
+      controllable: number;
+      all: number;
+    }
+  | {
+      t: 'catalog_not_modified';
+      id: number;
+      can_do_version: string;
+      scope: CatalogScope | string;
+      total: number;
+    }
+  | {
+      t: 'catalog_page';
+      id: number;
+      can_do_version: string;
+      scope: CatalogScope | string;
+      page: number;
+      page_size: number;
+      total: number;
+      total_pages: number;
+      done: boolean;
+      entities: CatalogSummaryEntity[];
+    }
+  | { t: 'catalog_err'; id: number; reason: string };
+
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+
+export function utf8Encode(text: string): Uint8Array {
+  return textEncoder.encode(text);
+}
+
+export function utf8Decode(bytes: Uint8Array): string {
+  return textDecoder.decode(bytes);
+}
+
+export function hexToBytes(hex: string, expectedLen?: number): Uint8Array {
+  const clean = hex.trim();
+  if (clean.length === 0 || clean.length % 2 !== 0) {
+    throw new Error('Hex string must have an even non-zero length');
+  }
+  const len = clean.length / 2;
+  if (expectedLen !== undefined && len !== expectedLen) {
+    throw new Error(`Expected ${expectedLen} bytes (${expectedLen * 2} hex chars), got ${len}`);
+  }
+  const out = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    const byte = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+    if (Number.isNaN(byte)) {
+      throw new Error(`Invalid hex characters at offset ${i * 2}`);
+    }
+    out[i] = byte;
+  }
+  return out;
+}
+
+export function bytesToHex(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+/**
+ * Parses CAN Do Scan Response manufacturer data:
+ * Firmware sends [0xFF, 0xFF, protoVer, flags].
+ * Capacitor/OS BLE stacks may strip the 2-byte 0xFFFF company ID, leaving [protoVer, flags].
+ */
+export function parseAdvFlags(mfgBytes?: Uint8Array | null): AdvFlags | null {
+  if (!mfgBytes || mfgBytes.length < 2) return null;
+  let protoVer: number;
+  let raw: number;
+  if (mfgBytes.length >= 4 && mfgBytes[0] === 0xff && mfgBytes[1] === 0xff) {
+    protoVer = mfgBytes[2];
+    raw = mfgBytes[3];
+  } else {
+    protoVer = mfgBytes[0];
+    raw = mfgBytes[1];
+  }
+  return {
+    protoVer,
+    raw,
+    unprovisioned: (raw & ADV_FLAG_UNPROV) !== 0,
+    pairingOpen: (raw & ADV_FLAG_PAIRING) !== 0,
+    wifiConnected: (raw & ADV_FLAG_WIFI) !== 0,
+    vehicleAwake: (raw & ADV_FLAG_AWAKE) !== 0,
+  };
+}
+
+/**
+ * Computes firmware-compatible HMAC-SHA256(key, nonce) as a 64-char lowercase hex string.
+ * Works natively via WebCrypto in iOS WKWebView, Android WebView, desktop browsers, and Node 24.
+ */
+export async function computeAuthMac(keyHex: string, nonceHex: string): Promise<string> {
+  const keyBytes = hexToBytes(keyHex, 32);
+  const nonceBytes = hexToBytes(nonceHex, 16);
+
+  const keyBuf = keyBytes.buffer.slice(keyBytes.byteOffset, keyBytes.byteOffset + keyBytes.byteLength) as ArrayBuffer;
+  const nonceBuf = nonceBytes.buffer.slice(
+    nonceBytes.byteOffset,
+    nonceBytes.byteOffset + nonceBytes.byteLength
+  ) as ArrayBuffer;
+
+  const cryptoKey = await globalThis.crypto.subtle.importKey(
+    'raw',
+    keyBuf,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await globalThis.crypto.subtle.sign('HMAC', cryptoKey, nonceBuf);
+  return bytesToHex(new Uint8Array(sig));
+}
+
+/**
+ * Mirrors firmware send_framed_notify() 2-byte [seq, flags] chunk framing.
+ */
+export function encodeFramedChunks(payload: Uint8Array, seq: number, mtu = 247): Uint8Array[] {
+  if (payload.length === 0) return [];
+  const maxChunk = Math.min(mtu > 23 ? mtu - 5 : 18, 246);
+  const chunks: Uint8Array[] = [];
+  let offset = 0;
+  while (offset < payload.length) {
+    const take = Math.min(maxChunk, payload.length - offset);
+    let flags = 0;
+    if (offset === 0) flags |= CHUNK_FLAG_START;
+    if (offset + take >= payload.length) flags |= CHUNK_FLAG_END;
+    const pkt = new Uint8Array(take + 2);
+    pkt[0] = seq & 0xff;
+    pkt[1] = flags;
+    pkt.set(payload.subarray(offset, offset + take), 2);
+    chunks.push(pkt);
+    offset += take;
+  }
+  return chunks;
+}
+
+/**
+ * Reassembles 2-byte [seq, flags] framed notifications on a single GATT characteristic.
+ * IMPORTANT: Use a separate instance per framed characteristic (EVENT_STATE, PROVISION, CATALOG_SUMMARY).
+ */
+export class FramedNotificationReassembler {
+  private activeSeq: number | null = null;
+  private chunks: Uint8Array[] = [];
+  private totalLen = 0;
+
+  reset(): void {
+    this.activeSeq = null;
+    this.chunks = [];
+    this.totalLen = 0;
+  }
+
+  feed(packet: Uint8Array): Uint8Array | null {
+    if (packet.length < 2) {
+      this.reset();
+      throw new Error('Packet shorter than 2-byte chunk header');
+    }
+    const seq = packet[0];
+    const flags = packet[1];
+    const body = packet.subarray(2);
+
+    if ((flags & CHUNK_FLAG_START) !== 0) {
+      this.activeSeq = seq;
+      this.chunks = [body.slice()];
+      this.totalLen = body.length;
+    } else {
+      if (this.activeSeq === null || seq !== this.activeSeq) {
+        const expected = this.activeSeq;
+        this.reset();
+        throw new Error(`Unexpected continuation chunk seq=${seq} (active=${expected})`);
+      }
+      this.chunks.push(body.slice());
+      this.totalLen += body.length;
+    }
+
+    if ((flags & CHUNK_FLAG_END) !== 0) {
+      const merged = new Uint8Array(this.totalLen);
+      let offset = 0;
+      for (const c of this.chunks) {
+        merged.set(c, offset);
+        offset += c.length;
+      }
+      this.reset();
+      return merged;
+    }
+    return null;
+  }
+}
+
+export function decodeFramedJson<T>(bytes: Uint8Array): T {
+  return JSON.parse(utf8Decode(bytes)) as T;
+}

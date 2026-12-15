@@ -1,0 +1,94 @@
+@import "../../frontend/src/index.css";
+@source "../../frontend/src";
+
+/* ==========================================================================
+   CAN Do Companion App - Mobile Safe Areas, Native <dialog>, & Form Validation
+   Inherits Tailwind v4, HeroUI styles, OKLCH tokens, and animations from frontend/
+   ========================================================================== */
+:root {
+  color-scheme: light dark;
+  accent-color: var(--accent);
+}
+
+.safe-top {
+  padding-top: max(env(safe-area-inset-top), 0.75rem);
+}
+
+.safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 1rem);
+}
+
+/* Native <dialog> modal rules (modern-web-guidance: dialog) */
+dialog.cando-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+  background-color: var(--surface);
+  color: var(--foreground);
+  width: min(calc(100vw - 2rem), 28rem);
+  max-height: calc(100dvh - 3rem);
+  overflow-y: auto;
+  box-shadow: 0 24px 60px oklch(0% 0 0 / 0.35);
+}
+
+dialog.cando-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.cando-dialog::backdrop {
+  background: oklch(0% 0 0 / 0.58);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Deferred form validation (modern-web-guidance: validate-input-after-interaction) */
+.field-input {
+  background-color: var(--surface-secondary);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  padding: 0.75rem 0.875rem;
+  width: 100%;
+  font-size: 0.95rem;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.field-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 22%, transparent);
+}
+
+.field-input:is(:user-invalid, .user-invalid-fallback) {
+  border-color: var(--danger);
+}
+
+.field-input:user-valid {
+  border-color: var(--success);
+}
+
+.field-error-msg {
+  display: none;
+  color: var(--danger);
+  font-size: 0.8125rem;
+  margin-top: 0.35rem;
+}
+
+.field-input:is(:user-invalid, .user-invalid-fallback) + .field-error-msg,
+.field-input:is(:user-invalid, .user-invalid-fallback) ~ .field-error-msg[data-for-input] {
+  display: block;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}

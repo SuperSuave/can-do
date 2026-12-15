@@ -1,0 +1,9 @@
+<!-- Merge these keys into mobile/ios/App/App/Info.plist after running `npm run cap:add:ios` on macOS -->
+<key>UIBackgroundModes</key>
+<array>
+  <string>bluetooth-central</string>
+</array>
+<key>NSBluetoothAlwaysUsageDescription</key>
+<string>CAN Do uses Bluetooth in the foreground and background for offline vehicle control and hands-free Phone-as-a-Key (PaaK) unlock.</string>
+<key>NSLocalNetworkUsageDescription</key>
+<string>CAN Do accesses your module's local web UI over your home Wi-Fi network.</string>
