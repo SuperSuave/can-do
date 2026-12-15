@@ -22,9 +22,11 @@ static const char* TAG = "BLE_GATT";
 #include "ble_mgr.h"
 #include "can_engine.h"
 #include "cred_store.h"
+#include "hud_nav.h"
 #include "network_mgr.h"
 #include "parser.h"
 #include "psram_alloc.h"
+#include "track_popup.h"
 #include "uds_engine.h"
 #include "vbat_sensor.h"
 
@@ -1239,6 +1241,142 @@ static void handle_cmd_write(const GattRxItem& item) {
                 free(out);
             }
         }
+        return;
+    }
+
+    if (op == "nav") {
+        cJSON* act = cJSON_GetObjectItem(root, "action");
+        if (act && cJSON_IsString(act) && strcmp(act->valuestring, "clear") == 0) {
+            cJSON_Delete(root);
+            hud_nav_clear();
+            char ack[64];
+            snprintf(ack, sizeof(ack), "{\"t\":\"ack\",\"id\":%d,\"ok\":true}", req_id);
+            send_framed_event(item.conn_handle, ack);
+            return;
+        }
+
+        hud_nav_instruction_t instr = {};
+        instr.distance_meters = 0xFFFF;
+        auto clamp_u16 = [](cJSON* field, uint16_t max_val, uint16_t fallback) -> uint16_t {
+            if (!field || !cJSON_IsNumber(field) || !std::isfinite(field->valuedouble)) return fallback;
+            double v = field->valuedouble;
+            if (v < 0.0) return 0;
+            if (v > static_cast<double>(max_val)) return max_val;
+            return static_cast<uint16_t>(v);
+        };
+
+        cJSON* icon_item = cJSON_GetObjectItem(root, "icon");
+        instr.icon = (icon_item && cJSON_IsNumber(icon_item) && std::isfinite(icon_item->valuedouble))
+            ? static_cast<hud_maneuver_icon_t>(clamp_u16(icon_item, 255, HUD_MANEUVER_STRAIGHT))
+            : HUD_MANEUVER_STRAIGHT;
+
+        cJSON* dir_item = cJSON_GetObjectItem(root, "direction");
+        if (!dir_item) dir_item = cJSON_GetObjectItem(root, "direction_deg");
+        if (!dir_item) dir_item = cJSON_GetObjectItem(root, "heading");
+        instr.direction_deg = clamp_u16(dir_item, 65535, 0);
+
+        cJSON* dist_item = cJSON_GetObjectItem(root, "distance");
+        if (!dist_item) dist_item = cJSON_GetObjectItem(root, "distance_meters");
+        instr.distance_meters = clamp_u16(dist_item, 65535, 0xFFFF);
+
+        cJSON* bars_item = cJSON_GetObjectItem(root, "bars");
+        instr.bar_graph = static_cast<uint8_t>(clamp_u16(bars_item, 255, 0));
+
+        cJSON* spd_item = cJSON_GetObjectItem(root, "speed_limit");
+        instr.speed_limit_kph = static_cast<uint8_t>(clamp_u16(spd_item, 255, 0));
+
+        cJSON* cam_item = cJSON_GetObjectItem(root, "camera_alert");
+        if (cam_item && cJSON_IsBool(cam_item)) instr.speed_camera_alert = cJSON_IsTrue(cam_item);
+
+        cJSON* street_item = cJSON_GetObjectItem(root, "street");
+        if (street_item && cJSON_IsString(street_item)) instr.street_name = street_item->valuestring;
+
+        cJSON* lanes_item = cJSON_GetObjectItem(root, "lanes");
+        if (!lanes_item) lanes_item = cJSON_GetObjectItem(root, "num_lanes");
+        if (lanes_item && cJSON_IsNumber(lanes_item) && std::isfinite(lanes_item->valuedouble)) {
+            int lv = static_cast<int>(lanes_item->valuedouble);
+            instr.num_lanes = static_cast<uint8_t>(lv < 0 ? 0 : (lv > 8 ? 8 : lv));
+        }
+
+        cJSON* lane_dirs = cJSON_GetObjectItem(root, "lane_directions");
+        if (lane_dirs && cJSON_IsArray(lane_dirs)) {
+            int n = cJSON_GetArraySize(lane_dirs);
+            if (instr.num_lanes == 0 && n > 0) instr.num_lanes = static_cast<uint8_t>(std::min(n, 8));
+            for (int i = 0; i < n && i < 8; ++i) {
+                instr.lane_directions[i] = static_cast<uint8_t>(clamp_u16(cJSON_GetArrayItem(lane_dirs, i), 255, 0));
+            }
+        }
+
+        cJSON* lane_recs = cJSON_GetObjectItem(root, "lane_recommended");
+        if (lane_recs && cJSON_IsArray(lane_recs)) {
+            int n = cJSON_GetArraySize(lane_recs);
+            if (instr.num_lanes == 0 && n > 0) instr.num_lanes = static_cast<uint8_t>(std::min(n, 8));
+            for (int i = 0; i < n && i < 8; ++i) {
+                cJSON* elem = cJSON_GetArrayItem(lane_recs, i);
+                if (elem && cJSON_IsBool(elem)) {
+                    instr.lane_recommended[i] = cJSON_IsTrue(elem) ? 1 : 0;
+                } else {
+                    instr.lane_recommended[i] = static_cast<uint8_t>(clamp_u16(elem, 255, 0));
+                }
+            }
+        }
+        instr.has_lane_guidance = (instr.num_lanes > 0);
+
+        cJSON* plat = cJSON_GetObjectItem(root, "platform");
+        if (plat && cJSON_IsString(plat)) {
+            if (strcmp(plat->valuestring, "gen2") == 0 || strcmp(plat->valuestring, "ccan") == 0) {
+                hud_nav_set_platform(HUD_PLATFORM_GEN2_CCAN);
+            } else if (strcmp(plat->valuestring, "egmp") == 0 || strcmp(plat->valuestring, "canfd") == 0) {
+                hud_nav_set_platform(HUD_PLATFORM_EGMP_CANFD);
+            }
+        }
+
+        // Call hud_nav_update while root is still alive (instr.street_name points into root)
+        bool ok = hud_nav_update(&instr);
+        cJSON_Delete(root);
+        char ack[64];
+        snprintf(ack, sizeof(ack), "{\"t\":\"ack\",\"id\":%d,\"ok\":%s}", req_id, ok ? "true" : "false");
+        send_framed_event(item.conn_handle, ack);
+        return;
+    }
+
+    if (op == "notify") {
+        cJSON* msg_item = cJSON_GetObjectItem(root, "message");
+        if (!msg_item) msg_item = cJSON_GetObjectItem(root, "text");
+        std::string msg = (msg_item && cJSON_IsString(msg_item)) ? msg_item->valuestring : "";
+
+        cJSON* lvl_item = cJSON_GetObjectItem(root, "level");
+        std::string lvl = (lvl_item && cJSON_IsString(lvl_item)) ? lvl_item->valuestring : "info";
+
+        int32_t hold_ms = 0;
+        cJSON* hold_item = cJSON_GetObjectItem(root, "hold_ms");
+        if (hold_item && cJSON_IsNumber(hold_item) && std::isfinite(hold_item->valuedouble) && hold_item->valuedouble > 0.0) {
+            double v = hold_item->valuedouble;
+            if (v < static_cast<double>(TRACK_POPUP_MIN_HOLD_MS)) {
+                hold_ms = static_cast<int32_t>(TRACK_POPUP_MIN_HOLD_MS);
+            } else if (v > static_cast<double>(TRACK_POPUP_MAX_HOLD_MS)) {
+                hold_ms = static_cast<int32_t>(TRACK_POPUP_MAX_HOLD_MS);
+            } else {
+                hold_ms = static_cast<int32_t>(std::llround(v));
+            }
+        }
+        cJSON_Delete(root);
+
+        bool ok = false;
+        if (!msg.empty()) {
+            if (lvl == "warning" || lvl == "warn") {
+                ok = track_popup_show_warning_ex(msg.c_str(), hold_ms);
+            } else if (lvl == "error" || lvl == "err") {
+                ok = track_popup_show_error_ex(msg.c_str(), hold_ms);
+            } else if (lvl == "raw" || lvl == "plain") {
+                ok = track_popup_show_ex(msg.c_str(), hold_ms);
+            } else {
+                ok = track_popup_show_info_ex(msg.c_str(), hold_ms);
+            }
+        }
+        char ack[64];
+        snprintf(ack, sizeof(ack), "{\"t\":\"ack\",\"id\":%d,\"ok\":%s}", req_id, ok ? "true" : "false");
+        send_framed_event(item.conn_handle, ack);
         return;
     }
 

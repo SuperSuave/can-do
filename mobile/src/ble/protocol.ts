@@ -73,6 +73,45 @@ export type StateNotifyMessage =
   | { t: 'sync'; id: number; states: Record<string, string> }
   | { t: 'st'; e: string; v: string };
 
+/** Mirrors hud_maneuver_icon_t in firmware/main/subsystems/hud_nav.h */
+export const HudManeuverIcon = {
+  NONE: 0x00,
+  STRAIGHT: 0x01,
+  SLIGHT_RIGHT: 0x02,
+  TURN_RIGHT: 0x03,
+  SHARP_RIGHT: 0x04,
+  UTURN_LEFT: 0x05,
+  UTURN_RIGHT: 0x06,
+  SLIGHT_LEFT: 0x07,
+  TURN_LEFT: 0x08,
+  SHARP_LEFT: 0x09,
+  ROUNDABOUT_EXIT_1: 0x0a,
+  ROUNDABOUT_EXIT_2: 0x0b,
+  ROUNDABOUT_EXIT_3: 0x0c,
+  ROUNDABOUT_EXIT_4: 0x0d,
+  FORK_LEFT: 0x0e,
+  FORK_RIGHT: 0x0f,
+  OFFRAMP_LEFT: 0x10,
+  OFFRAMP_RIGHT: 0x11,
+  DESTINATION: 0x1f,
+} as const;
+
+export interface HudNavPayload {
+  action?: 'clear';
+  icon?: number;
+  direction?: number;
+  distance?: number;
+  bars?: number;
+  speed_limit?: number;
+  camera_alert?: boolean;
+  street?: string;
+  lanes?: number;
+  lane_directions?: number[];
+  lane_recommended?: number[];
+}
+
+export type ClusterNotifyLevel = 'info' | 'warning' | 'error' | 'raw';
+
 export interface WifiScanAp {
   ssid: string;
   rssi: number;

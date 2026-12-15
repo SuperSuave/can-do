@@ -15,7 +15,9 @@ import {
   type CatalogNotifyMessage,
   type CatalogScope,
   type CatalogSummaryEntity,
+  type ClusterNotifyLevel,
   type DeviceInfo,
+  type HudNavPayload,
   type ProvisionNotifyMessage,
   type ScannedCanDoDevice,
   type StateNotifyMessage,
@@ -434,6 +436,45 @@ export class CanDoBleClient {
       throw new Error(`Unexpected command response: ${resp.t}`);
     }
     return resp.ok;
+  }
+
+  async sendNav(nav: HudNavPayload): Promise<boolean> {
+    this.requireAuthenticated();
+    const id = this.nextId();
+    const payload: Record<string, unknown> = { op: 'nav', id, ...nav };
+    const resp = await this.writeCmdAndAwait(id, payload, 5_000);
+    if (resp.t !== 'ack') {
+      throw new Error(`Unexpected nav response: ${resp.t}`);
+    }
+    return resp.ok;
+  }
+
+  async sendNotify(
+    message: string,
+    level: ClusterNotifyLevel = 'info',
+    holdMs?: number
+  ): Promise<boolean> {
+    this.requireAuthenticated();
+    const id = this.nextId();
+    const payload: Record<string, unknown> = {
+      op: 'notify',
+      id,
+      message,
+      level,
+      ...(typeof holdMs === 'number' && holdMs > 0 ? { hold_ms: Math.round(holdMs) } : {}),
+    };
+    const resp = await this.writeCmdAndAwait(id, payload, 5_000);
+    if (resp.t !== 'ack') {
+      throw new Error(`Unexpected notify response: ${resp.t}`);
+    }
+    return resp.ok;
+  }
+
+  async sendRawCmdJson(rawJson: string): Promise<boolean> {
+    this.requireAuthenticated();
+    const bleId = this.requireBleDeviceId();
+    await this.transport.write(bleId, GATT_CHAR_CMD_UUID, utf8Encode(rawJson));
+    return true;
   }
 
   async scanWifi(): Promise<WifiScanAp[]> {

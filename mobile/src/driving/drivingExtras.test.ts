@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { CanDoBleClient } from '../ble/client';
+import { MockBleTransport } from '../ble/mockTransport';
+import { HudManeuverIcon } from '../ble/protocol';
+import { MemoryAppStateStore, MemoryCredentialStore } from '../ble/storage';
+import {
+  ABRP_TELEMETRY_ENTITIES,
+  AbrpTelemetryRelay,
+  buildAbrpTelemetryPayload,
+  parseNumericValue,
+} from './abrpRelay';
+
+test('CanDoBleClient.sendNav and sendNotify roundtrip cleanly over BLE GATT CMD characteristic', async () => {
+  const transport = new MockBleTransport({ scenario: 'unprovisioned', latencyMs: 1 });
+  const client = new CanDoBleClient(transport, new MemoryCredentialStore(), new MemoryAppStateStore());
+  await client.connect(transport.getBleDeviceId());
+  await client.pair('Driving Tester');
+
+  const navOk = await client.sendNav({
+    icon: HudManeuverIcon.TURN_RIGHT,
+    direction: 90,
+    distance: 250,
+    bars: 6,
+    street: 'Main St',
+    camera_alert: false,
+  });
+  assert.equal(navOk, true);
+  assert.equal(transport.lastNavPayload?.op, 'nav');
+  assert.equal(transport.lastNavPayload?.icon, HudManeuverIcon.TURN_RIGHT);
+  assert.equal(transport.lastNavPayload?.street, 'Main St');
+
+  const clearOk = await client.sendNav({ action: 'clear' });
+  assert.equal(clearOk, true);
+  assert.equal(transport.lastNavPayload?.action, 'clear');
+
+  const notifyOk = await client.sendNotify('♪ Midnight City — M83', 'info', 4000);
+  assert.equal(notifyOk, true);
+  assert.equal(transport.lastNotifyPayload?.op, 'notify');
+  assert.equal(transport.lastNotifyPayload?.message, '♪ Midnight City — M83');
+  assert.equal(transport.lastNotifyPayload?.hold_ms, 4000);
+
+  await client.disconnect();
+});
+
+test('buildAbrpTelemetryPayload maps driving and DC fast charging states accurately', () => {
+  assert.equal(parseNumericValue('-148.50 kW'), -148.5);
+  assert.equal(buildAbrpTelemetryPayload({ bms_hv_power_kw: '12.5 kW' }), null);
+
+  // Driving telemetry (positive kW discharge, speed, GPS)
+  const driving = buildAbrpTelemetryPayload(
+    {
+      bms_display_soc: '72.4 %',
+      bms_hv_power_kw: '24.65 kW',
+      bms_hv_voltage: '742.1 V',
+      bms_hv_current: '33.2 A',
+      bms_temp_min_c: '22',
+      bms_temp_max_c: '26',
+      cluster_vehicle_speed: '104 km/h',
+      vehicle_gear_state: 'D',
+      cond_charging: 'Not Charging / Disconnected',
+      outdoor_temperature: '18.5 °C',
+      vehicle_odometer: '24150 km',
+    },
+    { lat: 33.749, lon: -117.023, elevation: 482.4, heading: 91.2 },
+    1700000100
+  );
+  assert.ok(driving);
+  assert.equal(driving.utc, 1700000100);
+  assert.equal(driving.soc, 72.4);
+  assert.equal(driving.power, 24.65);
+  assert.equal(driving.voltage, 742.1);
+  assert.equal(driving.current, 33.2);
+  assert.equal(driving.batt_temp, 24);
+  assert.equal(driving.speed, 104);
+  assert.equal(driving.is_parked, 0);
+  assert.equal(driving.is_charging, 0);
+  assert.equal(driving.is_dcfc, 0);
+  assert.equal(driving.ext_temp, 18.5);
+  assert.equal(driving.odometer, 24150);
+  assert.equal(driving.lat, 33.749);
+  assert.equal(driving.lon, -117.023);
+  assert.equal(driving.elevation, 482);
+  assert.equal(driving.heading, 91);
+
+  // DC Fast Charging telemetry (negative kW charge)
+  const dcfc = buildAbrpTelemetryPayload(
+    {
+      cond_hv_battery_soc: '41%',
+      bms_hv_power_kw: '-182.40 kW',
+      bms_temp_max_c: '34',
+      vehicle_gear_state: 'P',
+      cond_charging: 'Charging In Progress',
+      ev_charge_type_active: 'DC Fast Charging (CCS / 800V)',
+    },
+    null,
+    1700000200
+  );
+  assert.ok(dcfc);
+  assert.equal(dcfc.soc, 41);
+  assert.equal(dcfc.power, -182.4);
+  assert.equal(dcfc.batt_temp, 34);
+  assert.equal(dcfc.is_parked, 1);
+  assert.equal(dcfc.is_charging, 1);
+  assert.equal(dcfc.is_dcfc, 1);
+});
+
+test('AbrpTelemetryRelay throttles pushes, encodes token/api_key/tlm, and handles HTTP errors', async () => {
+  let now = 1_700_000_000_000;
+  const calls: string[] = [];
+  let nextStatus = 200;
+
+  const relay = new AbrpTelemetryRelay({
+    nowMsFn: () => now,
+    fetchImpl: (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Response('{"status":"ok"}', { status: nextStatus });
+    }) as typeof fetch,
+  });
+
+  relay.configure({
+    enabled: true,
+    userToken: 'test-abrp-token-123',
+    apiKey: 'opt-key',
+    intervalSec: 5,
+    includeGps: true,
+  });
+
+  // First push succeeds
+  const ok1 = await relay.updateTelemetry({ bms_display_soc: '80%', bms_hv_power_kw: '15.0 kW' });
+  assert.equal(ok1, true);
+  assert.equal(calls.length, 1);
+  const url1 = new URL(calls[0]);
+  assert.equal(url1.searchParams.get('token'), 'test-abrp-token-123');
+  assert.equal(url1.searchParams.get('api_key'), 'opt-key');
+  const tlm1 = JSON.parse(url1.searchParams.get('tlm')!);
+  assert.equal(tlm1.soc, 80);
+  assert.equal(tlm1.power, 15);
+  assert.equal(relay.getStats().sentCount, 1);
+
+  // Within 5s throttle window -> skipped
+  now += 3_000;
+  const skipped = await relay.updateTelemetry({ bms_display_soc: '79%' });
+  assert.equal(skipped, false);
+  assert.equal(calls.length, 1);
+
+  // After 5s -> pushed again
+  now += 2_500;
+  const ok2 = await relay.updateTelemetry({ bms_display_soc: '79%' });
+  assert.equal(ok2, true);
+  assert.equal(calls.length, 2);
+
+  // HTTP 429 error records lastError and backs off
+  now += 6_000;
+  nextStatus = 429;
+  const fail = await relay.updateTelemetry({ bms_display_soc: '78%' });
+  assert.equal(fail, false);
+  assert.equal(relay.getStats().lastError, 'ABRP HTTP 429');
+});
+
+test('All ABRP and Android Auto entity IDs exist in canonical catalog/can_do_catalog.json', () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const catalogPath = path.resolve(here, '../../../catalog/can_do_catalog.json');
+  const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf-8')) as {
+    commands?: Array<{ id?: string }>;
+  };
+  const catalogIds = new Set((catalog.commands ?? []).map((c) => c.id).filter(Boolean));
+
+  const required = [
+    ...ABRP_TELEMETRY_ENTITIES,
+    'comfort_profile_seats_wheel',
+    'battery_preconditioning',
+    'remote_climate_tmu',
+  ];
+  for (const id of required) {
+    assert.ok(catalogIds.has(id), `Expected canonical catalog to contain '${id}'`);
+  }
+});

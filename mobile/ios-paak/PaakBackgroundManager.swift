@@ -62,6 +62,12 @@ final class PaakBackgroundManager: NSObject {
             ud.set(deviceId, forKey: defaultsPrefix + "deviceId")
             ud.set(bleDeviceId, forKey: defaultsPrefix + "bleDeviceId")
             ud.set(phoneId, forKey: defaultsPrefix + "phoneId")
+            if let sharedDefaults = UserDefaults(suiteName: "group.io.cando.companion") {
+                sharedDefaults.set(enabled, forKey: defaultsPrefix + "enabled")
+                sharedDefaults.set(deviceId, forKey: defaultsPrefix + "deviceId")
+                sharedDefaults.set(bleDeviceId, forKey: defaultsPrefix + "bleDeviceId")
+                sharedDefaults.set(phoneId, forKey: defaultsPrefix + "phoneId")
+            }
             saveKeyToKeychain(keyHex)
         }
     }

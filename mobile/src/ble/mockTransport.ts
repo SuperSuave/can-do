@@ -250,6 +250,8 @@ export class MockBleTransport implements BleTransport {
   private notifyHandlers = new Map<string, (data: Uint8Array) => void>();
   private txChains = new Map<string, Promise<void>>();
   private onDisconnectCb: (() => void) | null = null;
+  public lastNavPayload: Record<string, unknown> | null = null;
+  public lastNotifyPayload: Record<string, unknown> | null = null;
 
   private liveStates: Record<string, string> = {
     bms_display_soc: '78.5%',
@@ -601,6 +603,17 @@ export class MockBleTransport implements BleTransport {
       if (ok) {
         this.applySimulatedCommand(entity, command, mode, action);
       }
+      return;
+    }
+    if (op === 'nav') {
+      this.lastNavPayload = { ...msg };
+      this.emitFramed(GATT_CHAR_STATE_UUID, { t: 'ack', id, ok: true });
+      return;
+    }
+    if (op === 'notify') {
+      this.lastNotifyPayload = { ...msg };
+      const message = String(msg.message ?? msg.text ?? '');
+      this.emitFramed(GATT_CHAR_STATE_UUID, { t: 'ack', id, ok: message.length > 0 });
       return;
     }
     this.emitFramed(GATT_CHAR_STATE_UUID, { t: 'ack', id, ok: false });

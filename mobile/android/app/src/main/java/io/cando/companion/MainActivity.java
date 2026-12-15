@@ -8,6 +8,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(PaakBackgroundPlugin.class);
+        registerPlugin(QuickAccessPlugin.class);
+        registerPlugin(DrivingExtrasPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

@@ -2,8 +2,13 @@ import React, { useMemo, useState } from 'react';
 import {
   BatteryWarning,
   Bluetooth,
+  Car,
+  Cloud,
   ExternalLink,
+  Globe,
   KeyRound,
+  LayoutGrid,
+  Radio,
   RefreshCw,
   Settings,
   SlidersHorizontal,
@@ -18,17 +23,23 @@ import {
 import type { SystemStatusSnapshot } from '@frontend/utils/systemStatus';
 import type { CanDoBleClient, PingResult } from '../ble/client';
 import type { MockBleTransport } from '../ble/mockTransport';
+import type { DrivingExtrasNativeStatus } from '../ble/drivingExtras';
 import type { PaakBackgroundStatus } from '../ble/paakBackground';
+import type { QuickAccessCapabilities, QuickTileId } from '../ble/quickAccess';
 import type { CatalogSummaryEntity, DeviceInfo, Vehicle } from '../ble/protocol';
-import type { PaakSettings } from '../ble/storage';
+import type { DrivingExtrasSettings, PaakSettings, RemoteAccessSettings } from '../ble/storage';
+import type { AbrpRelayStats } from '../driving/abrpRelay';
+import type { RemoteConnectionStatus } from '../remote/types';
 import {
   buildCatalogFromSummary,
   buildWebUiUrl,
   openExternalWebUi,
 } from '../data/dashboardConfig';
+import { DrivingExtrasModal } from './DrivingExtrasModal';
 import { ModalDialog } from './ModalDialog';
 import { PaakCalibrationWizard } from './PaakCalibrationWizard';
 import { PaakSettingsModal } from './PaakSettingsModal';
+import { QuickAccessModal } from './QuickAccessModal';
 
 interface DashboardProps {
   client: CanDoBleClient;
@@ -38,6 +49,18 @@ interface DashboardProps {
   unitSystem: 'imperial' | 'metric';
   paakSettings: PaakSettings;
   bgStatus: PaakBackgroundStatus;
+  quickAccessCaps: QuickAccessCapabilities;
+  transportMode: 'ble' | 'mqtt' | 'lan';
+  transportConnected: boolean;
+  remoteStatus: RemoteConnectionStatus | null;
+  remoteSettings: RemoteAccessSettings;
+  remoteReady: boolean;
+  remoteConnecting: boolean;
+  drivingSettings: DrivingExtrasSettings;
+  drivingNativeStatus: DrivingExtrasNativeStatus;
+  abrpStats: AbrpRelayStats;
+  hasSavedAbrpToken: boolean;
+  hasSavedAbrpApiKey: boolean;
   paakBusy: boolean;
   paakError: string | null;
   entityStates: Record<string, string>;
@@ -47,13 +70,30 @@ interface DashboardProps {
   pingInfo: PingResult | null;
   syncing: boolean;
   disconnected: boolean;
+  sendCommand: (entity: string, command: string) => Promise<boolean>;
+  subscribeStates: (cb: (entity: string, value: string) => void) => () => void;
   onRefresh: () => void;
   onReconnect: () => void;
+  onSwitchToRemote: () => void;
+  onSwitchToBle: () => void;
+  onOpenRemoteSettings: () => void;
   onOpenWizard: (startStep?: 'wifi' | 'vehicle') => void;
   onDisconnect: () => void;
   onToggleUnitSystem: () => void;
   onUpdatePaakSettings: (patch: Partial<PaakSettings>, syncToEsp?: boolean) => Promise<void>;
   onRequestBatteryExemption: () => void;
+  onPinWidget: () => Promise<{ requested: boolean; supported: boolean }>;
+  onAddQuickTile: (tile: QuickTileId) => Promise<{ requested: boolean; supported: boolean; status?: string }>;
+  onSaveDrivingExtras: (
+    next: DrivingExtrasSettings,
+    newToken: string | null,
+    newApiKey: string | null
+  ) => Promise<void>;
+  onOpenNotificationSettings: () => void;
+  onTestHudNav: () => Promise<boolean>;
+  onClearHudNav: () => Promise<boolean>;
+  onTestClusterPopup: () => Promise<boolean>;
+  onSendAbrpNow: () => Promise<{ ok: boolean; error?: string }>;
 }
 
 export function Dashboard({
@@ -64,6 +104,18 @@ export function Dashboard({
   unitSystem,
   paakSettings,
   bgStatus,
+  quickAccessCaps,
+  transportMode,
+  transportConnected,
+  remoteStatus,
+  remoteSettings,
+  remoteReady,
+  remoteConnecting,
+  drivingSettings,
+  drivingNativeStatus,
+  abrpStats,
+  hasSavedAbrpToken,
+  hasSavedAbrpApiKey,
   paakBusy,
   paakError,
   entityStates,
@@ -73,17 +125,32 @@ export function Dashboard({
   pingInfo,
   syncing,
   disconnected,
+  sendCommand,
+  subscribeStates,
   onRefresh,
   onReconnect,
+  onSwitchToRemote,
+  onSwitchToBle,
+  onOpenRemoteSettings,
   onOpenWizard,
   onDisconnect,
   onToggleUnitSystem,
   onUpdatePaakSettings,
   onRequestBatteryExemption,
+  onPinWidget,
+  onAddQuickTile,
+  onSaveDrivingExtras,
+  onOpenNotificationSettings,
+  onTestHudNav,
+  onClearHudNav,
+  onTestClusterPopup,
+  onSendAbrpNow,
 }: DashboardProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paakModalOpen, setPaakModalOpen] = useState(false);
   const [calibrationOpen, setCalibrationOpen] = useState(false);
+  const [quickAccessOpen, setQuickAccessOpen] = useState(false);
+  const [drivingExtrasOpen, setDrivingExtrasOpen] = useState(false);
 
   const webUiUrl = useMemo(() => buildWebUiUrl(deviceInfo), [deviceInfo]);
 
@@ -116,16 +183,18 @@ export function Dashboard({
     [catalogVersion, deviceInfo.cat_ver, deviceInfo.id, deviceInfo.vbat]
   );
 
-  const bleTransport = useMemo<DashboardExternalTransport>(
+  const isRemoteMode = transportMode !== 'ble';
+
+  const activeTransport = useMemo<DashboardExternalTransport>(
     () => ({
-      connected: !disconnected && client.isAuthenticated,
-      label: 'BLE',
-      sendCommand: (entity, command) => client.sendCommand(entity, command),
-      subscribeStates: (cb) => client.onStateUpdate((e, v) => cb(e, v)),
+      connected: transportConnected,
+      label: transportMode === 'ble' ? 'BLE' : transportMode === 'mqtt' ? 'MQTT' : 'LAN / VPN',
+      sendCommand,
+      subscribeStates,
       initialStates: entityStates,
       disableLanPolling: true,
     }),
-    [client, disconnected, entityStates]
+    [entityStates, sendCommand, subscribeStates, transportConnected, transportMode]
   );
 
   const vehicleTitle = vehicle
@@ -156,13 +225,29 @@ export function Dashboard({
           <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs" style={{ color: 'var(--muted)' }}>
             <span
               className="inline-block w-2 h-2 rounded-full"
-              style={{ backgroundColor: disconnected ? 'var(--danger)' : 'var(--success)' }}
+              style={{
+                backgroundColor: !transportConnected
+                  ? 'var(--danger)'
+                  : transportMode === 'mqtt' && remoteStatus && !remoteStatus.deviceOnline
+                    ? 'var(--warning)'
+                    : 'var(--success)',
+              }}
             />
-            <Bluetooth className="w-3 h-3 shrink-0" />
+            {transportMode === 'ble' ? (
+              <Bluetooth className="w-3 h-3 shrink-0" />
+            ) : transportMode === 'mqtt' ? (
+              <Radio className="w-3 h-3 shrink-0" />
+            ) : (
+              <Globe className="w-3 h-3 shrink-0" />
+            )}
             <span className="truncate font-mono">{deviceInfo.id}</span>
-            {pingInfo && !disconnected && (
+            {transportMode === 'ble' && pingInfo && !disconnected && (
               <span>· {pingInfo.rssi} dBm ({pingInfo.paak})</span>
             )}
+            {transportMode === 'mqtt' && (
+              <span>· MQTT ({remoteStatus?.deviceOnline ? 'Online' : 'Standby/Offline'})</span>
+            )}
+            {transportMode === 'lan' && <span>· LAN / VPN</span>}
             <span
               className="px-1.5 py-0.25 rounded-full font-mono text-[10px]"
               style={{ backgroundColor: 'var(--surface-secondary)', color: 'var(--muted)' }}
@@ -178,7 +263,7 @@ export function Dashboard({
           <button
             type="button"
             onClick={onRefresh}
-            disabled={syncing || disconnected}
+            disabled={syncing || !transportConnected}
             aria-label="Sync vehicle state"
             className="p-2.5 rounded-xl border disabled:opacity-50"
             style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
@@ -197,11 +282,46 @@ export function Dashboard({
         </div>
       </header>
 
-      {/* Disconnect Banner */}
-      {disconnected && (
+      {/* Remote Mode Active Banner */}
+      {isRemoteMode && (
+        <div
+          className="mb-3 rounded-2xl p-3 border flex items-center justify-between gap-3"
+          style={{
+            backgroundColor: 'color-mix(in oklch, var(--accent) 10%, transparent)',
+            borderColor: 'color-mix(in oklch, var(--accent) 30%, transparent)',
+          }}
+        >
+          <div className="text-xs min-w-0">
+            <p className="font-semibold flex items-center gap-1.5" style={{ color: 'var(--accent)' }}>
+              <Cloud className="w-3.5 h-3.5 shrink-0" />
+              {transportMode === 'mqtt' ? 'Connected via Remote MQTT' : 'Connected via Tailscale / LAN'}
+            </p>
+            <p className="truncate" style={{ color: 'var(--muted)' }}>
+              {remoteStatus?.error
+                ? remoteStatus.error
+                : transportMode === 'mqtt'
+                  ? remoteStatus?.deviceOnline
+                    ? 'ESP32 is online and receiving commands.'
+                    : 'Connected to broker — waiting for ESP32 online status.'
+                  : `Direct link to ${remoteSettings.lanBaseUrl}`}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onSwitchToBle}
+            className="px-3 py-2 rounded-xl text-xs font-semibold border shrink-0"
+            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+          >
+            Switch to BLE
+          </button>
+        </div>
+      )}
+
+      {/* Disconnect Banner (BLE lost) */}
+      {!isRemoteMode && disconnected && (
         <div
           role="alert"
-          className="mb-3 rounded-2xl p-3.5 border flex items-center justify-between gap-3"
+          className="mb-3 rounded-2xl p-3.5 border flex flex-wrap items-center justify-between gap-2.5"
           style={{
             backgroundColor: 'color-mix(in oklch, var(--danger) 12%, transparent)',
             borderColor: 'color-mix(in oklch, var(--danger) 35%, transparent)',
@@ -211,16 +331,31 @@ export function Dashboard({
             <p className="font-semibold" style={{ color: 'var(--danger)' }}>
               BLE Connection Lost
             </p>
-            <p style={{ color: 'var(--muted)' }}>Tap Reconnect when back within range.</p>
+            <p style={{ color: 'var(--muted)' }}>
+              Reconnect when in Bluetooth range{remoteReady ? ', or switch to Remote Control.' : '.'}
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={onReconnect}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white shrink-0"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            Reconnect
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {remoteReady && (
+              <button
+                type="button"
+                disabled={remoteConnecting}
+                onClick={onSwitchToRemote}
+                className="px-3 py-2 rounded-xl text-xs font-semibold border disabled:opacity-50"
+                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+              >
+                {remoteConnecting ? 'Connecting…' : 'Use Remote'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onReconnect}
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white"
+              style={{ backgroundColor: 'var(--accent)' }}
+            >
+              Reconnect
+            </button>
+          </div>
         </div>
       )}
 
@@ -231,7 +366,7 @@ export function Dashboard({
           activeVehicle={vehicle}
           unitSystem={unitSystem}
           systemStatus={systemStatus}
-          externalTransport={bleTransport}
+          externalTransport={activeTransport}
           onNavigateToSettings={() => onOpenWizard('wifi')}
         />
       </main>
@@ -288,8 +423,9 @@ export function Dashboard({
             )}
             <button
               type="button"
-              disabled={disconnected}
+              disabled={disconnected || isRemoteMode}
               onClick={() => setCalibrationOpen(true)}
+              title={isRemoteMode ? 'Requires local Bluetooth connection' : 'Calibrate PaaK RSSI thresholds'}
               className="px-3 py-2 rounded-xl text-xs font-semibold border disabled:opacity-50 inline-flex items-center gap-1.5"
               style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
             >
@@ -297,6 +433,117 @@ export function Dashboard({
               Calibrate
             </button>
           </div>
+        </div>
+      </section>
+
+      {/* Quick Access (Widgets & Tiles / Shortcuts) Card */}
+      <section
+        aria-label="Quick Access"
+        className="mt-4 rounded-2xl p-4 border"
+        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold flex items-center gap-1.5">
+              <LayoutGrid className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+              Quick Access
+            </p>
+            <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
+              {quickAccessCaps.platform === 'android'
+                ? 'Home Screen Widget & Quick Settings tiles'
+                : quickAccessCaps.platform === 'ios'
+                  ? 'Lock Screen Widgets & Siri Shortcuts'
+                  : 'One-tap Lock, Climate & Preconditioning'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setQuickAccessOpen(true)}
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold border shrink-0"
+            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+          >
+            Set Up
+          </button>
+        </div>
+      </section>
+
+      {/* Away-from-Home Remote Access Card */}
+      <section
+        aria-label="Away-from-Home Remote Access"
+        className="mt-4 rounded-2xl p-4 border"
+        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold flex items-center gap-1.5">
+              <Cloud className="w-4 h-4 shrink-0" style={{ color: remoteReady ? 'var(--success)' : 'var(--muted)' }} />
+              Remote Access
+              {remoteReady && (
+                <span
+                  className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full"
+                  style={{
+                    backgroundColor: 'color-mix(in oklch, var(--success) 16%, transparent)',
+                    color: 'var(--success)',
+                  }}
+                >
+                  {remoteSettings.mode === 'mqtt' ? 'MQTT' : 'LAN / VPN'}
+                </span>
+              )}
+            </p>
+            <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
+              {remoteReady
+                ? remoteSettings.autoFallback
+                  ? 'Auto-fallback active when out of BLE range'
+                  : 'Configured for manual remote control'
+                : 'Optional Bring Your Own MQTT or Tailscale/LAN fallback'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenRemoteSettings}
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold border shrink-0"
+            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+          >
+            {remoteReady ? 'Edit' : 'Set Up'}
+          </button>
+        </div>
+      </section>
+
+      {/* Android Driving Extras Card */}
+      <section
+        aria-label="Driving Extras"
+        className="mt-4 rounded-2xl p-4 border"
+        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold flex items-center gap-1.5">
+              <Car className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+              Driving Extras
+              {(drivingSettings.navForwardingEnabled || abrpStats.active) && (
+                <span
+                  className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full"
+                  style={{
+                    backgroundColor: 'color-mix(in oklch, var(--success) 16%, transparent)',
+                    color: 'var(--success)',
+                  }}
+                >
+                  Active
+                </span>
+              )}
+            </p>
+            <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
+              HUD Nav &amp; Media · ABRP Relay{abrpStats.sentCount > 0 ? ` (${abrpStats.sentCount} sent)` : ''} · Android Auto
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDrivingExtrasOpen(true)}
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold border shrink-0"
+            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+          >
+            Configure
+          </button>
         </div>
       </section>
 
@@ -389,12 +636,35 @@ export function Dashboard({
             type="button"
             onClick={() => {
               setSettingsOpen(false);
-              onOpenWizard('wifi');
+              onOpenRemoteSettings();
             }}
             className="w-full text-left p-3 rounded-xl font-medium"
             style={{ backgroundColor: 'var(--surface-secondary)' }}
           >
-            Configure Home Wi-Fi
+            Away-from-Home Remote Access (MQTT / Tailscale)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsOpen(false);
+              setDrivingExtrasOpen(true);
+            }}
+            className="w-full text-left p-3 rounded-xl font-medium"
+            style={{ backgroundColor: 'var(--surface-secondary)' }}
+          >
+            Driving Extras (HUD Nav, ABRP &amp; Android Auto)
+          </button>
+          <button
+            type="button"
+            disabled={isRemoteMode}
+            onClick={() => {
+              setSettingsOpen(false);
+              onOpenWizard('wifi');
+            }}
+            className="w-full text-left p-3 rounded-xl font-medium disabled:opacity-50"
+            style={{ backgroundColor: 'var(--surface-secondary)' }}
+          >
+            Configure Home Wi-Fi {isRemoteMode ? '(BLE only)' : ''}
           </button>
           <button
             type="button"
@@ -451,6 +721,33 @@ export function Dashboard({
         initialSettings={paakSettings}
         onSaved={(updated) => onUpdatePaakSettings(updated, false)}
         onClose={() => setCalibrationOpen(false)}
+      />
+
+      <QuickAccessModal
+        open={quickAccessOpen}
+        vehicleTitle={vehicleTitle}
+        unitSystem={unitSystem}
+        capabilities={quickAccessCaps}
+        onPinWidget={onPinWidget}
+        onAddQuickTile={onAddQuickTile}
+        onClose={() => setQuickAccessOpen(false)}
+      />
+
+      <DrivingExtrasModal
+        open={drivingExtrasOpen}
+        settings={drivingSettings}
+        nativeStatus={drivingNativeStatus}
+        abrpStats={abrpStats}
+        hasSavedAbrpToken={hasSavedAbrpToken}
+        hasSavedAbrpApiKey={hasSavedAbrpApiKey}
+        bleConnected={transportMode === 'ble' && !disconnected && client.isAuthenticated}
+        onSave={onSaveDrivingExtras}
+        onOpenNotificationSettings={onOpenNotificationSettings}
+        onTestHudNav={onTestHudNav}
+        onClearHudNav={onClearHudNav}
+        onTestClusterPopup={onTestClusterPopup}
+        onSendAbrpNow={onSendAbrpNow}
+        onClose={() => setDrivingExtrasOpen(false)}
       />
     </div>
   );

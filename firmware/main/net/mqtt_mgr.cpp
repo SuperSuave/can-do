@@ -22,6 +22,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
+#include "esp_crt_bundle.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/queue.h>
@@ -1855,6 +1856,20 @@ void mqtt_mgr_init(void) {
     }
 }
 
+static bool is_tls_mqtt_uri(const std::string& uri) {
+    auto starts_with_ci = [&uri](const char* prefix) {
+        size_t n = strlen(prefix);
+        if (uri.size() < n) return false;
+        for (size_t i = 0; i < n; ++i) {
+            if (tolower(static_cast<unsigned char>(uri[i])) != tolower(static_cast<unsigned char>(prefix[i]))) {
+                return false;
+            }
+        }
+        return true;
+    };
+    return starts_with_ci("mqtts://") || starts_with_ci("wss://");
+}
+
 static void mqtt_mgr_start(void) {
     esp_mqtt_client_handle_t failed_client = nullptr;
     char* failed_broker_url = nullptr;
@@ -1873,8 +1888,17 @@ static void mqtt_mgr_start(void) {
             }
         }
 
+        const bool is_tls = is_tls_mqtt_uri(s_mqtt_cfg.broker_url);
         esp_mqtt_client_config_t mqtt_cfg = {};
         mqtt_cfg.broker.address.uri = s_mqtt_cfg.broker_url.c_str();
+        if (is_tls) {
+#if CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
+            mqtt_cfg.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
+            ESP_LOGI(TAG, "Attaching ESP-IDF root CA bundle for TLS MQTT broker");
+#else
+            ESP_LOGW(TAG, "TLS MQTT URI configured but CONFIG_MBEDTLS_CERTIFICATE_BUNDLE is disabled");
+#endif
+        }
         mqtt_cfg.credentials.client_id = DEVICE_ID.c_str();
         if (!s_mqtt_cfg.username.empty()) {
             mqtt_cfg.credentials.username = s_mqtt_cfg.username.c_str();
@@ -1897,7 +1921,8 @@ static void mqtt_mgr_start(void) {
         mqtt_cfg.buffer.size = 2048;
         mqtt_cfg.buffer.out_size = kMqttOutBufSize;
         mqtt_cfg.outbox.limit = kMqttOutboxLimit;
-        mqtt_cfg.task.stack_size = 6144;
+        // mbedTLS handshakes need ~8 KB internal stack; keep plain mqtt:// at 6 KB
+        mqtt_cfg.task.stack_size = is_tls ? 8192 : 6144;
 
         esp_mqtt_client_handle_t client = esp_mqtt_client_init(&mqtt_cfg);
         if (!client) {

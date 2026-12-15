@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import { loadRemoteClimateSettings } from '@frontend/utils/remoteClimateConfig';
 import { vehicles as catalogVehicles } from 'virtual:can-do-vehicles';
 import { CanDoBleClient, type PingResult } from './ble/client';
 import { CapacitorBleTransport } from './ble/capacitorTransport';
+import { DrivingExtrasBridge, type DrivingExtrasNativeStatus } from './ble/drivingExtras';
 import {
   ensureNotificationPermission,
   notifyDoorLockTransition,
@@ -12,17 +14,52 @@ import {
 } from './ble/feedback';
 import { MockBleTransport, type MockScenario } from './ble/mockTransport';
 import { PaakBackgroundBridge, type PaakBackgroundStatus } from './ble/paakBackground';
-import type { CatalogSummaryEntity, DeviceInfo, ScannedCanDoDevice } from './ble/protocol';
 import {
+  QUICK_ACCESS_STATE_ENTITY_SET,
+  QuickAccessBridge,
+  buildQuickAccessSnapshot,
+  parseQuickActionDeepLink,
+  resolveQuickActionCommand,
+  type QuickAccessActionId,
+  type QuickAccessCapabilities,
+} from './ble/quickAccess';
+import {
+  HudManeuverIcon,
+  type CatalogSummaryEntity,
+  type DeviceInfo,
+  type ScannedCanDoDevice,
+} from './ble/protocol';
+import {
+  ABRP_API_KEY_SECRET_KEY,
+  ABRP_TOKEN_SECRET_KEY,
   CapacitorAppStateStore,
   DEFAULT_MOBILE_SETTINGS,
   NativeSecureCredentialStore,
+  REMOTE_MQTT_PASSWORD_SECRET_KEY,
+  type DrivingExtrasSettings,
   type MobileSettings,
   type PaakSettings,
+  type RemoteAccessSettings,
 } from './ble/storage';
 import { Dashboard } from './components/Dashboard';
 import { DeviceScanner } from './components/DeviceScanner';
+import { RemoteAccessModal } from './components/RemoteAccessModal';
 import { SetupWizard, type WizardStep } from './components/SetupWizard';
+import {
+  ABRP_TELEMETRY_ENTITY_SET,
+  AbrpTelemetryRelay,
+  BMS_AUTO_ENTITY_SET,
+  type AbrpGpsFix,
+  type AbrpRelayStats,
+} from './driving/abrpRelay';
+import { LanWsRemoteClient } from './remote/lanWsRemoteClient';
+import { MqttRemoteClient } from './remote/mqttRemoteClient';
+import {
+  buildFallbackRemoteCatalog,
+  isRemoteConfigReady,
+  type RemoteConnectionStatus,
+  type RemoteTransportClient,
+} from './remote/types';
 
 type Screen = 'scanner' | 'wizard' | 'dashboard';
 
@@ -80,9 +117,42 @@ export function App() {
     ignoringBatteryOptimizations: true,
     platform: 'web',
   });
+  const [quickAccessCaps, setQuickAccessCaps] = useState<QuickAccessCapabilities>({
+    platform: 'web',
+    supportsQuickTiles: false,
+    supportsPinTile: false,
+    supportsHomeWidget: false,
+    supportsPinWidget: false,
+    supportsSiriShortcuts: false,
+  });
+  const [transportMode, setTransportMode] = useState<'ble' | 'mqtt' | 'lan'>('ble');
+  const [remoteStatus, setRemoteStatus] = useState<RemoteConnectionStatus | null>(null);
+  const [remoteModalOpen, setRemoteModalOpen] = useState(false);
+  const [remoteConnecting, setRemoteConnecting] = useState(false);
+  const [hasSavedRemotePassword, setHasSavedRemotePassword] = useState(false);
+  const [drivingNativeStatus, setDrivingNativeStatus] = useState<DrivingExtrasNativeStatus>({
+    supported: false,
+    platform: 'web',
+    notificationAccessGranted: false,
+    androidAutoSupported: false,
+    navForwardedCount: 0,
+    mediaForwardedCount: 0,
+  });
+  const [hasSavedAbrpToken, setHasSavedAbrpToken] = useState(false);
+  const [hasSavedAbrpApiKey, setHasSavedAbrpApiKey] = useState(false);
+  const abrpRelayRef = useRef(new AbrpTelemetryRelay());
+  const [abrpStats, setAbrpStats] = useState<AbrpRelayStats>(() => abrpRelayRef.current.getStats());
+  const latestGpsRef = useRef<AbrpGpsFix | null>(null);
 
   const activeBleIdRef = useRef<string | null>(null);
   const settingsRef = useRef<MobileSettings>(DEFAULT_MOBILE_SETTINGS);
+  const screenRef = useRef<Screen>('scanner');
+  const transportModeRef = useRef<'ble' | 'mqtt' | 'lan'>('ble');
+  const remoteClientRef = useRef<RemoteTransportClient | null>(null);
+  const remoteStateListenersRef = useRef<Set<(entity: string, value: string) => void>>(new Set());
+  const deviceInfoRef = useRef<DeviceInfo | null>(null);
+  const entityStatesRef = useRef<Record<string, string>>({});
+  const pendingDeepLinkActionRef = useRef<QuickAccessActionId | null>(null);
   const lastDoorLockRef = useRef<'locked' | 'unlocked' | null>(null);
   const vehicleTitleRef = useRef<string>('E-GMP Vehicle');
 
@@ -96,12 +166,308 @@ export function App() {
   }, [settings]);
 
   useEffect(() => {
+    screenRef.current = screen;
+  }, [screen]);
+
+  useEffect(() => {
+    transportModeRef.current = transportMode;
+  }, [transportMode]);
+
+  useEffect(() => {
+    deviceInfoRef.current = deviceInfo;
+  }, [deviceInfo]);
+
+  useEffect(() => {
     vehicleTitleRef.current = selectedVehicle
       ? selectedVehicle.make === 'Universal'
         ? selectedVehicle.name
         : `${selectedVehicle.make} ${selectedVehicle.model}`
       : 'E-GMP Vehicle';
   }, [selectedVehicle]);
+
+  const syncQuickAccessSnapshot = useCallback(
+    (info: DeviceInfo | null, states: Record<string, string>) => {
+      if (!info) return;
+      const snap = buildQuickAccessSnapshot({
+        deviceInfo: info,
+        bleDeviceId: activeBleIdRef.current ?? '',
+        vehicleTitle: vehicleTitleRef.current,
+        entityStates: states,
+        unitSystem: settingsRef.current.unitSystem,
+        climateSettings: loadRemoteClimateSettings(),
+      });
+      void QuickAccessBridge.syncSnapshot(snap);
+    },
+    []
+  );
+
+  const handleLiveTelemetryUpdate = useCallback(
+    (info: DeviceInfo | null, changedEntity: string | null, allStates: Record<string, string>) => {
+      if (!changedEntity || QUICK_ACCESS_STATE_ENTITY_SET.has(changedEntity)) {
+        syncQuickAccessSnapshot(info, allStates);
+      }
+      if (!changedEntity || BMS_AUTO_ENTITY_SET.has(changedEntity)) {
+        const pwr = allStates.bms_hv_power_kw?.trim() || '';
+        const tMin = allStates.bms_temp_min_c?.trim() || '';
+        const tMax = allStates.bms_temp_max_c?.trim() || '';
+        const tempText = tMin && tMax ? `${tMin}–${tMax}°C` : tMax ? `${tMax}°C` : '';
+        if (pwr || tempText) {
+          void DrivingExtrasBridge.syncBmsTelemetry(pwr, tempText);
+        }
+      }
+      if (!changedEntity || ABRP_TELEMETRY_ENTITY_SET.has(changedEntity)) {
+        void abrpRelayRef.current.updateTelemetry(allStates, latestGpsRef.current);
+      }
+    },
+    [syncQuickAccessSnapshot]
+  );
+
+  const executeQuickActionInForeground = useCallback(
+    async (action: QuickAccessActionId): Promise<{ ok: boolean; message: string }> => {
+      const activeRemote = transportModeRef.current !== 'ble' ? remoteClientRef.current : null;
+      const client = clientRef.current;
+      const canRun = activeRemote ? activeRemote.connected : client.isAuthenticated;
+      if (!canRun) {
+        return { ok: false, message: 'Not connected' };
+      }
+      if (action === 'sync_state') {
+        const states = activeRemote ? await activeRemote.refreshStates() : await client.syncState();
+        entityStatesRef.current = states;
+        setEntityStates(states);
+        syncQuickAccessSnapshot(activeRemote ? deviceInfoRef.current : client.currentDeviceInfo, states);
+        return { ok: true, message: 'Status updated' };
+      }
+      const snap = buildQuickAccessSnapshot({
+        deviceInfo: activeRemote ? deviceInfoRef.current : client.currentDeviceInfo,
+        bleDeviceId: activeBleIdRef.current ?? '',
+        vehicleTitle: vehicleTitleRef.current,
+        entityStates: entityStatesRef.current,
+        unitSystem: settingsRef.current.unitSystem,
+        climateSettings: loadRemoteClimateSettings(),
+      });
+      const target = resolveQuickActionCommand(action, snap);
+      if (!target) {
+        return { ok: false, message: 'Unknown action' };
+      }
+      const ok = activeRemote
+        ? await activeRemote.sendCommand(target.entity, target.command)
+        : await client.sendCommand(target.entity, target.command);
+      if (ok) {
+        syncQuickAccessSnapshot(activeRemote ? deviceInfoRef.current : client.currentDeviceInfo, entityStatesRef.current);
+      }
+      return { ok, message: ok ? 'Command sent' : 'Command rejected' };
+    },
+    [syncQuickAccessSnapshot]
+  );
+
+  const disconnectRemote = useCallback(async () => {
+    const existing = remoteClientRef.current;
+    remoteClientRef.current = null;
+    if (existing) {
+      await existing.disconnect();
+    }
+    setRemoteStatus(null);
+  }, []);
+
+  const connectRemote = useCallback(
+    async (overrideSettings?: RemoteAccessSettings) => {
+      const cfg = overrideSettings ?? settingsRef.current.remote;
+      if (!isRemoteConfigReady(cfg)) {
+        setScanError('Configure Remote Access (MQTT or Tailscale/LAN) first.');
+        setRemoteModalOpen(true);
+        return;
+      }
+
+      setRemoteConnecting(true);
+      setScanError(null);
+      try {
+        await disconnectRemote();
+        let remoteClient: RemoteTransportClient;
+        if (cfg.mode === 'mqtt') {
+          const savedPw = (await credStoreRef.current.getSecret(REMOTE_MQTT_PASSWORD_SECRET_KEY)) ?? '';
+          remoteClient = new MqttRemoteClient({
+            brokerUrl: cfg.mqttBrokerUrl,
+            deviceId: cfg.deviceId,
+            username: cfg.mqttUsername,
+            password: savedPw,
+            topicPrefix: cfg.mqttTopicPrefix,
+          });
+        } else {
+          remoteClient = new LanWsRemoteClient({
+            baseUrl: cfg.lanBaseUrl,
+            fallbackDeviceId: cfg.deviceId || settingsRef.current.lastDeviceId || '',
+          });
+        }
+
+        remoteClient.onStatusChange((st) => {
+          setRemoteStatus(st);
+        });
+        remoteClient.onStateUpdate((entity, value, all) => {
+          entityStatesRef.current = all;
+          setEntityStates(all);
+          for (const cb of remoteStateListenersRef.current) {
+            try {
+              cb(entity, value);
+            } catch {
+              // Ignore
+            }
+          }
+          handleLiveTelemetryUpdate(deviceInfoRef.current, entity, all);
+        });
+
+        await remoteClient.connect();
+        remoteClientRef.current = remoteClient;
+
+        const meta = remoteClient.getDeviceMeta();
+        const resolvedDeviceId =
+          meta?.deviceId || cfg.deviceId || deviceInfoRef.current?.id || settingsRef.current.lastDeviceId || 'can_do';
+        const cachedCat = await appStoreRef.current.getCatalogCache(resolvedDeviceId, 'dashboard');
+        const nextCatalog = cachedCat?.entities.length ? cachedCat.entities : buildFallbackRemoteCatalog();
+        const nextCatVer = cachedCat?.version || meta?.catVer || 'remote';
+
+        const synthesizedInfo: DeviceInfo = {
+          v: 1,
+          fw: meta?.fw || (cfg.mode === 'mqtt' ? 'MQTT' : 'LAN'),
+          cat_ver: nextCatVer,
+          id: resolvedDeviceId,
+          paired: true,
+          pairing: false,
+          unprov: false,
+          wifi: true,
+          ip: meta?.ip || '',
+          mdns: meta?.mdns || '',
+          vbat: meta?.vbat ?? 0,
+        };
+
+        const initialStates = remoteClient.getStates();
+        deviceInfoRef.current = synthesizedInfo;
+        setDeviceInfo(synthesizedInfo);
+        setCatalog(nextCatalog);
+        setCatalogVersion(nextCatVer);
+        setCatalogFromCache(Boolean(cachedCat));
+        entityStatesRef.current = initialStates;
+        setEntityStates(initialStates);
+        setTransportMode(cfg.mode);
+        setDisconnected(false);
+        setScreen('dashboard');
+        handleLiveTelemetryUpdate(synthesizedInfo, null, initialStates);
+        void QuickAccessBridge.setForegroundConnected(true);
+      } catch (err) {
+        setScanError(err instanceof Error ? err.message : 'Remote connection failed');
+      } finally {
+        setRemoteConnecting(false);
+      }
+    },
+    [disconnectRemote, handleLiveTelemetryUpdate]
+  );
+
+  const sendActiveCommand = useCallback(async (entity: string, command: string): Promise<boolean> => {
+    if (transportModeRef.current !== 'ble' && remoteClientRef.current) {
+      return remoteClientRef.current.sendCommand(entity, command);
+    }
+    return clientRef.current.sendCommand(entity, command);
+  }, []);
+
+  const subscribeActiveStates = useCallback((cb: (entity: string, value: string) => void): (() => void) => {
+    const unsubBle = clientRef.current.onStateUpdate((e, v) => {
+      if (transportModeRef.current === 'ble') cb(e, v);
+    });
+    remoteStateListenersRef.current.add(cb);
+    return () => {
+      unsubBle();
+      remoteStateListenersRef.current.delete(cb);
+    };
+  }, []);
+
+  const handleSaveDrivingExtras = useCallback(
+    async (nextDriving: DrivingExtrasSettings, newToken: string | null, newApiKey: string | null) => {
+      if (newToken !== null) {
+        if (newToken.length === 0) {
+          await credStoreRef.current.removeSecret(ABRP_TOKEN_SECRET_KEY);
+          setHasSavedAbrpToken(false);
+        } else {
+          await credStoreRef.current.setSecret(ABRP_TOKEN_SECRET_KEY, newToken);
+          setHasSavedAbrpToken(true);
+        }
+      }
+      if (newApiKey !== null) {
+        await credStoreRef.current.setSecret(ABRP_API_KEY_SECRET_KEY, newApiKey);
+        setHasSavedAbrpApiKey(true);
+      }
+      const saved = await appStoreRef.current.saveSettings({ driving: nextDriving });
+      setSettings(saved);
+      settingsRef.current = saved;
+
+      const [tok, key] = await Promise.all([
+        credStoreRef.current.getSecret(ABRP_TOKEN_SECRET_KEY),
+        credStoreRef.current.getSecret(ABRP_API_KEY_SECRET_KEY),
+      ]);
+      await DrivingExtrasBridge.configure({
+        navForwardingEnabled: nextDriving.navForwardingEnabled,
+        mediaPopupEnabled: nextDriving.mediaPopupEnabled,
+        alertPopupEnabled: nextDriving.alertPopupEnabled,
+        abrpEnabled: nextDriving.abrpEnabled,
+        abrpIntervalSec: nextDriving.abrpIntervalSec,
+        abrpUserToken: tok ?? '',
+        abrpApiKey: key ?? '',
+      });
+      setDrivingNativeStatus(await DrivingExtrasBridge.getStatus());
+
+      abrpRelayRef.current.configure({
+        enabled: nextDriving.abrpEnabled,
+        userToken: tok ?? '',
+        apiKey: key ?? '',
+        intervalSec: nextDriving.abrpIntervalSec,
+        includeGps: nextDriving.abrpIncludeGps,
+      });
+    },
+    []
+  );
+
+  // Optional foreground GPS watcher while ABRP live telemetry relay is enabled
+  useEffect(() => {
+    if (!settings.driving.abrpEnabled || !settings.driving.abrpIncludeGps) {
+      latestGpsRef.current = null;
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        latestGpsRef.current = {
+          lat: pos.coords.latitude,
+          lon: pos.coords.longitude,
+          elevation: pos.coords.altitude ?? undefined,
+          heading: pos.coords.heading ?? undefined,
+          speedKph: typeof pos.coords.speed === 'number' && pos.coords.speed >= 0 ? pos.coords.speed * 3.6 : undefined,
+        };
+      },
+      () => {
+        // Ignore denied/unavailable GPS; CAN telemetry still uploads cleanly
+      },
+      { enableHighAccuracy: false, maximumAge: 5_000, timeout: 10_000 }
+    );
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [settings.driving.abrpEnabled, settings.driving.abrpIncludeGps]);
+
+  const handleSaveRemoteSettings = useCallback(
+    async (nextRemote: RemoteAccessSettings, newPassword: string | null) => {
+      if (newPassword !== null) {
+        if (newPassword.length === 0) {
+          await credStoreRef.current.removeSecret(REMOTE_MQTT_PASSWORD_SECRET_KEY);
+          setHasSavedRemotePassword(false);
+        } else {
+          await credStoreRef.current.setSecret(REMOTE_MQTT_PASSWORD_SECRET_KEY, newPassword);
+          setHasSavedRemotePassword(true);
+        }
+      }
+      const saved = await appStoreRef.current.saveSettings({ remote: nextRemote });
+      setSettings(saved);
+      settingsRef.current = saved;
+    },
+    []
+  );
 
   const syncNativePaakConfig = useCallback(
     async (targetDeviceId: string, bleDeviceId: string, paak: PaakSettings) => {
@@ -137,15 +503,23 @@ export function App() {
       setCatalogVersion(catRes.version);
       setCatalogFromCache(catRes.fromCache);
       setEntityStates(states);
+      entityStatesRef.current = states;
+      handleLiveTelemetryUpdate(info, null, states);
+      void QuickAccessBridge.setForegroundConnected(true);
       const initialLock = parseDoorLockState(states.door_locks);
       if (initialLock) {
         lastDoorLockRef.current = initialLock;
       }
       if (ping) setPingInfo(ping);
+      const pending = pendingDeepLinkActionRef.current;
+      if (pending) {
+        pendingDeepLinkActionRef.current = null;
+        void executeQuickActionInForeground(pending);
+      }
     } finally {
       setSyncing(false);
     }
-  }, []);
+  }, [executeQuickActionInForeground, syncQuickAccessSnapshot]);
 
   const startScan = useCallback(async () => {
     const client = clientRef.current;
@@ -175,7 +549,9 @@ export function App() {
   useEffect(() => {
     const client = clientRef.current;
     const unsubState = client.onStateUpdate((entity, val, all) => {
+      entityStatesRef.current = all;
       setEntityStates(all);
+      handleLiveTelemetryUpdate(client.currentDeviceInfo, entity, all);
       if (entity === 'door_locks') {
         const nextLock = parseDoorLockState(val);
         if (nextLock && lastDoorLockRef.current && nextLock !== lastDoorLockRef.current) {
@@ -191,34 +567,152 @@ export function App() {
     });
     const unsubDisconnect = client.onDisconnect(() => {
       setDisconnected(true);
+      void QuickAccessBridge.setForegroundConnected(false);
+      // Automatic BLE -> Remote fallback when enabled and currently on Dashboard
+      const rCfg = settingsRef.current.remote;
+      if (
+        screenRef.current === 'dashboard' &&
+        transportModeRef.current === 'ble' &&
+        rCfg.enabled &&
+        rCfg.autoFallback &&
+        isRemoteConfigReady(rCfg)
+      ) {
+        void connectRemote(rCfg);
+      }
     });
 
+    const unsubAbrp = abrpRelayRef.current.onStatsChange(setAbrpStats);
+
     void (async () => {
-      const [loadedSettings, savedIds, nativeBgStatus] = await Promise.all([
+      const [
+        loadedSettings,
+        savedIds,
+        nativeBgStatus,
+        qaCaps,
+        savedRemotePw,
+        drivingStatus,
+        abrpTok,
+        abrpKey,
+      ] = await Promise.all([
         appStoreRef.current.getSettings(),
         credStoreRef.current.listDeviceIds(),
         PaakBackgroundBridge.getStatus(),
+        QuickAccessBridge.getCapabilities(),
+        credStoreRef.current.getSecret(REMOTE_MQTT_PASSWORD_SECRET_KEY),
+        DrivingExtrasBridge.getStatus(),
+        credStoreRef.current.getSecret(ABRP_TOKEN_SECRET_KEY),
+        credStoreRef.current.getSecret(ABRP_API_KEY_SECRET_KEY),
       ]);
       setSettings(loadedSettings);
       setSavedDeviceIds(savedIds);
       setBgStatus(nativeBgStatus);
+      setQuickAccessCaps(qaCaps);
+      setHasSavedRemotePassword(Boolean(savedRemotePw));
+      setDrivingNativeStatus(drivingStatus);
+      setHasSavedAbrpToken(Boolean(abrpTok));
+      setHasSavedAbrpApiKey(Boolean(abrpKey));
+      abrpRelayRef.current.configure({
+        enabled: loadedSettings.driving.abrpEnabled,
+        userToken: abrpTok ?? '',
+        apiKey: abrpKey ?? '',
+        intervalSec: loadedSettings.driving.abrpIntervalSec,
+        includeGps: loadedSettings.driving.abrpIncludeGps,
+      });
+      await DrivingExtrasBridge.configure({
+        navForwardingEnabled: loadedSettings.driving.navForwardingEnabled,
+        mediaPopupEnabled: loadedSettings.driving.mediaPopupEnabled,
+        alertPopupEnabled: loadedSettings.driving.alertPopupEnabled,
+        abrpEnabled: loadedSettings.driving.abrpEnabled,
+        abrpIntervalSec: loadedSettings.driving.abrpIntervalSec,
+        abrpUserToken: abrpTok ?? '',
+        abrpApiKey: abrpKey ?? '',
+      });
       await startScan();
     })();
 
     let appStateHandle: { remove: () => Promise<void> } | null = null;
+    let appUrlHandle: { remove: () => Promise<void> } | null = null;
+    let removeFgQuickAction: (() => Promise<void>) | null = null;
+    let removeDrivingForward: (() => Promise<void>) | null = null;
     if (isNative) {
+      void DrivingExtrasBridge.addBleForwardListener((ev) => {
+        if (clientRef.current.isAuthenticated && ev.rawJson) {
+          void clientRef.current.sendRawCmdJson(ev.rawJson).catch(() => {});
+        }
+      }).then((unsub) => {
+        removeDrivingForward = unsub;
+      });
+      void QuickAccessBridge.addForegroundActionListener((ev) => {
+        void (async () => {
+          try {
+            const res = await executeQuickActionInForeground(ev.action);
+            await QuickAccessBridge.completeForegroundAction(ev.requestId, res.ok, res.message);
+          } catch (err) {
+            await QuickAccessBridge.completeForegroundAction(
+              ev.requestId,
+              false,
+              err instanceof Error ? err.message : 'Action failed'
+            );
+          }
+        })();
+      }).then((unsub) => {
+        removeFgQuickAction = unsub;
+      });
+
+      void CapacitorApp.addListener('appUrlOpen', ({ url }) => {
+        const action = parseQuickActionDeepLink(url);
+        if (!action) return;
+        if (clientRef.current.isAuthenticated) {
+          void executeQuickActionInForeground(action);
+        } else {
+          pendingDeepLinkActionRef.current = action;
+        }
+      }).then((h) => {
+        appUrlHandle = h;
+      });
+
       void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
         void (async () => {
           const bleId = activeBleIdRef.current;
           const info = clientRef.current.currentDeviceInfo;
           const paakCfg = settingsRef.current.paak;
+          const drivingCfg = settingsRef.current.driving;
+
+          // Remote (MQTT / LAN) mode: keep remote session intact without touching local BLE
+          if (transportModeRef.current !== 'ble') {
+            if (!isActive) {
+              syncQuickAccessSnapshot(deviceInfoRef.current, entityStatesRef.current);
+              await QuickAccessBridge.setForegroundConnected(false);
+              return;
+            }
+            const activeRemote = remoteClientRef.current;
+            await QuickAccessBridge.setForegroundConnected(Boolean(activeRemote?.connected));
+            if (activeRemote?.connected) {
+              const states = await activeRemote.refreshStates().catch(() => null);
+              if (states) {
+                entityStatesRef.current = states;
+                setEntityStates(states);
+                handleLiveTelemetryUpdate(deviceInfoRef.current, null, states);
+              }
+            }
+            return;
+          }
+
+          const needsBgBle =
+            paakCfg.enabled ||
+            drivingCfg.navForwardingEnabled ||
+            drivingCfg.mediaPopupEnabled ||
+            drivingCfg.abrpEnabled;
 
           if (!isActive) {
+            // Sync latest snapshot (including any Remote Climate setting edits) before backgrounding
+            syncQuickAccessSnapshot(info, entityStatesRef.current);
+            await QuickAccessBridge.setForegroundConnected(false);
             // Going to background: unsubscribe EVENT_STATE so ESP32 enters STANDBY_FAR (~18mA)
             if (clientRef.current.isAuthenticated) {
               await clientRef.current.downgradeToStandby();
             }
-            if (paakCfg.enabled && info && bleId && PaakBackgroundBridge.isNativeSupported()) {
+            if (needsBgBle && info && bleId && PaakBackgroundBridge.isNativeSupported()) {
               await syncNativePaakConfig(info.id, bleId, paakCfg);
               await clientRef.current.disconnect();
               await PaakBackgroundBridge.start();
@@ -257,9 +751,24 @@ export function App() {
     return () => {
       unsubState();
       unsubDisconnect();
+      unsubAbrp();
+      void disconnectRemote();
       void appStateHandle?.remove();
+      void appUrlHandle?.remove();
+      void removeFgQuickAction?.();
+      void removeDrivingForward?.();
     };
-  }, [hydrateDashboard, isNative, startScan, syncNativePaakConfig]);
+  }, [
+    connectRemote,
+    disconnectRemote,
+    executeQuickActionInForeground,
+    handleLiveTelemetryUpdate,
+    hydrateDashboard,
+    isNative,
+    startScan,
+    syncNativePaakConfig,
+    syncQuickAccessSnapshot,
+  ]);
 
   const handleConnect = useCallback(
     async (dev: ScannedCanDoDevice) => {
@@ -267,9 +776,11 @@ export function App() {
       setConnectingId(dev.bleDeviceId);
       setScanError(null);
       try {
+        await disconnectRemote();
         await client.stopScan();
         const res = await client.connect(dev.bleDeviceId);
         activeBleIdRef.current = dev.bleDeviceId;
+        setTransportMode('ble');
         setDeviceInfo(res.deviceInfo);
         setAuthenticated(res.authenticated);
         setPairingOpen(res.pairingOpen);
@@ -295,7 +806,7 @@ export function App() {
         setConnectingId(null);
       }
     },
-    [hydrateDashboard]
+    [disconnectRemote, hydrateDashboard, syncNativePaakConfig]
   );
 
   const handleSwitchMockScenario = useCallback(
@@ -334,6 +845,8 @@ export function App() {
   );
 
   const handleReconnect = useCallback(async () => {
+    await disconnectRemote();
+    setTransportMode('ble');
     const bleId = activeBleIdRef.current;
     if (!bleId) {
       setScreen('scanner');
@@ -355,7 +868,7 @@ export function App() {
       setScreen('scanner');
       await startScan();
     }
-  }, [hydrateDashboard, startScan]);
+  }, [disconnectRemote, hydrateDashboard, startScan]);
 
   if (screen === 'wizard' && deviceInfo) {
     return (
@@ -450,63 +963,158 @@ export function App() {
     }, 1500);
   }, []);
 
+  const remoteReady = isRemoteConfigReady(settings.remote);
+  const transportConnected =
+    transportMode === 'ble'
+      ? !disconnected && clientRef.current.isAuthenticated
+      : Boolean(remoteStatus?.connected ?? remoteClientRef.current?.connected);
+
+  const remoteModal = (
+    <RemoteAccessModal
+      open={remoteModalOpen}
+      initialSettings={settings.remote}
+      hasSavedPassword={hasSavedRemotePassword}
+      defaultDeviceId={deviceInfo?.id || settings.lastDeviceId || savedDeviceIds[0] || ''}
+      defaultLanUrl={deviceInfo?.ip ? `http://${deviceInfo.ip}` : ''}
+      onSave={handleSaveRemoteSettings}
+      onGetSavedPassword={() => credStoreRef.current.getSecret(REMOTE_MQTT_PASSWORD_SECRET_KEY)}
+      onClose={() => setRemoteModalOpen(false)}
+    />
+  );
+
   if (screen === 'dashboard' && deviceInfo) {
     return (
-      <Dashboard
-        client={clientRef.current}
-        mockTransport={mockTransportRef.current}
-        deviceInfo={deviceInfo}
-        vehicle={selectedVehicle}
-        unitSystem={settings.unitSystem}
-        paakSettings={settings.paak}
-        bgStatus={bgStatus}
-        paakBusy={paakBusy}
-        paakError={paakError}
-        entityStates={entityStates}
-        catalog={catalog}
-        catalogVersion={catalogVersion}
-        catalogFromCache={catalogFromCache}
-        pingInfo={pingInfo}
-        syncing={syncing}
-        disconnected={disconnected}
-        onRefresh={() => void hydrateDashboard()}
-        onReconnect={() => void handleReconnect()}
-        onOpenWizard={(step) => {
-          setWizardStartStep(step ?? 'wifi');
-          setScreen('wizard');
-        }}
-        onDisconnect={async () => {
-          await PaakBackgroundBridge.stop();
-          await clientRef.current.disconnect();
-          setDeviceInfo(null);
-          setAuthenticated(false);
-          setScreen('scanner');
-          await startScan();
-        }}
-        onToggleUnitSystem={async () => {
-          const nextUnit = settings.unitSystem === 'imperial' ? 'metric' : 'imperial';
-          const next = await appStoreRef.current.saveSettings({ unitSystem: nextUnit });
-          setSettings(next);
-        }}
-        onUpdatePaakSettings={handleUpdatePaakSettings}
-        onRequestBatteryExemption={() => void handleRequestBatteryExemption()}
-      />
+      <>
+        <Dashboard
+          client={clientRef.current}
+          mockTransport={mockTransportRef.current}
+          deviceInfo={deviceInfo}
+          vehicle={selectedVehicle}
+          unitSystem={settings.unitSystem}
+          paakSettings={settings.paak}
+          bgStatus={bgStatus}
+          quickAccessCaps={quickAccessCaps}
+          transportMode={transportMode}
+          transportConnected={transportConnected}
+          remoteStatus={remoteStatus}
+          remoteSettings={settings.remote}
+          remoteReady={remoteReady}
+          remoteConnecting={remoteConnecting}
+          drivingSettings={settings.driving}
+          drivingNativeStatus={drivingNativeStatus}
+          abrpStats={abrpStats}
+          hasSavedAbrpToken={hasSavedAbrpToken}
+          hasSavedAbrpApiKey={hasSavedAbrpApiKey}
+          paakBusy={paakBusy}
+          paakError={paakError}
+          entityStates={entityStates}
+          catalog={catalog}
+          catalogVersion={catalogVersion}
+          catalogFromCache={catalogFromCache}
+          pingInfo={pingInfo}
+          syncing={syncing}
+          disconnected={disconnected}
+          sendCommand={sendActiveCommand}
+          subscribeStates={subscribeActiveStates}
+          onRefresh={() => {
+            if (transportMode !== 'ble' && remoteClientRef.current) {
+              setSyncing(true);
+              void remoteClientRef.current
+                .refreshStates()
+                .then((states) => {
+                  entityStatesRef.current = states;
+                  setEntityStates(states);
+                  syncQuickAccessSnapshot(deviceInfo, states);
+                })
+                .finally(() => setSyncing(false));
+            } else {
+              void hydrateDashboard();
+            }
+          }}
+          onReconnect={() => void handleReconnect()}
+          onSwitchToRemote={() => void connectRemote()}
+          onSwitchToBle={() => void handleReconnect()}
+          onOpenRemoteSettings={() => setRemoteModalOpen(true)}
+          onOpenWizard={(step) => {
+            setWizardStartStep(step ?? 'wifi');
+            setScreen('wizard');
+          }}
+          onDisconnect={async () => {
+            await QuickAccessBridge.setForegroundConnected(false);
+            await disconnectRemote();
+            await PaakBackgroundBridge.stop();
+            await clientRef.current.disconnect();
+            setTransportMode('ble');
+            setDeviceInfo(null);
+            setAuthenticated(false);
+            setScreen('scanner');
+            await startScan();
+          }}
+          onToggleUnitSystem={async () => {
+            const nextUnit = settings.unitSystem === 'imperial' ? 'metric' : 'imperial';
+            const next = await appStoreRef.current.saveSettings({ unitSystem: nextUnit });
+            setSettings(next);
+            settingsRef.current = next;
+            syncQuickAccessSnapshot(deviceInfo, entityStatesRef.current);
+          }}
+          onUpdatePaakSettings={handleUpdatePaakSettings}
+          onRequestBatteryExemption={() => void handleRequestBatteryExemption()}
+          onPinWidget={() => QuickAccessBridge.requestPinWidget()}
+          onAddQuickTile={(tile) => QuickAccessBridge.requestAddQuickTile(tile)}
+          onSaveDrivingExtras={handleSaveDrivingExtras}
+          onOpenNotificationSettings={() => {
+            void DrivingExtrasBridge.openNotificationListenerSettings().then(() => {
+              setTimeout(() => {
+                void DrivingExtrasBridge.getStatus().then(setDrivingNativeStatus);
+              }, 1500);
+            });
+          }}
+          onTestHudNav={async () => {
+            if (!clientRef.current.isAuthenticated) return false;
+            return clientRef.current.sendNav({
+              icon: HudManeuverIcon.TURN_RIGHT,
+              direction: 90,
+              distance: 250,
+              bars: 6,
+              street: 'Main St',
+            });
+          }}
+          onClearHudNav={async () => {
+            if (!clientRef.current.isAuthenticated) return false;
+            return clientRef.current.sendNav({ action: 'clear' });
+          }}
+          onTestClusterPopup={async () => {
+            if (!clientRef.current.isAuthenticated) return false;
+            return clientRef.current.sendNotify('♪ CAN Do Cluster Popup', 'info', 4000);
+          }}
+          onSendAbrpNow={() => abrpRelayRef.current.sendNow(entityStatesRef.current, latestGpsRef.current)}
+        />
+        {remoteModal}
+      </>
     );
   }
 
   return (
-    <DeviceScanner
-      devices={devices}
-      savedDeviceIds={savedDeviceIds}
-      scanning={scanning}
-      connectingId={connectingId}
-      error={scanError}
-      isMock={!isNative}
-      mockScenario={mockScenario}
-      onScan={() => void startScan()}
-      onConnect={(dev) => void handleConnect(dev)}
-      onSwitchMockScenario={(sc) => void handleSwitchMockScenario(sc)}
-    />
+    <>
+      <DeviceScanner
+        devices={devices}
+        savedDeviceIds={savedDeviceIds}
+        scanning={scanning}
+        connectingId={connectingId}
+        error={scanError}
+        isMock={!isNative}
+        mockScenario={mockScenario}
+        remoteSettings={settings.remote}
+        remoteReady={remoteReady}
+        remoteConnecting={remoteConnecting}
+        onScan={() => void startScan()}
+        onConnect={(dev) => void handleConnect(dev)}
+        onConnectRemote={() => void connectRemote()}
+        onOpenRemoteSettings={() => setRemoteModalOpen(true)}
+        onSwitchMockScenario={(sc) => void handleSwitchMockScenario(sc)}
+      />
+      {remoteModal}
+    </>
   );
 }
 export default App;

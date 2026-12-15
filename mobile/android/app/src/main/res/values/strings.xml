@@ -4,4 +4,13 @@
     <string name="title_activity_main">CAN Do</string>
     <string name="package_name">io.cando.companion</string>
     <string name="custom_url_scheme">io.cando.companion</string>
+    <string name="widget_description">One-tap offline BLE controls for Lock, Unlock, Remote Climate &amp; Battery Preconditioning</string>
+    <string name="widget_lock_label">Lock</string>
+    <string name="widget_unlock_label">Unlock</string>
+    <string name="widget_climate_label">Climate</string>
+    <string name="widget_precon_label">Precon</string>
+    <string name="widget_refresh_desc">Refresh vehicle status</string>
+    <string name="qs_tile_lock_label">CAN Do Lock</string>
+    <string name="qs_tile_climate_label">CAN Do Climate</string>
+    <string name="qs_tile_precon_label">Preconditioning</string>
 </resources>

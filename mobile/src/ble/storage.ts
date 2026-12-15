@@ -17,7 +17,36 @@ export interface CredentialStore {
   set(cred: PairedCredential): Promise<void>;
   remove(deviceId: string): Promise<void>;
   listDeviceIds(): Promise<string[]>;
+  getSecret(key: string): Promise<string | null>;
+  setSecret(key: string, value: string): Promise<void>;
+  removeSecret(key: string): Promise<void>;
 }
+
+export type RemoteTransportMode = 'mqtt' | 'lan';
+
+export interface RemoteAccessSettings {
+  enabled: boolean;
+  mode: RemoteTransportMode;
+  autoFallback: boolean;
+  deviceId: string;
+  mqttBrokerUrl: string;
+  mqttUsername: string;
+  mqttTopicPrefix: string;
+  lanBaseUrl: string;
+}
+
+export const REMOTE_MQTT_PASSWORD_SECRET_KEY = 'remote_mqtt_password';
+
+export const DEFAULT_REMOTE_ACCESS_SETTINGS: RemoteAccessSettings = {
+  enabled: false,
+  mode: 'mqtt',
+  autoFallback: true,
+  deviceId: '',
+  mqttBrokerUrl: '',
+  mqttUsername: '',
+  mqttTopicPrefix: 'cando',
+  lanBaseUrl: '',
+};
 
 export interface PaakSettings {
   enabled: boolean;
@@ -28,6 +57,27 @@ export interface PaakSettings {
   hapticFeedback: boolean;
 }
 
+export interface DrivingExtrasSettings {
+  navForwardingEnabled: boolean;
+  mediaPopupEnabled: boolean;
+  alertPopupEnabled: boolean;
+  abrpEnabled: boolean;
+  abrpIntervalSec: 5 | 10 | 15;
+  abrpIncludeGps: boolean;
+}
+
+export const ABRP_TOKEN_SECRET_KEY = 'abrp_user_token';
+export const ABRP_API_KEY_SECRET_KEY = 'abrp_api_key';
+
+export const DEFAULT_DRIVING_EXTRAS_SETTINGS: DrivingExtrasSettings = {
+  navForwardingEnabled: false,
+  mediaPopupEnabled: false,
+  alertPopupEnabled: false,
+  abrpEnabled: false,
+  abrpIntervalSec: 5,
+  abrpIncludeGps: true,
+};
+
 export interface MobileSettings {
   lastDeviceId?: string;
   lastBleDeviceId?: string;
@@ -35,6 +85,8 @@ export interface MobileSettings {
   unitSystem: 'imperial' | 'metric';
   onboardingCompletedDevices: string[];
   paak: PaakSettings;
+  remote: RemoteAccessSettings;
+  driving: DrivingExtrasSettings;
 }
 
 export const DEFAULT_PAAK_SETTINGS: PaakSettings = {
@@ -65,9 +117,12 @@ export const DEFAULT_MOBILE_SETTINGS: MobileSettings = {
   unitSystem: 'imperial',
   onboardingCompletedDevices: [],
   paak: { ...DEFAULT_PAAK_SETTINGS },
+  remote: { ...DEFAULT_REMOTE_ACCESS_SETTINGS },
+  driving: { ...DEFAULT_DRIVING_EXTRAS_SETTINGS },
 };
 
 const SEC_CRED_PREFIX = 'cando_ble_cred_';
+const SEC_SECRET_PREFIX = 'cando_sec_';
 const SEC_INDEX_KEY = 'cando_ble_cred_index';
 const PREF_SETTINGS_KEY = 'cando_mobile_settings';
 const PREF_CATALOG_PREFIX = 'cando_catalog_cache_';
@@ -169,6 +224,22 @@ export class NativeSecureCredentialStore implements CredentialStore {
       return [];
     }
   }
+
+  async getSecret(key: string): Promise<string | null> {
+    try {
+      return await this.readRaw(`${SEC_SECRET_PREFIX}${key}`);
+    } catch {
+      return null;
+    }
+  }
+
+  async setSecret(key: string, value: string): Promise<void> {
+    await this.writeRaw(`${SEC_SECRET_PREFIX}${key}`, value);
+  }
+
+  async removeSecret(key: string): Promise<void> {
+    await this.deleteRaw(`${SEC_SECRET_PREFIX}${key}`);
+  }
 }
 
 export class CapacitorAppStateStore implements AppStateStore {
@@ -205,6 +276,8 @@ export class CapacitorAppStateStore implements AppStateStore {
           ...DEFAULT_MOBILE_SETTINGS,
           onboardingCompletedDevices: [],
           paak: { ...DEFAULT_PAAK_SETTINGS },
+          remote: { ...DEFAULT_REMOTE_ACCESS_SETTINGS },
+          driving: { ...DEFAULT_DRIVING_EXTRAS_SETTINGS },
         };
       }
       const parsed = JSON.parse(raw) as Partial<MobileSettings>;
@@ -218,12 +291,22 @@ export class CapacitorAppStateStore implements AppStateStore {
           ...DEFAULT_PAAK_SETTINGS,
           ...(parsed.paak && typeof parsed.paak === 'object' ? parsed.paak : {}),
         },
+        remote: {
+          ...DEFAULT_REMOTE_ACCESS_SETTINGS,
+          ...(parsed.remote && typeof parsed.remote === 'object' ? parsed.remote : {}),
+        },
+        driving: {
+          ...DEFAULT_DRIVING_EXTRAS_SETTINGS,
+          ...(parsed.driving && typeof parsed.driving === 'object' ? parsed.driving : {}),
+        },
       };
     } catch {
       return {
         ...DEFAULT_MOBILE_SETTINGS,
         onboardingCompletedDevices: [],
         paak: { ...DEFAULT_PAAK_SETTINGS },
+        remote: { ...DEFAULT_REMOTE_ACCESS_SETTINGS },
+        driving: { ...DEFAULT_DRIVING_EXTRAS_SETTINGS },
       };
     }
   }
@@ -235,6 +318,8 @@ export class CapacitorAppStateStore implements AppStateStore {
       ...patch,
       onboardingCompletedDevices: patch.onboardingCompletedDevices ?? current.onboardingCompletedDevices,
       paak: patch.paak ? { ...current.paak, ...patch.paak } : { ...current.paak },
+      remote: patch.remote ? { ...current.remote, ...patch.remote } : { ...current.remote },
+      driving: patch.driving ? { ...current.driving, ...patch.driving } : { ...current.driving },
     };
     await this.writePref(PREF_SETTINGS_KEY, JSON.stringify(merged));
     return merged;
@@ -267,6 +352,7 @@ export class CapacitorAppStateStore implements AppStateStore {
  */
 export class MemoryCredentialStore implements CredentialStore {
   private readonly map = new Map<string, PairedCredential>();
+  private readonly secrets = new Map<string, string>();
 
   async get(deviceId: string): Promise<PairedCredential | null> {
     return this.map.get(deviceId) ?? null;
@@ -283,6 +369,18 @@ export class MemoryCredentialStore implements CredentialStore {
   async listDeviceIds(): Promise<string[]> {
     return [...this.map.keys()];
   }
+
+  async getSecret(key: string): Promise<string | null> {
+    return this.secrets.get(key) ?? null;
+  }
+
+  async setSecret(key: string, value: string): Promise<void> {
+    this.secrets.set(key, value);
+  }
+
+  async removeSecret(key: string): Promise<void> {
+    this.secrets.delete(key);
+  }
 }
 
 export class MemoryAppStateStore implements AppStateStore {
@@ -290,6 +388,8 @@ export class MemoryAppStateStore implements AppStateStore {
     ...DEFAULT_MOBILE_SETTINGS,
     onboardingCompletedDevices: [],
     paak: { ...DEFAULT_PAAK_SETTINGS },
+    remote: { ...DEFAULT_REMOTE_ACCESS_SETTINGS },
+    driving: { ...DEFAULT_DRIVING_EXTRAS_SETTINGS },
   };
   private readonly catalogs = new Map<string, CachedCatalogSummary>();
 
@@ -298,6 +398,8 @@ export class MemoryAppStateStore implements AppStateStore {
       ...this.settings,
       onboardingCompletedDevices: [...this.settings.onboardingCompletedDevices],
       paak: { ...this.settings.paak },
+      remote: { ...this.settings.remote },
+      driving: { ...this.settings.driving },
     };
   }
 
@@ -309,6 +411,8 @@ export class MemoryAppStateStore implements AppStateStore {
         ? [...patch.onboardingCompletedDevices]
         : [...this.settings.onboardingCompletedDevices],
       paak: patch.paak ? { ...this.settings.paak, ...patch.paak } : { ...this.settings.paak },
+      remote: patch.remote ? { ...this.settings.remote, ...patch.remote } : { ...this.settings.remote },
+      driving: patch.driving ? { ...this.settings.driving, ...patch.driving } : { ...this.settings.driving },
     };
     return this.getSettings();
   }
