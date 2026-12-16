@@ -341,3 +341,103 @@ export const BleActionSelect: React.FC<BleActionSelectProps> = ({
     </div>
   );
 };
+
+interface PaakPhoneSelectProps {
+  value: string;
+  onChange: (value: string, name?: string) => void;
+  label?: string;
+  placeholder?: string;
+  className?: string;
+}
+
+export const PaakPhoneSelect: React.FC<PaakPhoneSelectProps> = ({
+  value,
+  onChange,
+  label = 'PaaK Phone Filter',
+  placeholder = 'Any Enrolled PaaK Phone',
+  className = ''
+}) => {
+  const { status } = useBleStatus();
+  const [isManual, setIsManual] = useState(false);
+
+  const enrolledPhones = status?.gatt?.enrolled_phones || [];
+  const connectedPhones = status?.gatt?.connected_phones || [];
+
+  const isKnownMatch =
+    !value ||
+    enrolledPhones.some(
+      p =>
+        p.phone_id.toLowerCase() === value.toLowerCase() ||
+        p.name.toLowerCase() === value.toLowerCase()
+    );
+
+  useEffect(() => {
+    if (value && !isKnownMatch && !isManual) {
+      setIsManual(true);
+    }
+  }, [value, isKnownMatch]);
+
+  return (
+    <div className={`space-y-1 font-sans ${className}`}>
+      <div className="flex items-center justify-between">
+        <label className="block text-[10px] text-muted font-medium truncate">{label}</label>
+        <button
+          type="button"
+          onClick={() => setIsManual(!isManual)}
+          className="text-[9px] text-purple-600 dark:text-purple-400 hover:opacity-80 font-mono transition flex items-center gap-0.5"
+          title={isManual ? 'Select from enrolled PaaK phones' : 'Enter custom Phone ID or Name'}
+        >
+          {isManual ? 'Choose List' : 'Custom ID'}
+        </button>
+      </div>
+
+      {isManual ? (
+        <input
+          type="text"
+          value={value}
+          onChange={e => onChange(e.target.value)}
+          placeholder="Phone ID (e.g. a1b2c3d4e5f6) or Name"
+          className="w-full h-8 bg-surface-secondary border border-border rounded px-2.5 text-xs text-foreground font-mono focus:border-purple-500 focus:outline-none box-border"
+        />
+      ) : (
+        <select
+          value={value}
+          onChange={e => {
+            const val = e.target.value;
+            if (val === '__custom__') {
+              setIsManual(true);
+            } else {
+              const matched = enrolledPhones.find(
+                p => p.phone_id.toLowerCase() === val.toLowerCase()
+              );
+              onChange(val, matched?.name);
+            }
+          }}
+          className="w-full h-8 bg-surface-secondary border border-border rounded px-2 text-xs text-foreground font-mono focus:border-purple-500 focus:outline-none box-border"
+        >
+          <option value="">{placeholder}</option>
+
+          {enrolledPhones.length > 0 && (
+            <optgroup label="Enrolled Companion Phones (PaaK)">
+              {enrolledPhones.map(p => {
+                const live = connectedPhones.find(
+                  c => c.authenticated && c.phone_id.toLowerCase() === p.phone_id.toLowerCase()
+                );
+                const stateBadge = live
+                  ? `• ${(live.paak_state || 'far').toUpperCase()} (${live.rssi} dBm)`
+                  : '• Offline';
+                return (
+                  <option key={p.phone_id} value={p.phone_id}>
+                    {p.name || 'Phone'} ({p.phone_id}) {stateBadge}
+                  </option>
+                );
+              })}
+            </optgroup>
+          )}
+
+          <option value="__custom__">✎ Enter Custom Phone ID / Name...</option>
+        </select>
+      )}
+    </div>
+  );
+};

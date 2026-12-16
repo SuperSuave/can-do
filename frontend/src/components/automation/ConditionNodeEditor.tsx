@@ -52,7 +52,7 @@ import {
 } from './liveEvaluator';
 import { DayOfWeekPicker } from './DayOfWeekPicker';
 import { BleButtonComboPicker } from '../BleButtonComboPicker';
-import { BleDeviceSelect, BleBeaconSelect, BleActionSelect } from '../BleSelects';
+import { BleDeviceSelect, BleBeaconSelect, BleActionSelect, PaakPhoneSelect } from '../BleSelects';
 import { SustainedDurationInput } from './SustainedDurationInput';
 import { AutomationClipboardContext } from './AutomationClipboardContext';
 import { NumericRangeNodeEditor } from './NumericRangeNodeEditor';
@@ -788,10 +788,18 @@ export function ConditionNodeEditor({
     );
   }
 
-  // Bluetooth Presence / Proximity condition (Phone Beacon or Paired Device)
-  if (cond.type === 'ble_presence' || cond.type === 'ble_beacon' || cond.type === 'beacon' || cond.type === 'ble_device') {
-    const isDeviceMode = cond.type === 'ble_device' || cond.device_property === 'connected' || (cond.device_property === 'rssi' && !cond.beacon_uuid);
-    const currentMode = isDeviceMode ? 'paired_device' : 'phone_beacon';
+  // Bluetooth Presence / Proximity condition (PaaK Phone, Phone Beacon, or Paired Device)
+  if (
+    cond.type === 'paak' ||
+    cond.type === 'ble_paak' ||
+    cond.type === 'ble_presence' ||
+    cond.type === 'ble_beacon' ||
+    cond.type === 'beacon' ||
+    cond.type === 'ble_device'
+  ) {
+    const isPaakMode = cond.type === 'paak' || cond.type === 'ble_paak';
+    const isDeviceMode = !isPaakMode && (cond.type === 'ble_device' || cond.device_property === 'connected' || (cond.device_property === 'rssi' && !cond.beacon_uuid));
+    const currentMode = isPaakMode ? 'paak_phone' : isDeviceMode ? 'paired_device' : 'phone_beacon';
 
     return (
       <div
@@ -813,7 +821,9 @@ export function ConditionNodeEditor({
             </span>
             <div className="flex items-center gap-1.5 min-w-0">
               <Bluetooth className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
-              <span className="font-semibold text-foreground truncate">Bluetooth Presence</span>
+              <span className="font-semibold text-foreground truncate">
+                {isPaakMode ? 'Phone-as-a-Key (PaaK)' : 'Bluetooth Presence'}
+              </span>
             </div>
           </div>
           <div className="shrink-0 ml-auto sm:ml-0">
@@ -836,7 +846,18 @@ export function ConditionNodeEditor({
                   value={currentMode}
                   onChange={e => {
                     const newMode = e.target.value;
-                    if (newMode === 'phone_beacon') {
+                    if (newMode === 'paak_phone') {
+                      onUpdate({
+                        ...cond,
+                        type: 'paak',
+                        device_property: cond.target_bool === false ? 'away' : 'near',
+                        beacon_uuid: '',
+                        ble_device: '',
+                        target_string: '',
+                        target_bool: cond.target_bool !== false,
+                        target_rssi: 0
+                      });
+                    } else if (newMode === 'phone_beacon') {
                       onUpdate({
                         ...cond,
                         type: 'ble_presence',
@@ -848,12 +869,14 @@ export function ConditionNodeEditor({
                         ...cond,
                         type: 'ble_presence',
                         device_property: 'connected',
+                        beacon_uuid: '',
                         target_bool: cond.target_bool !== false
                       });
                     }
                   }}
                   className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-purple-600 dark:text-purple-400 font-sans box-border"
                 >
+                  <option value="paak_phone">Phone-as-a-Key (PaaK)</option>
                   <option value="phone_beacon">Phone iBeacon / Key Fob</option>
                   <option value="paired_device">Paired Bluetooth Device</option>
                 </select>
@@ -861,7 +884,28 @@ export function ConditionNodeEditor({
 
               <div className="flex flex-col justify-end">
                 <label className="block text-[10px] font-sans text-muted mb-1">Expected State</label>
-                {currentMode === 'phone_beacon' ? (
+                {currentMode === 'paak_phone' ? (
+                  <select
+                    value={cond.target_bool !== false && cond.device_property !== 'away' && cond.device_property !== 'paak_away' ? 'true' : 'false'}
+                    onChange={e => {
+                      const isTrue = e.target.value === 'true';
+                      onUpdate({
+                        ...cond,
+                        type: 'paak',
+                        target_bool: isTrue,
+                        device_property: isTrue ? 'near' : 'away'
+                      });
+                    }}
+                    className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-foreground box-border"
+                  >
+                    <option value="true">
+                      {cond.ble_device ? 'Phone is Near Car' : 'Any PaaK Phone is Near'}
+                    </option>
+                    <option value="false">
+                      {cond.ble_device ? 'Phone is Away' : 'All PaaK Phones are Away'}
+                    </option>
+                  </select>
+                ) : currentMode === 'phone_beacon' ? (
                   <select
                     value={cond.target_bool !== false && cond.device_property !== 'away' ? 'true' : 'false'}
                     onChange={e => {
@@ -897,7 +941,15 @@ export function ConditionNodeEditor({
               </div>
 
               <div className="flex flex-col justify-end">
-                {currentMode === 'phone_beacon' ? (
+                {currentMode === 'paak_phone' ? (
+                  <PaakPhoneSelect
+                    value={cond.ble_device || ''}
+                    onChange={val => {
+                      onUpdate({ ...cond, ble_device: val, target_string: val });
+                    }}
+                    label="PaaK Phone Filter"
+                  />
+                ) : currentMode === 'phone_beacon' ? (
                   <BleBeaconSelect
                     value={cond.beacon_uuid || cond.ble_device || cond.target_string || ''}
                     onChange={val => {
@@ -919,13 +971,15 @@ export function ConditionNodeEditor({
 
             {/* Optional RSSI threshold */}
             {(() => {
-              const targetKey = (cond.beacon_uuid || cond.ble_device || cond.target_string || '').toLowerCase().trim();
+              const targetKey = (isPaakMode ? (cond.ble_device || '') : (cond.beacon_uuid || cond.ble_device || cond.target_string || '')).toLowerCase().trim();
               let matchedBle: LiveBleItem | undefined;
               if (liveBleMap) {
                 if (targetKey) {
                   for (const [k, v] of liveBleMap.entries()) {
+                    if (isPaakMode && !v.is_paak) continue;
                     if (
                       k.toLowerCase() === targetKey ||
+                      (v.phone_id && v.phone_id.toLowerCase() === targetKey) ||
                       (v.mac && v.mac.toLowerCase() === targetKey) ||
                       (v.uuid && v.uuid.toLowerCase() === targetKey) ||
                       (v.name && v.name.toLowerCase() === targetKey)
@@ -936,6 +990,7 @@ export function ConditionNodeEditor({
                   }
                 } else {
                   for (const v of liveBleMap.values()) {
+                    if (isPaakMode && !v.is_paak) continue;
                     if (v.is_present || v.connected) {
                       matchedBle = v;
                       break;

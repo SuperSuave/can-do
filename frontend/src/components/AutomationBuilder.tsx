@@ -1182,6 +1182,26 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                   { extraKeys: ['connected_device'] }
                 );
               }
+              if (bData.gatt && Array.isArray(bData.gatt.connected_phones)) {
+                for (const cp of bData.gatt.connected_phones) {
+                  if (!cp.authenticated || !cp.phone_id) continue;
+                  const isNear = cp.paak_state === 'near';
+                  upsertBle(
+                    nextBleMap,
+                    {
+                      name: cp.name,
+                      address: cp.phone_id,
+                      phone_id: cp.phone_id,
+                      is_paak: true,
+                      paak_state: cp.paak_state || 'far',
+                      rssi: typeof cp.rssi === 'number' ? cp.rssi : undefined,
+                      is_present: isNear,
+                      connected: true
+                    },
+                    { extraKeys: [cp.phone_id] }
+                  );
+                }
+              }
               bleMapRef.current = nextBleMap;
               bleDirty = false;
               setLiveBleMap(new Map(nextBleMap));

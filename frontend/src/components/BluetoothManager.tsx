@@ -76,6 +76,8 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
   const [editingPhoneId, setEditingPhoneId] = useState<string | null>(null);
   const [editPhoneName, setEditPhoneName] = useState('');
   const [editPaakEnabled, setEditPaakEnabled] = useState(true);
+  const [editAutoLock, setEditAutoLock] = useState(true);
+  const [editAutoUnlock, setEditAutoUnlock] = useState(false);
   const [editEnterRssi, setEditEnterRssi] = useState(-64);
   const [editExitRssi, setEditExitRssi] = useState(-82);
   const [editExitTimeout, setEditExitTimeout] = useState(10);
@@ -291,6 +293,8 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
     setEditingPhoneId(phone.phone_id);
     setEditPhoneName(phone.name);
     setEditPaakEnabled(phone.paak_enabled);
+    setEditAutoLock(phone.auto_lock ?? true);
+    setEditAutoUnlock(phone.auto_unlock ?? false);
     setEditEnterRssi(phone.enter_rssi);
     setEditExitRssi(phone.exit_rssi);
     setEditExitTimeout(phone.exit_timeout_s);
@@ -308,6 +312,8 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
           phone_id: phoneId,
           name: editPhoneName.trim() || 'Phone',
           paak_enabled: editPaakEnabled,
+          auto_lock: editAutoLock,
+          auto_unlock: editAutoUnlock,
           enter_rssi: editEnterRssi,
           exit_rssi: editExitRssi,
           exit_timeout_s: editExitTimeout
@@ -899,6 +905,17 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                               PaaK OFF
                             </span>
                           )}
+
+                          {phone.paak_enabled && (phone.auto_lock ?? true) && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                              Auto-Lock
+                            </span>
+                          )}
+                          {phone.paak_enabled && phone.auto_unlock && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                              Auto-Unlock
+                            </span>
+                          )}
                         </div>
 
                         <div className="text-[11px] text-muted flex items-center gap-3 flex-wrap">
@@ -1065,7 +1082,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                           </div>
                         )}
 
-                        <div className="flex items-center justify-between flex-wrap gap-3">
+                        <div className="space-y-2.5">
                           <div className="inline-flex items-center gap-2 text-xs">
                             <input
                               id={`phone-paak-${phone.phone_id}`}
@@ -1076,25 +1093,59 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                               className="w-4 h-4 accent-accent rounded cursor-pointer"
                             />
                             <label htmlFor={`phone-paak-${phone.phone_id}`} className="font-semibold text-foreground cursor-pointer">
-                              Enable Phone-as-a-Key (PaaK) proximity triggers
+                              Enable Phone-as-a-Key (PaaK) proximity
                             </label>
                           </div>
 
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setEditingPhoneId(null)}
-                              className="px-3 py-1.5 rounded-lg bg-surface-tertiary hover:bg-default-hover border border-border text-xs font-semibold text-foreground transition cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                            <button
-                              type="submit"
-                              disabled={savingPhoneId === phone.phone_id}
-                              className="px-3.5 py-1.5 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-foreground text-xs font-bold shadow transition cursor-pointer"
-                            >
-                              {savingPhoneId === phone.phone_id ? 'Saving...' : 'Save Tuning'}
-                            </button>
+                          <div className={`pl-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs ${editPaakEnabled ? '' : 'opacity-50'}`}>
+                            <label htmlFor={`phone-autolock-${phone.phone_id}`} className="inline-flex items-center gap-2 cursor-pointer">
+                              <input
+                                id={`phone-autolock-${phone.phone_id}`}
+                                name="auto_lock"
+                                type="checkbox"
+                                disabled={!editPaakEnabled}
+                                checked={editAutoLock}
+                                onChange={e => setEditAutoLock(e.target.checked)}
+                                className="w-4 h-4 accent-accent rounded cursor-pointer disabled:cursor-not-allowed"
+                              />
+                              <span className="font-medium text-foreground">Walk-Away Auto-Lock</span>
+                            </label>
+
+                            <label htmlFor={`phone-autounlock-${phone.phone_id}`} className="inline-flex items-center gap-2 cursor-pointer">
+                              <input
+                                id={`phone-autounlock-${phone.phone_id}`}
+                                name="auto_unlock"
+                                type="checkbox"
+                                disabled={!editPaakEnabled}
+                                checked={editAutoUnlock}
+                                onChange={e => setEditAutoUnlock(e.target.checked)}
+                                className="w-4 h-4 accent-accent rounded cursor-pointer disabled:cursor-not-allowed"
+                              />
+                              <span className="font-medium text-foreground">Auto-Unlock on Approach</span>
+                            </label>
+                          </div>
+
+                          <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
+                            <p className="text-[11px] text-muted">
+                              Turn either off to manage lock/unlock via custom Automations, iBeacon, or Home Assistant.
+                            </p>
+
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingPhoneId(null)}
+                                className="px-3 py-1.5 rounded-lg bg-surface-tertiary hover:bg-default-hover border border-border text-xs font-semibold text-foreground transition cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={savingPhoneId === phone.phone_id}
+                                className="px-3.5 py-1.5 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-foreground text-xs font-bold shadow transition cursor-pointer"
+                              >
+                                {savingPhoneId === phone.phone_id ? 'Saving...' : 'Save Tuning'}
+                              </button>
+                            </div>
                           </div>
                         </div>
                       </form>

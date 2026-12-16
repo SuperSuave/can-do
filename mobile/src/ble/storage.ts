@@ -50,6 +50,8 @@ export const DEFAULT_REMOTE_ACCESS_SETTINGS: RemoteAccessSettings = {
 
 export interface PaakSettings {
   enabled: boolean;
+  autoLock: boolean;
+  autoUnlock: boolean;
   enterRssi: number;
   exitRssi: number;
   exitTimeoutS: number;
@@ -91,6 +93,8 @@ export interface MobileSettings {
 
 export const DEFAULT_PAAK_SETTINGS: PaakSettings = {
   enabled: true,
+  autoLock: true,
+  autoUnlock: false,
   enterRssi: -64,
   exitRssi: -82,
   exitTimeoutS: 10,

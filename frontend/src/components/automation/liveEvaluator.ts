@@ -31,6 +31,9 @@ export interface LiveBleItem {
   uuid?: string;
   mac?: string;
   name?: string;
+  phone_id?: string;
+  is_paak?: boolean;
+  paak_state?: string;
   major?: number;
   minor?: number;
   rssi?: number;
@@ -461,6 +464,53 @@ export function evaluateConditionState(
         ? { state: 'valid', reason: `AP active: ${liveWifiStatus.ap_active}` }
         : { state: 'invalid', reason: `AP active is ${liveWifiStatus.ap_active} (expected ${expected})` };
     }
+  }
+
+  // Phone-as-a-Key (PaaK) proximity condition
+  if (cond.type === 'paak' || cond.type === 'ble_paak') {
+    if (!liveBleMap) {
+      return { state: 'unknown', reason: 'Waiting for Bluetooth / PaaK telemetry' };
+    }
+    const targetKey = (cond.ble_device || cond.target_string || '').toLowerCase().trim();
+    let matchedNear: LiveBleItem | undefined;
+    for (const [k, v] of liveBleMap.entries()) {
+      if (!v.is_paak) continue;
+      const matchesPhone =
+        !targetKey ||
+        k.toLowerCase() === targetKey ||
+        (v.phone_id && v.phone_id.toLowerCase() === targetKey) ||
+        (v.name && v.name.toLowerCase() === targetKey);
+      if (matchesPhone && (v.paak_state === 'near' || v.is_present)) {
+        matchedNear = v;
+        break;
+      }
+    }
+
+    const isNear = Boolean(matchedNear);
+    const checkAway =
+      cond.device_property === 'away' ||
+      cond.device_property === 'paak_away' ||
+      cond.target_bool === false;
+    if (checkAway) {
+      return !isNear
+        ? { state: 'valid', reason: targetKey ? 'PaaK phone is Away' : 'All PaaK phones are Away' }
+        : { state: 'invalid', reason: `PaaK phone '${matchedNear?.name || matchedNear?.phone_id}' is currently Near` };
+    }
+    if (!isNear) {
+      return { state: 'invalid', reason: targetKey ? 'PaaK phone is Away (expected Near)' : 'No PaaK phone is Near' };
+    }
+    if (cond.target_rssi !== undefined && cond.target_rssi !== 0) {
+      const curRssi = matchedNear?.rssi;
+      if (curRssi === undefined) {
+        return { state: 'unknown', reason: 'No live RSSI recorded for PaaK phone' };
+      }
+      const op = cond.operator || 'greater_than_or_equal';
+      const passed = op === 'less_than' ? curRssi < cond.target_rssi : curRssi >= cond.target_rssi;
+      return passed
+        ? { state: 'valid', reason: `PaaK Near with RSSI ${curRssi} dBm ${op === 'less_than' ? '<' : '>='} ${cond.target_rssi} dBm` }
+        : { state: 'invalid', reason: `PaaK Near but RSSI (${curRssi} dBm) failed threshold (${cond.target_rssi} dBm)` };
+    }
+    return { state: 'valid', reason: `PaaK phone '${matchedNear?.name || matchedNear?.phone_id}' is Near` };
   }
 
   // Bluetooth Presence / Proximity condition

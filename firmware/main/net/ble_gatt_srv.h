@@ -17,8 +17,12 @@ bool ble_gatt_srv_update_phone(const std::string& phone_id,
                                const bool* paak_enabled,
                                const int* enter_rssi,
                                const int* exit_rssi,
-                               const int* exit_timeout_s);
+                               const int* exit_timeout_s,
+                               const bool* auto_lock = nullptr,
+                               const bool* auto_unlock = nullptr);
 bool ble_gatt_srv_delete_phone(const std::string& phone_id);
+bool ble_gatt_srv_is_paak_near(const std::string& phone_filter, int8_t* out_rssi = nullptr);
+bool ble_gatt_srv_any_paak_near(void);
 
 cJSON* ble_gatt_srv_build_status_json(void);
 bool ble_gatt_srv_has_pending_work(void);

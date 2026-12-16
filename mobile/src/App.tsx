@@ -882,11 +882,15 @@ export function App() {
         try {
           const res = await clientRef.current.setPaakConfig({
             paakEnabled: nextPaak.enabled,
+            autoLock: nextPaak.autoLock,
+            autoUnlock: nextPaak.autoUnlock,
             enterRssi: nextPaak.enterRssi,
             exitRssi: nextPaak.exitRssi,
             exitTimeoutS: nextPaak.exitTimeoutS,
           });
           nextPaak.enabled = res.paakEnabled;
+          nextPaak.autoLock = res.autoLock;
+          nextPaak.autoUnlock = res.autoUnlock;
           nextPaak.enterRssi = res.enterRssi;
           nextPaak.exitRssi = res.exitRssi;
           nextPaak.exitTimeoutS = res.exitTimeoutS;

@@ -170,6 +170,21 @@ export function formatTriggerSummary(trig: AutomationTrigger, catalog?: Catalog)
     return `BLE ${btn} (${act}${clicks})${dev}`;
   }
 
+  if (trig.type === 'paak' || trig.type === 'ble_paak') {
+    const evMap: Record<string, string> = {
+      present: 'Approach (Near)',
+      enter: 'Approach (Near)',
+      near: 'Approach (Near)',
+      away: 'Walk-Away',
+      exit: 'Walk-Away',
+      proximity: 'Proximity RSSI'
+    };
+    const ev = evMap[trig.ble_event || 'present'] || trig.ble_event || 'Approach (Near)';
+    const filter = trig.ble_device || 'Any Phone';
+    const rssi = trig.target_rssi !== undefined && trig.target_rssi !== 0 ? ` (>= ${trig.target_rssi} dBm)` : '';
+    return `PaaK ${ev} · ${filter}${rssi}`;
+  }
+
   if (
     trig.type === 'ble_presence' ||
     trig.type === 'ble_device_event' ||
@@ -269,6 +284,17 @@ export function formatConditionSummary(cond: AutomationCondition, catalog?: Cata
       return `Wi-Fi RSSI ${cond.operator === 'less_than' ? '<' : '>='} ${cond.target_rssi ?? -65} dBm`;
     }
     return `Wi-Fi (${prop})`;
+  }
+
+  if (cond.type === 'paak' || cond.type === 'ble_paak') {
+    const isAway =
+      cond.device_property === 'away' ||
+      cond.device_property === 'paak_away' ||
+      cond.target_bool === false;
+    const filter = cond.ble_device || (isAway ? 'All Phones' : 'Any Phone');
+    const state = isAway ? 'Away' : 'Near';
+    const rssi = !isAway && cond.target_rssi !== undefined && cond.target_rssi !== 0 ? ` (>= ${cond.target_rssi} dBm)` : '';
+    return `PaaK ${filter}: ${state}${rssi}`;
   }
 
   if (cond.type === 'ble_presence' || cond.type === 'ble_beacon' || cond.type === 'beacon' || cond.type === 'ble_device') {

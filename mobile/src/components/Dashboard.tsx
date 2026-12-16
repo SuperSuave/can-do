@@ -702,6 +702,8 @@ export function Dashboard({
         busy={paakBusy}
         error={paakError}
         onToggleEnabled={(enabled) => void onUpdatePaakSettings({ enabled }, true)}
+        onToggleAutoLock={(autoLock) => void onUpdatePaakSettings({ autoLock }, true)}
+        onToggleAutoUnlock={(autoUnlock) => void onUpdatePaakSettings({ autoUnlock }, true)}
         onToggleNotifications={(notifyLockUnlock) =>
           void onUpdatePaakSettings({ notifyLockUnlock }, false)
         }

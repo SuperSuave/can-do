@@ -4,6 +4,8 @@ import {
   Bell,
   Info,
   KeyRound,
+  Lock,
+  LockOpen,
   SlidersHorizontal,
   Smartphone,
   Vibrate,
@@ -20,6 +22,8 @@ interface PaakSettingsModalProps {
   busy: boolean;
   error: string | null;
   onToggleEnabled: (enabled: boolean) => void;
+  onToggleAutoLock: (enabled: boolean) => void;
+  onToggleAutoUnlock: (enabled: boolean) => void;
   onToggleNotifications: (enabled: boolean) => void;
   onToggleHaptics: (enabled: boolean) => void;
   onOpenCalibration: () => void;
@@ -35,6 +39,8 @@ export function PaakSettingsModal({
   busy,
   error,
   onToggleEnabled,
+  onToggleAutoLock,
+  onToggleAutoUnlock,
   onToggleNotifications,
   onToggleHaptics,
   onOpenCalibration,
@@ -82,6 +88,74 @@ export function PaakSettingsModal({
               style={{ transform: paak.enabled ? 'translateX(24px)' : 'translateX(4px)' }}
             />
           </button>
+        </div>
+
+        {/* Built-in Auto-Lock / Auto-Unlock Toggles */}
+        <div
+          className="rounded-2xl border divide-y"
+          style={{
+            backgroundColor: 'var(--surface-secondary)',
+            borderColor: 'var(--border)',
+            opacity: paak.enabled ? 1 : 0.6,
+          }}
+        >
+          <div className="flex items-center justify-between gap-3 p-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold flex items-center gap-2">
+                <Lock className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                Walk-Away Auto-Lock
+              </p>
+              <p className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--muted)' }}>
+                Locks doors when the last PaaK phone leaves (car off, doors &amp; trunk closed).
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={paak.autoLock}
+              disabled={busy || !paak.enabled}
+              onClick={() => onToggleAutoLock(!paak.autoLock)}
+              className="relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors disabled:opacity-50"
+              style={{
+                backgroundColor: paak.autoLock ? 'var(--success)' : 'var(--border)',
+              }}
+            >
+              <span
+                className="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform"
+                style={{ transform: paak.autoLock ? 'translateX(20px)' : 'translateX(4px)' }}
+              />
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-3 p-3" style={{ borderColor: 'var(--border)' }}>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold flex items-center gap-2">
+                <LockOpen className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                Auto-Unlock on Approach
+              </p>
+              <p className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--muted)' }}>
+                Unlocks doors automatically when you walk up while parked.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={paak.autoUnlock}
+              disabled={busy || !paak.enabled}
+              onClick={() => onToggleAutoUnlock(!paak.autoUnlock)}
+              className="relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors disabled:opacity-50"
+              style={{
+                backgroundColor: paak.autoUnlock ? 'var(--success)' : 'var(--border)',
+              }}
+            >
+              <span
+                className="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform"
+                style={{ transform: paak.autoUnlock ? 'translateX(20px)' : 'translateX(4px)' }}
+              />
+            </button>
+          </div>
+          <p className="px-3 py-2 text-[11px] leading-snug" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>
+            Turn either off to manage lock/unlock via custom Automations, iBeacon, or Home Assistant instead.
+          </p>
         </div>
 
         {error && (

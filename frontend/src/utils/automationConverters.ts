@@ -618,6 +618,31 @@ export function compileCondition(
   }
 
   if (
+    cond.type === 'paak' ||
+    cond.type === 'ble_paak' ||
+    (cond.type === 'ble_presence' &&
+      (cond.device_property === 'paak_near' || cond.device_property === 'paak_away'))
+  ) {
+    const resolvedPhone = cond.ble_device || cond.target_string;
+    const clampedRssi = clampRssi(cond.target_rssi);
+    const hasNonZeroRssi = clampedRssi !== undefined && clampedRssi !== 0;
+    const effectiveOp = cond.operator || (hasNonZeroRssi ? 'greater_than_or_equal' : undefined);
+    const isAway =
+      cond.device_property === 'away' ||
+      cond.device_property === 'paak_away' ||
+      cond.target_bool === false;
+    return {
+      type: 'paak',
+      device_property: isAway ? 'away' : 'near',
+      ...(resolvedPhone ? { ble_device: resolvedPhone } : {}),
+      target_bool: !isAway,
+      ...(hasNonZeroRssi ? { target_rssi: clampedRssi } : {}),
+      ...(effectiveOp ? { operator: effectiveOp } : {}),
+      ...sustained
+    };
+  }
+
+  if (
     cond.type === 'ble_beacon' ||
     cond.type === 'beacon' ||
     (cond.type === 'ble_presence' &&
@@ -1574,7 +1599,18 @@ export function decompileCondition(
       clone.ble_action = normalizedBle.ble_action;
     }
   }
-  if (clone.type === 'ble_beacon' || clone.type === 'beacon') {
+  if (clone.type === 'paak' || clone.type === 'ble_paak') {
+    clone.type = 'paak';
+    const isAway =
+      clone.device_property === 'away' ||
+      clone.device_property === 'paak_away' ||
+      clone.target_bool === false;
+    clone.device_property = isAway ? 'away' : 'near';
+    clone.target_bool = !isAway;
+    if (!clone.ble_device && (clone as any).phone_id) {
+      clone.ble_device = (clone as any).phone_id;
+    }
+  } else if (clone.type === 'ble_beacon' || clone.type === 'beacon') {
     clone.type = 'ble_presence';
     if (!clone.device_property) {
       clone.device_property = clone.target_bool === false ? 'away' : 'present';
@@ -2398,7 +2434,16 @@ export function decompileAutomationRule(
             delete clone.target_rssi;
           }
         }
-        if (clone.type === 'ble_beacon' || clone.type === 'beacon') {
+        if (clone.type === 'paak' || clone.type === 'ble_paak') {
+          clone.type = 'paak';
+          clone.source = clone.source || 'ble';
+          if (!clone.ble_event) {
+            clone.ble_event = 'present';
+          }
+          if (!clone.ble_device && (clone as any).phone_id) {
+            clone.ble_device = (clone as any).phone_id;
+          }
+        } else if (clone.type === 'ble_beacon' || clone.type === 'beacon') {
           clone.type = 'ble_presence';
           clone.source = clone.source || 'ble';
           if (!clone.ble_event) {
@@ -2561,6 +2606,17 @@ export function compileAutomationRule(
           ble_button: trig.ble_button || 'volume_up',
           ble_action: normalizedBle.ble_action || 'press',
           ...(trig.ble_device ? { ble_device: trig.ble_device } : {})
+        };
+      }
+
+      if (trig.type === 'paak' || trig.type === 'ble_paak') {
+        const clampedRssi = clampRssi(trig.target_rssi);
+        return {
+          ...baseTrigger,
+          type: 'paak',
+          ble_event: trig.ble_event || 'present',
+          ...(trig.ble_device ? { ble_device: trig.ble_device } : {}),
+          ...(clampedRssi !== undefined && clampedRssi !== 0 ? { target_rssi: clampedRssi } : {})
         };
       }
 
@@ -4221,8 +4277,10 @@ export function convertTriggerToCondition(trigger: AutomationTrigger): Automatio
   const isTime = raw.type === 'time_schedule' || raw.type === 'time' || raw.source === 'time' || Boolean(raw.time);
   const isVoltage = raw.type === 'voltage' || raw.source === 'voltage';
   const isBleButton = raw.type === 'ble_button' || raw.type === 'ble_key';
+  const isPaak = raw.type === 'paak' || raw.type === 'ble_paak';
   const isBlePresence =
     !isBleButton &&
+    !isPaak &&
     (raw.type === 'ble_presence' ||
       raw.type === 'ble_beacon' ||
       raw.type === 'beacon' ||
@@ -4266,6 +4324,24 @@ export function convertTriggerToCondition(trigger: AutomationTrigger): Automatio
       ble_action: normalizedBle.ble_action || 'press',
       ...(raw.operator ? { operator: raw.operator } : {}),
       ...(raw.to !== undefined || raw.value !== undefined ? { value: raw.to ?? raw.value } : {})
+    } as AutomationCondition);
+  }
+
+  if (isPaak) {
+    const ev = asString(raw.ble_event).toLowerCase().trim();
+    const isAway = ev === 'away' || ev === 'exit' || ev === 'disconnected' || raw.target_bool === false;
+    const clampedRssi = clampRssi(raw.target_rssi);
+    const preservedOp =
+      raw.operator ||
+      (clampedRssi !== undefined && clampedRssi !== 0 ? 'greater_than_or_equal' : undefined);
+    return regenerateConditionIds({
+      ...raw,
+      type: 'paak',
+      device_property: isAway ? 'away' : 'near',
+      target_bool: !isAway,
+      ...(raw.ble_device ? { ble_device: raw.ble_device } : {}),
+      ...(clampedRssi !== undefined && clampedRssi !== 0 ? { target_rssi: clampedRssi } : {}),
+      ...(preservedOp ? { operator: preservedOp } : {})
     } as AutomationCondition);
   }
 
@@ -4359,8 +4435,10 @@ export function convertConditionToTrigger(condition: AutomationCondition): Autom
   const isTime = raw.type === 'time_condition' || raw.type === 'time';
   const isVoltage = raw.type === 'voltage';
   const isBleButton = raw.type === 'ble_button' || raw.type === 'ble_key' || raw.type === 'ble';
+  const isPaak = raw.type === 'paak' || raw.type === 'ble_paak';
   const isBlePresence =
     !isBleButton &&
+    !isPaak &&
     (raw.type === 'ble_presence' || raw.type === 'ble_beacon' || raw.type === 'beacon' || raw.type === 'ble_device');
   const isWifi =
     raw.type === 'wifi' || raw.type === 'wifi_event' || raw.type === 'wifi_condition' || raw.type === 'device_state';
@@ -4401,6 +4479,18 @@ export function convertConditionToTrigger(condition: AutomationCondition): Autom
       ble_button: raw.ble_button || raw.target_string || 'volume_up',
       ble_action: normalizedBle.ble_action || 'press',
       ...(raw.value !== undefined || raw.to !== undefined ? { to: raw.value ?? raw.to } : {})
+    } as AutomationTrigger);
+  }
+
+  if (isPaak) {
+    const prop = asString(raw.device_property).toLowerCase().trim();
+    const isAway = prop === 'away' || prop === 'paak_away' || raw.target_bool === false;
+    return regenerateTriggerIds({
+      ...raw,
+      source: 'ble',
+      type: 'paak',
+      ble_event: isAway ? 'away' : 'present',
+      ...(raw.ble_device || raw.target_string ? { ble_device: raw.ble_device || raw.target_string } : {})
     } as AutomationTrigger);
   }
 

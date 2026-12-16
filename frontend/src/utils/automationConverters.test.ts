@@ -3851,5 +3851,72 @@ test('compileActionList and decompileActionList preserve nested if_then multi-st
   assert.strictEqual((decompiledLegacy[0] as any).if, undefined);
 });
 
+test('Phone-as-a-Key (paak) triggers and conditions compile, decompile, and convert cleanly', () => {
+  const catalog: Catalog = { can_do_version: '1.0.0', vehicles: [], commands: [] };
+  const uiRule: AutomationRule = {
+    id: 'rule_paak_welcome',
+    name: 'PaaK Welcome',
+    enabled: true,
+    ha_expose: false,
+    ha_icon: 'mdi:key-wireless',
+    exec_mode: 'one_shot',
+    cooldown_ms: 0,
+    triggers: [
+      {
+        id: 't_paak_1',
+        source: 'ble',
+        type: 'paak',
+        ble_event: 'present',
+        ble_device: 'a1b2c3d4e5f6',
+        target_rssi: 0
+      }
+    ],
+    conditions: [
+      {
+        id: 'c_paak_1',
+        type: 'paak',
+        device_property: 'away',
+        ble_device: '',
+        target_bool: false,
+        target_rssi: 0
+      }
+    ],
+    actions: [{ id: 'a1', type: 'track_popup', text: 'Welcome' }]
+  };
+
+  const compiled = compileAutomationRule(uiRule, catalog);
+  assert.strictEqual(compiled.triggers[0].type, 'paak');
+  assert.strictEqual(compiled.triggers[0].ble_event, 'present');
+  assert.strictEqual(compiled.triggers[0].ble_device, 'a1b2c3d4e5f6');
+  assert.strictEqual(compiled.triggers[0].target_rssi, undefined);
+
+  assert.strictEqual(compiled.conditions[0].type, 'paak');
+  assert.strictEqual(compiled.conditions[0].device_property, 'away');
+  assert.strictEqual(compiled.conditions[0].target_bool, false);
+  assert.strictEqual(compiled.conditions[0].ble_device, undefined);
+
+  const decompiled = decompileAutomationRule(compiled, catalog);
+  assert.strictEqual(decompiled.triggers[0].type, 'paak');
+  assert.strictEqual(decompiled.triggers[0].source, 'ble');
+  assert.strictEqual(decompiled.triggers[0].ble_event, 'present');
+  assert.strictEqual(decompiled.triggers[0].ble_device, 'a1b2c3d4e5f6');
+  assert.strictEqual(decompiled.conditions[0].type, 'paak');
+  assert.strictEqual(decompiled.conditions[0].device_property, 'away');
+  assert.strictEqual(decompiled.conditions[0].target_bool, false);
+
+  // Trigger <-> Condition conversions preserve type: 'paak'
+  const paakCond = convertTriggerToCondition(decompiled.triggers[0]);
+  assert.strictEqual(paakCond.type, 'paak');
+  assert.strictEqual(paakCond.device_property, 'near');
+  assert.strictEqual(paakCond.target_bool, true);
+  assert.strictEqual(paakCond.ble_device, 'a1b2c3d4e5f6');
+
+  const paakTrigBack = convertConditionToTrigger(paakCond);
+  assert.strictEqual(paakTrigBack.type, 'paak');
+  assert.strictEqual(paakTrigBack.source, 'ble');
+  assert.strictEqual(paakTrigBack.ble_event, 'present');
+  assert.strictEqual(paakTrigBack.ble_device, 'a1b2c3d4e5f6');
+});
+
 
 

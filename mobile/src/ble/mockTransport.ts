@@ -240,6 +240,8 @@ export class MockBleTransport implements BleTransport {
       keyHex: string;
       name: string;
       paakEnabled: boolean;
+      autoLock: boolean;
+      autoUnlock: boolean;
       enterRssi: number;
       exitRssi: number;
       exitTimeoutS: number;
@@ -279,6 +281,8 @@ export class MockBleTransport implements BleTransport {
       this.enrolled.set(options.preEnrolledPhone.phoneId, {
         ...options.preEnrolledPhone,
         paakEnabled: true,
+        autoLock: true,
+        autoUnlock: false,
         enterRssi: -64,
         exitRssi: -82,
         exitTimeoutS: 10,
@@ -304,6 +308,8 @@ export class MockBleTransport implements BleTransport {
         this.enrolled.set(preEnrolledPhone.phoneId, {
           ...preEnrolledPhone,
           paakEnabled: true,
+          autoLock: true,
+          autoUnlock: false,
           enterRssi: -64,
           exitRssi: -82,
           exitTimeoutS: 10,
@@ -526,6 +532,8 @@ export class MockBleTransport implements BleTransport {
         keyHex,
         name,
         paakEnabled: true,
+        autoLock: true,
+        autoUnlock: false,
         enterRssi: -64,
         exitRssi: -82,
         exitTimeoutS: 10,
@@ -765,6 +773,28 @@ export class MockBleTransport implements BleTransport {
       return;
     }
 
+    if (op === 'get_paak') {
+      const targetPid = String(msg.phone_id ?? '') || this.activePhoneId || '';
+      const rec = this.enrolled.get(targetPid);
+      if (!rec) {
+        this.emitFramed(GATT_CHAR_PROV_UUID, { t: 'paak_err', id, reason: 'phone_not_found' });
+        return;
+      }
+      this.emitFramed(GATT_CHAR_PROV_UUID, {
+        t: 'paak_ok',
+        id,
+        phone_id: rec.phoneId,
+        name: rec.name,
+        paak_enabled: rec.paakEnabled,
+        auto_lock: rec.autoLock,
+        auto_unlock: rec.autoUnlock,
+        enter_rssi: rec.enterRssi,
+        exit_rssi: rec.exitRssi,
+        exit_timeout_s: rec.exitTimeoutS,
+      });
+      return;
+    }
+
     if (op === 'set_paak') {
       const targetPid = String(msg.phone_id ?? '') || this.activePhoneId || '';
       const rec = this.enrolled.get(targetPid);
@@ -777,6 +807,12 @@ export class MockBleTransport implements BleTransport {
       }
       if (typeof msg.paak_enabled === 'boolean') {
         rec.paakEnabled = msg.paak_enabled;
+      }
+      if (typeof msg.auto_lock === 'boolean') {
+        rec.autoLock = msg.auto_lock;
+      }
+      if (typeof msg.auto_unlock === 'boolean') {
+        rec.autoUnlock = msg.auto_unlock;
       }
       if (typeof msg.enter_rssi === 'number') {
         rec.enterRssi = Math.max(-95, Math.min(-35, Math.round(msg.enter_rssi)));
@@ -793,6 +829,8 @@ export class MockBleTransport implements BleTransport {
         phone_id: rec.phoneId,
         name: rec.name,
         paak_enabled: rec.paakEnabled,
+        auto_lock: rec.autoLock,
+        auto_unlock: rec.autoUnlock,
         enter_rssi: rec.enterRssi,
         exit_rssi: rec.exitRssi,
         exit_timeout_s: rec.exitTimeoutS,

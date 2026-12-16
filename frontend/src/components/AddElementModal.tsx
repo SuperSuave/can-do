@@ -167,6 +167,21 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
           })
         },
         {
+          id: 'paak_trigger',
+          title: 'Phone-as-a-Key (PaaK) Proximity',
+          desc: 'Trigger when an enrolled companion phone approaches (Near) or walks away (Away)',
+          icon: Bluetooth,
+          color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
+          create: (): AutomationTrigger => ({
+            id: `trig_paak_${Date.now().toString(36)}`,
+            source: 'ble',
+            type: 'paak',
+            ble_event: 'present',
+            ble_device: '',
+            target_rssi: 0
+          })
+        },
+        {
           id: 'ble_presence',
           title: 'Bluetooth Presence / Proximity',
           desc: 'Trigger when your phone, BLE key fob, or paired device enters or exits range',
@@ -286,6 +301,21 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
             type: 'ble_button',
             ble_button: 'any',
             ble_action: 'press'
+          })
+        },
+        {
+          id: 'paak_cond',
+          title: 'Phone-as-a-Key (PaaK) Presence',
+          desc: 'Check whether an enrolled companion phone (or any PaaK phone) is Near or Away',
+          icon: Bluetooth,
+          color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
+          create: (): AutomationCondition => ({
+            id: `cond_paak_${Date.now().toString(36)}`,
+            type: 'paak',
+            device_property: 'near',
+            ble_device: '',
+            target_bool: true,
+            target_rssi: 0
           })
         },
         {

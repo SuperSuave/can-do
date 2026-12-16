@@ -34,8 +34,10 @@ static const char* TAG = "BLE_GATT";
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <strings.h>
 
 extern std::string g_device_id;
 
@@ -83,6 +85,7 @@ static constexpr uint32_t PAAK_POLL_FAST_MS        = 500U;
 static constexpr uint32_t PAAK_POLL_STANDBY_MS     = 1000U;
 static constexpr uint32_t PAAK_PROX_EMIT_MS        = 2500U;
 static constexpr uint32_t PAAK_DISCONNECT_GRACE_MS = 8000U;
+static constexpr uint32_t PAAK_MANUAL_LOCK_COOLDOWN_MS = 15000U;
 static constexpr int      PAAK_DEFAULT_ENTER_RSSI  = -64;
 static constexpr int      PAAK_DEFAULT_EXIT_RSSI   = -82;
 static constexpr int      PAAK_DEFAULT_EXIT_S      = 10;
@@ -114,6 +117,8 @@ struct EnrolledPhone {
     std::string phone_id;
     std::string name;
     bool paak_enabled = true;
+    bool auto_lock = true;
+    bool auto_unlock = false;
     int enter_rssi = PAAK_DEFAULT_ENTER_RSSI;
     int exit_rssi = PAAK_DEFAULT_EXIT_RSSI;
     int exit_timeout_s = PAAK_DEFAULT_EXIT_S;
@@ -217,6 +222,8 @@ static std::atomic<bool> s_adv_restart_needed{false};
 static std::atomic<bool> s_adv_refresh_needed{false};
 static std::atomic<int>  s_gatt_state_subscribers{0};
 static std::atomic<int>  s_gatt_interactive_clients{0};
+static std::atomic<uint32_t> s_last_paak_auto_lock_ms{0};
+static std::atomic<uint32_t> s_last_manual_lock_ms{0};
 
 static bool s_pairing_mode = false;
 static uint32_t s_pairing_deadline_ms = 0; // 0 = indefinite (first-boot unprovisioned)
@@ -339,6 +346,10 @@ static void load_enrolled_phones(void) {
         ep.name = (cJSON_IsString(nm) && nm->valuestring[0] != '\0') ? nm->valuestring : "Phone";
         cJSON* pe = cJSON_GetObjectItem(item, "paak_enabled");
         ep.paak_enabled = cJSON_IsBool(pe) ? cJSON_IsTrue(pe) : true;
+        cJSON* al = cJSON_GetObjectItem(item, "auto_lock");
+        ep.auto_lock = cJSON_IsBool(al) ? cJSON_IsTrue(al) : true;
+        cJSON* au = cJSON_GetObjectItem(item, "auto_unlock");
+        ep.auto_unlock = cJSON_IsBool(au) ? cJSON_IsTrue(au) : false;
         cJSON* er = cJSON_GetObjectItem(item, "enter_rssi");
         ep.enter_rssi = cJSON_IsNumber(er) ? std::clamp(er->valueint, -95, -35) : PAAK_DEFAULT_ENTER_RSSI;
         cJSON* xr = cJSON_GetObjectItem(item, "exit_rssi");
@@ -362,6 +373,8 @@ static void persist_enrolled_phones(void) {
             cJSON_AddStringToObject(obj, "phone_id", p.phone_id.c_str());
             cJSON_AddStringToObject(obj, "name", p.name.c_str());
             cJSON_AddBoolToObject(obj, "paak_enabled", p.paak_enabled);
+            cJSON_AddBoolToObject(obj, "auto_lock", p.auto_lock);
+            cJSON_AddBoolToObject(obj, "auto_unlock", p.auto_unlock);
             cJSON_AddNumberToObject(obj, "enter_rssi", p.enter_rssi);
             cJSON_AddNumberToObject(obj, "exit_rssi", p.exit_rssi);
             cJSON_AddNumberToObject(obj, "exit_timeout_s", p.exit_timeout_s);
@@ -1593,6 +1606,51 @@ static void handle_provision_write(const GattRxItem& item) {
         return;
     }
 
+    if (op == "get_paak") {
+        cJSON* pid_item = cJSON_GetObjectItem(root, "phone_id");
+        std::string target_pid = (cJSON_IsString(pid_item) && pid_item->valuestring[0] != '\0')
+            ? std::string(pid_item->valuestring)
+            : session_phone_id;
+        cJSON_Delete(root);
+
+        EnrolledPhone snap;
+        bool found = false;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            EnrolledPhone* ep = find_enrolled_locked(target_pid);
+            if (ep) {
+                snap = *ep;
+                found = true;
+            }
+        }
+        if (!found) {
+            char buf[96];
+            snprintf(buf, sizeof(buf), "{\"t\":\"paak_err\",\"id\":%d,\"reason\":\"phone_not_found\"}", req_id);
+            send_framed_provision(item.conn_handle, buf);
+            return;
+        }
+        cJSON* resp = cJSON_CreateObject();
+        if (resp) {
+            cJSON_AddStringToObject(resp, "t", "paak_ok");
+            cJSON_AddNumberToObject(resp, "id", req_id);
+            cJSON_AddStringToObject(resp, "phone_id", snap.phone_id.c_str());
+            cJSON_AddStringToObject(resp, "name", snap.name.c_str());
+            cJSON_AddBoolToObject(resp, "paak_enabled", snap.paak_enabled);
+            cJSON_AddBoolToObject(resp, "auto_lock", snap.auto_lock);
+            cJSON_AddBoolToObject(resp, "auto_unlock", snap.auto_unlock);
+            cJSON_AddNumberToObject(resp, "enter_rssi", snap.enter_rssi);
+            cJSON_AddNumberToObject(resp, "exit_rssi", snap.exit_rssi);
+            cJSON_AddNumberToObject(resp, "exit_timeout_s", snap.exit_timeout_s);
+            char* printed = cJSON_PrintUnformatted(resp);
+            cJSON_Delete(resp);
+            if (printed) {
+                send_framed_provision(item.conn_handle, printed);
+                free(printed);
+            }
+        }
+        return;
+    }
+
     if (op == "set_paak") {
         cJSON* pid_item = cJSON_GetObjectItem(root, "phone_id");
         std::string target_pid = (cJSON_IsString(pid_item) && pid_item->valuestring[0] != '\0')
@@ -1615,6 +1673,22 @@ static void handle_provision_write(const GattRxItem& item) {
             paak_ptr = &paak_val;
         }
 
+        bool auto_lock_val = true;
+        const bool* auto_lock_ptr = nullptr;
+        cJSON* al = cJSON_GetObjectItem(root, "auto_lock");
+        if (cJSON_IsBool(al)) {
+            auto_lock_val = cJSON_IsTrue(al);
+            auto_lock_ptr = &auto_lock_val;
+        }
+
+        bool auto_unlock_val = false;
+        const bool* auto_unlock_ptr = nullptr;
+        cJSON* au = cJSON_GetObjectItem(root, "auto_unlock");
+        if (cJSON_IsBool(au)) {
+            auto_unlock_val = cJSON_IsTrue(au);
+            auto_unlock_ptr = &auto_unlock_val;
+        }
+
         int enter_val = PAAK_DEFAULT_ENTER_RSSI;
         int exit_val = PAAK_DEFAULT_EXIT_RSSI;
         int timeout_val = PAAK_DEFAULT_EXIT_S;
@@ -1629,7 +1703,8 @@ static void handle_provision_write(const GattRxItem& item) {
         if (cJSON_IsNumber(xt)) { timeout_val = xt->valueint; timeout_ptr = &timeout_val; }
         cJSON_Delete(root);
 
-        bool ok = ble_gatt_srv_update_phone(target_pid, name_ptr, paak_ptr, enter_ptr, exit_ptr, timeout_ptr);
+        bool ok = ble_gatt_srv_update_phone(target_pid, name_ptr, paak_ptr, enter_ptr, exit_ptr, timeout_ptr,
+                                            auto_lock_ptr, auto_unlock_ptr);
         if (!ok) {
             char buf[96];
             snprintf(buf, sizeof(buf), "{\"t\":\"paak_err\",\"id\":%d,\"reason\":\"phone_not_found\"}", req_id);
@@ -1655,6 +1730,8 @@ static void handle_provision_write(const GattRxItem& item) {
                 cJSON_AddStringToObject(resp, "phone_id", snap.phone_id.c_str());
                 cJSON_AddStringToObject(resp, "name", snap.name.c_str());
                 cJSON_AddBoolToObject(resp, "paak_enabled", snap.paak_enabled);
+                cJSON_AddBoolToObject(resp, "auto_lock", snap.auto_lock);
+                cJSON_AddBoolToObject(resp, "auto_unlock", snap.auto_unlock);
                 cJSON_AddNumberToObject(resp, "enter_rssi", snap.enter_rssi);
                 cJSON_AddNumberToObject(resp, "exit_rssi", snap.exit_rssi);
                 cJSON_AddNumberToObject(resp, "exit_timeout_s", snap.exit_timeout_s);
@@ -1966,7 +2043,94 @@ struct PaakEventDispatch {
     std::string event;
     int8_t rssi;
     std::string phone_name;
+    bool auto_lock;
+    bool auto_unlock;
 };
+
+static bool is_state_in_motion(const std::string& speed_state) {
+    if (speed_state.empty()) return false;
+    if (speed_state.find("In Motion") != std::string::npos ||
+        speed_state.find("City Speed") != std::string::npos ||
+        speed_state.find("Highway Speed") != std::string::npos) {
+        return true;
+    }
+    char* end_ptr = nullptr;
+    float spd = std::strtof(speed_state.c_str(), &end_ptr);
+    if (end_ptr != speed_state.c_str() && spd > 0.5f) {
+        return true;
+    }
+    return false;
+}
+
+// Built-in PaaK auto-lock / auto-unlock controller.
+// MUST be called with NO mutex held (executes catalog door_locks commands via can_engine).
+static void handle_paak_auto_lock_unlock(const PaakEventDispatch& ev) {
+    if (ev.event == "present" && ev.auto_unlock) {
+        const uint32_t ts = now_ms();
+        const uint32_t last_manual = s_last_manual_lock_ms.load(std::memory_order_relaxed);
+        if (last_manual != 0 && (ts - last_manual) < PAAK_MANUAL_LOCK_COOLDOWN_MS) {
+            ESP_LOGI(TAG, "[PaaK] Auto-unlock skipped for '%s' (manual-lock cooldown active)", ev.phone_name.c_str());
+            return;
+        }
+
+        const std::string power_state = can_engine_get_entity_state("power_state");
+        if (power_state == "Ignition ON / Ready") {
+            ESP_LOGI(TAG, "[PaaK] Auto-unlock skipped for '%s' (power_state=%s)", ev.phone_name.c_str(), power_state.c_str());
+            return;
+        }
+
+        const std::string speed_state = can_engine_get_entity_state("cluster_vehicle_speed");
+        if (is_state_in_motion(speed_state)) {
+            ESP_LOGI(TAG, "[PaaK] Auto-unlock skipped for '%s' (vehicle in motion: %s)", ev.phone_name.c_str(), speed_state.c_str());
+            return;
+        }
+
+        const std::string door_locks = can_engine_get_entity_state("door_locks");
+        if (door_locks == "Unlocked / Unlock" || strcasecmp(door_locks.c_str(), "unlocked") == 0) {
+            ESP_LOGD(TAG, "[PaaK] Auto-unlock skipped for '%s' (doors already unlocked)", ev.phone_name.c_str());
+            return;
+        }
+
+        ESP_LOGI(TAG, "[PaaK] Auto-unlocking doors on approach for '%s' (rssi=%d)", ev.phone_name.c_str(), (int)ev.rssi);
+        queue_entity_command("door_locks", "Unlocked / Unlock");
+        return;
+    }
+
+    if (ev.event == "away" && ev.auto_lock) {
+        if (ble_gatt_srv_any_paak_near()) {
+            ESP_LOGI(TAG, "[PaaK] Walk-away auto-lock skipped for '%s' (another PaaK phone is still NEAR)", ev.phone_name.c_str());
+            return;
+        }
+
+        const std::string power_state = can_engine_get_entity_state("power_state");
+        if (power_state != "Ignition OFF / Asleep") {
+            ESP_LOGI(TAG, "[PaaK] Walk-away auto-lock skipped for '%s' (power_state='%s')", ev.phone_name.c_str(), power_state.c_str());
+            return;
+        }
+
+        const std::string doors_status = can_engine_get_entity_state("doors_status");
+        if (doors_status != "All Doors Closed") {
+            ESP_LOGI(TAG, "[PaaK] Walk-away auto-lock skipped for '%s' (doors_status='%s')", ev.phone_name.c_str(), doors_status.c_str());
+            return;
+        }
+
+        const std::string trunk_state = can_engine_get_entity_state("trunk");
+        if (!trunk_state.empty() && trunk_state != "Closed / Shut") {
+            ESP_LOGI(TAG, "[PaaK] Walk-away auto-lock skipped for '%s' (trunk='%s')", ev.phone_name.c_str(), trunk_state.c_str());
+            return;
+        }
+
+        const std::string door_locks = can_engine_get_entity_state("door_locks");
+        if (door_locks != "Unlocked / Unlock" && strcasecmp(door_locks.c_str(), "unlocked") != 0) {
+            ESP_LOGD(TAG, "[PaaK] Walk-away auto-lock skipped for '%s' (door_locks='%s')", ev.phone_name.c_str(), door_locks.c_str());
+            return;
+        }
+
+        s_last_paak_auto_lock_ms.store(now_ms(), std::memory_order_relaxed);
+        ESP_LOGI(TAG, "[PaaK] Walk-away auto-locking doors (last phone '%s' away)", ev.phone_name.c_str());
+        queue_entity_command("door_locks", "Locked / Lock");
+    }
+}
 
 static void service_sessions_and_paak(uint32_t ts) {
     PsramVector<uint16_t> to_disconnect;
@@ -2002,7 +2166,9 @@ static void service_sessions_and_paak(uint32_t ts) {
         // Check expired PaaK disconnect grace timers
         for (auto it = s_pending_paak_exits.begin(); it != s_pending_paak_exits.end(); ) {
             if (static_cast<int32_t>(ts - it->deadline_ms) >= 0) {
-                paak_events.push_back({it->phone_id, "away", -100, it->phone_name});
+                EnrolledPhone* ep = find_enrolled_locked(it->phone_id);
+                const bool al = (ep && ep->paak_enabled) ? ep->auto_lock : false;
+                paak_events.push_back({it->phone_id, "away", -100, it->phone_name, al, false});
                 it = s_pending_paak_exits.erase(it);
             } else {
                 ++it;
@@ -2027,6 +2193,8 @@ static void service_sessions_and_paak(uint32_t ts) {
         std::string phone_id;
         std::string phone_name;
         bool paak_enabled;
+        bool auto_lock;
+        bool auto_unlock;
         int enter_rssi;
         int exit_rssi;
         int exit_timeout_s;
@@ -2058,6 +2226,7 @@ static void service_sessions_and_paak(uint32_t ts) {
                 s.last_rssi_poll_ms = ts;
                 poll_targets.push_back({
                     s.conn_handle, std::string(s.phone_id), std::string(s.phone_name), paak_en,
+                    ep->auto_lock, ep->auto_unlock,
                     ep->enter_rssi, ep->exit_rssi, ep->exit_timeout_s,
                     s.state_subscribed, s.paak_state, s.conn_profile
                 });
@@ -2101,7 +2270,7 @@ static void service_sessions_and_paak(uint32_t ts) {
                     s->last_prox_emit_ms = ts;
                     ESP_LOGI(TAG, "[PaaK] '%s' (%s) NEAR (rssi=%d >= %d)",
                              s->phone_name, s->phone_id, (int)smooth_i8, pt.enter_rssi);
-                    paak_events.push_back({s->phone_id, "present", smooth_i8, s->phone_name});
+                    paak_events.push_back({s->phone_id, "present", smooth_i8, s->phone_name, pt.auto_lock, pt.auto_unlock});
                 }
             } else {
                 s->enter_consec_count = 0;
@@ -2116,13 +2285,13 @@ static void service_sessions_and_paak(uint32_t ts) {
                     s->enter_consec_count = 0;
                     ESP_LOGI(TAG, "[PaaK] '%s' (%s) AWAY (rssi=%d <= %d for %ds)",
                              s->phone_name, s->phone_id, (int)smooth_i8, pt.exit_rssi, pt.exit_timeout_s);
-                    paak_events.push_back({s->phone_id, "away", smooth_i8, s->phone_name});
+                    paak_events.push_back({s->phone_id, "away", smooth_i8, s->phone_name, pt.auto_lock, pt.auto_unlock});
                 }
             } else {
                 s->exit_below_since_ms = 0;
                 if ((ts - s->last_prox_emit_ms) >= PAAK_PROX_EMIT_MS) {
                     s->last_prox_emit_ms = ts;
-                    paak_events.push_back({s->phone_id, "proximity", smooth_i8, s->phone_name});
+                    paak_events.push_back({s->phone_id, "proximity", smooth_i8, s->phone_name, false, false});
                 }
             }
         }
@@ -2130,7 +2299,8 @@ static void service_sessions_and_paak(uint32_t ts) {
 
     // Dispatch PaaK events with NO mutex held
     for (const auto& ev : paak_events) {
-        can_engine_on_ble_device_event(ev.phone_id, ev.event, ev.rssi, ev.phone_name);
+        handle_paak_auto_lock_unlock(ev);
+        can_engine_on_ble_device_event(ev.phone_id, ev.event, ev.rssi, ev.phone_name, true);
     }
 }
 
@@ -2359,6 +2529,16 @@ void ble_gatt_srv_shutdown(void) {
 }
 
 void ble_gatt_srv_on_state_change(const std::string& entity_id, const std::string& state) {
+    // Track manual door locks (lock-free) so auto-unlock honors a short anti-bounce cooldown
+    if (entity_id == "door_locks" &&
+        (state == "Locked / Lock" || strcasecmp(state.c_str(), "locked") == 0)) {
+        const uint32_t ts = now_ms();
+        const uint32_t last_auto = s_last_paak_auto_lock_ms.load(std::memory_order_relaxed);
+        if (last_auto == 0 || (ts - last_auto) > 4000U) {
+            s_last_manual_lock_ms.store(ts, std::memory_order_relaxed);
+        }
+    }
+
     // Fast path: zero lock/allocation cost when no authenticated BLE phone is subscribed
     if (s_gatt_state_subscribers.load(std::memory_order_relaxed) == 0) return;
     if (entity_id.empty()) return;
@@ -2402,7 +2582,9 @@ bool ble_gatt_srv_update_phone(const std::string& phone_id,
                                const bool* paak_enabled,
                                const int* enter_rssi,
                                const int* exit_rssi,
-                               const int* exit_timeout_s) {
+                               const int* exit_timeout_s,
+                               const bool* auto_lock,
+                               const bool* auto_unlock) {
     bool found = false;
     {
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
@@ -2410,6 +2592,8 @@ bool ble_gatt_srv_update_phone(const std::string& phone_id,
         if (ep) {
             if (name && !name->empty()) ep->name = name->substr(0, 32);
             if (paak_enabled) ep->paak_enabled = *paak_enabled;
+            if (auto_lock) ep->auto_lock = *auto_lock;
+            if (auto_unlock) ep->auto_unlock = *auto_unlock;
             if (enter_rssi) ep->enter_rssi = std::clamp(*enter_rssi, -95, -35);
             if (exit_rssi) ep->exit_rssi = std::clamp(*exit_rssi, -100, -45);
             if (exit_timeout_s) ep->exit_timeout_s = std::clamp(*exit_timeout_s, 3, 120);
@@ -2425,6 +2609,46 @@ bool ble_gatt_srv_update_phone(const std::string& phone_id,
         persist_enrolled_phones();
     }
     return found;
+}
+
+bool ble_gatt_srv_is_paak_near(const std::string& phone_filter, int8_t* out_rssi) {
+    std::lock_guard<std::mutex> lock(s_gatt_mutex);
+    bool matched_near = false;
+    int8_t best_rssi = -127;
+
+    auto filter_matches = [&](const char* pid, const char* pname) -> bool {
+        if (phone_filter.empty()) return true;
+        if (pid && strcasecmp(phone_filter.c_str(), pid) == 0) return true;
+        if (pname && pname[0] != '\0' && strcasecmp(phone_filter.c_str(), pname) == 0) return true;
+        return false;
+    };
+
+    for (const auto& s : s_sessions) {
+        if (!s.in_use || !s.authenticated) continue;
+        if (s.paak_state != PaakState::NEAR) continue;
+        if (!filter_matches(s.phone_id, s.phone_name)) continue;
+        matched_near = true;
+        const int8_t r = s.has_rssi ? static_cast<int8_t>(std::lround(s.smoothed_rssi)) : s.last_rssi;
+        if (r > best_rssi) best_rssi = r;
+    }
+
+    if (!matched_near) {
+        for (const auto& pe : s_pending_paak_exits) {
+            if (filter_matches(pe.phone_id.c_str(), pe.phone_name.c_str())) {
+                matched_near = true;
+                break;
+            }
+        }
+    }
+
+    if (out_rssi) {
+        *out_rssi = (best_rssi > -127) ? best_rssi : -100;
+    }
+    return matched_near;
+}
+
+bool ble_gatt_srv_any_paak_near(void) {
+    return ble_gatt_srv_is_paak_near("", nullptr);
 }
 
 bool ble_gatt_srv_delete_phone(const std::string& phone_id) {
@@ -2472,7 +2696,7 @@ bool ble_gatt_srv_delete_phone(const std::string& phone_id) {
         s_server->disconnect(active_handle);
     }
     if (was_near) {
-        can_engine_on_ble_device_event(phone_id, "away", -100, old_name);
+        can_engine_on_ble_device_event(phone_id, "away", -100, old_name, true);
     }
     ESP_LOGI(TAG, "Revoked BLE GATT phone '%s' (id=%s)", old_name.c_str(), phone_id.c_str());
     return true;
@@ -2527,6 +2751,8 @@ cJSON* ble_gatt_srv_build_status_json(void) {
             cJSON_AddStringToObject(itm, "phone_id", p.phone_id.c_str());
             cJSON_AddStringToObject(itm, "name", p.name.c_str());
             cJSON_AddBoolToObject(itm, "paak_enabled", p.paak_enabled);
+            cJSON_AddBoolToObject(itm, "auto_lock", p.auto_lock);
+            cJSON_AddBoolToObject(itm, "auto_unlock", p.auto_unlock);
             cJSON_AddNumberToObject(itm, "enter_rssi", p.enter_rssi);
             cJSON_AddNumberToObject(itm, "exit_rssi", p.exit_rssi);
             cJSON_AddNumberToObject(itm, "exit_timeout_s", p.exit_timeout_s);
@@ -2568,11 +2794,20 @@ bool ble_gatt_srv_update_phone(const std::string& phone_id,
                                const bool* paak_enabled,
                                const int* enter_rssi,
                                const int* exit_rssi,
-                               const int* exit_timeout_s) {
+                               const int* exit_timeout_s,
+                               const bool* auto_lock,
+                               const bool* auto_unlock) {
     (void)phone_id; (void)name; (void)paak_enabled; (void)enter_rssi; (void)exit_rssi; (void)exit_timeout_s;
+    (void)auto_lock; (void)auto_unlock;
     return false;
 }
 bool ble_gatt_srv_delete_phone(const std::string& phone_id) { (void)phone_id; return false; }
+bool ble_gatt_srv_is_paak_near(const std::string& phone_filter, int8_t* out_rssi) {
+    (void)phone_filter;
+    if (out_rssi) *out_rssi = -100;
+    return false;
+}
+bool ble_gatt_srv_any_paak_near(void) { return false; }
 
 cJSON* ble_gatt_srv_build_status_json(void) {
     cJSON* obj = cJSON_CreateObject();

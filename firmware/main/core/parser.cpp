@@ -919,8 +919,39 @@ bool parse_single_condition(cJSON* c_item, AutomationCondition& cond, int depth)
         return true;
     }
 
-    // Check if this condition is a BLE beacon presence condition
+    // Check if this condition is a Phone-as-a-Key (PaaK) proximity condition
     cJSON* dp = cJSON_GetObjectItem(c_item, "device_property");
+    if (cJSON_IsString(type_prop) && (strcmp(type_prop->valuestring, "paak") == 0 ||
+                                      strcmp(type_prop->valuestring, "ble_paak") == 0 ||
+                                      (strcmp(type_prop->valuestring, "ble_presence") == 0 &&
+                                       cJSON_IsString(dp) && dp->valuestring &&
+                                       (strcmp(dp->valuestring, "paak_near") == 0 ||
+                                        strcmp(dp->valuestring, "paak_away") == 0)))) {
+        cond.type = "paak";
+        cJSON* prop = dp;
+        if (!prop) prop = cJSON_GetObjectItem(c_item, "property");
+        if (cJSON_IsString(prop)) cond.device_property = prop->valuestring;
+        else cond.device_property = "near";
+
+        cJSON* dev = cJSON_GetObjectItem(c_item, "phone_id");
+        if (!dev) dev = cJSON_GetObjectItem(c_item, "ble_device");
+        if (!dev) dev = cJSON_GetObjectItem(c_item, "device");
+        if (cJSON_IsString(dev)) cond.ble_device = dev->valuestring;
+
+        cJSON* target_b = cJSON_GetObjectItem(c_item, "target_bool");
+        if (cJSON_IsBool(target_b)) cond.target_bool = cJSON_IsTrue(target_b);
+
+        cJSON* rssi = cJSON_GetObjectItem(c_item, "target_rssi");
+        if (!rssi) rssi = cJSON_GetObjectItem(c_item, "rssi");
+        if (cJSON_IsNumber(rssi)) cond.target_rssi = clamp_rssi(rssi, cond.target_rssi);
+
+        cJSON* op = cJSON_GetObjectItem(c_item, "operator");
+        if (cJSON_IsString(op)) cond.op = parse_operator(op->valuestring);
+
+        return true;
+    }
+
+    // Check if this condition is a BLE beacon presence condition
     if (cJSON_IsString(type_prop) && (strcmp(type_prop->valuestring, "ble_beacon") == 0 ||
                                       strcmp(type_prop->valuestring, "beacon") == 0 ||
                                       (strcmp(type_prop->valuestring, "ble_presence") == 0 &&
@@ -2053,6 +2084,21 @@ bool parse_automation(cJSON* auto_json, AutomationRule& out_rule) {
                 if (!dev) dev = cJSON_GetObjectItem(t_item, "device");
                 if (!dev) dev = cJSON_GetObjectItem(t_item, "mac");
                 if (cJSON_IsString(dev)) tr.ble_device = dev->valuestring;
+            } else if (tr.type == "paak" || tr.type == "ble_paak") {
+                tr.type = "paak";
+                cJSON* evt = be;
+                if (!evt) evt = cJSON_GetObjectItem(t_item, "event");
+                if (cJSON_IsString(evt)) tr.ble_event = evt->valuestring;
+                else tr.ble_event = "present";
+
+                cJSON* dev = cJSON_GetObjectItem(t_item, "phone_id");
+                if (!dev) dev = cJSON_GetObjectItem(t_item, "ble_device");
+                if (!dev) dev = cJSON_GetObjectItem(t_item, "device");
+                if (cJSON_IsString(dev)) tr.ble_device = dev->valuestring;
+
+                cJSON* rssi_item = cJSON_GetObjectItem(t_item, "target_rssi");
+                if (!rssi_item) rssi_item = cJSON_GetObjectItem(t_item, "rssi");
+                if (cJSON_IsNumber(rssi_item)) tr.target_rssi = clamp_rssi(rssi_item, tr.target_rssi);
             } else if (tr.type == "ble_beacon" || tr.type == "beacon" ||
                        ((tr.type == "ble_presence" || tr.source == "ble") &&
                         (cJSON_GetObjectItem(t_item, "beacon_uuid") != nullptr ||

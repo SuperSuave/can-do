@@ -13,7 +13,7 @@ export interface AutomationTrigger {
   id: string;
   _clientId?: string;
   source: 'preset' | 'can' | 'time' | 'voltage' | 'mqtt' | 'ble' | 'wifi';
-  type?: 'byte_transition' | 'time_schedule' | 'can_rx' | 'mqtt' | 'ble_button' | 'ble_key' | 'wifi' | 'wifi_event' | 'device_event' | string;
+  type?: 'byte_transition' | 'time_schedule' | 'can_rx' | 'mqtt' | 'ble_button' | 'ble_key' | 'paak' | 'ble_paak' | 'wifi' | 'wifi_event' | 'device_event' | string;
   can_id?: string;
   bus?: number;
   click_count?: number; // 1 = single, 2 = double, 3 = triple
@@ -72,7 +72,7 @@ export interface AutomationTrigger {
 export interface AutomationCondition {
   id: string;
   _clientId?: string;
-  type?: 'can_state' | 'byte_value' | 'time_condition' | 'time' | 'param_range' | 'voltage' | 'and' | 'or' | 'not' | 'and_group' | 'or_group' | 'not_group' | 'triggered_by' | 'trigger' | 'device_state' | 'wifi' | 'wifi_condition' | 'ble_button' | 'ble_key' | 'ble_device' | 'ble_beacon' | 'beacon' | 'ble_presence' | 'ble';
+  type?: 'can_state' | 'byte_value' | 'time_condition' | 'time' | 'param_range' | 'voltage' | 'and' | 'or' | 'not' | 'and_group' | 'or_group' | 'not_group' | 'triggered_by' | 'trigger' | 'device_state' | 'wifi' | 'wifi_condition' | 'ble_button' | 'ble_key' | 'ble_device' | 'ble_beacon' | 'beacon' | 'ble_presence' | 'paak' | 'ble_paak' | 'ble';
   logic?: 'and' | 'or' | 'not' | 'leaf';
   trigger_id?: string;
   can_id?: string;
@@ -108,7 +108,7 @@ export interface AutomationCondition {
   or?: AutomationCondition[];
   not?: AutomationCondition[] | AutomationCondition;
   // ESP32 Device / Wi-Fi evaluation fields
-  device_property?: 'wifi_ssid' | 'wifi_connected' | 'wifi_mode' | 'ap_client_connected' | 'ap_client_rssi' | 'ble_connected' | 'ble_rssi' | 'beacon_present' | 'beacon_rssi' | 'present' | 'away' | string;
+  device_property?: 'wifi_ssid' | 'wifi_connected' | 'wifi_mode' | 'ap_client_connected' | 'ap_client_rssi' | 'ble_connected' | 'ble_rssi' | 'beacon_present' | 'beacon_rssi' | 'present' | 'away' | 'near' | 'paak_near' | 'paak_away' | string;
   target_string?: string;
   target_bool?: boolean;
   target_rssi?: number;

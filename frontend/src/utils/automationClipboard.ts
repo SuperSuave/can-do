@@ -237,8 +237,8 @@ function inferBlockTypeFromRawObject(obj: Record<string, any>): ClipboardBlockTy
     return 'trigger';
   }
 
-  // Shared ble_button / ble_key / wifi types: distinguish by trigger source/event fields
-  if (rawType === 'ble_button' || rawType === 'ble_key' || rawType === 'wifi') {
+  // Shared ble_button / ble_key / wifi / paak types: distinguish by trigger source/event fields
+  if (rawType === 'ble_button' || rawType === 'ble_key' || rawType === 'wifi' || rawType === 'paak' || rawType === 'ble_paak') {
     if (
       typeof obj.source === 'string' ||
       obj.click_count !== undefined ||

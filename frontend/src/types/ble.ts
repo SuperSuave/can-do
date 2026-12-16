@@ -46,6 +46,8 @@ export interface BleGattEnrolledPhone {
   phone_id: string;
   name: string;
   paak_enabled: boolean;
+  auto_lock?: boolean;
+  auto_unlock?: boolean;
   enter_rssi: number;
   exit_rssi: number;
   exit_timeout_s: number;

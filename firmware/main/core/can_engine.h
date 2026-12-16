@@ -47,6 +47,7 @@ bool is_match(const uint8_t* incoming_data, const EntityOption& option, uint8_t 
 
 void execute_can_burst(uint32_t can_id, const PsramVector<ActionStep>& steps, uint32_t delay_ms);
 bool queue_entity_command(const std::string& entity_id, const std::string& command_label);
+std::string can_engine_get_entity_state(const std::string& entity_id);
 bool queue_action_steps(uint32_t can_id, uint32_t delay_ms, const PsramVector<ActionStep>& steps, const std::string& trigger_id = "", std::shared_ptr<std::atomic<bool>> rule_is_running = nullptr);
 bool get_cached_can_frame(uint32_t can_id, uint8_t out_data[8], uint8_t* out_dlc = nullptr, uint8_t bus = CAN_BUS_0, bool allow_bus_fallback = true);
 bool get_cached_can_frame_for_mqtt(uint32_t can_id, uint8_t out_data[8], uint8_t* out_dlc = nullptr);
@@ -60,7 +61,7 @@ void time_scheduler_task(void* arg);
 void can_engine_on_device_event(const std::string& event_type, const std::string& detail_str, int8_t rssi = 0);
 void can_engine_on_ble_event(const std::string& address, const std::string& button, const std::string& action, const std::string& combo = "", uint32_t hold_seconds = 0);
 void can_engine_set_ble_learn_mode(bool active, uint32_t duration_ms = 30000);
-void can_engine_on_ble_device_event(const std::string& address, const std::string& event, int8_t rssi, const std::string& name = "");
+void can_engine_on_ble_device_event(const std::string& address, const std::string& event, int8_t rssi, const std::string& name = "", bool is_paak = false);
 void can_engine_on_ble_beacon_event(const std::string& uuid, const std::string& event, int8_t rssi, uint16_t major = 0, uint16_t minor = 0, const std::string& mac = "", const std::string& name = "");
 
 #define RTC_CRASH_MAGIC 0xDEADBEE2

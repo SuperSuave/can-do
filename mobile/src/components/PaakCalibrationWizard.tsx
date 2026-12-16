@@ -187,6 +187,8 @@ export function PaakCalibrationWizard({
       await onSaved({
         ...initialSettings,
         enabled: res.paakEnabled,
+        autoLock: res.autoLock,
+        autoUnlock: res.autoUnlock,
         enterRssi: res.enterRssi,
         exitRssi: res.exitRssi,
         exitTimeoutS: res.exitTimeoutS,

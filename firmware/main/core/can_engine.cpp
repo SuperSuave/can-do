@@ -1,4 +1,5 @@
 #include "can_engine.h"
+#include "ble_gatt_srv.h"
 #include "psram_alloc.h"
 #include "parser.h"
 #include "api.h"
@@ -811,6 +812,24 @@ static std::string normalize_switch_mqtt_payload(const std::string& label) {
     return "ON";
 }
 
+std::string can_engine_get_entity_state(const std::string& entity_id) {
+    if (entity_id.empty()) return "";
+    std::string live = get_live_entity_state(entity_id);
+    if (!live.empty() && live != "Unknown") {
+        return live;
+    }
+    std::lock_guard<std::mutex> lock(g_catalog_mutex);
+    for (const auto& entity : global_catalog) {
+        if (entity.id == entity_id) {
+            if (!entity.current_state.empty() && entity.current_state != "Unknown") {
+                return entity.current_state;
+            }
+            break;
+        }
+    }
+    return "";
+}
+
 void can_engine_publish_cached_entity_states_to_mqtt(void) {
     if (!mqtt_mgr_is_connected()) return;
 
@@ -1424,6 +1443,32 @@ static bool evaluate_condition_raw(const AutomationCondition& cond, const EvalCo
                     return true;
                 }
                 return false;
+            }
+
+            if (cond.type == "paak" || cond.type == "ble_paak") {
+                const std::string& target_phone = !cond.ble_device.empty() ? cond.ble_device : cond.target_string;
+                bool check_away = (cond.device_property == "away" || cond.device_property == "paak_away" ||
+                                   (!cond.target_bool && (cond.device_property == "near" ||
+                                                          cond.device_property == "present" ||
+                                                          cond.device_property == "paak_near")));
+                int8_t live_rssi = -100;
+                const bool is_near = ble_gatt_srv_is_paak_near(target_phone, &live_rssi);
+                if (check_away) {
+                    return !is_near;
+                }
+                if (!is_near) return false;
+                if (cond.device_property == "rssi" || cond.device_property == "proximity" || cond.target_rssi != 0) {
+                    switch (cond.op) {
+                        case ConditionOperator::GREATER_THAN:          return live_rssi > cond.target_rssi;
+                        case ConditionOperator::GREATER_THAN_OR_EQUAL: return live_rssi >= cond.target_rssi;
+                        case ConditionOperator::LESS_THAN:             return live_rssi < cond.target_rssi;
+                        case ConditionOperator::LESS_THAN_OR_EQUAL:    return live_rssi <= cond.target_rssi;
+                        case ConditionOperator::EQUAL:                 return live_rssi == cond.target_rssi;
+                        case ConditionOperator::NOT_EQUAL:             return live_rssi != cond.target_rssi;
+                        default: return false;
+                    }
+                }
+                return true;
             }
 
             if (cond.type == "ble_beacon" || cond.type == "beacon" || (cond.type == "ble_presence" && (!cond.beacon_uuid.empty() || cond.device_property == "beacon_present" || cond.device_property == "present" || cond.device_property == "away"))) {
@@ -2044,6 +2089,17 @@ static bool evaluate_trigger_state_now(const AutomationTrigger& trig, uint32_t n
         uint8_t frame_dlc = 0;
         if (!get_cached_can_frame(trig.can_id, frame, &frame_dlc, trig.bus, false)) return false;
         return is_can_target_match(frame, frame_dlc, trig);
+    }
+
+    if (trig.type == "paak" || trig.type == "ble_paak") {
+        bool check_away = (strcasecmp(trig.ble_event.c_str(), "away") == 0 ||
+                           strcasecmp(trig.ble_event.c_str(), "exit") == 0 ||
+                           strcasecmp(trig.ble_event.c_str(), "disconnected") == 0);
+        int8_t live_rssi = -100;
+        const bool is_near = ble_gatt_srv_is_paak_near(trig.ble_device, &live_rssi);
+        if (check_away) return !is_near;
+        if (!is_near) return false;
+        return (trig.target_rssi == 0) || (live_rssi >= trig.target_rssi);
     }
 
     if (trig.type == "ble_beacon" || trig.type == "beacon" ||
@@ -4789,15 +4845,15 @@ void can_engine_on_ble_event(const std::string& address, const std::string& butt
     }
 }
 
-void can_engine_on_ble_device_event(const std::string& address, const std::string& event, int8_t rssi, const std::string& name) {
+void can_engine_on_ble_device_event(const std::string& address, const std::string& event, int8_t rssi, const std::string& name, bool is_paak) {
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
     {
         std::lock_guard<std::mutex> lock(s_ble_mutex);
         auto& info = s_ble_devices[address];
         info.address = address;
         if (!name.empty()) info.name = name;
-        if (event == "connected") info.connected = true;
-        else if (event == "disconnected") info.connected = false;
+        if (event == "connected" || event == "present" || event == "proximity") info.connected = true;
+        else if (event == "disconnected" || event == "away") info.connected = false;
         if (rssi != 0) info.rssi = rssi;
         info.last_seen_ms = now_ms;
     }
@@ -4814,16 +4870,21 @@ void can_engine_on_ble_device_event(const std::string& address, const std::strin
             if (rule.is_running && rule.is_running->load()) continue;
 
             for (const auto& trig : rule.triggers) {
-                if (trig.type == "ble_device_event" || trig.type == "ble_device" || trig.type == "ble_presence") {
+                const bool is_paak_trig = (trig.type == "paak" || trig.type == "ble_paak");
+                const bool is_ble_dev_trig = (trig.type == "ble_device_event" || trig.type == "ble_device" || trig.type == "ble_presence");
+                if ((is_paak_trig && is_paak) || is_ble_dev_trig) {
                     if (trig.for_ms > 0) continue; // Handled by sustained scheduler
                     // Match event: "connected", "disconnected", "proximity", "present", "away", "any"
                     if (!trig.ble_event.empty() && trig.ble_event != "any") {
                         bool event_matched = false;
                         if (strcasecmp(trig.ble_event.c_str(), event.c_str()) == 0) {
                             event_matched = true;
-                        } else if (strcasecmp(trig.ble_event.c_str(), "present") == 0) {
-                            if (event == "connected" || event == "proximity" || event == "present" || event == "enter") event_matched = true;
-                        } else if (strcasecmp(trig.ble_event.c_str(), "away") == 0) {
+                        } else if (strcasecmp(trig.ble_event.c_str(), "present") == 0 ||
+                                   strcasecmp(trig.ble_event.c_str(), "enter") == 0 ||
+                                   strcasecmp(trig.ble_event.c_str(), "near") == 0) {
+                            if (event == "connected" || event == "present" || event == "enter" || (!is_paak_trig && event == "proximity")) event_matched = true;
+                        } else if (strcasecmp(trig.ble_event.c_str(), "away") == 0 ||
+                                   strcasecmp(trig.ble_event.c_str(), "exit") == 0) {
                             if (event == "disconnected" || event == "away" || event == "exit") event_matched = true;
                         } else if (strcasecmp(trig.ble_event.c_str(), "connected") == 0) {
                             if (event == "present") event_matched = true;
@@ -4835,9 +4896,11 @@ void can_engine_on_ble_device_event(const std::string& address, const std::strin
                         }
                     }
 
-                    // Match device MAC if specified
+                    // Match device MAC / phone_id / name if specified
                     if (!trig.ble_device.empty()) {
-                        if (!mac_matches(trig.ble_device, address) && strcasecmp(trig.ble_device.c_str(), name.c_str()) != 0) {
+                        if (!mac_matches(trig.ble_device, address) &&
+                            strcasecmp(trig.ble_device.c_str(), address.c_str()) != 0 &&
+                            strcasecmp(trig.ble_device.c_str(), name.c_str()) != 0) {
                             continue;
                         }
                     }
@@ -4845,14 +4908,15 @@ void can_engine_on_ble_device_event(const std::string& address, const std::strin
                     // Match target RSSI if specified (only for present/connected/proximity, NOT for away/disconnected)
                     bool is_away = (event == "disconnected" || event == "away" ||
                                    strcasecmp(trig.ble_event.c_str(), "disconnected") == 0 ||
-                                   strcasecmp(trig.ble_event.c_str(), "away") == 0);
+                                   strcasecmp(trig.ble_event.c_str(), "away") == 0 ||
+                                   strcasecmp(trig.ble_event.c_str(), "exit") == 0);
                     if (!is_away && trig.target_rssi != 0) {
                         if (rssi < trig.target_rssi) {
                             continue;
                         }
                     }
 
-                    try_fire_rule_trigger(rule, trig, now_ms, "BLE device event", &fired_events);
+                    try_fire_rule_trigger(rule, trig, now_ms, is_paak_trig ? "PaaK proximity event" : "BLE device event", &fired_events);
                 }
             }
         }

@@ -52,6 +52,8 @@ export interface PaakConfigPatch {
   phoneId?: string;
   name?: string;
   paakEnabled?: boolean;
+  autoLock?: boolean;
+  autoUnlock?: boolean;
   enterRssi?: number;
   exitRssi?: number;
   exitTimeoutS?: number;
@@ -61,6 +63,8 @@ export interface PaakConfigResult {
   phoneId: string;
   name: string;
   paakEnabled: boolean;
+  autoLock: boolean;
+  autoUnlock: boolean;
   enterRssi: number;
   exitRssi: number;
   exitTimeoutS: number;
@@ -626,6 +630,8 @@ export class CanDoBleClient {
     if (patch.phoneId) payload.phone_id = patch.phoneId;
     if (patch.name) payload.name = patch.name;
     if (typeof patch.paakEnabled === 'boolean') payload.paak_enabled = patch.paakEnabled;
+    if (typeof patch.autoLock === 'boolean') payload.auto_lock = patch.autoLock;
+    if (typeof patch.autoUnlock === 'boolean') payload.auto_unlock = patch.autoUnlock;
     if (typeof patch.enterRssi === 'number') {
       payload.enter_rssi = Math.max(-95, Math.min(-35, Math.round(patch.enterRssi)));
     }
@@ -650,6 +656,8 @@ export class CanDoBleClient {
             phoneId: msg.phone_id,
             name: msg.name,
             paakEnabled: msg.paak_enabled,
+            autoLock: msg.auto_lock ?? (patch.autoLock ?? true),
+            autoUnlock: msg.auto_unlock ?? (patch.autoUnlock ?? false),
             enterRssi: msg.enter_rssi,
             exitRssi: msg.exit_rssi,
             exitTimeoutS: msg.exit_timeout_s,

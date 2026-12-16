@@ -25,7 +25,7 @@ import { formatTriggerSummary } from '../../utils/ruleSummaries';
 import { groupOptionsIntoGridRows, OptionGridGroup, LiveWifiStatus, LiveBleItem } from './liveEvaluator';
 import { DayOfWeekPicker } from './DayOfWeekPicker';
 import { BleButtonComboPicker } from '../BleButtonComboPicker';
-import { BleDeviceSelect, BleBeaconSelect, BleActionSelect } from '../BleSelects';
+import { BleDeviceSelect, BleBeaconSelect, BleActionSelect, PaakPhoneSelect } from '../BleSelects';
 import { SustainedDurationInput } from './SustainedDurationInput';
 import { AutomationClipboardContext } from './AutomationClipboardContext';
 import { NumericRangeNodeEditor } from './NumericRangeNodeEditor';
@@ -152,6 +152,9 @@ export function TriggerNodeEditor({
     }
     if (trig.type === 'ble_button' || trig.type === 'ble_key' || (!trig.type && trig.source === 'ble' && trig.ble_button)) {
       return `Bluetooth Remote Button${clickSuffix}`;
+    }
+    if (trig.type === 'paak' || trig.type === 'ble_paak') {
+      return 'Phone-as-a-Key (PaaK)';
     }
     if (trig.type === 'ble_presence' || trig.type === 'ble_beacon' || trig.type === 'beacon') {
       return 'Presence / Proximity';
@@ -472,8 +475,10 @@ export function TriggerNodeEditor({
     );
   }
 
-  // Bluetooth Presence / Proximity Trigger (Phone Beacon, Key Fob, or Paired Device)
+  // Bluetooth Presence / Proximity Trigger (PaaK Phone, Phone Beacon, Key Fob, or Paired Device)
   if (
+    trig.type === 'paak' ||
+    trig.type === 'ble_paak' ||
     trig.type === 'ble_presence' ||
     trig.type === 'ble_device_event' ||
     trig.type === 'ble_device' ||
@@ -481,8 +486,9 @@ export function TriggerNodeEditor({
     trig.type === 'beacon' ||
     (!trig.type && trig.source === 'ble')
   ) {
-    const isPairedDeviceMode = trig.ble_event === 'connected' || trig.ble_event === 'disconnected';
-    const currentMode = isPairedDeviceMode ? 'paired_device' : 'phone_beacon';
+    const isPaakMode = trig.type === 'paak' || trig.type === 'ble_paak';
+    const isPairedDeviceMode = !isPaakMode && (trig.ble_event === 'connected' || trig.ble_event === 'disconnected');
+    const currentMode = isPaakMode ? 'paak_phone' : isPairedDeviceMode ? 'paired_device' : 'phone_beacon';
 
     return (
       <div
@@ -501,7 +507,9 @@ export function TriggerNodeEditor({
             </button>
             <div className="flex items-center gap-1.5 text-purple-600 dark:text-purple-400 font-semibold min-w-0">
               <Bluetooth className="w-3.5 h-3.5 shrink-0" />
-              <span className="text-foreground truncate">{trig.name || 'Presence / Proximity'}</span>
+              <span className="text-foreground truncate">
+                {trig.name || (isPaakMode ? 'Phone-as-a-Key (PaaK)' : 'Presence / Proximity')}
+              </span>
             </div>
           </div>
           {actionButtons}
@@ -522,7 +530,7 @@ export function TriggerNodeEditor({
                   type="text"
                   value={trig.name || ''}
                   onChange={e => onUpdate({ ...trig, name: e.target.value })}
-                  placeholder="Presence / Proximity"
+                  placeholder={isPaakMode ? 'Phone-as-a-Key (PaaK)' : 'Presence / Proximity'}
                   className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-foreground font-sans text-[11px] box-border focus:outline-none focus:border-purple-500"
                 />
               </div>
@@ -533,7 +541,17 @@ export function TriggerNodeEditor({
                   value={currentMode}
                   onChange={e => {
                     const newMode = e.target.value;
-                    if (newMode === 'phone_beacon') {
+                    if (newMode === 'paak_phone') {
+                      onUpdate({
+                        ...trig,
+                        source: 'ble',
+                        type: 'paak',
+                        ble_event: 'present',
+                        beacon_uuid: '',
+                        ble_device: '',
+                        target_rssi: 0
+                      });
+                    } else if (newMode === 'phone_beacon') {
                       onUpdate({
                         ...trig,
                         type: 'ble_presence',
@@ -545,12 +563,14 @@ export function TriggerNodeEditor({
                         ...trig,
                         type: 'ble_presence',
                         ble_event: 'connected',
+                        beacon_uuid: '',
                         target_rssi: trig.target_rssi || -65
                       });
                     }
                   }}
                   className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-purple-600 dark:text-purple-400 font-sans box-border"
                 >
+                  <option value="paak_phone">Phone-as-a-Key (PaaK)</option>
                   <option value="phone_beacon">BLE Beacon</option>
                   <option value="paired_device">Paired Device</option>
                 </select>
@@ -558,7 +578,17 @@ export function TriggerNodeEditor({
 
               <div className="flex flex-col justify-end">
                 <label className="block text-[10px] font-sans text-muted mb-1">Trigger Event</label>
-                {currentMode === 'phone_beacon' ? (
+                {currentMode === 'paak_phone' ? (
+                  <select
+                    value={trig.ble_event || 'present'}
+                    onChange={e => onUpdate({ ...trig, ble_event: e.target.value })}
+                    className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-purple-600 dark:text-purple-400 font-sans box-border"
+                  >
+                    <option value="present">Approach (Near)</option>
+                    <option value="away">Walk-Away (Away)</option>
+                    <option value="proximity">Proximity Signal (Continuous RSSI)</option>
+                  </select>
+                ) : currentMode === 'phone_beacon' ? (
                   <select
                     value={trig.ble_event || 'present'}
                     onChange={e => onUpdate({ ...trig, ble_event: e.target.value })}
@@ -586,7 +616,13 @@ export function TriggerNodeEditor({
               </div>
 
               <div className="flex flex-col justify-end">
-                {currentMode === 'phone_beacon' ? (
+                {currentMode === 'paak_phone' ? (
+                  <PaakPhoneSelect
+                    value={trig.ble_device || ''}
+                    onChange={val => onUpdate({ ...trig, ble_device: val })}
+                    label="PaaK Phone Filter"
+                  />
+                ) : currentMode === 'phone_beacon' ? (
                   <BleBeaconSelect
                     value={trig.beacon_uuid || trig.ble_device || ''}
                     onChange={val => onUpdate({ ...trig, beacon_uuid: val, ble_device: val })}
@@ -604,13 +640,15 @@ export function TriggerNodeEditor({
 
             {/* RSSI Proximity threshold settings */}
             {(() => {
-              const targetKey = (trig.beacon_uuid || trig.ble_device || '').toLowerCase().trim();
+              const targetKey = (isPaakMode ? (trig.ble_device || '') : (trig.beacon_uuid || trig.ble_device || '')).toLowerCase().trim();
               let matchedBle: LiveBleItem | undefined;
               if (liveBleMap) {
                 if (targetKey) {
                   for (const [k, v] of liveBleMap.entries()) {
+                    if (isPaakMode && !v.is_paak) continue;
                     if (
                       k.toLowerCase() === targetKey ||
+                      (v.phone_id && v.phone_id.toLowerCase() === targetKey) ||
                       (v.mac && v.mac.toLowerCase() === targetKey) ||
                       (v.uuid && v.uuid.toLowerCase() === targetKey) ||
                       (v.name && v.name.toLowerCase() === targetKey)
@@ -621,6 +659,7 @@ export function TriggerNodeEditor({
                   }
                 } else {
                   for (const v of liveBleMap.values()) {
+                    if (isPaakMode && !v.is_paak) continue;
                     if (v.is_present || v.connected) {
                       matchedBle = v;
                       break;
@@ -633,18 +672,25 @@ export function TriggerNodeEditor({
               return (
                 <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-surface-tertiary border border-border">
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-sans text-muted">Proximity Threshold:</span>
+                    <span className="text-[10px] font-sans text-muted">
+                      {isPaakMode ? 'Min RSSI Override:' : 'Proximity Threshold:'}
+                    </span>
                     <DraftNumberInput
                       integer
                       min={-120}
                       max={0}
-                      fallback={-70}
-                      value={trig.target_rssi ?? -70}
+                      fallback={isPaakMode ? 0 : -70}
+                      value={trig.target_rssi ?? (isPaakMode ? 0 : -70)}
                       onCommit={val => onUpdate({ ...trig, target_rssi: val })}
-                      placeholder="-70"
+                      placeholder={isPaakMode ? '0' : '-70'}
                       className="w-20 bg-surface-secondary border border-border rounded px-2 py-0.5 text-purple-600 dark:text-purple-400 font-mono font-bold text-center text-[11px]"
                     />
                     <span className="text-[10px] font-mono text-muted">dBm</span>
+                    {isPaakMode && (trig.target_rssi ?? 0) === 0 && (
+                      <span className="text-[10px] font-sans text-muted hidden sm:inline">
+                        (0 = use phone&apos;s calibrated PaaK threshold)
+                      </span>
+                    )}
                     {liveRssi !== undefined && liveRssi !== 0 && (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30 text-[10px] font-bold">
                         <Signal className="w-3 h-3 animate-pulse" />

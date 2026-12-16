@@ -243,6 +243,15 @@ PsramUnorderedMap<std::string, std::string> get_live_state_cache(void) {
     return s_live_state_cache;
 }
 
+std::string get_live_entity_state(const std::string& entity_id) {
+    std::lock_guard<std::mutex> lock(s_state_cache_mutex);
+    auto it = s_live_state_cache.find(entity_id);
+    if (it != s_live_state_cache.end()) {
+        return it->second;
+    }
+    return "";
+}
+
 static void append_json_escaped(std::string& out, const char* data, size_t len) {
     for (size_t i = 0; i < len; ++i) {
         char ch = data[i];
@@ -4843,6 +4852,20 @@ static esp_err_t api_ble_gatt_phones_post_handler(httpd_req_t *req) {
                 paak_val = cJSON_IsTrue(pk);
                 paak_ptr = &paak_val;
             }
+            bool auto_lock_val = true;
+            const bool *auto_lock_ptr = nullptr;
+            cJSON *al = cJSON_GetObjectItem(root, "auto_lock");
+            if (al && cJSON_IsBool(al)) {
+                auto_lock_val = cJSON_IsTrue(al);
+                auto_lock_ptr = &auto_lock_val;
+            }
+            bool auto_unlock_val = false;
+            const bool *auto_unlock_ptr = nullptr;
+            cJSON *au = cJSON_GetObjectItem(root, "auto_unlock");
+            if (au && cJSON_IsBool(au)) {
+                auto_unlock_val = cJSON_IsTrue(au);
+                auto_unlock_ptr = &auto_unlock_val;
+            }
             int enter_val = -64, exit_val = -82, timeout_val = 10;
             const int *enter_ptr = nullptr;
             const int *exit_ptr = nullptr;
@@ -4854,7 +4877,8 @@ static esp_err_t api_ble_gatt_phones_post_handler(httpd_req_t *req) {
             cJSON *xt = cJSON_GetObjectItem(root, "exit_timeout_s");
             if (xt && cJSON_IsNumber(xt)) { timeout_val = xt->valueint; timeout_ptr = &timeout_val; }
 
-            bool ok = ble_gatt_srv_update_phone(phone_id, name_ptr, paak_ptr, enter_ptr, exit_ptr, timeout_ptr);
+            bool ok = ble_gatt_srv_update_phone(phone_id, name_ptr, paak_ptr, enter_ptr, exit_ptr, timeout_ptr,
+                                                auto_lock_ptr, auto_unlock_ptr);
             cJSON_Delete(root);
             if (ok) {
                 httpd_resp_sendstr(req, "{\"status\":\"ok\"}");

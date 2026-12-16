@@ -250,9 +250,17 @@ test('setPaakConfig writes calibrated RSSI thresholds via PROVISION (set_paak) a
     exitTimeoutS: 12,
   });
   assert.equal(updated.paakEnabled, true);
+  assert.equal(updated.autoLock, true);
+  assert.equal(updated.autoUnlock, false);
   assert.equal(updated.enterRssi, -60);
   assert.equal(updated.exitRssi, -78);
   assert.equal(updated.exitTimeoutS, 12);
+
+  // Toggle autoLock / autoUnlock independently
+  const toggled = await client.setPaakConfig({ autoLock: false, autoUnlock: true });
+  assert.equal(toggled.autoLock, false);
+  assert.equal(toggled.autoUnlock, true);
+  assert.equal(toggled.paakEnabled, true);
 
   transport.setSimulatedRssi(-56);
   assert.equal((await client.ping()).paak, 'near');
