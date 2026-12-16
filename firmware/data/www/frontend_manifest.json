@@ -54,12 +54,12 @@
     {
       "name": "index.html",
       "path": "/spiffs/www/index.html",
-      "size": 6204
+      "size": 6101
     },
     {
       "name": "index.html.gz",
       "path": "/spiffs/www/index.html.gz",
-      "size": 2288
+      "size": 2280
     },
     {
       "name": "logo.svg",
