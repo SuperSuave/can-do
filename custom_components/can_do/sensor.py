@@ -582,6 +582,60 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                 if direct_entity_val is None:
                     direct_entity_val = alias_val
 
+            # Passive E-GMP CAN fallbacks when UDS 0x7EC direct float telemetry is absent
+            if direct_entity_val is None:
+                if cid == "bms_display_soc":
+                    p_2fc = self.coordinator.get_can_payload("0x2fc")
+                    if isinstance(p_2fc, list) and len(p_2fc) >= 8 and p_2fc[7] <= 200:
+                        return round(p_2fc[7] * 0.5, 1)
+                elif cid in ("bms_hv_voltage", "bms_hv_v"):
+                    p_237 = self.coordinator.get_can_payload("0x237")
+                    if isinstance(p_237, list) and len(p_237) >= 7:
+                        raw_v = p_237[5] | (p_237[6] << 8)
+                        if 1000 <= raw_v <= 9500:
+                            return round(raw_v * 0.1, 1)
+                    p_258 = self.coordinator.get_can_payload("0x258")
+                    if isinstance(p_258, list) and len(p_258) >= 3:
+                        raw_v = p_258[1] | (p_258[2] << 8)
+                        if 1000 <= raw_v <= 9500:
+                            return round(raw_v * 0.1, 1)
+                elif cid in ("bms_hv_current", "bms_hv_a"):
+                    p_258 = self.coordinator.get_can_payload("0x258")
+                    p_259 = self.coordinator.get_can_payload("0x259")
+                    if (
+                        isinstance(p_258, list)
+                        and len(p_258) >= 3
+                        and isinstance(p_259, list)
+                        and len(p_259) >= 2
+                    ):
+                        raw_v = p_258[1] | (p_258[2] << 8)
+                        raw_a = p_259[0] | (p_259[1] << 8)
+                        if 1000 <= raw_v <= 9500 and 0 < raw_a <= 50000:
+                            return round(-raw_a * 0.01, 2)
+                elif cid in ("bms_hv_power_kw", "bms_hv_kw"):
+                    chg_kw = decode_charging_power_kw(
+                        self.coordinator.get_can_payload("0x258"),
+                        self.coordinator.get_can_payload("0x259"),
+                        self.coordinator.get_can_payload("0x30e"),
+                    )
+                    if chg_kw is not None and chg_kw > 0:
+                        return round(-float(chg_kw), 2)
+                elif cid in ("bms_temp_min_c", "bms_temp_max_c"):
+                    p_152 = self.coordinator.get_can_payload("0x152")
+                    if isinstance(p_152, list) and len(p_152) >= 2:
+                        raw_t = p_152[0] if cid == "bms_temp_min_c" else p_152[1]
+                        temp_c = float(raw_t if raw_t < 128 else raw_t - 256)
+                        if -40.0 <= temp_c <= 100.0:
+                            if getattr(self, "_attr_native_unit_of_measurement", None) == UnitOfTemperature.FAHRENHEIT:
+                                return round(temp_c * 1.8 + 32.0, 1)
+                            return temp_c
+                elif cid == "bms_cell_delta_mv":
+                    p_2fb = self.coordinator.get_can_payload("0x2fb")
+                    if isinstance(p_2fb, list) and len(p_2fb) >= 8:
+                        min_r, max_r = p_2fb[6], p_2fb[7]
+                        if 125 <= min_r <= max_r <= 225:
+                            return (max_r - min_r) * 20
+
         if "12v" in cid or "aux" in cid:
             for aux_key in ("cond_aux_12v_battery", "vbat"):
                 aux_val = self.coordinator.get_can_state(aux_key)
@@ -601,6 +655,42 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
 
         if payload is None and ("12v" in cid or "aux" in cid):
             payload = self.coordinator.get_can_payload("0x1cf")
+            if payload is None:
+                p_2fc = self.coordinator.get_can_payload("0x2fc")
+                if isinstance(p_2fc, list) and len(p_2fc) >= 7:
+                    val_2fc = round(p_2fc[6] * 0.1, 1)
+                    if 8.0 <= val_2fc <= 16.5:
+                        return val_2fc
+
+        if payload is None and cid == "bms_cell_extremes_voltage":
+            p_2fb = self.coordinator.get_can_payload("0x2fb")
+            if isinstance(p_2fb, list) and len(p_2fb) >= 8 and 125 <= p_2fb[6] <= p_2fb[7] <= 225:
+                return round(p_2fb[7] * 0.02, 2)
+
+        if payload is None and cid == "bms_module_extremes_temp":
+            p_152 = self.coordinator.get_can_payload("0x152")
+            if isinstance(p_152, list) and len(p_152) >= 2:
+                raw_max = p_152[1]
+                temp_c = float(raw_max if raw_max < 128 else raw_max - 256)
+                if -40.0 <= temp_c <= 100.0:
+                    if getattr(self, "_attr_native_unit_of_measurement", None) == UnitOfTemperature.FAHRENHEIT:
+                        return round(temp_c * 1.8 + 32.0, 1)
+                    return temp_c
+
+        if cid == "ev_distance_to_empty":
+            p_2b7 = self.coordinator.get_can_payload("0x2b7")
+            if isinstance(p_2b7, list) and len(p_2b7) >= 2:
+                dte_km = p_2b7[0] | (p_2b7[1] << 8)
+                if 1 <= dte_km <= 999:
+                    if getattr(self, "_attr_native_unit_of_measurement", None) == UnitOfLength.MILES:
+                        return round(dte_km * 0.621371192, 1)
+                    return dte_km
+            if isinstance(payload, list) and len(payload) >= 6:
+                dte_km = payload[4] | (payload[5] << 8)
+                if 1 <= dte_km <= 999:
+                    if getattr(self, "_attr_native_unit_of_measurement", None) == UnitOfLength.MILES:
+                        return round(dte_km * 0.621371192, 1)
+                    return dte_km
 
         if not payload and payload != 0:
             return self._last_native_val
@@ -744,6 +834,11 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                         val = round(payload[alt_idx] * 0.1, 1)
                         if 8.0 <= val <= 16.5:
                             return val
+            p_2fc = self.coordinator.get_can_payload("0x2fc")
+            if isinstance(p_2fc, list) and len(p_2fc) >= 7:
+                val = round(p_2fc[6] * 0.1, 1)
+                if 8.0 <= val <= 16.5:
+                    return val
         # 1I. Live EV Charging Power handled in multi-frame decoder above (0x258 * 0x259 / 1000, fallback 0x30E D7)
 
         # 1J. Charge & Discharge Remaining Times (Minutes, 16-bit unsigned, 0xFFFF = inactive)
@@ -767,27 +862,55 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
         ):
             if isinstance(payload, list):
                 start_idx, byte_len, endianness = parse_state_byte_spec(net)
+                raw = None
                 if start_idx >= 0 and byte_len == 2:
                     raw = decode_can_uint(payload, start_idx, byte_len, endianness)
-                    if raw is not None:
-                        return 0 if raw == 0xFFFF else raw
-                    return self._last_native_val
+                else:
+                    # Legacy fallback when catalog still uses "D1-D2" range syntax
+                    scid_l = self.state_can_id.lower() if self.state_can_id else ""
+                    fallback_idx = -1
+                    if is_remaining_time_ac:
+                        fallback_idx = 1 if scid_l == "0x597" else 0
+                    elif is_remaining_time_dc:
+                        fallback_idx = 3 if scid_l == "0x597" else 2
+                    elif is_remaining_time_120v:
+                        fallback_idx = 2 if scid_l == "0x4e2" else 0
+                    elif is_v2l_remaining_time:
+                        fallback_idx = 6
+                    raw = decode_can_uint(payload, fallback_idx, 2, DEFAULT_ENDIANNESS)
 
-                # Legacy fallback when catalog still uses "D1-D2" range syntax
-                scid_l = self.state_can_id.lower() if self.state_can_id else ""
-                fallback_idx = -1
-                if is_remaining_time_ac:
-                    fallback_idx = 1 if scid_l == "0x597" else 0
-                elif is_remaining_time_dc:
-                    fallback_idx = 3 if scid_l == "0x597" else 2
-                elif is_remaining_time_120v:
-                    fallback_idx = 2 if scid_l == "0x4e2" else 0
-                elif is_v2l_remaining_time:
-                    fallback_idx = 6
-                raw = decode_can_uint(payload, fallback_idx, 2, DEFAULT_ENDIANNESS)
-                if raw is not None:
-                    return 0 if raw == 0xFFFF else raw
-                return self._last_native_val
+                if raw is None:
+                    return self._last_native_val
+                minutes = 0 if raw == 0xFFFF else raw
+
+                # Gate AC/DC/120V remaining times against active E-GMP charging status (0x326) & type (0x30B),
+                # since E-GMP BMS continuously broadcasts hypothetical estimates on all three IDs simultaneously.
+                if not is_v2l_remaining_time:
+                    p_326 = self.coordinator.get_can_payload("0x326")
+                    p_30b = self.coordinator.get_can_payload("0x30b")
+                    has_326 = isinstance(p_326, list) and len(p_326) >= 5
+                    has_30b = isinstance(p_30b, list) and len(p_30b) >= 7
+                    if has_326 or has_30b:
+                        is_ac = has_30b and ((p_30b[6] & 0x30) == 0x10)
+                        is_dc = has_30b and ((p_30b[6] & 0x0C) == 0x04)
+                        chg_active = (has_326 and ((p_326[4] & 0x03) == 0x01)) or is_ac or is_dc
+                        if not chg_active:
+                            return 0
+                        if is_remaining_time_ac and has_30b and not is_ac:
+                            return 0
+                        if is_remaining_time_dc and has_30b and not is_dc:
+                            return 0
+                        if is_remaining_time_120v:
+                            if has_30b and not is_ac:
+                                return 0
+                            obc_kw = decode_charging_power_kw(
+                                self.coordinator.get_can_payload("0x258"),
+                                self.coordinator.get_can_payload("0x259"),
+                            )
+                            if obc_kw is not None and obc_kw > 2.0:
+                                return 0
+
+                return minutes
 
         # 1K. Discrete Options (prioritized when numeric unit/multi-byte spec is absent) vs Generic Numeric/Linear Scale
         start_idx, byte_len, endianness = parse_state_byte_spec(net)
@@ -897,6 +1020,33 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                         attrs["max_module_temp_c"] = payload[0] - 40
                     if 0 < payload[1] < 255:
                         attrs["min_module_temp_c"] = payload[1] - 40
+                elif self.state_can_id.lower() == "0x152" and len(payload) >= 2:
+                    t_min = payload[0] if payload[0] < 128 else payload[0] - 256
+                    t_max = payload[1] if payload[1] < 128 else payload[1] - 256
+                    attrs["min_temp_c"] = t_min
+                    attrs["max_temp_c"] = t_max
+
+        if cid == "bms_cell_extremes_voltage" and "max_cell_voltage_v" not in attrs:
+            p_2fb = self.coordinator.get_can_payload("0x2fb")
+            if isinstance(p_2fb, list) and len(p_2fb) >= 8 and 125 <= p_2fb[6] <= p_2fb[7] <= 225:
+                attrs["min_cell_voltage_v"] = round(p_2fb[6] * 0.02, 2)
+                attrs["max_cell_voltage_v"] = round(p_2fb[7] * 0.02, 2)
+
+        if cid == "bms_module_extremes_temp" and "max_module_temp_c" not in attrs:
+            p_152 = self.coordinator.get_can_payload("0x152")
+            if isinstance(p_152, list) and len(p_152) >= 2:
+                attrs["min_module_temp_c"] = p_152[0] if p_152[0] < 128 else p_152[0] - 256
+                attrs["max_module_temp_c"] = p_152[1] if p_152[1] < 128 else p_152[1] - 256
+
+        if cid in ("remaining_charge_time_ac", "remaining_charge_time_dc", "remaining_charge_time_120v"):
+            net = self.command.get("network", {})
+            p_rem = self.coordinator.get_can_payload(self.state_can_id) if self.state_can_id else None
+            if isinstance(p_rem, list):
+                s_idx, b_len, end_str = parse_state_byte_spec(net)
+                if s_idx >= 0 and b_len == 2:
+                    raw_est = decode_can_uint(p_rem, s_idx, b_len, end_str)
+                    if raw_est is not None and 0 < raw_est < 0xFFFF:
+                        attrs["estimated_minutes"] = raw_est
 
         if "charging_power" in cid or (self.state_can_id and self.state_can_id.lower() in ("0x30e", "0x258", "0x259")):
             p_258 = self.coordinator.get_can_payload("0x258")

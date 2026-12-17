@@ -221,34 +221,43 @@ Live E-GMP EV charging power (`ev_charging_power`) is decoded primarily from the
 
 | Charging State | `0x258` Payload | `0x259` Payload | Decoded V × A → Power |
 | :--- | :---: | :---: | :--- |
-| **11 kW Level 2 AC (Active)** | `00 05 1F 00 10 25 00 24` | `38 05 86 3C 45 02 00 00` | `794.1 V × 13.36 A = 10.6 kW` (DC into pack) |
+| **11 kW Level 2 AC (High SoC ~80%)** | `00 05 1F 00 10 25 00 24` | `38 05 86 3C 45 02 00 00` | `794.1 V × 13.36 A = 10.6 kW` (DC into pack) |
+| **11 kW Level 2 AC (Low SoC ~25%)** | `00 08 1B 00 10 25 00 24` | `44 05 89 3C 4D 02 00 00` | `692.0 V × 13.48 A = 9.3 kW` (DC into pack; ~10.6–11 kW AC wall draw incl. OBC/LDC/pump losses) |
 | **Charge Taper / Ramp-Down** | `00 EF 1E 00 10 25 00 28` | `EB 03 13 3C 2D 02 00 00` | `791.9 V × 10.03 A = 7.9 kW` |
 | **Charging Stopped / Standby** | `00 00 00 00 10 25 00 28` | `00 00 00 3C 01 00 00 00` | `0.0 V × 0.00 A = 0 kW` |
 
 * **Non-Zero VCMS Fallback (`0x30E` / `VCMS_02_100ms_4`)**:
   * **Signal**: Byte 6 (`D7` in 1-based indexing, start bit 48, length 8, unsigned Intel, factor 1, offset 0, `0–255 kW`).
-  * Empirical captures during 11.0 kW AC charging showed `0x30E` remaining constant at `00 00 38 05 21 00 00 [counter]` (`D7 = 0x00`) both while charging at 11.0 kW and after stopping. Therefore, firmware and Home Assistant only use `0x30E` `D7` as a fallback when `D7 > 0` and OBC `0x258 × 0x259` is `0` or unavailable (preserving DCFC support where the OBC is inactive).
+  * Empirical captures during 11.0 kW AC charging showed `0x30E` remaining constant at `00 00 38 05 21 00 00 [counter]` / `00 00 10 05 21 00 00 [counter]` (`D7 = 0x00`) both while charging and after stopping. Therefore, firmware and Home Assistant only use `0x30E` `D7` as a fallback when `D7 > 0` and OBC `0x258 × 0x259` is `0` or unavailable (preserving DCFC support where the OBC is inactive).
 
 ---
 
-### 4.3 EV Charging Status, Power Source & Remaining Time (`0x594` / `0x595` / `0x597`)
+### 4.3 Gen 3 E-GMP Charging Status, Power Source, Remaining Time & Passive BMS Telemetry
 
-1. **Plugged In & Active Charging State (`0x594` / `BMS1`)**:
-   * Byte 1 (`D2`), Bit 1 (`mask = 0x02`): `CF_Bms_ChsSts`
-     * `0x02`: Charging In Progress
-     * `0x00`: Not Charging / Disconnected
-2. **Charging Power Source & Protocol (`0x595` / `BMS2`)**:
-   * Byte 0 (`D1`):
-     * Bit 1 (`0x02`): Standard Level 2 AC Charging (208V–240V)
-     * Bit 2 (`0x04`): DC Fast Charging (CCS / 800V DCFC)
-     * Bit 3 (`0x08`): Level 1 Portable AC Charging (120V)
-3. **Remaining Charging Time to Target Limit (`0x597` / `BMS3`)**:
-   * **AC Level 2 Remaining Time**: Bytes `D2`–`D3` (16-bit uint, minutes):
-     $$\text{Minutes} = D2 \mid (D3 \ll 8)$$
-     * Value `0xFFFF` (65535) indicates inactive / not AC charging.
-   * **DC Fast Charge Remaining Time**: Bytes `D4`–`D5` (16-bit uint, minutes):
-     $$\text{Minutes} = D4 \mid (D5 \ll 8)$$
-     * Value `0xFFFF` (65535) indicates inactive / not DC charging.
+Empirically verified on live E-GMP AC Level 2 charging (Kia EV6, SavvyLens 1.9M-frame capture):
+
+1. **Active Charging State (`0x326` / `BMS_06_100ms_1`)**:
+   * Bytes `D1`–`D3`: AUTOSAR CRC16 + alive counter.
+   * Byte `D5`, Bits `[1:0]` (`mask = 0x03`): `0x01` = Charging In Progress, `0x00` = Not Charging / Disconnected.
+2. **Charging Power Source & Protocol (`0x30B` / `VCMS_02_100ms_1`)**:
+   * Bytes `D1`–`D3`: AUTOSAR CRC16 + alive counter.
+   * Byte `D7`:
+     * `D7 & 0x30 == 0x10`: Standard AC Charging (Level 2 / Level 1)
+     * `D7 & 0x0C == 0x04`: DC Fast Charging (CCS / 800V DCFC)
+     * `D7 & 0x3C == 0x00`: Not Charging / Disconnected
+3. **Remaining Charging Time to Target Limit (`0x327` / `0x25C` / `0x328`)**:
+   * **AC Level 2 Remaining Time (`0x327` / `BMS_06_100ms_2`)**: Bytes `D1`–`D2` LE (minutes, e.g., `F5 00` = `245 min` → `EB 00` = `235 min`).
+   * **DC Fast Charge Remaining Time (`0x25C` / `BMS_04_100ms_2`)**: Bytes `D3`–`D4` LE (minutes, e.g., `2D 00` = `45 min`).
+   * **Level 1 (120V) Trickle Remaining Time (`0x328` / `BMS_06_100ms_3`)**: Bytes `D1`–`D2` LE (minutes, e.g., `2E 09` = `2350 min` → `D4 08` = `2260 min`).
+   * > [!IMPORTANT]
+     > E-GMP BMS **continuously broadcasts hypothetical estimates on all three IDs simultaneously** (rather than `0xFFFF` for inactive modes). Firmware and Home Assistant therefore gate each sensor against live `0x326` / `0x30B` (and OBC power `> 2.0 kW` for Level 2 vs 120V) so inactive modes report `0 min` while retaining the raw estimate in HA `estimated_minutes` attributes.
+4. **Passive E-GMP BMS Pack Telemetry (No UDS `0x7EC` Polling Required)**:
+   * **HV Pack Voltage (`0x237` Bytes `D6`–`D7` LE, mirrored on `0x338` `D6`–`D7`)**: factor `0.1 V` (observed `690.7 V` → `695.6 V` across 23% → 26% SoC, tracking inverter bus `0x10D`/`0x123` and OBC `0x258`).
+   * **Cell Min / Max Voltage (`0x2FB` Bytes `D7` / `D8`, mirrored on `0x336` `D8` / `0x337` `D1`)**: factor `0.02 V` (observed `0xB3`/`0xB4` = `3.58 V`/`3.60 V` → `0xB5` = `3.62 V`; `delta_mv = (D8 - D7) * 20`). Bytes `D1`–`D3` carry AUTOSAR CRC16 + alive counter.
+   * **HV Battery SoC & 12V Aux Rail (`0x2FC` / `BMS_02_100ms_2`)**: `D8 * 0.5%` (0.5% resolution, e.g. `0x33` = `25.5%`); `D7 * 0.1 V` (12V LDC/aux rail, e.g. `0x91` = `14.5 V`).
+   * **HV Module Min / Max Temperatures (`0x152`)**: `D1` = Min temp (signed °C), `D2` = Max temp (signed °C) (observed `11 15` = `17 °C` min / `21 °C` max).
+   * **EV Driving Range / Distance to Empty (`0x2B7` Bytes `D1`–`D2` LE)**: unsigned km (observed `5F 00` = `95 km` at 23% SoC → `6C 00` = `108 km` at 26% SoC).
+5. **Legacy Gen 2 Fallback IDs**: Pre-E-GMP vehicles used `0x594` (charging state), `0x595` (charge source), `0x597` (AC/DC remaining time), `0x5D6` (cell extremes), and `0x5D7` (module temps); none of these broadcast on Gen 3 E-GMP.
 
 ---
 

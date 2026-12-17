@@ -38,6 +38,11 @@ _CRC_CAN_IDS: set[str] = {
     "0x0a2", "0x130", "0x152", "0x1ac", "0x226", "0x2ad", "0x30e", "0x380", "0x31b", "0x39b", "0x476", "0x448", "0x4ce"
 }
 
+# E-GMP AUTOSAR frames carrying CRC16 + alive counter in Bytes 0-2 (D1-D3)
+_AUTOSAR_HEAD_CRC_CAN_IDS: set[str] = {
+    "0x151", "0x2fb", "0x30b", "0x321", "0x326"
+}
+
 _NUMERIC_SCALAR_RE = re.compile(
     r"^\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(?:%|km/h|kph|mph|°c|°f|kw|w|mv|v|a|km|mi|bar|psi|kpa|min)?\s*$",
     re.IGNORECASE,
@@ -389,6 +394,13 @@ class CanDoDataCoordinator:
                 # Filter out alive counter / checksum changes (E-GMP Byte 7 / D8) on known telemetry IDs
                 if can_id in _CRC_CAN_IDS and isinstance(prev_vals, list) and len(prev_vals) == len(byte_vals) == 8:
                     if prev_vals[:7] == byte_vals[:7]:
+                        if can_id not in self._state_seq:
+                            self._record_state_seq(can_id, is_retained)
+                        return
+
+                # Filter out AUTOSAR CRC16 + alive counter changes (Bytes 0-2 / D1-D3) on E-GMP frames
+                if can_id in _AUTOSAR_HEAD_CRC_CAN_IDS and isinstance(prev_vals, list) and len(prev_vals) == len(byte_vals) == 8:
+                    if prev_vals[3:] == byte_vals[3:]:
                         if can_id not in self._state_seq:
                             self._record_state_seq(can_id, is_retained)
                         return

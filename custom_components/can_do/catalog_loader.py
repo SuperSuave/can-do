@@ -259,6 +259,8 @@ def get_monitored_can_ids(
     has_outdoor_temp = False
     has_12v = False
     has_charging_power = False
+    has_bms_or_charging = False
+    has_dte = False
     for c in commands:
         net = c.get("network", {})
         cid = net.get("state_can_id") or c.get("state_can_id")
@@ -277,6 +279,10 @@ def get_monitored_can_ids(
             has_12v = True
         if "charging_power" in cmd_id or (cid is not None and normalize_can_id(cid) == "0x30e"):
             has_charging_power = True
+        if cmd_id.startswith("bms_") or "remaining_charge_time" in cmd_id or cmd_id == "hv_battery_temperatures":
+            has_bms_or_charging = True
+        if cmd_id == "ev_distance_to_empty":
+            has_dte = True
 
     if has_climate:
         ids.update(("0x226", "0x227", "0x31c", "0x2ad", "0x2ae", "0x475"))
@@ -285,9 +291,13 @@ def get_monitored_can_ids(
     if has_outdoor_temp:
         ids.update(("0x31c", "0x227", "0x226"))
     if has_12v:
-        ids.add("0x1cf")
+        ids.update(("0x1cf", "0x2fc"))
     if has_charging_power:
         ids.update(("0x258", "0x259", "0x30e"))
+    if has_bms_or_charging:
+        ids.update(("0x152", "0x237", "0x258", "0x259", "0x2fb", "0x2fc", "0x30b", "0x326"))
+    if has_dte:
+        ids.update(("0x2b7", "0x200"))
 
     return sorted(ids)
 

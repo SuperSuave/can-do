@@ -53,6 +53,7 @@ static uds_config_t s_config = {
 static std::atomic<bool> s_has_seen_can_traffic{false};
 static int64_t s_last_can_traffic_ms = 0; // Guarded by s_uds_mutex
 static bms_live_data_t s_bms_data = {};   // Guarded by s_uds_mutex
+static std::atomic<int64_t> s_bms_last_update_ms{0};
 
 // Deferred wake & worker notification state (CAN_RX -> UDS_WORKER)
 static std::atomic<TaskHandle_t> s_worker_task_handle{nullptr};
@@ -284,7 +285,9 @@ static bool decode_bms_payload(const uint8_t* payload, size_t len) {
         s_bms_data.cell_delta_mv = cell_delta_mv;
         s_bms_data.temp_min_c = temp_min;
         s_bms_data.temp_max_c = temp_max;
-        s_bms_data.last_update_ms = get_time_ms();
+        int64_t ts_ms = get_time_ms();
+        s_bms_data.last_update_ms = ts_ms;
+        s_bms_last_update_ms.store(ts_ms, std::memory_order_release);
     }
 
     ESP_LOGD(TAG, "BMS Live: %.1fV | %.1fA | %.2fkW | SOC: %.1f%% | Delta: %dmV | T: %dC..%dC",
@@ -828,6 +831,13 @@ void uds_engine_load_preferences(void) {
                  next_cfg.quiet_hours_end_min / 60, next_cfg.quiet_hours_end_min % 60,
                  (unsigned long)next_cfg.sleep_delay_sec);
     }
+}
+
+bool uds_engine_is_bms_fresh(uint32_t max_age_ms) {
+    int64_t last_ms = s_bms_last_update_ms.load(std::memory_order_acquire);
+    if (last_ms <= 0) return false;
+    int64_t now_ms = get_time_ms();
+    return (now_ms >= last_ms) && ((now_ms - last_ms) <= (int64_t)max_age_ms);
 }
 
 void uds_engine_init(void) {

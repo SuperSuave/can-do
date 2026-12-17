@@ -69,6 +69,20 @@ class CanDoEntity(Entity):
             return any(self.coordinator.is_can_id_active(x) for x in ("0x31c", "0x227", "0x226"))
         if "charging_power" in cid:
             return any(self.coordinator.is_can_id_active(x) for x in ("0x258", "0x259", "0x30e"))
+        if "12v" in cid or "aux" in cid:
+            return any(self.coordinator.is_can_id_active(x) for x in ("0x1cf", "0x2fc"))
+        if cid == "bms_hv_voltage":
+            return any(self.coordinator.is_can_id_active(x) for x in ("0x7ec", "0x237", "0x258"))
+        if cid in ("bms_hv_current", "bms_hv_power_kw"):
+            return any(self.coordinator.is_can_id_active(x) for x in ("0x7ec", "0x258", "0x259", "0x30e"))
+        if cid == "bms_display_soc":
+            return any(self.coordinator.is_can_id_active(x) for x in ("0x7ec", "0x2fc"))
+        if cid in ("bms_temp_min_c", "bms_temp_max_c", "bms_module_extremes_temp"):
+            return any(self.coordinator.is_can_id_active(x) for x in ("0x7ec", "0x5d7", "0x152"))
+        if cid in ("bms_cell_extremes_voltage", "bms_cell_delta_mv"):
+            return any(self.coordinator.is_can_id_active(x) for x in ("0x7ec", "0x5d6", "0x2fb"))
+        if cid == "ev_distance_to_empty":
+            return any(self.coordinator.is_can_id_active(x) for x in ("0x2b7", "0x200"))
         if self.state_can_id and not self.coordinator.is_can_id_active(self.state_can_id):
             return False
         return True
@@ -119,19 +133,27 @@ class CanDoEntity(Entity):
             listen_ids.update(["0x31c", "0x227", "0x226", "outdoor_temperature"])
         if "charging_power" in cid:
             listen_ids.update(["0x258", "0x259", "0x30e", "ev_charging_power"])
+        if "remaining_charge_time" in cid:
+            listen_ids.update(["0x326", "0x30b", "0x258", "0x259"])
         if "12v" in cid or "aux" in cid:
-            listen_ids.update(["vbat", "cond_aux_12v_battery", "0x1cf"])
+            listen_ids.update(["vbat", "cond_aux_12v_battery", "0x1cf", "0x2fc"])
+        if cid == "ev_distance_to_empty":
+            listen_ids.update(["0x2b7", "0x200"])
 
         if "bms" in cid:
             bms_alias_map = {
-                "bms_display_soc": ["0x7ec"],
-                "bms_hv_voltage": ["bms_hv_v", "0x7ec"],
-                "bms_hv_v": ["bms_hv_voltage", "0x7ec"],
-                "bms_hv_current": ["bms_hv_a", "0x7ec"],
-                "bms_hv_a": ["bms_hv_current", "0x7ec"],
-                "bms_hv_power_kw": ["bms_hv_kw", "0x7ec"],
-                "bms_hv_kw": ["bms_hv_power_kw", "0x7ec"],
-                "bms_cell_delta_mv": ["0x7ec"],
+                "bms_display_soc": ["0x7ec", "0x2fc"],
+                "bms_hv_voltage": ["bms_hv_v", "0x7ec", "0x237", "0x258"],
+                "bms_hv_v": ["bms_hv_voltage", "0x7ec", "0x237", "0x258"],
+                "bms_hv_current": ["bms_hv_a", "0x7ec", "0x258", "0x259"],
+                "bms_hv_a": ["bms_hv_current", "0x7ec", "0x258", "0x259"],
+                "bms_hv_power_kw": ["bms_hv_kw", "0x7ec", "0x258", "0x259", "0x30e"],
+                "bms_hv_kw": ["bms_hv_power_kw", "0x7ec", "0x258", "0x259", "0x30e"],
+                "bms_cell_delta_mv": ["0x7ec", "0x2fb"],
+                "bms_cell_extremes_voltage": ["0x5d6", "0x2fb"],
+                "bms_temp_min_c": ["0x7ec", "0x152"],
+                "bms_temp_max_c": ["0x7ec", "0x152"],
+                "bms_module_extremes_temp": ["0x5d7", "0x152"],
             }
             if cid in bms_alias_map:
                 listen_ids.update(bms_alias_map[cid])

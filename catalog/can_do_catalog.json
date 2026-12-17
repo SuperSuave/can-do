@@ -1,5 +1,5 @@
 {
-  "can_do_version": "2026.12.15-r003",
+  "can_do_version": "2026.12.16-r001",
   "vehicles": [
     {
       "id": "all_egmp",
@@ -7065,7 +7065,10 @@
       "ha_metadata": {
         "name": "High Voltage (HV) Battery SOC",
         "domain": "sensor",
-        "icon": "mdi:car-battery"
+        "icon": "mdi:car-battery",
+        "device_class": "battery",
+        "state_class": "measurement",
+        "unit_of_measurement": "%"
       },
       "tags": [
         "all_egmp"
@@ -7103,7 +7106,10 @@
       "ha_metadata": {
         "name": "12V Auxiliary Battery Voltage",
         "domain": "sensor",
-        "icon": "mdi:car-battery"
+        "icon": "mdi:car-battery",
+        "device_class": "voltage",
+        "state_class": "measurement",
+        "unit_of_measurement": "V"
       },
       "tags": [
         "all_egmp"
@@ -7124,7 +7130,7 @@
       "contributor": {
         "name": "MeatPi WiCAN Community",
         "github": "",
-        "notes": "Continuous 24/7 auxiliary battery monitoring via MeatPi WiCAN hardware ADC (GPIO 4)"
+        "notes": "Continuous 12V auxiliary battery voltage via hardware ADC (GPIO 4), with passive E-GMP CAN fallback from BMS frame 0x2FC Byte D7 (raw * 0.1 V) and legacy 0x1CF Byte D6."
       },
       "options": [
         {
@@ -7701,7 +7707,10 @@
       "ha_metadata": {
         "name": "High Voltage Net Power",
         "domain": "sensor",
-        "icon": "mdi:flash"
+        "icon": "mdi:flash",
+        "device_class": "power",
+        "state_class": "measurement",
+        "unit_of_measurement": "kW"
       },
       "tags": [
         "all_egmp"
@@ -7720,7 +7729,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Live BMS pack net power (positive = discharging, negative = charging / regen)"
+        "notes": "Live BMS pack net power (positive = discharging, negative = charging / regen; UDS 0x7EC primary, passive OBC 0x258 x 0x259 fallback during AC charging)."
       },
       "subcategory": "BMS & Telemetry",
       "state_can_id": "0x7EC"
@@ -7730,7 +7739,10 @@
       "ha_metadata": {
         "name": "High Voltage Pack Voltage",
         "domain": "sensor",
-        "icon": "mdi:lightning-bolt"
+        "icon": "mdi:lightning-bolt",
+        "device_class": "voltage",
+        "state_class": "measurement",
+        "unit_of_measurement": "V"
       },
       "tags": [
         "all_egmp"
@@ -7749,7 +7761,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Live BMS pack total voltage"
+        "notes": "Live HV traction battery pack voltage (UDS 0x7EC primary; passive E-GMP CAN fallback from BMS 0x237 Bytes D6-D7 LE * 0.1 V and OBC 0x258 Bytes D2-D3 LE * 0.1 V)."
       },
       "subcategory": "BMS & Telemetry",
       "state_can_id": "0x7EC"
@@ -7759,7 +7771,10 @@
       "ha_metadata": {
         "name": "High Voltage Pack Current",
         "domain": "sensor",
-        "icon": "mdi:current-dc"
+        "icon": "mdi:current-dc",
+        "device_class": "current",
+        "state_class": "measurement",
+        "unit_of_measurement": "A"
       },
       "tags": [
         "all_egmp"
@@ -7778,7 +7793,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Live BMS pack total current"
+        "notes": "Live HV traction battery net current (positive = discharging, negative = charging; UDS 0x7EC primary, passive OBC 0x259 Bytes D1-D2 LE * -0.01 A fallback during AC charging)."
       },
       "subcategory": "BMS & Telemetry",
       "state_can_id": "0x7EC"
@@ -7788,7 +7803,10 @@
       "ha_metadata": {
         "name": "HV Cell Voltage Delta",
         "domain": "sensor",
-        "icon": "mdi:chart-bell-curve"
+        "icon": "mdi:chart-bell-curve",
+        "device_class": "voltage",
+        "state_class": "measurement",
+        "unit_of_measurement": "mV"
       },
       "tags": [
         "all_egmp"
@@ -7807,7 +7825,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Difference between highest and lowest cell voltage in pack"
+        "notes": "HV battery cell voltage spread in mV (UDS 0x7EC primary; passive E-GMP CAN fallback from 0x2FB (D8 - D7) * 20 mV)."
       },
       "subcategory": "BMS & Telemetry",
       "state_can_id": "0x7EC"
@@ -7817,7 +7835,10 @@
       "ha_metadata": {
         "name": "BMS Real State of Charge",
         "domain": "sensor",
-        "icon": "mdi:battery-high"
+        "icon": "mdi:battery-high",
+        "device_class": "battery",
+        "state_class": "measurement",
+        "unit_of_measurement": "%"
       },
       "tags": [
         "all_egmp"
@@ -7836,7 +7857,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "High precision BMS internal state of charge"
+        "notes": "Live BMS display state-of-charge (UDS 0x7EC primary; passive E-GMP CAN fallback from 0x2FC Byte D8 * 0.5%)."
       },
       "subcategory": "BMS & Telemetry",
       "state_can_id": "0x7EC"
@@ -7868,7 +7889,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Live BMS minimum HV battery module temperature via UDS PID 220101"
+        "notes": "Lowest HV battery module temperature in °C (UDS 0x7EC primary; passive E-GMP CAN fallback from 0x152 Byte D1 signed °C)."
       },
       "subcategory": "BMS & Telemetry",
       "state_can_id": "0x7EC"
@@ -7900,7 +7921,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Live BMS maximum HV battery module temperature via UDS PID 220101"
+        "notes": "Highest HV battery module temperature in °C (UDS 0x7EC primary; passive E-GMP CAN fallback from 0x152 Byte D2 signed °C)."
       },
       "subcategory": "BMS & Telemetry",
       "state_can_id": "0x7EC"
@@ -8307,7 +8328,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "AC Normal Charging (Level 2) remaining time to full charge in minutes. Decoded from BMS_06_100ms_2 frame 0x327 Bytes D1-D2 (CR_Bms_ScChgRemaindTime_min): Minutes = (Byte D2 << 8) | Byte D1. Value 0xFFFF (65535) indicates inactive / not charging."
+        "notes": "AC Normal Charging (Level 2) remaining time to target limit in minutes. Decoded from BMS_06_100ms_2 frame 0x327 Bytes D1-D2 LE (CR_Bms_ScChgRemaindTime_min). Because E-GMP BMS continuously broadcasts hypothetical estimates on all charge-time IDs, firmware and HA gate this to 0 min when 0x326/0x30B indicate not AC charging (raw estimate kept in HA attributes)."
       },
       "network": {
         "bus": 0,
@@ -8451,7 +8472,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "DC Quick Fast Charge (CCS / 800V DCFC) remaining time to target charge limit in minutes. Decoded from BMS_04_100ms_2 frame 0x25C Bytes D3-D4 (CR_Bms_QcChgRemainedTime_min): Minutes = (Byte D4 << 8) | Byte D3. Value 0xFFFF (65535) indicates inactive / not fast charging."
+        "notes": "DC Quick Fast Charge (CCS / 800V DCFC) remaining time to target limit in minutes. Decoded from BMS_04_100ms_2 frame 0x25C Bytes D3-D4 LE (CR_Bms_QcChgRemainedTime_min). Because E-GMP BMS continuously broadcasts hypothetical estimates even during AC charging, firmware and HA gate this to 0 min when 0x326/0x30B indicate not DC fast charging (raw estimate kept in HA attributes)."
       },
       "network": {
         "bus": 0,
@@ -8594,7 +8615,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Level 1 (120V trickle) portable charger remaining time to full in minutes. Decoded from BMS_06_100ms_3 frame 0x328 Bytes D1-D2 (CR_Bms_ScChgRemainedTime_120_min): Minutes = (Byte D2 << 8) | Byte D1. Value 0xFFFF (65535) indicates inactive / not charging."
+        "notes": "Level 1 (120V trickle) portable charger remaining time to target limit in minutes. Decoded from BMS_06_100ms_3 frame 0x328 Bytes D1-D2 LE (CR_Bms_ScChgRemainedTime_120_min). Gated to 0 min when not actively charging or when OBC power > 2.0 kW (Level 2 AC), with raw estimate kept in HA attributes."
       },
       "network": {
         "bus": 0,
@@ -8939,7 +8960,9 @@
         "name": "HV Battery Cell Min & Max Voltage",
         "domain": "sensor",
         "icon": "mdi:battery-heart-variant",
-        "unit_of_measurement": "V"
+        "unit_of_measurement": "V",
+        "device_class": "voltage",
+        "state_class": "measurement"
       },
       "tags": [
         "all_egmp"
@@ -8953,7 +8976,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Decoded highest (CR_Bms_BatMaxCel_V, Bytes D1-D2) and lowest (CR_Bms_BatMinCel_V, Bytes D3-D4) cell voltage in pack from BMS frame 0x5D6 (0.02V scaling)."
+        "notes": "Highest/lowest HV cell voltage (Gen 2 BMS 0x5D6 D1/D3 * 0.02 V; passive Gen 3 E-GMP fallback from BMS 0x2FB D8 max / D7 min * 0.02 V)."
       },
       "network": {
         "bus": 0,
@@ -8996,7 +9019,9 @@
         "name": "HV Battery Module Min & Max Temp",
         "domain": "sensor",
         "icon": "mdi:thermometer-chevron-up",
-        "unit_of_measurement": "°C"
+        "unit_of_measurement": "°C",
+        "device_class": "temperature",
+        "state_class": "measurement"
       },
       "tags": [
         "all_egmp"
@@ -9010,7 +9035,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Decoded highest module temperature (CR_Bms_BatMaxTemp_C, Byte D1) and lowest module temperature (CR_Bms_BatMinTemp_C, Byte D2) from BMS frame 0x5D7 with -40°C offset."
+        "notes": "Highest/lowest HV battery module temperature (Gen 2 BMS 0x5D7 D1/D2 - 40 °C; passive Gen 3 E-GMP fallback from BMS 0x152 D2 max / D1 min signed °C)."
       },
       "network": {
         "bus": 0,
@@ -9077,7 +9102,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Estimated EV remaining driving range in kilometers (CR_Vcu_DistEmpty_km) decoded from VCU frame 0x200 Bytes D5-D6 (LE)."
+        "notes": "Estimated EV remaining driving range in kilometers. Primary E-GMP passive source: BMS/VCU frame 0x2B7 Bytes D1-D2 LE (verified live during charging); fallback: VCU frame 0x200 Bytes D5-D6 LE."
       },
       "network": {
         "bus": 0,
@@ -12387,7 +12412,10 @@
       "ha_metadata": {
         "name": "Live EV Charging Power",
         "domain": "sensor",
-        "icon": "mdi:lightning-bolt"
+        "icon": "mdi:lightning-bolt",
+        "device_class": "power",
+        "state_class": "measurement",
+        "unit_of_measurement": "kW"
       },
       "tags": [
         "all_egmp"

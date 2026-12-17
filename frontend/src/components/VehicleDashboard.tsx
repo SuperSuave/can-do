@@ -278,6 +278,12 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   });
   const [isCharging, setIsCharging] = useState(false);
   const [chargeRateKw, setChargeRateKw] = useState<number>(0);
+  const [chargeType, setChargeType] = useState<'ac' | 'dc' | null>(null);
+  const [remainingChargeMinAc, setRemainingChargeMinAc] = useState<number | null>(null);
+  const [remainingChargeMinDc, setRemainingChargeMinDc] = useState<number | null>(null);
+  const [remainingChargeMin120v, setRemainingChargeMin120v] = useState<number | null>(null);
+  const [distanceToEmptyKm, setDistanceToEmptyKm] = useState<number | null>(null);
+  const [acCurrentLimit, setAcCurrentLimit] = useState<'100%' | '90%' | '60%' | null>(null);
   const [acChargeLimit, setAcChargeLimit] = useState<number | null>(null);
   const [dcChargeLimit, setDcChargeLimit] = useState<number | null>(null);
   const [batteryMinTempC, setBatteryMinTempC] = useState<number | null>(null);
@@ -832,6 +838,17 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     dispatchCommand('dc_charging_limit', `${next}%`, `DC Fast Charge Limit: ${next}%`);
   };
 
+  const setDirectAcCurrentLimit = (next: '100%' | '90%' | '60%') => {
+    const labelMap: Record<'100%' | '90%' | '60%', string> = {
+      '100%': 'Maximum (100% Full Rating)',
+      '90%': 'Reduced (90% Current Draw)',
+      '60%': 'Minimum (60% Current Draw)',
+    };
+    setAcCurrentLimit(next);
+    syncHold('ac_charging_current_limit', next);
+    dispatchCommand('ac_charging_current_limit', labelMap[next], `AC Current Limit: ${next}`);
+  };
+
   const handleToggleChargePort = () => {
     const next = !chargePortOpenRef.current;
     chargePortOpenRef.current = next;
@@ -896,6 +913,45 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const driverTempAvail = useMemo(() => getEntityAvailability('climate_driver_temp'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const acChargeAvail = useMemo(() => getEntityAvailability('ac_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const dcChargeAvail = useMemo(() => getEntityAvailability('dc_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const acCurrentLimitAvail = useMemo(() => getEntityAvailability('ac_charging_current_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+
+  const activeRemainingChargeMin = useMemo(() => {
+    if (!isCharging) return null;
+    if (chargeType === 'dc') {
+      return remainingChargeMinDc && remainingChargeMinDc > 0 ? remainingChargeMinDc : null;
+    }
+    if (chargeType === 'ac') {
+      if (remainingChargeMinAc && remainingChargeMinAc > 0) return remainingChargeMinAc;
+      if (chargeRateKw > 0 && chargeRateKw <= 2.0 && remainingChargeMin120v && remainingChargeMin120v > 0) {
+        return remainingChargeMin120v;
+      }
+      return null;
+    }
+    if (remainingChargeMinAc && remainingChargeMinAc > 0) return remainingChargeMinAc;
+    if (remainingChargeMinDc && remainingChargeMinDc > 0) return remainingChargeMinDc;
+    if (remainingChargeMin120v && remainingChargeMin120v > 0) return remainingChargeMin120v;
+    return null;
+  }, [isCharging, chargeType, chargeRateKw, remainingChargeMinAc, remainingChargeMinDc, remainingChargeMin120v]);
+
+  const formatChargeDuration = (mins: number): string => {
+    const h = Math.floor(mins / 60);
+    const m = Math.round(mins % 60);
+    if (h <= 0) return `${m}m`;
+    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  };
+
+  const formatChargeEta = (mins: number): string => {
+    const done = new Date(Date.now() + mins * 60_000);
+    return done.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  };
+
+  const formattedDte = useMemo(() => {
+    if (distanceToEmptyKm === null || distanceToEmptyKm <= 0) return null;
+    if (unitSystem === 'imperial') {
+      return `${Math.round(distanceToEmptyKm * 0.621371)} mi`;
+    }
+    return `${Math.round(distanceToEmptyKm)} km`;
+  }, [distanceToEmptyKm, unitSystem]);
   const ambientBrightnessAvail = useMemo(() => getEntityAvailability('ambient_light_brightness'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const ambientColorAvail = useMemo(() => getEntityAvailability('ambient_light_colors'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
 
@@ -1098,7 +1154,52 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     } else if (entity === 'cond_charging') {
       const charging = parseChargingEntityState(stateStr);
       setIsCharging(charging);
-      if (!charging) setChargeRateKw(0);
+      if (!charging) {
+        setChargeRateKw(0);
+        setChargeType(null);
+      }
+    } else if (entity === 'ev_charge_type_active') {
+      if (normState.includes('dc') || normState.includes('fast') || normState.includes('ccs')) {
+        setChargeType('dc');
+      } else if (normState.includes('ac') || normState.includes('level')) {
+        setChargeType('ac');
+      } else if (normState.includes('not charging') || normState.includes('disconnected') || normState === 'inactive') {
+        setChargeType(null);
+      }
+    } else if (entity === 'remaining_charge_time_ac') {
+      const match = stateStr.match(/(\d+)/);
+      if (match) {
+        const mins = parseInt(match[1], 10);
+        setRemainingChargeMinAc(mins > 0 && mins < 65535 ? mins : null);
+      }
+    } else if (entity === 'remaining_charge_time_dc') {
+      const match = stateStr.match(/(\d+)/);
+      if (match) {
+        const mins = parseInt(match[1], 10);
+        setRemainingChargeMinDc(mins > 0 && mins < 65535 ? mins : null);
+      }
+    } else if (entity === 'remaining_charge_time_120v') {
+      const match = stateStr.match(/(\d+)/);
+      if (match) {
+        const mins = parseInt(match[1], 10);
+        setRemainingChargeMin120v(mins > 0 && mins < 65535 ? mins : null);
+      }
+    } else if (entity === 'ev_distance_to_empty') {
+      const match = stateStr.match(/(\d+(\.\d+)?)/);
+      if (match) {
+        const val = parseFloat(match[1]);
+        if (val > 0 && val <= 1500) {
+          setDistanceToEmptyKm(normState.includes('mi') ? val / 0.621371 : val);
+        }
+      }
+    } else if (entity === 'ac_charging_current_limit') {
+      let nextCurr: '100%' | '90%' | '60%' | null = null;
+      if (normState.includes('100') || normState.includes('maximum')) nextCurr = '100%';
+      else if (normState.includes('90') || normState.includes('reduced')) nextCurr = '90%';
+      else if (normState.includes('60') || normState.includes('minimum')) nextCurr = '60%';
+      if (nextCurr && acceptTelemetry('ac_charging_current_limit', nextCurr)) {
+        setAcCurrentLimit(nextCurr);
+      }
     } else if (entity === 'ev_charging_power') {
       const match = stateStr.match(/(\d+(\.\d+)?)/);
       if (match) {
@@ -1857,7 +1958,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     {openClosureCount > 0
                       ? `${openClosureLabels.join(' · ')} open`
                       : isCharging
-                        ? `Charging active${chargeRateKw > 0 ? ` · +${chargeRateKw} kW` : ''}`
+                        ? `Charging active${chargeRateKw > 0 ? ` · +${chargeRateKw} kW` : ''}${activeRemainingChargeMin ? ` · ${formatChargeDuration(activeRemainingChargeMin)} left` : ''}`
                         : 'Charge port door open'}
                   </span>
                 </div>
@@ -1879,17 +1980,25 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       blinkState={blinkState}
                       onClick={() => setActiveOverlay('charging')}
                     />
-                    <div className="flex items-center justify-center gap-2 text-[11px] text-muted font-mono tabular-nums">
+                    <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] text-muted font-mono tabular-nums">
                       <span className={isCharging ? 'text-success font-semibold' : 'text-warning font-semibold'}>
                         {isCharging
                           ? chargeRateKw > 0
-                            ? `+${chargeRateKw} kW Charging`
+                            ? `+${chargeRateKw} kW${chargeType === 'dc' ? ' DC' : chargeType === 'ac' ? ' AC' : ''}`
                             : 'Charging Active'
                           : 'Charge Port Open'}
                       </span>
+                      {activeRemainingChargeMin && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-foreground font-semibold">
+                            {formatChargeDuration(activeRemainingChargeMin)} left
+                          </span>
+                        </>
+                      )}
                       <span aria-hidden="true">·</span>
                       <span>
-                        {soc !== null ? `${soc}%` : '--%'} → {acChargeLimit ?? 80}% limit
+                        {soc !== null ? `${soc}%` : '--%'} → {(chargeType === 'dc' ? dcChargeLimit : acChargeLimit) ?? 80}% limit
                       </span>
                     </div>
                   </div>
@@ -2450,7 +2559,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   <p className="text-xs text-muted mt-1.5 font-mono tabular-nums truncate">
                     {[
                       isCharging ? (chargeRateKw > 0 ? `+${chargeRateKw} kW` : 'Active') : `AC Max: ${acChargeLimit ?? "--"}%`,
-                      `DC Max: ${dcChargeLimit ?? "--"}%`,
+                      isCharging && activeRemainingChargeMin
+                        ? `${formatChargeDuration(activeRemainingChargeMin)} left`
+                        : formattedDte || `DC Max: ${dcChargeLimit ?? "--"}%`,
                       aux12V !== null ? `12V: ${aux12V.toFixed(1)}V` : null
                     ]
                       .filter(Boolean)
@@ -2617,8 +2728,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     <p className="text-xs text-muted truncate">
                       {activeOverlay === 'charging'
                         ? isCharging
-                          ? `Active HV Grid Charge${chargeRateKw > 0 ? ` · +${chargeRateKw} kW` : ''}`
-                          : 'HV Pack & 12V Aux'
+                          ? `${chargeType === 'dc' ? 'DC Fast Charge' : chargeType === 'ac' ? 'AC Level 2 Charge' : 'Active HV Charge'}${chargeRateKw > 0 ? ` · +${chargeRateKw} kW` : ''}${activeRemainingChargeMin ? ` · ${formatChargeDuration(activeRemainingChargeMin)} left` : ''}`
+                          : formattedDte
+                            ? `Est. Range ${formattedDte} · HV Pack & 12V Aux`
+                            : 'HV Pack & 12V Aux'
                         : activeOverlay === 'remote_climate'
                           ? hvacPower === true
                             ? 'Active Session · Settings locked until next start'
@@ -2964,6 +3077,36 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 {activeOverlay === 'charging' && (
                   <div id="energy-charging-card">
                     <div className="p-5 space-y-4">
+                      {isCharging && (
+                        <div className="p-3.5 rounded-2xl bg-success-soft/60 border border-success/35 flex flex-wrap items-center justify-between gap-3">
+                          <div className="space-y-0.5">
+                            <span className="text-[11px] font-semibold uppercase tracking-wide text-success block">
+                              {chargeType === 'dc' ? 'DC Fast Charging' : chargeType === 'ac' ? 'AC Level 2 Charging' : 'Charging Active'}
+                            </span>
+                            <div className="flex items-baseline gap-2 font-mono tabular-nums">
+                              <span className="text-xl font-bold text-foreground">
+                                {chargeRateKw > 0 ? `+${chargeRateKw} kW` : 'Active'}
+                              </span>
+                              {hvVoltage !== null && hvCurrent !== null && Math.abs(hvCurrent) > 0 && (
+                                <span className="text-xs text-muted">
+                                  {Math.round(hvVoltage)}V · {Math.abs(hvCurrent).toFixed(1)}A
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {activeRemainingChargeMin && (
+                            <div className="text-right font-mono tabular-nums">
+                              <span className="text-sm font-bold text-foreground block">
+                                {formatChargeDuration(activeRemainingChargeMin)} left
+                              </span>
+                              <span className="text-[11px] text-muted block">
+                                Est. done ~{formatChargeEta(activeRemainingChargeMin)}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {/* Clean Hairline Telemetry Row */}
                       <div className="grid grid-cols-4 gap-3 pb-3.5 border-b border-separator text-xs">
                         <div>
@@ -3093,6 +3236,37 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                     }`}
                                 >
                                   {pct}%
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-muted flex items-center gap-2">
+                              <span>AC Current Limit</span>
+                              {renderAvailabilityPill(acCurrentLimitAvail)}
+                            </span>
+                            <span className="font-mono tabular-nums font-bold text-foreground">
+                              {acCurrentLimit ?? '--'}
+                            </span>
+                          </div>
+                          <div className={`grid grid-cols-3 gap-1 p-1 rounded-xl bg-surface-secondary border border-border ${!acCurrentLimitAvail.available ? 'opacity-50 pointer-events-none' : ''}`}>
+                            {(['60%', '90%', '100%'] as const).map(pct => {
+                              const active = acCurrentLimit === pct;
+                              return (
+                                <button
+                                  key={`ac-curr-${pct}`}
+                                  type="button"
+                                  disabled={!acCurrentLimitAvail.available}
+                                  onClick={() => setDirectAcCurrentLimit(pct)}
+                                  className={`py-2 rounded-lg font-mono tabular-nums font-semibold transition-colors cursor-pointer ${active
+                                    ? 'bg-success text-success-foreground shadow-sm'
+                                    : 'text-muted hover:text-foreground hover:bg-surface-tertiary'
+                                    }`}
+                                >
+                                  {pct}
                                 </button>
                               );
                             })}

@@ -230,6 +230,92 @@ class TestEvChargingPowerPipeline(unittest.TestCase):
         self.coordinator._handle_can_state_message(msg3)
         self.assertEqual(listener_mock.call_count, 2)
 
+    def test_remaining_charge_time_active_mode_gating(self):
+        """Verify E-GMP simultaneous remaining-time estimates gate to 0 when a different mode or idle is active."""
+        cmds = {c["id"]: c for c in get_vehicle_commands("kia_ev6")}
+        ac_s = CanDoSensorEntity(self.coordinator, cmds["remaining_charge_time_ac"])
+        dc_s = CanDoSensorEntity(self.coordinator, cmds["remaining_charge_time_dc"])
+        l1_s = CanDoSensorEntity(self.coordinator, cmds["remaining_charge_time_120v"])
+
+        # Real SavvyLens capture while actively AC Level 2 charging (9.3 kW):
+        # BMS broadcasts AC=235m, DC=45m, 120V=2260m simultaneously!
+        self.coordinator.can_states["0x326"] = [0x13, 0x6D, 0xAE, 0x14, 0x01, 0x00, 0x72, 0x01]
+        self.coordinator.can_states["0x30b"] = [0xAD, 0x37, 0xE8, 0x08, 0x54, 0x01, 0x10, 0x15]
+        self.coordinator.can_states["0x258"] = [0x00, 0xFF, 0x1A, 0x00, 0x10, 0x25, 0x00, 0x24]
+        self.coordinator.can_states["0x259"] = [0x46, 0x05, 0x89, 0x3C, 0x4D, 0x02, 0x00, 0x00]
+        self.coordinator.can_states["0x327"] = [0xEB, 0x00, 0xEB, 0x00, 0x11, 0x40, 0x20, 0x75]
+        self.coordinator.can_states["0x25c"] = [0x40, 0x00, 0x2D, 0x00, 0xD8, 0x1F, 0x14, 0x00]
+        self.coordinator.can_states["0x328"] = [0xD4, 0x08, 0xE6, 0x00, 0x97, 0x38, 0x04, 0x40]
+
+        self.assertEqual(ac_s.native_value, 235)
+        self.assertEqual(dc_s.native_value, 0)
+        self.assertEqual(dc_s.extra_state_attributes.get("estimated_minutes"), 45)
+        self.assertEqual(l1_s.native_value, 0)
+        self.assertEqual(l1_s.extra_state_attributes.get("estimated_minutes"), 2260)
+
+        # Switch to DC Fast Charging (0x30B D7 = 0x04)
+        self.coordinator.can_states["0x30b"] = [0xAD, 0x37, 0xE8, 0x08, 0x54, 0x01, 0x04, 0x15]
+        self.assertEqual(ac_s.native_value, 0)
+        self.assertEqual(dc_s.native_value, 45)
+        self.assertEqual(l1_s.native_value, 0)
+
+        # Switch to Idle / Disconnected (0x326 D5 = 0x00, 0x30B D7 = 0x00)
+        self.coordinator.can_states["0x326"] = [0x13, 0x6D, 0xAE, 0x14, 0x00, 0x00, 0x72, 0x01]
+        self.coordinator.can_states["0x30b"] = [0xAD, 0x37, 0xE8, 0x08, 0x54, 0x01, 0x00, 0x15]
+        self.assertEqual(ac_s.native_value, 0)
+        self.assertEqual(dc_s.native_value, 0)
+        self.assertEqual(l1_s.native_value, 0)
+
+    def test_passive_egmp_bms_charging_telemetry_fallbacks(self):
+        """Verify live passive E-GMP BMS fallbacks (0x237, 0x2FB, 0x152, 0x2FC, 0x2B7, 0x258/0x259) without UDS."""
+        cmds = {c["id"]: c for c in get_vehicle_commands("kia_ev6")}
+
+        # Live SavvyLens capture frames from 25.5% SoC AC charging session
+        self.coordinator.can_states["0x2fc"] = [0x6C, 0xFF, 0x11, 0x15, 0x00, 0x00, 0x91, 0x33]
+        self.coordinator.can_states["0x152"] = [0x11, 0x15, 0x13, 0x00, 0x45, 0x00, 0x00, 0x00]
+        self.coordinator.can_states["0x237"] = [0x00, 0x45, 0x38, 0x00, 0x00, 0x25, 0x1B, 0x00]
+        self.coordinator.can_states["0x2fb"] = [0x0C, 0x97, 0xAE, 0x04, 0x51, 0x14, 0xB4, 0xB5]
+        self.coordinator.can_states["0x2b7"] = [0x69, 0x00, 0x31, 0x00, 0x00, 0x04, 0x00, 0x00]
+        self.coordinator.can_states["0x258"] = [0x00, 0xFF, 0x1A, 0x00, 0x10, 0x25, 0x00, 0x24]
+        self.coordinator.can_states["0x259"] = [0x46, 0x05, 0x89, 0x3C, 0x4D, 0x02, 0x00, 0x00]
+
+        self.assertEqual(CanDoSensorEntity(self.coordinator, cmds["cond_hv_battery_soc"]).native_value, 25.5)
+        self.assertEqual(CanDoSensorEntity(self.coordinator, cmds["bms_display_soc"]).native_value, 25.5)
+        self.assertEqual(CanDoSensorEntity(self.coordinator, cmds["cond_aux_12v_battery"]).native_value, 14.5)
+        self.assertEqual(CanDoSensorEntity(self.coordinator, cmds["bms_hv_voltage"]).native_value, 694.9)
+        self.assertEqual(CanDoSensorEntity(self.coordinator, cmds["bms_hv_current"]).native_value, -13.5)
+        self.assertEqual(CanDoSensorEntity(self.coordinator, cmds["bms_hv_power_kw"]).native_value, -9.3)
+        self.assertEqual(CanDoSensorEntity(self.coordinator, cmds["bms_temp_min_c"]).native_value, 17.0)
+        self.assertEqual(CanDoSensorEntity(self.coordinator, cmds["bms_temp_max_c"]).native_value, 21.0)
+        self.assertEqual(CanDoSensorEntity(self.coordinator, cmds["bms_cell_delta_mv"]).native_value, 20)
+        self.assertEqual(CanDoSensorEntity(self.coordinator, cmds["ev_distance_to_empty"]).native_value, 105)
+
+        cell_s = CanDoSensorEntity(self.coordinator, cmds["bms_cell_extremes_voltage"])
+        self.assertEqual(cell_s.native_value, 3.62)
+        self.assertEqual(cell_s.extra_state_attributes.get("min_cell_voltage_v"), 3.6)
+        self.assertEqual(cell_s.extra_state_attributes.get("max_cell_voltage_v"), 3.62)
+
+        mod_s = CanDoSensorEntity(self.coordinator, cmds["bms_module_extremes_temp"])
+        self.assertEqual(mod_s.native_value, 21.0)
+        self.assertEqual(mod_s.extra_state_attributes.get("min_module_temp_c"), 17)
+        self.assertEqual(mod_s.extra_state_attributes.get("max_module_temp_c"), 21)
+
+    def test_autosar_head_crc_filter_skips_counter_spam(self):
+        """Verify coordinator skips updates when only D1-D3 AUTOSAR CRC/alive counter bytes change on 0x326/0x30B."""
+        listener_mock = MagicMock()
+        self.coordinator.register_listener("0x326", listener_mock)
+
+        msg1 = MagicMock(topic="cando/test_device/state/0x326", payload="15ECBC1401007201", retain=False)
+        msg2 = MagicMock(topic="cando/test_device/state/0x326", payload="B69FF81401007201", retain=False)
+        msg3 = MagicMock(topic="cando/test_device/state/0x326", payload="DB21201400007201", retain=False)
+
+        self.coordinator._handle_can_state_message(msg1)
+        self.assertEqual(listener_mock.call_count, 1)
+        self.coordinator._handle_can_state_message(msg2)
+        self.assertEqual(listener_mock.call_count, 1)
+        self.coordinator._handle_can_state_message(msg3)
+        self.assertEqual(listener_mock.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

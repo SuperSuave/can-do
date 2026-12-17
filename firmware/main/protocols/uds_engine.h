@@ -34,6 +34,7 @@ typedef struct {
 void uds_engine_init(void);
 void uds_engine_on_can_rx(const twai_message_t* msg, can_bus_t bus, bool from_physical_bus);
 bool uds_engine_is_vehicle_awake(void);
+bool uds_engine_is_bms_fresh(uint32_t max_age_ms);
 void uds_engine_load_preferences(void);
 
 #ifdef __cplusplus

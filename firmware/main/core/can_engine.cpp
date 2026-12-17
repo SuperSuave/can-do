@@ -3605,16 +3605,78 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
         }
     }
 
-    // HV Traction Battery SOC (0x2FC Byte 7 = raw * 0.5 %)
+    // Track live E-GMP charging status (0x326) & charge power source (0x30B) + passive BMS telemetry
+    static bool s_chg_326_seen = false;
+    static bool s_chg_326_active = false;
+    static uint32_t s_chg_326_ms = 0;
+    static bool s_chg_30b_seen = false;
+    static uint8_t s_chg_30b_type = 0; // 0 = none, 1 = AC, 2 = DC
+    static uint32_t s_chg_30b_ms = 0;
+    static uint32_t s_last_237_hv_v_ms = 0;
+    static int s_last_obc_kw_tenths = 0;
+    static uint32_t s_last_1cf_aux_v_ms = 0;
+
+    if (identifier == 0x326 && data_length_code >= 5) {
+        s_chg_326_seen = true;
+        s_chg_326_active = ((data[4] & 0x03) == 0x01);
+        s_chg_326_ms = now_ms;
+    }
+    if (identifier == 0x30B && data_length_code >= 7) {
+        s_chg_30b_seen = true;
+        uint8_t d7 = data[6];
+        if ((d7 & 0x0C) == 0x04) {
+            s_chg_30b_type = 2; // DC Fast Charging
+        } else if ((d7 & 0x30) == 0x10) {
+            s_chg_30b_type = 1; // AC Charging (Level 2 / Level 1)
+        } else {
+            s_chg_30b_type = 0;
+        }
+        s_chg_30b_ms = now_ms;
+    }
+
+    // HV Traction Battery SOC (0x2FC Byte 7 [D8] = raw * 0.5 %, preserving 0.5% precision)
+    // and Passive E-GMP 12V Aux Voltage fallback (0x2FC Byte 6 [D7] = raw * 0.1 V)
     if (identifier == 0x2FC && data_length_code >= 8) {
         uint8_t raw = data[7];
-        int soc = (int)(raw * 0.5f);
-        static int s_last_soc = -1;
-        if (soc >= 0 && soc <= 100 && soc != s_last_soc) {
-            s_last_soc = soc;
+        static int s_last_soc_raw = -1;
+        if (raw <= 200 && (int)raw != s_last_soc_raw) {
+            s_last_soc_raw = (int)raw;
             char soc_str[16];
-            snprintf(soc_str, sizeof(soc_str), "%d%%", soc);
+            if ((raw & 1) == 0) {
+                snprintf(soc_str, sizeof(soc_str), "%d%%", (int)(raw / 2));
+            } else {
+                snprintf(soc_str, sizeof(soc_str), "%.1f%%", raw * 0.5f);
+            }
             emit_live_entity_state_throttled("cond_hv_battery_soc", soc_str, now_ms, 100);
+            if (!uds_engine_is_bms_fresh(15000)) {
+                char bms_soc_buf[16];
+                if ((raw & 1) == 0) {
+                    snprintf(bms_soc_buf, sizeof(bms_soc_buf), "%d", (int)(raw / 2));
+                } else {
+                    snprintf(bms_soc_buf, sizeof(bms_soc_buf), "%.1f", raw * 0.5f);
+                }
+                emit_live_entity_state_throttled("bms_display_soc", bms_soc_buf, now_ms, 500);
+            }
+        }
+        // Passive 12V Aux voltage fallback from 0x2FC D7 when 0x1CF is absent
+        if (s_last_1cf_aux_v_ms == 0 || (now_ms - s_last_1cf_aux_v_ms) > 5000) {
+            float v = (float)(data[6] * 0.1f);
+            if (v >= 8.0f && v <= 16.5f) {
+                static int s_last_2fc_aux_tenths = -1;
+                static uint32_t s_last_2fc_vbat_ms = 0;
+                int v_tenths = (int)std::lroundf(v * 10.0f);
+                bool v_changed = (v_tenths != s_last_2fc_aux_tenths);
+                if (v_changed || (now_ms - s_last_2fc_vbat_ms) >= 1000) {
+                    vbat_sensor_set_from_can(v);
+                    s_last_2fc_vbat_ms = now_ms;
+                }
+                if (v_changed) {
+                    s_last_2fc_aux_tenths = v_tenths;
+                    char vbuf[16];
+                    snprintf(vbuf, sizeof(vbuf), "%.1f V", v_tenths / 10.0f);
+                    emit_live_entity_state_throttled("cond_aux_12v_battery", vbuf, now_ms, 500);
+                }
+            }
         }
     }
 
@@ -3623,6 +3685,7 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
         uint8_t vByte = data[5];
         float v = (float)(vByte * 0.1f);
         if (v >= 8.0f && v <= 16.5f) {
+            s_last_1cf_aux_v_ms = now_ms;
             static float s_last_aux_v = 0.0f;
             static uint32_t s_last_vbat_refresh_ms = 0;
             bool v_changed = (fabs(v - s_last_aux_v) >= 0.1f);
@@ -3639,6 +3702,82 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
         }
     }
 
+    // Passive E-GMP HV Battery Module Temperatures (0x152: D1 = Min signed °C, D2 = Max signed °C)
+    if (identifier == 0x152 && data_length_code >= 2) {
+        int8_t t_min = static_cast<int8_t>(data[0]);
+        int8_t t_max = static_cast<int8_t>(data[1]);
+        if (t_min >= -40 && t_min <= 100 && t_max >= -40 && t_max <= 100 && t_max >= t_min) {
+            static int s_last_152_min = 999;
+            static int s_last_152_max = 999;
+            if ((int)t_min != s_last_152_min || (int)t_max != s_last_152_max) {
+                s_last_152_min = (int)t_min;
+                s_last_152_max = (int)t_max;
+                if (!uds_engine_is_bms_fresh(15000)) {
+                    char tmin_buf[16];
+                    snprintf(tmin_buf, sizeof(tmin_buf), "%d", (int)t_min);
+                    emit_live_entity_state_throttled("bms_temp_min_c", tmin_buf, now_ms, 500);
+                    char tmax_buf[16];
+                    snprintf(tmax_buf, sizeof(tmax_buf), "%d", (int)t_max);
+                    emit_live_entity_state_throttled("bms_temp_max_c", tmax_buf, now_ms, 500);
+                }
+            }
+        }
+    }
+
+    // Passive E-GMP BMS HV Pack Voltage (0x237 Bytes D6-D7 LE * 0.1 V)
+    if (identifier == 0x237 && data_length_code >= 7) {
+        uint16_t raw_v = (uint16_t)data[5] | ((uint16_t)data[6] << 8);
+        if (raw_v >= 1000 && raw_v <= 9500) {
+            s_last_237_hv_v_ms = now_ms;
+            if (!uds_engine_is_bms_fresh(15000)) {
+                static int s_last_hv_v_tenths = -1;
+                if ((int)raw_v != s_last_hv_v_tenths) {
+                    s_last_hv_v_tenths = (int)raw_v;
+                    char vbuf[16];
+                    snprintf(vbuf, sizeof(vbuf), "%.1f", raw_v * 0.1f);
+                    emit_live_entity_state_throttled("bms_hv_voltage", vbuf, now_ms, 500);
+                }
+            }
+        }
+    }
+
+    // Passive E-GMP BMS Cell Min/Max Voltage (0x2FB Byte D7 = Min, D8 = Max, factor 0.02 V)
+    if (identifier == 0x2FB && data_length_code >= 8) {
+        uint8_t min_raw = data[6];
+        uint8_t max_raw = data[7];
+        if (min_raw >= 125 && max_raw >= min_raw && max_raw <= 225) {
+            static int s_last_cell_min = -1;
+            static int s_last_cell_max = -1;
+            if ((int)min_raw != s_last_cell_min || (int)max_raw != s_last_cell_max) {
+                s_last_cell_min = (int)min_raw;
+                s_last_cell_max = (int)max_raw;
+                char cbuf[16];
+                snprintf(cbuf, sizeof(cbuf), "%.2f", max_raw * 0.02f);
+                emit_live_entity_state_throttled("bms_cell_extremes_voltage", cbuf, now_ms, 500);
+                if (!uds_engine_is_bms_fresh(15000)) {
+                    int delta_mv = (int)(max_raw - min_raw) * 20;
+                    char dbuf[16];
+                    snprintf(dbuf, sizeof(dbuf), "%d", delta_mv);
+                    emit_live_entity_state_throttled("bms_cell_delta_mv", dbuf, now_ms, 500);
+                }
+            }
+        }
+    }
+
+    // Passive E-GMP EV Driving Range / Distance to Empty (0x2B7 Bytes D1-D2 LE km)
+    if (identifier == 0x2B7 && data_length_code >= 2) {
+        uint16_t dte_km = (uint16_t)data[0] | ((uint16_t)data[1] << 8);
+        if (dte_km >= 1 && dte_km <= 999) {
+            static int s_last_dte_km = -1;
+            if ((int)dte_km != s_last_dte_km) {
+                s_last_dte_km = (int)dte_km;
+                char dte_buf[16];
+                snprintf(dte_buf, sizeof(dte_buf), "%u", (unsigned)dte_km);
+                emit_live_entity_state_throttled("ev_distance_to_empty", dte_buf, now_ms, 500);
+            }
+        }
+    }
+
     // Live EV Charging Power:
     // Primary: OBC HV Output Voltage (0x258 D2-D3 LE * 0.1 V) * OBC HV Output Current (0x259 D1-D2 LE * 0.01 A) / 1000
     // Fallback: VCMS 0x30E Byte 6 [D7] (unsigned integer kW, 0-255 kW) when non-zero (e.g., DCFC where OBC is bypassed)
@@ -3650,6 +3789,7 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
         static int s_vcms_kw = 0;
         static uint32_t s_vcms_kw_ms = 0;
         static int s_last_kw_tenths = -1;
+        static int s_last_obc_a_emit = -1;
         bool updated = false;
 
         if (identifier == 0x258 && data_length_code >= 3) {
@@ -3658,6 +3798,17 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
                 s_obc_v_raw = (int)raw_v;
                 s_obc_v_ms = now_ms;
                 updated = true;
+                // Fallback HV pack voltage from OBC when 0x237 and UDS 0x7EC are absent
+                if (raw_v >= 1000 && !uds_engine_is_bms_fresh(15000) &&
+                    (s_last_237_hv_v_ms == 0 || (now_ms - s_last_237_hv_v_ms) > 5000)) {
+                    static int s_last_obc_hv_v = -1;
+                    if ((int)raw_v != s_last_obc_hv_v) {
+                        s_last_obc_hv_v = (int)raw_v;
+                        char vbuf[16];
+                        snprintf(vbuf, sizeof(vbuf), "%.1f", raw_v * 0.1f);
+                        emit_live_entity_state_throttled("bms_hv_voltage", vbuf, now_ms, 500);
+                    }
+                }
             }
         } else if (identifier == 0x259 && data_length_code >= 2) {
             uint16_t raw_a = (uint16_t)data[0] | ((uint16_t)data[1] << 8);
@@ -3682,6 +3833,7 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
                     obc_tenths = (int)std::lroundf(obc_kw * 10.0f);
                 }
             }
+            s_last_obc_kw_tenths = obc_tenths;
             bool vcms_fresh = (s_vcms_kw_ms != 0 && (now_ms - s_vcms_kw_ms) <= 5000);
             int vcms_tenths = vcms_fresh ? (s_vcms_kw * 10) : 0;
 
@@ -3696,16 +3848,54 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
                         snprintf(kw_buf, sizeof(kw_buf), "%.1f", kw_tenths / 10.0f);
                     }
                     emit_live_entity_state_throttled("ev_charging_power", kw_buf, now_ms, 500);
+                    if (!uds_engine_is_bms_fresh(15000)) {
+                        char bms_kw_buf[16];
+                        if (kw_tenths == 0) {
+                            snprintf(bms_kw_buf, sizeof(bms_kw_buf), "0");
+                        } else if (kw_tenths % 10 == 0) {
+                            snprintf(bms_kw_buf, sizeof(bms_kw_buf), "-%d", kw_tenths / 10);
+                        } else {
+                            snprintf(bms_kw_buf, sizeof(bms_kw_buf), "-%.1f", kw_tenths / 10.0f);
+                        }
+                        emit_live_entity_state_throttled("bms_hv_power_kw", bms_kw_buf, now_ms, 500);
+                    }
+                }
+                if (obc_fresh && !uds_engine_is_bms_fresh(15000)) {
+                    int obc_a_tenths = (s_obc_v_raw >= 1000 && s_obc_a_raw > 0)
+                        ? (int)std::lroundf(s_obc_a_raw * 0.1f)
+                        : 0;
+                    if (obc_a_tenths != s_last_obc_a_emit) {
+                        s_last_obc_a_emit = obc_a_tenths;
+                        char abuf[16];
+                        if (obc_a_tenths == 0) {
+                            snprintf(abuf, sizeof(abuf), "0");
+                        } else {
+                            snprintf(abuf, sizeof(abuf), "-%.1f", obc_a_tenths / 10.0f);
+                        }
+                        emit_live_entity_state_throttled("bms_hv_current", abuf, now_ms, 500);
+                    }
                 }
             }
         }
     }
+
+    // Remaining Charge Times (0x327 AC, 0x25C DC, 0x328 120V):
+    // E-GMP BMS continuously broadcasts hypothetical estimates on all three IDs simultaneously.
+    // Gate each sensor to 0 when 0x326/0x30B confirm a different charging mode or idle state.
+    const bool chg_state_known = (s_chg_326_seen && (now_ms - s_chg_326_ms) <= 10000) ||
+                                 (s_chg_30b_seen && (now_ms - s_chg_30b_ms) <= 10000);
+    const bool chg_type_known = s_chg_30b_seen && (now_ms - s_chg_30b_ms) <= 10000;
+    const bool chg_active = (s_chg_326_seen && (now_ms - s_chg_326_ms) <= 10000 && s_chg_326_active) ||
+                            (chg_type_known && s_chg_30b_type != 0);
 
     // AC Level 2 Remaining Charge Time (0x327: Bytes 0-1 LE minutes, 0xFFFF = inactive)
     if (identifier == 0x327 && data_length_code >= 2) {
         uint16_t rem = data[0] | (data[1] << 8);
         static int s_last_ac_rem = -1;
         int val = (rem == 0xFFFF) ? 0 : (int)rem;
+        if (chg_state_known && (!chg_active || (chg_type_known && s_chg_30b_type != 1))) {
+            val = 0;
+        }
         if (val != s_last_ac_rem) {
             s_last_ac_rem = val;
             char rem_buf[16];
@@ -3719,6 +3909,9 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
         uint16_t rem = data[2] | (data[3] << 8);
         static int s_last_dc_rem = -1;
         int val = (rem == 0xFFFF) ? 0 : (int)rem;
+        if (chg_state_known && (!chg_active || (chg_type_known && s_chg_30b_type != 2))) {
+            val = 0;
+        }
         if (val != s_last_dc_rem) {
             s_last_dc_rem = val;
             char rem_buf[16];
@@ -3732,6 +3925,10 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
         uint16_t rem = data[0] | (data[1] << 8);
         static int s_last_120v_rem = -1;
         int val = (rem == 0xFFFF) ? 0 : (int)rem;
+        // Gate off when not AC charging or when OBC power > 2.0 kW (Level 2 240V AC)
+        if (chg_state_known && (!chg_active || (chg_type_known && s_chg_30b_type != 1) || s_last_obc_kw_tenths > 20)) {
+            val = 0;
+        }
         if (val != s_last_120v_rem) {
             s_last_120v_rem = val;
             char rem_buf[16];
@@ -4344,6 +4541,16 @@ void can_rx_task(void* arg) {
                     case 0x448: // Steering wheel media & cruise controls
                     case 0x4CE: // Head unit media & cluster popup
                         mask_out[7] = 0x00;
+                        break;
+                    // E-GMP AUTOSAR frames carrying CRC16 + alive counter in Bytes 0-2 (D1-D3):
+                    case 0x151: // BMS_10_100ms_1 (AC/DC limits, V2L min limit)
+                    case 0x2FB: // BMS_02_100ms_1 (cell min/max voltages in D7-D8)
+                    case 0x30B: // VCMS_02_100ms_1 (charge type / plug state)
+                    case 0x321: // VCMS_03_100ms_1 (scheduled departure / SoC)
+                    case 0x326: // BMS_06_100ms_1 (charging active flag in D5)
+                        mask_out[0] = 0x00;
+                        mask_out[1] = 0x00;
+                        mask_out[2] = 0x00;
                         break;
                     default:
                         break;
