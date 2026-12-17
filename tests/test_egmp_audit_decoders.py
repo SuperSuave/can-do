@@ -143,6 +143,26 @@ if not hasattr(ha_climate, "ClimateEntity"):
     ha_climate.HVACAction = HVACAction
     ha_climate.HVACMode = HVACMode
 
+ha_cover = _reg_mod("homeassistant.components.cover")
+if not hasattr(ha_cover, "CoverEntity"):
+    class CoverEntity:
+        pass
+
+    class CoverDeviceClass:
+        DOOR = "door"
+        WINDOW = "window"
+        GARAGE = "garage"
+        GATE = "gate"
+
+    class CoverEntityFeature:
+        OPEN = 1
+        CLOSE = 2
+        OPEN_TILT = 128
+
+    ha_cover.CoverEntity = CoverEntity
+    ha_cover.CoverDeviceClass = CoverDeviceClass
+    ha_cover.CoverEntityFeature = CoverEntityFeature
+
 ha_const = _reg_mod("homeassistant.const")
 ha_const.PERCENTAGE = "%"
 ha_const.UnitOfElectricCurrent = MagicMock()
@@ -220,6 +240,7 @@ from custom_components.can_do.catalog_loader import (
 )
 from custom_components.can_do.climate import CanDoClimateEntity
 from custom_components.can_do.coordinator import CanDoDataCoordinator
+from custom_components.can_do.cover import CanDoCoverEntity
 from custom_components.can_do.event import CanDoEventEntity
 from custom_components.can_do.sensor import CanDoSensorEntity
 
@@ -675,10 +696,19 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.assertEqual(front_pdw.native_value, "Zone 2 (Mid ~60cm)")
         self.assertEqual(rear_pdw.native_value, "Zone 3 (Close ~30cm / Critical)")
 
-        # PTGM tailgate status (0x3A6 D1 & 0x0F) with high nibble noise
-        ptgm = CanDoSensorEntity(self.coordinator, self.commands_by_id["ptgm_tailgate_status"])
-        self.coordinator.can_states["0x3a6"] = [0xF3, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        self.assertEqual(ptgm.native_value, "Opening in Motion")
+        # Trunk / Tailgate cover (0x3A6 D5 PTGM closed / opening / open / closing)
+        trunk = CanDoCoverEntity(self.coordinator, self.commands_by_id["trunk"])
+        self.coordinator.can_states["0x3a6"] = [0x93, 0xC1, 0x42, 0x10, 0x0C, 0x10, 0x00, 0x06]
+        self.assertTrue(trunk.is_closed)
+        self.assertFalse(trunk.is_opening)
+        self.coordinator.can_states["0x3a6"] = [0xDD, 0x21, 0x41, 0x10, 0x4C, 0x10, 0x00, 0x06]
+        self.assertFalse(trunk.is_closed)
+        self.assertTrue(trunk.is_opening)
+        self.coordinator.can_states["0x3a6"] = [0x78, 0x51, 0x42, 0x10, 0x34, 0x10, 0x00, 0x06]
+        self.assertFalse(trunk.is_closed)
+        self.assertFalse(trunk.is_opening)
+        self.coordinator.can_states["0x3a6"] = [0x78, 0x61, 0x42, 0x10, 0xB4, 0x10, 0x00, 0x06]
+        self.assertTrue(trunk.is_closing)
 
         # Blind spot warnings left/right (0x1BA D4/D5 & 0x03) with upper bits set
         bsw_l = CanDoSensorEntity(self.coordinator, self.commands_by_id["blind_spot_warning_left"])

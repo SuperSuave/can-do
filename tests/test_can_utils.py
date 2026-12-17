@@ -360,11 +360,28 @@ class TestOptionMatchesMaskFallback(unittest.TestCase):
         rear_matched = [o["label"] for o in rear_cmd["options"] if option_matches(pdw_frame, o, rear_cmd)]
         self.assertEqual(rear_matched, ["Zone 1 (Far ~100cm)"])
 
-        # ptgm_tailgate_status (0x3A6 D1 mask 0x0F) with high nibble noise 0xA0
-        ptgm_cmd = by_id["ptgm_tailgate_status"]
-        ptgm_frame = [0xA2, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        ptgm_matched = [o["label"] for o in ptgm_cmd["options"] if option_matches(ptgm_frame, o, ptgm_cmd)]
-        self.assertEqual(ptgm_matched, ["Fully Closed & Latched"])
+        # trunk (0x3A6 D5 PTGM states: Closed=0x0C, Opening=0x4C, Open=0x34, Closing=0xB4)
+        trunk_cmd = by_id["trunk"]
+        trunk_closed_frame = [0x93, 0xC1, 0x42, 0x10, 0x0C, 0x10, 0x00, 0x06]
+        trunk_opening_frame = [0xDD, 0x21, 0x41, 0x10, 0x4C, 0x10, 0x00, 0x06]
+        trunk_open_frame = [0x78, 0x51, 0x42, 0x10, 0x34, 0x10, 0x00, 0x06]
+        trunk_closing_frame = [0x78, 0x61, 0x42, 0x10, 0xB4, 0x10, 0x00, 0x06]
+        self.assertEqual(
+            [o["label"] for o in trunk_cmd["options"] if option_matches(trunk_closed_frame, o, trunk_cmd)],
+            ["Closed / Shut"],
+        )
+        self.assertEqual(
+            [o["label"] for o in trunk_cmd["options"] if option_matches(trunk_opening_frame, o, trunk_cmd)],
+            ["Opening"],
+        )
+        self.assertEqual(
+            [o["label"] for o in trunk_cmd["options"] if option_matches(trunk_open_frame, o, trunk_cmd)],
+            ["Opened / Open"],
+        )
+        self.assertEqual(
+            [o["label"] for o in trunk_cmd["options"] if option_matches(trunk_closing_frame, o, trunk_cmd)],
+            ["Closing"],
+        )
 
         # blind_spot_warning_left (D4 mask 0x03) & right (D5 mask 0x03) with upper bits set
         bsw_l = by_id["blind_spot_warning_left"]

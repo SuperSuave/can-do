@@ -46,6 +46,73 @@ export const PRIMARY_DASHBOARD_ENTITY_IDS = {
 
 export const PRIMARY_ENTITY_ID_SET = new Set<string>(Object.values(PRIMARY_DASHBOARD_ENTITY_IDS));
 
+/**
+ * Curated cockpit, Quick Access, and ABRP entity IDs synced over BLE state_sync
+ * in compact batches so every displayed live metric arrives reliably without
+ * hitting ESP32's single-response byte cap.
+ */
+export const DASHBOARD_SYNC_ENTITY_IDS: readonly string[] = [
+  // Core hero & battery
+  'bms_display_soc',
+  'cond_hv_battery_soc',
+  'cond_aux_12v_battery',
+  'vehicle_gear_state',
+  'cluster_vehicle_speed',
+  'vehicle_odometer',
+  'power_state',
+  // Closures & security
+  'door_locks',
+  'doors_status',
+  'trunk',
+  'hood',
+  'charge_port_door',
+  // Charging & BMS telemetry
+  'cond_charging',
+  'ev_charge_type_active',
+  'ev_charging_power',
+  'remaining_charge_time_ac',
+  'remaining_charge_time_dc',
+  'remaining_charge_time_120v',
+  'ev_distance_to_empty',
+  'ac_charging_limit',
+  'dc_charging_limit',
+  'ac_charging_current_limit',
+  'battery_preconditioning',
+  'battery_preconditioning_state',
+  'bms_hv_power_kw',
+  'bms_hv_voltage',
+  'bms_hv_current',
+  'bms_cell_delta_mv',
+  'bms_temp_min_c',
+  'bms_temp_max_c',
+  // Climate & comfort
+  'remote_climate_state',
+  'remote_climate_tmu',
+  'climate_power',
+  'climate_driver_temp',
+  'climate_passenger_temp',
+  'climate_fan_speed_level',
+  'climate_airflow_direction',
+  'climate_driver_only_toggle',
+  'climate_heat_toggle',
+  'climate_ac_toggle',
+  'climate_recirc_on',
+  'climate_sync_toggle',
+  'climate_rear_defrost',
+  'front_defrost',
+  'drivers_seat_comfort',
+  'passengers_seat_comfort',
+  'rear_seats_comfort',
+  'heated_steering_wheel_toggle',
+  // Environment, tires & lighting
+  'outdoor_temperature',
+  'tpms_tire_pressures',
+  'headlight_mode',
+  'hazard_lights',
+  'ambient_light_colors',
+  'ambient_light_brightness',
+];
+
 export function parsePercentValue(raw?: string): number | null {
   if (!raw) return null;
   const match = raw.match(/(\d+(?:\.\d+)?)/);

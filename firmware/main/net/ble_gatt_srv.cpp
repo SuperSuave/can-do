@@ -450,12 +450,18 @@ static bool send_framed_notify(NotifyChannel ch, uint16_t conn_handle, const std
         seq = s->tx_seq++;
     }
 
+    const uint16_t live_mtu = ble_att_mtu(conn_handle);
+    if (live_mtu > mtu) {
+        mtu = live_mtu;
+    }
+
     // 3 bytes ATT notify header + 2 bytes chunk header
     const size_t max_chunk = (mtu > 23) ? static_cast<size_t>(mtu - 5) : 18U;
     uint8_t pkt[248];
     const size_t cap = std::min<size_t>(max_chunk, sizeof(pkt) - 2);
 
     size_t offset = 0;
+    size_t chunk_idx = 0;
     const size_t total = json.size();
     while (offset < total) {
         const size_t take = std::min<size_t>(cap, total - offset);
@@ -468,7 +474,7 @@ static bool send_framed_notify(NotifyChannel ch, uint16_t conn_handle, const std
         memcpy(pkt + 2, json.data() + offset, take);
 
         bool sent = false;
-        for (int attempt = 0; attempt < 3; ++attempt) {
+        for (int attempt = 0; attempt < 6; ++attempt) {
             if (pChar->notify(pkt, take + 2, conn_handle)) {
                 sent = true;
                 break;
@@ -476,7 +482,7 @@ static bool send_framed_notify(NotifyChannel ch, uint16_t conn_handle, const std
             if (s_shutting_down.load(std::memory_order_relaxed)) {
                 return false;
             }
-            vTaskDelay(pdMS_TO_TICKS(15));
+            vTaskDelay(pdMS_TO_TICKS(20));
             // Confirm peer is still connected & subscribed before retrying
             bool still_ok = false;
             {
@@ -486,8 +492,17 @@ static bool send_framed_notify(NotifyChannel ch, uint16_t conn_handle, const std
             }
             if (!still_ok) return false;
         }
-        if (!sent) return false;
+        if (!sent) {
+            ESP_LOGW(TAG, "Framed notify dropped (ch=%u handle=%u seq=%u offset=%zu/%zu mtu=%u)",
+                     (unsigned)ch, conn_handle, (unsigned)seq, offset, total, (unsigned)mtu);
+            return false;
+        }
         offset += take;
+        ++chunk_idx;
+        // Pace multi-chunk bursts so NimBLE msys/ACL TX buffers can drain over the air
+        if (offset < total && (chunk_idx % 2U) == 0U) {
+            vTaskDelay(pdMS_TO_TICKS(8));
+        }
     }
     return true;
 }
@@ -1219,6 +1234,24 @@ static void handle_cmd_write(const GattRxItem& item) {
         cJSON_Delete(root);
 
         auto cache = get_live_state_cache();
+        {
+            std::lock_guard<std::mutex> lock(g_catalog_mutex);
+            for (const auto& entity : global_catalog) {
+                if (!entity.current_state.empty() && entity.current_state != "Unknown") {
+                    if (cache.find(entity.id) == cache.end()) {
+                        cache[entity.id] = entity.current_state;
+                    }
+                }
+            }
+        }
+        if (cache.find("cond_aux_12v_battery") == cache.end()) {
+            char vbat_buf[16];
+            vbat_sensor_get_last_str_copy(vbat_buf, sizeof(vbat_buf));
+            if (vbat_buf[0] != '\0' && strcmp(vbat_buf, "Unknown") != 0) {
+                cache["cond_aux_12v_battery"] = vbat_buf;
+            }
+        }
+
         cJSON* resp = cJSON_CreateObject();
         if (resp) {
             cJSON_AddStringToObject(resp, "t", "sync");
@@ -1226,11 +1259,11 @@ static void handle_cmd_write(const GattRxItem& item) {
             cJSON* states = cJSON_CreateObject();
             if (states) {
                 size_t approx_bytes = 32;
-                constexpr size_t kMaxSyncBytes = 1800;
+                constexpr size_t kMaxSyncBytes = 2400;
                 if (!filter.empty()) {
                     for (const auto& k : filter) {
                         auto it = cache.find(k);
-                        if (it != cache.end()) {
+                        if (it != cache.end() && !it->second.empty() && it->second != "Unknown") {
                             size_t add = k.size() + it->second.size() + 8;
                             if (approx_bytes + add > kMaxSyncBytes) break;
                             cJSON_AddStringToObject(states, k.c_str(), it->second.c_str());
@@ -1239,6 +1272,7 @@ static void handle_cmd_write(const GattRxItem& item) {
                     }
                 } else {
                     for (const auto& kv : cache) {
+                        if (kv.second.empty() || kv.second == "Unknown") continue;
                         size_t add = kv.first.size() + kv.second.size() + 8;
                         if (approx_bytes + add > kMaxSyncBytes) break;
                         cJSON_AddStringToObject(states, kv.first.c_str(), kv.second.c_str());

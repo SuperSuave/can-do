@@ -199,15 +199,13 @@ export class CanDoBleClient {
     // 1. Read unencrypted DEVICE_INFO
     const info = await this.readDeviceInfo();
 
-    // 2. Subscribe to AUTH before writing AUTH.
-    //    In silentBackground mode, intentionally skip EVENT_STATE / PROVISION / CATALOG_SUMMARY
-    //    so ESP32 keeps s_gatt_interactive_clients == 0 and stays in low-power STANDBY_FAR.
+    // 2. Subscribe to AUTH before reading/writing AUTH.
+    //    Interactive channels (EVENT_STATE / PROVISION / CATALOG_SUMMARY) are subscribed
+    //    only after encryption + HMAC authentication succeed, avoiding CCCD writes racing
+    //    SMP bonding and keeping silentBackground in low-power STANDBY_FAR.
     await this.transport.startNotifications(bleDeviceId, GATT_CHAR_AUTH_UUID, (data) =>
       this.handleAuthNotify(data)
     );
-    if (!silentBackground) {
-      await this.subscribeInteractiveChannels(bleDeviceId);
-    }
 
     // 3. Read encrypted AUTH challenge (triggers OS BLE link encryption/bonding automatically)
     const challengeRaw = await this.transport.read(bleDeviceId, GATT_CHAR_AUTH_UUID);
@@ -232,6 +230,9 @@ export class CanDoBleClient {
         if (resp.t === 'auth_ok') {
           this.authenticated = true;
           this.activePhoneId = resp.phone_id;
+          if (!silentBackground) {
+            await this.subscribeInteractiveChannels(bleDeviceId);
+          }
           await this.appStore.saveSettings({
             lastDeviceId: info.id,
             lastBleDeviceId: bleDeviceId,
@@ -370,6 +371,9 @@ export class CanDoBleClient {
     await this.credStore.set(cred);
     this.authenticated = true;
     this.activePhoneId = cred.phoneId;
+    if (!this.interactiveSubscribed) {
+      await this.subscribeInteractiveChannels(bleId);
+    }
     await this.appStore.saveSettings({
       lastDeviceId: info.id,
       lastBleDeviceId: bleId,
@@ -394,6 +398,9 @@ export class CanDoBleClient {
 
   async ping(): Promise<PingResult> {
     this.requireAuthenticated();
+    if (!this.interactiveSubscribed) {
+      await this.upgradeToInteractive();
+    }
     const id = this.nextId();
     const resp = await this.writeCmdAndAwait(id, { op: 'ping', id }, 5_000);
     if (resp.t !== 'pong') {
@@ -402,22 +409,72 @@ export class CanDoBleClient {
     return { rssi: resp.rssi, paak: resp.paak };
   }
 
-  async syncState(entities?: string[]): Promise<Record<string, string>> {
+  async syncState(entities?: readonly string[]): Promise<Record<string, string>> {
     this.requireAuthenticated();
-    const id = this.nextId();
-    const payload: Record<string, unknown> = { op: 'state_sync', id };
-    if (entities && entities.length > 0) {
-      payload.entities = entities;
+    if (!this.interactiveSubscribed) {
+      await this.upgradeToInteractive();
     }
-    const resp = await this.writeCmdAndAwait(id, payload, 7_000);
-    if (resp.t !== 'sync') {
-      throw new Error(`Unexpected state_sync response: ${resp.t}`);
+    const batches = this.buildStateSyncBatches(entities);
+    let syncedAny = false;
+    let lastError: unknown = null;
+    for (const batch of batches) {
+      try {
+        const id = this.nextId();
+        const payload: Record<string, unknown> = { op: 'state_sync', id };
+        if (batch && batch.length > 0) {
+          payload.entities = batch;
+        }
+        const resp = await this.writeCmdAndAwait(id, payload, 7_000);
+        if (resp.t !== 'sync') {
+          throw new Error(`Unexpected state_sync response: ${resp.t}`);
+        }
+        syncedAny = true;
+        this.entityStates = { ...this.entityStates, ...resp.states };
+        for (const [k, v] of Object.entries(resp.states)) {
+          this.notifyStateListeners(k, v);
+        }
+      } catch (err) {
+        lastError = err;
+        if (!this.activeBleDeviceId || !this.authenticated) {
+          throw err;
+        }
+      }
     }
-    this.entityStates = { ...this.entityStates, ...resp.states };
-    for (const [k, v] of Object.entries(resp.states)) {
-      this.notifyStateListeners(k, v);
+    if (!syncedAny && lastError) {
+      throw lastError;
     }
     return { ...this.entityStates };
+  }
+
+  private buildStateSyncBatches(entities?: readonly string[]): Array<string[] | undefined> {
+    if (!entities || entities.length === 0) {
+      return [undefined];
+    }
+    // Keep each state_sync write <= 210 bytes (fits in a single ATT write at MTU 247
+    // and well under firmware GATT_RX_MAX_PAYLOAD=512) so every reply stays small & untruncated.
+    const maxWriteBytes = 210;
+    const baseOverhead = 46; // {"op":"state_sync","id":65000,"entities":[]}
+    const batches: string[][] = [];
+    let current: string[] = [];
+    let bytes = baseOverhead;
+
+    for (const rawId of entities) {
+      const entityId = rawId.trim();
+      if (!entityId) continue;
+      const entryCost = entityId.length + 3; // "id",
+      if (current.length > 0 && bytes + entryCost > maxWriteBytes) {
+        batches.push(current);
+        current = [entityId];
+        bytes = baseOverhead + entryCost;
+      } else {
+        current.push(entityId);
+        bytes += entryCost;
+      }
+    }
+    if (current.length > 0) {
+      batches.push(current);
+    }
+    return batches.length > 0 ? batches : [undefined];
   }
 
   async sendCommand(
@@ -426,6 +483,9 @@ export class CanDoBleClient {
     extra?: { mode?: string; action?: string }
   ): Promise<boolean> {
     this.requireAuthenticated();
+    if (!this.interactiveSubscribed) {
+      await this.upgradeToInteractive();
+    }
     const id = this.nextId();
     const payload: Record<string, unknown> = {
       op: 'cmd',
@@ -681,6 +741,9 @@ export class CanDoBleClient {
 
   async syncCatalogSummary(scope: CatalogScope = 'dashboard'): Promise<CatalogSyncResult> {
     this.requireAuthenticated();
+    if (!this.interactiveSubscribed) {
+      await this.upgradeToInteractive();
+    }
     const info = this.deviceInfo ?? (await this.readDeviceInfo());
     const cached = await this.appStore.getCatalogCache(info.id, scope);
     const ifVersion = cached?.version ?? '';
@@ -688,7 +751,7 @@ export class CanDoBleClient {
     const firstId = this.nextId();
     const firstResp = await this.writeCatalogAndAwait(
       firstId,
-      { op: 'page', id: firstId, page: 0, page_size: 16, scope, if_version: ifVersion },
+      { op: 'page', id: firstId, page: 0, page_size: 8, scope, if_version: ifVersion },
       8_000
     );
 
@@ -714,7 +777,7 @@ export class CanDoBleClient {
       const reqId = this.nextId();
       const nextResp = await this.writeCatalogAndAwait(
         reqId,
-        { op: 'page', id: reqId, page, page_size: 16, scope },
+        { op: 'page', id: reqId, page, page_size: 8, scope },
         8_000
       );
       if (nextResp.t !== 'catalog_page') {

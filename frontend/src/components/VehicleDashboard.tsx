@@ -897,9 +897,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const getEntityAvailability = (entityId: string): CommandAvailability => {
     const cmds = catalog?.commands || [];
     const aliasIds =
-      entityId === 'trunk'
-        ? ['telematics_remote_tailgate', 'trunk']
-        : entityId === 'remote_climate'
+      entityId === 'remote_climate'
         ? ['remote_climate_tmu', 'remote_climate']
         : [entityId];
     const matchedCmd = cmds.find(c => aliasIds.includes(c.id));
@@ -908,7 +906,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
   const doorLocksAvail = useMemo(() => getEntityAvailability('door_locks'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const remoteClimateAvail = useMemo(() => getEntityAvailability('remote_climate_tmu'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const trunkAvail = useMemo(() => getEntityAvailability('telematics_remote_tailgate'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const trunkAvail = useMemo(() => getEntityAvailability('trunk'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const chargePortAvail = useMemo(() => getEntityAvailability('charge_port_door'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const driverTempAvail = useMemo(() => getEntityAvailability('climate_driver_temp'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const acChargeAvail = useMemo(() => getEntityAvailability('ac_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
@@ -1443,24 +1441,32 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const fetchCurrentStatesRef = useRef<() => Promise<void>>(async () => { });
 
   // 0. Optional External Transport (e.g. BLE GATT in mobile companion app)
+  const lastAppliedExtStatesRef = useRef<Record<string, string>>({});
   useEffect(() => {
-    if (!externalTransport) return;
-    if (externalTransport.initialStates) {
-      for (const [ent, st] of Object.entries(externalTransport.initialStates)) {
-        if (ent && st) {
-          handleIncomingEntityStateRef.current(ent, st);
-        }
+    const initialStates = externalTransport?.initialStates;
+    if (!initialStates) return;
+    const prev = lastAppliedExtStatesRef.current;
+    for (const [ent, st] of Object.entries(initialStates)) {
+      if (ent && st && prev[ent] !== st) {
+        prev[ent] = st;
+        handleIncomingEntityStateRef.current(ent, st);
       }
     }
-    const unsub = externalTransport.subscribeStates((ent, st) => {
+  }, [externalTransport?.initialStates]);
+
+  useEffect(() => {
+    const subscribeStates = externalTransport?.subscribeStates;
+    if (!subscribeStates) return;
+    const unsub = subscribeStates((ent, st) => {
       if (ent && st) {
+        lastAppliedExtStatesRef.current[ent] = st;
         handleIncomingEntityStateRef.current(ent, st);
       }
     });
     return () => {
       unsub();
     };
-  }, [externalTransport]);
+  }, [externalTransport?.subscribeStates]);
 
   // 1. Initial State Synchronization & Fallback Polling via /api/states REST endpoint
   useEffect(() => {
@@ -1576,7 +1582,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     }, 1200);
 
     return () => clearInterval(interval);
-  }, [connectedDevice, hasReceivedFrames, gear]);
+  }, [isLiveConnected, hasReceivedFrames, gear]);
 
   // Turn signal hazard blinker timer
   const [blinkState, setBlinkState] = useState(false);
@@ -1715,8 +1721,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     setTrunkOpen(next);
     syncHold('trunk', String(next));
     dispatchCommand(
-      'telematics_remote_tailgate',
-      next ? 'Open Tailgate / Trunk' : 'Close Tailgate / Trunk',
+      'trunk',
+      next ? 'Opened / Open' : 'Closed / Shut',
       next ? 'Power Tailgate Opening' : 'Power Tailgate Closing',
       150,
       'trunk'
@@ -2562,7 +2568,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       isCharging && activeRemainingChargeMin
                         ? `${formatChargeDuration(activeRemainingChargeMin)} left`
                         : formattedDte || `DC Max: ${dcChargeLimit ?? "--"}%`,
-                      aux12V !== null ? `12V: ${aux12V.toFixed(1)}V` : null
+                      (powerGate.hasValid12vReading && powerGate.vbatVolts !== null ? powerGate.vbatVolts : aux12V) !== null
+                        ? `12V: ${(powerGate.hasValid12vReading && powerGate.vbatVolts !== null ? powerGate.vbatVolts : aux12V)!.toFixed(1)}V`
+                        : null
                     ]
                       .filter(Boolean)
                       .join(' · ')}

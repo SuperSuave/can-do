@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { PRIMARY_DASHBOARD_ENTITY_IDS } from '../data/dashboardConfig';
+import { DASHBOARD_SYNC_ENTITY_IDS, PRIMARY_DASHBOARD_ENTITY_IDS } from '../data/dashboardConfig';
 import { CanDoBleClient } from './client';
 import { parseDoorLockState } from './feedback';
 import { MockBleTransport } from './mockTransport';
@@ -285,4 +285,32 @@ test('parseDoorLockState distinguishes locked, unlocked, and unknown values', ()
   assert.equal(parseDoorLockState('Unlock Doors'), 'unlocked');
   assert.equal(parseDoorLockState(''), null);
   assert.equal(parseDoorLockState('Idle'), null);
+});
+
+test('syncState(DASHBOARD_SYNC_ENTITY_IDS) chunks writes under BLE ATT MTU and auto-subscribes if needed', async () => {
+  const transport = new MockBleTransport({ scenario: 'unprovisioned', latencyMs: 1 });
+  const writtenSizes: number[] = [];
+  const origWrite = transport.write.bind(transport);
+  transport.write = async (id, uuid, data) => {
+    writtenSizes.push(data.byteLength);
+    return origWrite(id, uuid, data);
+  };
+
+  const client = new CanDoBleClient(transport, new MemoryCredentialStore(), new MemoryAppStateStore());
+  await client.connect(transport.getBleDeviceId());
+  await client.pair('Batch Tester');
+  await client.downgradeToStandby();
+  assert.equal(client.isInteractive, false);
+
+  writtenSizes.length = 0;
+  const states = await client.syncState(DASHBOARD_SYNC_ENTITY_IDS);
+  assert.equal(client.isInteractive, true);
+  assert.equal(states.bms_display_soc, '78.5%');
+  assert.equal(states.door_locks, 'Locked / Lock');
+  assert.ok(writtenSizes.length >= 2, 'Expected multiple compact state_sync batches');
+  for (const sz of writtenSizes) {
+    assert.ok(sz <= 215, `Expected each state_sync write <= 215 bytes, got ${sz}`);
+  }
+
+  await client.disconnect();
 });

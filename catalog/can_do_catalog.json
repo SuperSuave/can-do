@@ -1,5 +1,5 @@
 {
-  "can_do_version": "2026.12.16-r001",
+  "can_do_version": "2026.12.16-r002",
   "vehicles": [
     {
       "id": "all_egmp",
@@ -2483,7 +2483,7 @@
       "id": "trunk",
       "ha_metadata": {
         "name": "Trunk / Tailgate",
-        "domain": "binary_sensor",
+        "domain": "cover",
         "icon": "mdi:car-back"
       },
       "device_class": "door",
@@ -2491,36 +2491,127 @@
         "all_egmp"
       ],
       "category": "Doors, Access & Security",
-      "network": {
-        "bus": 0,
-        "type": "can_rx",
-        "state_can_id": "0x414"
-      },
+      "subcategory": "Doors & Latches",
       "roles": [
         "trigger",
-        "condition"
+        "condition",
+        "sensor",
+        "state",
+        "action"
       ],
+      "network": {
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x3A6",
+        "state_byte": "D5",
+        "state_mask": "0xFF",
+        "action_can_id": "0x4A1",
+        "delay_ms": 40
+      },
       "options": [
         {
           "label": "Opened / Open",
           "match": {
-            "D3": "0x10"
+            "D5": "0x34"
           },
-          "default": true
+          "mask": "0xFF",
+          "default": true,
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFD",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         },
         {
           "label": "Closed / Shut",
           "match": {
-            "D3": "0x00"
-          }
+            "D5": "0x0C"
+          },
+          "mask": "0xFF",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFE",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Opening",
+          "match": {
+            "D5": "0x4C"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Closing",
+          "match": {
+            "D5": "0xB4"
+          },
+          "mask": "0xFF"
         }
       ],
       "contributor": {
-        "name": "Unknown",
-        "github": ""
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Consolidated M-CAN Power Tailgate entity: PTGM status on 0x3A6 D5 (verified: 0x0C=Closed, 0x4C=Opening, 0x34=Fully Open; guessed for testing: 0xB4=Closing) and Head Unit command on 0x4A1 (verified Open: 3x FF FD FF FF FF FF FF FF @ 40ms + 3x FF FF...; guessed Close for testing: D2=0xFE). Note: BCM binary latch switch also appears on 0x414 D3 (mask 0x10: 0x00=Closed, 0x10=Open)."
       },
-      "subcategory": "Doors & Latches",
-      "state_can_id": "0x414"
+      "state_can_id": "0x3A6",
+      "action_can_id": "0x4A1"
     },
     {
       "id": "charge_port_door",
@@ -9775,78 +9866,6 @@
       "state_can_id": "0x587"
     },
     {
-      "id": "telematics_remote_tailgate",
-      "ha_metadata": {
-        "name": "Telematics Remote Tailgate",
-        "domain": "cover",
-        "icon": "mdi:car-back"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Doors, Access & Security",
-      "subcategory": "Doors & Latches",
-      "roles": [
-        "action",
-        "sensor"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "notes": "Telematics modem (TMU2 / 0x588) remote command for Power Tailgate / Trunk open and close. On Gen 3 E-GMP, telemetry position is verified over PTGM_01 (0x3A6)."
-      },
-      "network": {
-        "bus": 0,
-        "type": "can_rx_tx",
-        "state_can_id": "0x3A6",
-        "action_can_id": "0x588"
-      },
-      "variants": [
-        {
-          "targets": [
-            "all_egmp",
-            "hyundai_ioniq5",
-            "hyundai_ioniq6",
-            "kia_ev6",
-            "genesis_gv60"
-          ],
-          "network": {
-            "bus": 0,
-            "type": "can_rx",
-            "state_can_id": "0x3A6",
-            "action_can_id": "0x588"
-          }
-        }
-      ],
-      "options": [
-        {
-          "label": "Open Tailgate / Trunk",
-          "match": {
-            "D1": "0x01"
-          },
-          "mask": "0x0F",
-          "payload": {
-            "D1": "0x01",
-            "D2": "0x00"
-          },
-          "default": true
-        },
-        {
-          "label": "Close Tailgate / Trunk",
-          "match": {
-            "D1": "0x02"
-          },
-          "mask": "0x0F",
-          "payload": {
-            "D1": "0x02",
-            "D2": "0x00"
-          }
-        }
-      ],
-      "action_can_id": "0x588",
-      "state_can_id": "0x3A6"
-    },
-    {
       "id": "infotainment_user_preferences",
       "ha_metadata": {
         "name": "Infotainment Convenience Preferences",
@@ -13094,74 +13113,6 @@
           ]
         }
       ]
-    },
-    {
-      "id": "ptgm_tailgate_status",
-      "ha_metadata": {
-        "name": "Power Tailgate Position & Motion",
-        "domain": "sensor",
-        "icon": "mdi:car-back"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Doors, Access & Security",
-      "subcategory": "Doors & Latches",
-      "roles": [
-        "sensor",
-        "state"
-      ],
-      "network": {
-        "bus": 0,
-        "type": "can_rx",
-        "state_can_id": "0x3A6",
-        "state_byte": "D1",
-        "state_mask": "0x0F"
-      },
-      "options": [
-        {
-          "label": "Fully Opened",
-          "match": {
-            "D1": "0x01"
-          }
-        },
-        {
-          "label": "Fully Closed & Latched",
-          "match": {
-            "D1": "0x02"
-          }
-        },
-        {
-          "label": "Opening in Motion",
-          "match": {
-            "D1": "0x03"
-          }
-        },
-        {
-          "label": "Closing in Motion",
-          "match": {
-            "D1": "0x04"
-          }
-        },
-        {
-          "label": "Stopped at Intermediate Position",
-          "match": {
-            "D1": "0x05"
-          }
-        },
-        {
-          "label": "Obstacle / Pinch Detected",
-          "match": {
-            "D1": "0x08"
-          }
-        }
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "notes": "Power Tailgate Module (PTGM / 0x3A6) real-time position and motion status reported on Byte 0 (D1) lower nibble."
-      },
-      "state_can_id": "0x3A6"
     },
     {
       "id": "smart_key_proximity_welcome",

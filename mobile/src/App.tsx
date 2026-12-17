@@ -45,6 +45,7 @@ import { Dashboard } from './components/Dashboard';
 import { DeviceScanner } from './components/DeviceScanner';
 import { RemoteAccessModal } from './components/RemoteAccessModal';
 import { SetupWizard, type WizardStep } from './components/SetupWizard';
+import { DASHBOARD_SYNC_ENTITY_IDS } from './data/dashboardConfig';
 import {
   ABRP_TELEMETRY_ENTITY_SET,
   AbrpTelemetryRelay,
@@ -231,7 +232,9 @@ export function App() {
         return { ok: false, message: 'Not connected' };
       }
       if (action === 'sync_state') {
-        const states = activeRemote ? await activeRemote.refreshStates() : await client.syncState();
+        const states = activeRemote
+          ? await activeRemote.refreshStates()
+          : await client.syncState(DASHBOARD_SYNC_ENTITY_IDS);
         entityStatesRef.current = states;
         setEntityStates(states);
         syncQuickAccessSnapshot(activeRemote ? deviceInfoRef.current : client.currentDeviceInfo, states);
@@ -492,25 +495,52 @@ export function App() {
     if (!client.isAuthenticated) return;
     setSyncing(true);
     try {
-      const [info, catRes, states, ping] = await Promise.all([
-        client.readDeviceInfo(),
-        client.syncCatalogSummary('dashboard'),
-        client.syncState(),
-        client.ping().catch(() => null),
-      ]);
-      setDeviceInfo(info);
-      setCatalog(catRes.entities);
-      setCatalogVersion(catRes.version);
-      setCatalogFromCache(catRes.fromCache);
-      setEntityStates(states);
-      entityStatesRef.current = states;
+      if (!client.isInteractive) {
+        await client.upgradeToInteractive();
+      }
+
+      // Run BLE GATT hydration sequentially with per-step isolation so a slow/failed
+      // catalog download or ping never starves the BLE queue or discards live state.
+      let states = entityStatesRef.current;
+      try {
+        states = await client.syncState(DASHBOARD_SYNC_ENTITY_IDS);
+        entityStatesRef.current = states;
+        setEntityStates(states);
+      } catch {
+        // Keep any states already received and continue hydrating metadata
+      }
+
+      let info = client.currentDeviceInfo;
+      try {
+        info = await client.readDeviceInfo();
+        setDeviceInfo(info);
+      } catch {
+        // Keep last known device info
+      }
+
       handleLiveTelemetryUpdate(info, null, states);
       void QuickAccessBridge.setForegroundConnected(true);
       const initialLock = parseDoorLockState(states.door_locks);
       if (initialLock) {
         lastDoorLockRef.current = initialLock;
       }
-      if (ping) setPingInfo(ping);
+
+      try {
+        const ping = await client.ping();
+        setPingInfo(ping);
+      } catch {
+        // Non-fatal
+      }
+
+      try {
+        const catRes = await client.syncCatalogSummary('dashboard');
+        setCatalog(catRes.entities);
+        setCatalogVersion(catRes.version);
+        setCatalogFromCache(catRes.fromCache);
+      } catch {
+        // Non-fatal: dashboard continues rendering live states
+      }
+
       const pending = pendingDeepLinkActionRef.current;
       if (pending) {
         pendingDeepLinkActionRef.current = null;
@@ -519,7 +549,7 @@ export function App() {
     } finally {
       setSyncing(false);
     }
-  }, [executeQuickActionInForeground, syncQuickAccessSnapshot]);
+  }, [executeQuickActionInForeground, handleLiveTelemetryUpdate]);
 
   const startScan = useCallback(async () => {
     const client = clientRef.current;
@@ -723,8 +753,12 @@ export function App() {
 
           // Returning to foreground: stop native background GATT so interactive client resumes
           if (PaakBackgroundBridge.isNativeSupported()) {
+            const wasRunning = (await PaakBackgroundBridge.getStatus()).running;
             await PaakBackgroundBridge.stop();
             setBgStatus(await PaakBackgroundBridge.getStatus());
+            if (wasRunning) {
+              await new Promise((r) => setTimeout(r, 250));
+            }
           }
           if (clientRef.current.isAuthenticated) {
             await clientRef.current.upgradeToInteractive();

@@ -1000,11 +1000,11 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertTrue(check_match(p_bcm_doors, {"D5": "0x04"}, mask_spec="0x04"))
         self.assertTrue(check_match(p_bcm_doors, {"D6": "0x10"}, mask_spec="0x10"))
 
-        # 0x414: Trunk open (D4: 0x01) vs closed (D4: 0x00)
-        p_trunk_open = [0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]
-        p_trunk_closed = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        self.assertTrue(check_match(p_trunk_open, {"D4": "0x01"}))
-        self.assertTrue(check_match(p_trunk_closed, {"D4": "0x00"}))
+        # 0x414: Trunk open (D3: 0x10) vs closed (D3: 0x00) with mask 0x10
+        p_trunk_open = [0x64, 0xB0, 0x10, 0x00, 0x2C, 0x00, 0x00, 0x00]
+        p_trunk_closed = [0xC9, 0xA0, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00]
+        self.assertTrue(check_match(p_trunk_open, {"D3": "0x10"}, mask_spec="0x10"))
+        self.assertTrue(check_match(p_trunk_closed, {"D3": "0x00"}, mask_spec="0x10"))
 
         # 2. 0x541 CGW1 Consolidated Door Switches & Defogger
         # Driver open (D2: 0x01), defogger active (D5: 0x10), sunroof open (D8: 0x02)
@@ -1014,23 +1014,30 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertTrue(check_match(p_cgw1, {"D5": "0x10"}, mask_spec="0x10"))
         self.assertTrue(check_match(p_cgw1, {"D8": "0x02"}, mask_spec="0x02"))
 
-        # 3. 0x3A6 PTGM Tailgate Status & 0x588 Commands
-        self.assertIn("ptgm_tailgate_status", cmds)
-        self.assertIn("telematics_remote_tailgate", cmds)
-
-        # Telemetry: 0x01 = Fully Opened, 0x02 = Fully Closed, 0x03 = Opening, 0x08 = Pinch/Obstacle
-        p_ptgm_open = [0x01, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]      # 100% open
-        p_ptgm_closed = [0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]    # 0% closed
-        p_ptgm_pinch = [0x08, 0x32, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00]     # Obstacle at 50%
-        self.assertTrue(check_match(p_ptgm_open, {"D1": "0x01"}, mask_spec="0x0F"))
-        self.assertTrue(check_match(p_ptgm_closed, {"D1": "0x02"}, mask_spec="0x0F"))
-        self.assertTrue(check_match(p_ptgm_pinch, {"D1": "0x08"}, mask_spec="0x0F"))
-
-        # Remote Tailgate Commands (0x588)
-        tailgate_cmd = cmds["telematics_remote_tailgate"]
-        opts = {o["label"]: o for o in tailgate_cmd.get("options", [])}
-        self.assertEqual(opts["Open Tailgate / Trunk"]["payload"]["D1"], "0x01")
-        self.assertEqual(opts["Close Tailgate / Trunk"]["payload"]["D1"], "0x02")
+        # 3. Consolidated Trunk / Tailgate Cover (0x3A6 PTGM state + 0x4A1 M-CAN HU command)
+        self.assertNotIn("ptgm_tailgate_status", cmds)
+        self.assertNotIn("telematics_remote_tailgate", cmds)
+        trunk_cmd = cmds["trunk"]
+        self.assertEqual(trunk_cmd.get("ha_metadata", {}).get("domain"), "cover")
+        self.assertEqual(trunk_cmd.get("state_can_id"), "0x3A6")
+        self.assertEqual(trunk_cmd.get("action_can_id"), "0x4A1")
+        opts = {o["label"]: o for o in trunk_cmd.get("options", [])}
+        self.assertEqual(opts["Opened / Open"]["match"], {"D5": "0x34"})
+        self.assertEqual(opts["Closed / Shut"]["match"], {"D5": "0x0C"})
+        self.assertEqual(opts["Opening"]["match"], {"D5": "0x4C"})
+        self.assertEqual(opts["Closing"]["match"], {"D5": "0xB4"})
+        open_steps = opts["Opened / Open"].get("steps", [])
+        self.assertEqual(len(open_steps), 2)
+        self.assertEqual(open_steps[0]["payload"]["D2"], "0xFD")
+        self.assertEqual(open_steps[0]["repeat"], 3)
+        self.assertEqual(open_steps[1]["payload"]["D2"], "0xFF")
+        self.assertEqual(open_steps[1]["repeat"], 3)
+        close_steps = opts["Closed / Shut"].get("steps", [])
+        self.assertEqual(len(close_steps), 2)
+        self.assertEqual(close_steps[0]["payload"]["D2"], "0xFE")
+        self.assertEqual(close_steps[0]["repeat"], 3)
+        self.assertEqual(close_steps[1]["payload"]["D2"], "0xFF")
+        self.assertEqual(close_steps[1]["repeat"], 3)
 
         # 4. 0x553 Smart Key Fob & Driver Recognition
         self.assertIn("smart_key_fob_detected", cmds)
