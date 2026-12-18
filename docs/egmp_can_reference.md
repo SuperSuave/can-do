@@ -87,6 +87,35 @@ The Central Gateway broadcasts open/closed window status on **CAN ID `0x559` (`C
 
 ---
 
+### 2.3 M-CAN Front Window Control (`0x4A1`) & Position/Movement Telemetry (`0x464`)
+
+Empirically verified on Kia EV6 GT-Line (US) M-CAN (Bus 0) via Head Unit voice-recognition window commands:
+
+#### Action Command (`0x4A1`, M-CAN)
+Each command sends **3x active frame @ ~40 ms**, **3x idle (`FF FF FF FF FF FF FF FF`) @ ~40 ms**, a **~300 ms pause**, **3x release (`00 FF FF 00 FF FF FF FF`) @ ~40 ms**, and **3x idle (`FF ...`) @ ~40 ms**.
+
+| Byte Index | 1-Based (Catalog) | Name | Description / Valid Values |
+| :---: | :---: | :--- | :--- |
+| `0` | `D1` | **Front Window Target** | High nibble `[7:4]` = **Driver** (`0x30/0x40/0x50/0x60`), Low nibble `[3:0]` = **Passenger** (`0x03/0x04/0x05/0x06`). Per nibble: `0x0`=Release/No-Op, `0x3`=Slightly Open, `0x4`=Half Open, `0x5`=Full Open, `0x6`=Close, `0xF`=Idle/SNA. Dual-window: `0x33`, `0x44`, `0x55`, `0x66`, release `0x00`. |
+| `1`–`2` | `D2`–`D3` | **Other Body Controls** | `0xFF` (Note: `D2` is Power Tailgate Open/Close `0xFD`/`0xFE`) |
+| `3` | `D4` | **Window Command Gate** | `0x00` during active command and release frames; `0xFF` when idle |
+| `4`–`7` | `D5`–`D8` | **Reserved / Idle** | `0xFF` |
+
+#### Live Window Status (`0x464`, M-CAN, 5 Hz heartbeat + ~30 ms event bursts)
+
+| Byte Index | 1-Based (Catalog) | Bits / Mask | Signal | Values |
+| :---: | :---: | :---: | :--- | :--- |
+| `0` | `D1` | `[7:0]` (`0xFF`) | Checksum / CRC | Updates on counter or payload change |
+| `1` | `D2` | `[7:4]` (`0xF0`) | Alive Counter | `0x00`..`0xE0` (mod 15) |
+| `2` | `D3` | `[3:0]` (`0x0F`) / `[7:4]` (`0xF0`) | **Front Motor Movement** (Low=Driver, High=Passenger) | `0x0` = Stopped, `0x5` = Opening, `0x6` = Closing (e.g. `0x05 -> 0x55 -> 0x50 -> 0x00`) |
+| `3` | `D4` | `[7:0]` (`0xFF`) | Rear Motor Movement | `0xFF` (SNA / not equipped) |
+| `4` | `D5` | `[2:0]` (`0x07`) | **Driver Window Position** | `0` = Closed, `1` = Slightly Open, `2` = Half Open, `3` = Full Open |
+| `4` | `D5` | `[5:3]` (`0x38`) | **Passenger Window Position** | `0x00` (0) = Closed, `0x08` (1) = Slightly Open, `0x10` (2) = Half Open, `0x18` (3) = Full Open |
+| `4` | `D5` | `[5:0]` (`0x3F`) | **Both Front Windows** | `0x00` = Both Closed, `0x09` = Both Slightly Open, `0x12` = Both Half Open, `0x1B` = Both Full Open |
+| `5` | `D6` | `[5:0]` (`0x3F`) | Rear Window Positions | `0x3F` (`7, 7` = SNA / not equipped) |
+
+---
+
 ## 3. Instrument Cluster OSD Track & Alert Banner Popups
 
 The Head Unit MICOM pushes media metadata, navigation turn-by-turn prompts, incoming call dialogs, and alert banners to the digital instrument cluster over M-CAN via **`All_HU_CLU_PE_01`/`06`** and **`cluster_track_popup_message`**.

@@ -2805,6 +2805,969 @@
       "state_can_id": "0x442"
     },
     {
+      "id": "front_windows",
+      "ha_metadata": {
+        "name": "Front Windows",
+        "domain": "select",
+        "icon": "mdi:window-open"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Doors, Access & Security",
+      "subcategory": "Windows & Sunroof",
+      "roles": [
+        "trigger",
+        "condition",
+        "sensor",
+        "state",
+        "action"
+      ],
+      "network": {
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x464",
+        "state_byte": "D5",
+        "state_mask": "0x3F",
+        "action_can_id": "0x4A1",
+        "delay_ms": 40
+      },
+      "options": [
+        {
+          "label": "Closed",
+          "match": {
+            "D5": "0x00"
+          },
+          "mask": "0x3F",
+          "default": true,
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x66",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "type": "delay",
+              "delay_ms": 260
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Slightly Open",
+          "match": {
+            "D5": "0x09"
+          },
+          "mask": "0x3F",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x33",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "type": "delay",
+              "delay_ms": 260
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Half Open",
+          "match": {
+            "D5": "0x12"
+          },
+          "mask": "0x3F",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x44",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "type": "delay",
+              "delay_ms": 260
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Full Open",
+          "match": {
+            "D5": "0x1B"
+          },
+          "mask": "0x3F",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x55",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "type": "delay",
+              "delay_ms": 260
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Empirically verified on M-CAN: 0x4A1 Head Unit voice/body command (D1=0x33 Slightly Open, 0x44 Half Open, 0x55 Full Open, 0x66 Closed with D4=0x00, 3x cmd + 3x FF idle, ~300ms pause, 3x 00 release + 3x FF idle) and live window status on 0x464 (D5 bits [2:0]=Driver pos, [5:3]=Passenger pos: 0=Closed, 1=Slightly Open, 2=Half Open, 3=Full Open -> 0x00/0x09/0x12/0x1B; D3 nibbles show live motor movement: 0x5=Opening, 0x6=Closing, 0x0=Stopped)."
+      },
+      "state_can_id": "0x464",
+      "action_can_id": "0x4A1"
+    },
+    {
+      "id": "driver_window",
+      "ha_metadata": {
+        "name": "Driver Window",
+        "domain": "select",
+        "icon": "mdi:window-open"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Doors, Access & Security",
+      "subcategory": "Windows & Sunroof",
+      "roles": [
+        "trigger",
+        "condition",
+        "sensor",
+        "state",
+        "action"
+      ],
+      "network": {
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x464",
+        "state_byte": "D5",
+        "state_mask": "0x07",
+        "action_can_id": "0x4A1",
+        "delay_ms": 40
+      },
+      "options": [
+        {
+          "label": "Closed",
+          "match": {
+            "D5": "0x00"
+          },
+          "mask": "0x07",
+          "default": true,
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x60",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "type": "delay",
+              "delay_ms": 260
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Slightly Open",
+          "match": {
+            "D5": "0x01"
+          },
+          "mask": "0x07",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x30",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "type": "delay",
+              "delay_ms": 260
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Half Open",
+          "match": {
+            "D5": "0x02"
+          },
+          "mask": "0x07",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x40",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "type": "delay",
+              "delay_ms": 260
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Full Open",
+          "match": {
+            "D5": "0x03"
+          },
+          "mask": "0x07",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x50",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "type": "delay",
+              "delay_ms": 260
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Empirically verified on M-CAN: Driver Front Window position on 0x464 D5 bits [2:0] (mask 0x07: 0=Closed, 1=Slightly Open, 2=Half Open, 3=Full Open; movement on 0x464 D3 low nibble) and command on 0x4A1 D1 high nibble (0x30=Slightly Open, 0x40=Half Open, 0x50=Full Open, 0x60=Closed, 0x00=Release)."
+      },
+      "state_can_id": "0x464",
+      "action_can_id": "0x4A1"
+    },
+    {
+      "id": "passenger_window",
+      "ha_metadata": {
+        "name": "Passenger Window",
+        "domain": "select",
+        "icon": "mdi:window-open"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Doors, Access & Security",
+      "subcategory": "Windows & Sunroof",
+      "roles": [
+        "trigger",
+        "condition",
+        "sensor",
+        "state",
+        "action"
+      ],
+      "network": {
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x464",
+        "state_byte": "D5",
+        "state_mask": "0x38",
+        "action_can_id": "0x4A1",
+        "delay_ms": 40
+      },
+      "options": [
+        {
+          "label": "Closed",
+          "match": {
+            "D5": "0x00"
+          },
+          "mask": "0x38",
+          "default": true,
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x06",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "type": "delay",
+              "delay_ms": 260
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Slightly Open",
+          "match": {
+            "D5": "0x08"
+          },
+          "mask": "0x38",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x03",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "type": "delay",
+              "delay_ms": 260
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Half Open",
+          "match": {
+            "D5": "0x10"
+          },
+          "mask": "0x38",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x04",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "type": "delay",
+              "delay_ms": 260
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Full Open",
+          "match": {
+            "D5": "0x18"
+          },
+          "mask": "0x38",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x05",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "type": "delay",
+              "delay_ms": 260
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x00",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Empirically verified on M-CAN: Passenger Front Window position on 0x464 D5 bits [5:3] (mask 0x38: 0x00=Closed, 0x08=Slightly Open, 0x10=Half Open, 0x18=Full Open; movement on 0x464 D3 high nibble) and command on 0x4A1 D1 low nibble (0x03=Slightly Open, 0x04=Half Open, 0x05=Full Open, 0x06=Closed, 0x00=Release)."
+      },
+      "state_can_id": "0x464",
+      "action_can_id": "0x4A1"
+    },
+    {
       "id": "driver_seat_memory",
       "ha_metadata": {
         "name": "Driver Seat Position & Easy Access",
