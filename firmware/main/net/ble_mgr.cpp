@@ -1551,7 +1551,7 @@ void ble_mgr_init(void) {
         ESP_LOGE(TAG, "NimBLEDevice::init() failed; BLE subsystem disabled");
         return;
     }
-    NimBLEDevice::setSecurityAuth(true, true, true);
+    NimBLEDevice::setSecurityAuth(true, false, true);
     NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
 
     ble_gatt_srv_init();
