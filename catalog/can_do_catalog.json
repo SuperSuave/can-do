@@ -1,5 +1,5 @@
 {
-  "can_do_version": "2026.12.19-r001",
+  "can_do_version": "2026.12.19-r002",
   "vehicles": [
     {
       "id": "all_egmp",
@@ -3064,92 +3064,9 @@
       "state_can_id": "0x411"
     },
     {
-      "id": "sunroof_extended",
+      "id": "sunroof",
       "ha_metadata": {
-        "name": "Sunroof Glass & Cover",
-        "domain": "binary_sensor",
-        "icon": "mdi:window-open"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "requires_feature": "sunroof",
-      "category": "Doors, Access & Security",
-      "network": {
-        "bus": 0,
-        "type": "can_rx",
-        "state_can_id": "0x442"
-      },
-      "roles": [
-        "trigger",
-        "condition"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "role": "State",
-        "notes": "Live-verified on 2023 Kia EV6 Bus 0 (0x442): D6=Glass (0x30 Closed, 0x10 Tilted, 0x60 Slide Opened, 0x50 Moving), D7=Blind/Cover (0x30 Closed, 0x60 Opened, 0x50 Moving)."
-      },
-      "options": [
-        {
-          "label": "Glass Closed",
-          "match": {
-            "D6": "0x30"
-          },
-          "mask": "0xF0",
-          "default": true
-        },
-        {
-          "label": "Glass Opened",
-          "match": {
-            "D6": "0x60"
-          },
-          "mask": "0xF0"
-        },
-        {
-          "label": "Glass Tilted / Windbreak",
-          "match": {
-            "D6": "0x10"
-          },
-          "mask": "0xF0"
-        },
-        {
-          "label": "Glass Moving",
-          "match": {
-            "D6": "0x50"
-          },
-          "mask": "0xF0"
-        },
-        {
-          "label": "Cover Opened",
-          "match": {
-            "D7": "0x60"
-          },
-          "mask": "0xF0"
-        },
-        {
-          "label": "Cover Closed",
-          "match": {
-            "D7": "0x30"
-          },
-          "mask": "0xF0"
-        },
-        {
-          "label": "Cover Moving",
-          "match": {
-            "D7": "0x50"
-          },
-          "mask": "0xF0"
-        }
-      ],
-      "subcategory": "Windows & Sunroof",
-      "state_can_id": "0x442"
-    },
-    {
-      "id": "sunroof_glass",
-      "ha_metadata": {
-        "name": "Sunroof Glass",
+        "name": "Sunroof",
         "domain": "cover",
         "icon": "mdi:window-open"
       },

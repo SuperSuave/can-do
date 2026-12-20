@@ -733,30 +733,21 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(speak.get("match"), {"D4": "0x01"})
 
     def test_sunroof_control_and_status_0x4a1_0x442(self) -> None:
-        """Verify live-confirmed M-CAN 0x4A1 sunroof Glass/Blind commands and 0x442 D6/D7 status."""
+        """Verify two cover entities: sunroof (0x442 D6 + 0x4A1 D5[7:5]) & sunroof_blind (0x442 D7 + 0x4A1 D5[4:2])."""
         cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"
         with open(cat_path, "r", encoding="utf-8") as f:
             cat = json.load(f)
 
         cmds = {c["id"]: c for c in cat.get("commands", [])}
+        self.assertNotIn("sunroof_extended", cmds)
+        self.assertNotIn("sunroof_glass", cmds)
 
-        # 1. Fixed sunroof_extended (0x442 D6 Glass / D7 Blind)
-        ext = cmds["sunroof_extended"]
-        self.assertEqual(ext.get("state_can_id"), "0x442")
-        eopts = {o["label"]: o for o in ext.get("options", [])}
-        self.assertEqual(eopts["Glass Closed"]["match"], {"D6": "0x30"})
-        self.assertEqual(eopts["Glass Opened"]["match"], {"D6": "0x60"})
-        self.assertEqual(eopts["Glass Tilted / Windbreak"]["match"], {"D6": "0x10"})
-        self.assertEqual(eopts["Glass Moving"]["match"], {"D6": "0x50"})
-        self.assertEqual(eopts["Cover Closed"]["match"], {"D7": "0x30"})
-        self.assertEqual(eopts["Cover Opened"]["match"], {"D7": "0x60"})
-        self.assertEqual(eopts["Cover Moving"]["match"], {"D7": "0x50"})
-
-        # 2. Sunroof Glass cover (0x4A1 D5[7:5] + 0x442 D6)
-        glass = cmds["sunroof_glass"]
-        self.assertEqual(glass.get("state_can_id"), "0x442")
-        self.assertEqual(glass.get("action_can_id"), "0x4A1")
-        gopts = {o["label"]: o for o in glass.get("options", [])}
+        # 1. Sunroof Glass cover (sunroof)
+        sr = cmds["sunroof"]
+        self.assertEqual(sr.get("ha_metadata", {}).get("domain"), "cover")
+        self.assertEqual(sr.get("state_can_id"), "0x442")
+        self.assertEqual(sr.get("action_can_id"), "0x4A1")
+        gopts = {o["label"]: o for o in sr.get("options", [])}
         self.assertEqual(gopts["Open (Slide)"]["match"], {"D6": "0x60"})
         self.assertEqual(gopts["Open (Slide)"]["steps"][0]["payload"]["D5"], "0x3F")
         self.assertEqual(gopts["Open (Slide)"]["steps"][0]["repeat"], 3)
@@ -767,8 +758,9 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(gopts["Tilt Open"]["steps"][0]["payload"]["D5"], "0x7F")
         self.assertEqual(gopts["Moving"]["match"], {"D6": "0x50"})
 
-        # 3. Sunroof Blind cover (0x4A1 D5[4:2] + 0x442 D7)
+        # 2. Sunroof Blind cover (sunroof_blind)
         blind = cmds["sunroof_blind"]
+        self.assertEqual(blind.get("ha_metadata", {}).get("domain"), "cover")
         self.assertEqual(blind.get("state_can_id"), "0x442")
         self.assertEqual(blind.get("action_can_id"), "0x4A1")
         bopts = {o["label"]: o for o in blind.get("options", [])}
