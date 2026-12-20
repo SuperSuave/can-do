@@ -19,7 +19,7 @@ This document provides a comprehensive technical reference for the CAN bus signa
 12. [External Audio DSP Amplifier (`HU_AMP_E_01` on `0x60C` / `0x520`)](#12-external-audio-dsp-amplifier-hu_amp_e_01-on-0x60c--0x520)
 13. [Central Gateway Body State, EV Controls & Power Supervision (`0x410` / `0x541` / `0x559`)](#13-central-gateway-body-state-ev-controls--power-supervision-0x410--0x541--0x559)
 14. [Cockpit Physical Controls & Steering Wheel Switches (`0x4A2` / `0x448` / `0x651` / `0x1CF`)](#14-cockpit-physical-controls--steering-wheel-switches-0x4a2--0x448--0x651--0x1cf)
-15. [Virtual Engine Sound System (VESS) & Pedestrian Acoustic Alert (`0x387` / `0x410`)](#15-virtual-engine-sound-system-vess--pedestrian-acoustic-alert-0x387--0x410)
+15. [Virtual Engine Sound System (VESS) & EV Charging Voice Prompts (`0x387` / `0x4FF` / `0x485`)](#15-virtual-engine-sound-system-vess--ev-charging-voice-prompts-0x387--0x4ff--0x485)
 16. [Navigation, Head-Up Display & TPEG Guidance (`0x386` / `HUD_01`)](#16-navigation-head-up-display--tpeg-guidance-0x386--hud_01)
 17. [Unified Diagnostic Services (UDS) & Firmware Flashing (`0x7DF` / `0x7EC` / `0x7E4`)](#17-unified-diagnostic-services-uds--firmware-flashing-0x7df--0x7ec--0x7e4)
 18. [Tire Pressure Monitoring System (TPMS) & Wheel Speed Dynamics (`0x593` / `0x4B0` / `0x4B1`)](#18-tire-pressure-monitoring-system-tpms--wheel-speed-dynamics-0x593--0x4b0--0x4b1)
@@ -601,6 +601,20 @@ The cockpit touchscreen injects a progressive 4-step frame sequence to command d
   * **Unlock Doors**: `[02 00 00 00 00 00 00 00]`
   * **Flash Hazards & Honk Horn Alert**: `[00 01 00 00 00 00 00 00]`
 
+#### Live-Verified Hazard Lights Control (`0x4D8` TX → `0x413` RX, Bus 0)
+Replaces non-existent legacy `0x587` (confirmed live on 2023 Kia EV6 GT-Line US). Preserve idle payload `41 10 F0 F0 40 F2 FE 3C` and modify `D6[5:4]` (`HazardFromHUSVM`); send **3× command @ 40 ms** + **3× idle `0xF2`**:
+
+| Action | `0x4D8` TX Payload (`D6`) | Behavior |
+| :--- | :--- | :--- |
+| **Hazard ON / Flash** | `41 10 F0 F0 40 D2 FE 3C` (`D6[5:4]=1`) | Triggers a 2-flash hazard pulse (repeating `< 1s` holds flashing since HU broadcasts `0xF2` at 1 Hz) |
+| **Hazard OFF** | `41 10 F0 F0 40 C2 FE 3C` (`D6[5:4]=0`) | Cleanly cancels hazard state |
+| **Idle** | `41 10 F0 F0 40 F2 FE 3C` (`D6[5:4]=3`) | Normal head-unit idle |
+
+**RX State (`0x413`, 1-indexed `D1..D8`):**
+* `D1` = CRC, `D2[7:4]` = rolling counter
+* **`D2 & 0x0F`**: `0x05` = Hazard Active, `0x00` = Inactive
+* **`D3`**: `0x50` = Both L+R Lamps Lit (`34 75 50 41 00 00 00 00`), `0x00` = Lamps Dark (`d9 85 00 41 00 00 00 00`)
+
 ---
 
 ### 7.3 Power Tailgate Module (PTGM) State Machine & Remote Actuation (`0x3A6` / `0x4A1` / `0x414`)
@@ -979,7 +993,7 @@ The Head Unit MICOM broadcasts vehicle user preferences configured on the touchs
 | `0` | `D1` | `0x0F` | `CF_Hu_AutoLockOpt` | `0x00`: Disabled<br>`0x01`: Auto-Lock on Shift out of Park (P)<br>`0x02`: Auto-Lock on Vehicle Speed (> 15 km/h / 10 mph) |
 | `1` | `D2` | `0x0F` | `CF_Hu_AutoUnlockOpt` | `0x00`: Disabled<br>`0x01`: Auto-Unlock on Shift into Park (P)<br>`0x02`: Auto-Unlock on Vehicle Power Off (IGN Off) |
 | `2` | `D3` | `0xFF` | `CF_Hu_OneTouchFlash` | `0x00`: Disabled<br>`0x03`: One-Touch Turn Signal 3 Flashes<br>`0x05`: One-Touch Turn Signal 5 Flashes<br>`0x07`: One-Touch Turn Signal 7 Flashes |
-| `3` | `D4` | `0x0F` | `CF_Hu_EscortHeadlamp` | `0x00`: Headlight Delay Off<br>`0x01`: Headlight Delay / Escort Active (15s after exit) |
+| `3` | `D4` | `0x0F` | `CF_Hu_EscortHeadlamp` | `0x00`: Headlight Delay Off<br>`0x01`: Headlight Delay / Escort Active (15s after exit) *(legacy; see live-verified `0x4A9` → `0x432` below)* |
 | `4` | `D5` | `0x01` | `CF_Hu_MoodLinkDrive` | `0`: Ambient Light Independent<br>`1`: Ambient Light Linked to Drive Mode |
 | `4` | `D5` | `0x02` | `CF_Hu_MoodDimDark` | `0`: Full Brightness Always<br>`1`: Dim Ambient Light in Dark / Night Driving |
 | `4` | `D5` | `0x04` | `CF_Hu_WelcomeMirror` | `0`: Manual Side Mirrors<br>`1`: Auto-Unfold Side Mirrors on Smart Key Approach |
@@ -992,6 +1006,14 @@ The Head Unit MICOM broadcasts vehicle user preferences configured on the touchs
   `01 01 07 01 02 00 00 00`
 * **All Convenience Features Disabled (Manual Locks, No Escort, 3 Flashes)**:
   `00 00 03 00 00 00 00 00`
+
+### 11.3 Live-Verified Headlight Delay (`0x4A9` TX → `0x432` RX, Bus 0)
+Confirmed live on 2023 Kia EV6 GT-Line US (1-indexed `D1..D8`). Send **3× command @ 40 ms** + **3× release `00 00 00 00 00 00 00 00`** *(no CRC/counter)*. RX state is on **`0x432` `D3`** (`D1` = CRC, `D2[7:4]` = rolling counter):
+
+| Setting | `0x4A9` TX Payload (`D2[1:0]`) | `0x432` RX State (`D3`) |
+| :--- | :--- | :---: |
+| **Off** | `00 01 00 00 00 00 00 00` (`val=1`) | `0x01` (`db 70 01 08 12 00 00 00`) |
+| **On** | `00 02 00 00 00 00 00 00` (`val=2`) | `0x02` (`b8 80 02 08 12 00 00 00`) |
 
 ---
 
@@ -1090,6 +1112,17 @@ When the user adjusts EV drive settings (i-Pedal, Smart Regenerative Braking, or
 | **VESS Speaker Volume** | `0x06` | `0x01` | External Pedestrian Speaker Mute / Off |
 | **VESS Speaker Volume** | `0x06` | `0x02` | External Pedestrian Speaker Low |
 | **VESS Speaker Volume** | `0x06` | `0x03` | External Pedestrian Speaker High |
+
+#### Live-Verified Smart Regenerative System (`0x4FF` TX → `0x2E2` RX, Bus 0)
+Replaces the legacy `0x410` `sendEcoVehicle` subtype `0x04` mapping above (confirmed live on 2023 Kia EV6 GT-Line US). Send **3× command frame @ 40 ms** followed by **3× release `00 00 00 00 00 00 00 00` @ 40 ms** *(no CRC/counter; leaving `D8 = 0x00` confirmed safe — `0x485` Charging Voice Prompts stays untouched)*:
+
+| Control | Setting | `0x4FF` TX Payload (`D2`) | `0x2E2` RX State (5 Hz) |
+| :--- | :--- | :--- | :--- |
+| **Deceleration Level** | **Slow** | `00 20 00 00 00 00 00 00` (`D2[7:5]=1`) | `D8 & 0x1C == 0x04` (`0x04`) |
+| **Deceleration Level** | **Medium** | `00 40 00 00 00 00 00 00` (`D2[7:5]=2`) | `D8 & 0x1C == 0x08` (`0x08`) |
+| **Deceleration Level** | **Strong** | `00 60 00 00 00 00 00 00` (`D2[7:5]=3`) | `D8 & 0x1C == 0x0C` (`0x0C`) |
+| **Link to Navigation** | **Off (Unchecked)** | `00 08 00 00 00 00 00 00` (`D2[4:3]=1`) | `D7 & 0x0C == 0x04` (`0x04`) |
+| **Link to Navigation** | **On (Checked)** | `00 10 00 00 00 00 00 00` (`D2[4:3]=2`) | `D7 & 0x0C == 0x08` (`0x08`) |
 
 #### Telemetry Feedback Broadcast (`CGW_USM1` on `0x410`):
 The Central Gateway broadcasts periodic status confirming the active vehicle preferences:
@@ -1279,7 +1312,7 @@ The steering column paddles and cruise control cluster broadcast at 10 ms (100 H
 
 ---
 
-## 15. Virtual Engine Sound System (VESS) & Pedestrian Acoustic Alert (`0x387` / `0x410`)
+## 15. Virtual Engine Sound System (VESS) & EV Charging Voice Prompts (`0x387` / `0x4FF` / `0x485`)
 
 The Virtual Engine Sound System (VESS) generates synthesized external acoustic alerts through a waterproof speaker assembly mounted behind the front bumper fascia. It ensures compliance with pedestrian safety regulations (FMVSS 141 / UNECE R138) by emitting forward low-speed motor hums, reverse warning chimes, and EV charging status voice announcements.
 
@@ -1315,21 +1348,27 @@ Broadcast periodically at 100 ms (10 Hz) by the external VESS ECU (DLC: 8):
 
 ---
 
-### 15.3 Coordination with Head Unit USM Commands (`0x410`)
+### 15.3 Live-Confirmed EV Charging Voice Prompts (`0x4FF` TX → `0x485` RX, Bus 0)
 
-When the user adjusts VESS volume settings in the Infotainment touchscreen menu, the settings synchronize across the two CAN frames:
+On E-GMP (live-confirmed on 2023 US Kia EV6 GT-Line, `SetVESSGuideModeLevelState`), **EV Charging Voice Prompts** (spoken *"Charging started"* / *"Charging completed"* announcements through the exterior VESS speaker) are controlled on **`0x4FF` Byte `D8[3:1]`** (`mask = 0x0E`, idle `00 00 00 00 00 00 0F 0E`; 3× command + 3× release at 40 ms) and confirmed at 1 Hz on **`0x485` Byte `D2[7:5]`** (`mask = 0xE0`):
 
-1. **Touchscreen Action**: Dispatches `[92 11 11 1B 06 <Val> 00 00]` on **`0x410`**.
-2. **Gateway Acknowledgment**: Central Gateway reports `CF_Gway_PasSpkrLvRValue` on **`0x410`** Byte `D6` bits 0–2 (`mask = 0x07`).
-3. **VESS Acoustic Output**: The VESS ECU sets its high-nibble output volume `CF_Vess_Vol` on **`0x387`** Byte `D1` bits 4–7:
-   - Volume Normal: `0x410` `D6` = `0x00` $
-ightarrow$ `0x387` `D1` high nibble = `0x2_`
-   - Volume Mute: `0x410` `D6` = `0x01` $
-ightarrow$ `0x387` `D1` high nibble = `0x0_`
-   - Volume Low: `0x410` `D6` = `0x02` $
-ightarrow$ `0x387` `D1` high nibble = `0x1_`
-   - Volume High: `0x410` `D6` = `0x03` $
-ightarrow$ `0x387` `D1` high nibble = `0x3_`
+| Option | Raw Value | TX (`0x4FF`, 3× cmd + 3× `00 00 00 00 00 00 0F 0E`) | RX (`0x485`, `D2 & 0xE0`) |
+| :--- | :---: | :---: | :---: |
+| **Off** | `6` | `00 00 00 00 00 00 0F 0C` | `0xC0` |
+| **Low** | `1` | `00 00 00 00 00 00 0F 02` | `0x20` |
+| **Medium** | `2` | `00 00 00 00 00 00 0F 04` | `0x40` |
+| **High** | `3` | `00 00 00 00 00 00 0F 06` | `0x60` |
+
+> **Note**: The separate **Pedestrian Driving Hum Level** (`SetVESSControl` on `0x43C` `D1[7:5]` → `0x485` `D1[5:3]`: `1`=Soft, `2`=Normal, `3`=Strong) is locked/disabled (`0`) on US FMVSS 141 vehicles. The legacy `0x410` `[92 11 11 1B 06 ...]` payload has no effect on E-GMP.
+
+#### Live-Verified EV Charge Port Connector Auto-Lock (`0x43C` TX → `0x19C` RX, Bus 0)
+Confirmed live on 2023 Kia EV6 GT-Line US (replaces non-updating `0x30C`). Send **3× command @ 40 ms** followed by **3× idle release `E0 00 07 00 00 00 00 00`** *(no CRC/counter)*. RX state is on **`0x19C` `D7`** with **`mask = 0x07`** (required because `D7` bit 3 `0x08` toggles independently: `0x01`/`0x09`, `0x02`, `0x0B`):
+
+| Mode | `0x43C` TX Payload (`D3[7:5]`) | `0x19C` RX State (`D7 & 0x07`) |
+| :--- | :--- | :---: |
+| **While Charging** | `E0 00 27 00 00 00 00 00` (`val=1`) | `0x01` (`0x01` / `0x09`) |
+| **Always** | `E0 00 47 00 00 00 00 00` (`val=2`) | `0x02` |
+| **Do Not Lock** | `E0 00 67 00 00 00 00 00` (`val=3`) | `0x03` (`0x0B`) |
 
 
 ---

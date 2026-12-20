@@ -178,7 +178,7 @@ This document constitutes an exhaustive technical audit of all **154 entities** 
 | 129 | **`cgw_smart_proximity_trunk`** | `binary_sensor` | `0x410` | 0x410 | ICU_10_200ms | 2 options | 2,436 pkts | VERIFIED_GEN3_NATIVE |
 | 130 | **`cgw_ambient_mood_light_status`** | `binary_sensor` | `0x410` | 0x410 | ICU_10_200ms | 2 options | 2,436 pkts | VERIFIED_GEN3_NATIVE |
 | 131 | **`cgw_welcome_mirror_light`** | `binary_sensor` | `0x410` | 0x410 | ICU_10_200ms | 2 options | 2,436 pkts | VERIFIED_GEN3_NATIVE |
-| 132 | **`cgw_vess_speaker_volume`** | `select` | `0x410` | 0x410 | ICU_10_200ms | 4 options | 2,436 pkts | VERIFIED_GEN3_NATIVE |
+| 132 | **`ev_charging_voice_prompts`** | `select` | `0x485` | 0x4FF / 0x485 | VESS Guide Mode | 4 options | live-confirmed | LIVE_CONFIRMED_EGMP (0x4FF D8[3:1] -> 0x485 D2[7:5]) |
 | 133 | **`smart_key_fob_detected`** | `sensor` | `0x553` | 0x553 | - | 4 options | 0 pkts | LEGACY_GEN2A (CGW2) |
 | 134 | **`ipedal_one_pedal_driving`** | `switch` | `None` | - | - | 2 options | 0 pkts | VIRTUAL_OR_UDS |
 | 135 | **`ev_smart_regenerative_braking`** | `select` | `None` | - | - | 4 options | 0 pkts | VIRTUAL_OR_UDS |

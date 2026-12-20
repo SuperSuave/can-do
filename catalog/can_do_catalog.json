@@ -1,5 +1,5 @@
 {
-  "can_do_version": "2026.12.19-r003",
+  "can_do_version": "2026.12.19-r004",
   "vehicles": [
     {
       "id": "all_egmp",
@@ -4479,8 +4479,10 @@
         "bus": 0,
         "type": "can_rx_tx",
         "state_can_id": "0x413",
-        "action_can_id": "0x587",
-        "delay_ms": 20
+        "state_byte": "D2",
+        "state_mask": "0x0F",
+        "action_can_id": "0x4D8",
+        "delay_ms": 40
       },
       "roles": [
         "trigger",
@@ -4492,71 +4494,130 @@
         {
           "label": "Flash Pulse (Lamps Lit)",
           "match": {
-            "D2": "0x50",
-            "D4": "0x04"
+            "D2": "0x05",
+            "D3": "0x50"
+          },
+          "mask": {
+            "D2": "0x0F",
+            "D3": "0xFF"
           }
         },
         {
           "label": "Flash Pulse (Lamps Dark)",
           "match": {
-            "D2": "0x00",
-            "D4": "0x04"
+            "D2": "0x05",
+            "D3": "0x00"
+          },
+          "mask": {
+            "D2": "0x0F",
+            "D3": "0xFF"
           }
         },
         {
           "label": "Turned ON / Active",
           "match": {
-            "D4": "0x04"
+            "D2": "0x05"
           },
-          "mask": "0x04",
+          "mask": "0x0F",
           "default": true,
+          "payload": {
+            "D1": "0x41",
+            "D2": "0x10",
+            "D3": "0xF0",
+            "D4": "0xF0",
+            "D5": "0x40",
+            "D6": "0xD2",
+            "D7": "0xFE",
+            "D8": "0x3C"
+          },
           "steps": [
             {
               "payload": {
-                "D1": "0x00",
-                "D2": "0x01",
-                "D3": "0x00",
-                "D4": "0x00",
-                "D5": "0x00",
-                "D6": "0x00",
-                "D7": "0x00",
-                "D8": "0x00"
+                "D1": "0x41",
+                "D2": "0x10",
+                "D3": "0xF0",
+                "D4": "0xF0",
+                "D5": "0x40",
+                "D6": "0xD2",
+                "D7": "0xFE",
+                "D8": "0x3C"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x41",
+                "D2": "0x10",
+                "D3": "0xF0",
+                "D4": "0xF0",
+                "D5": "0x40",
+                "D6": "0xF2",
+                "D7": "0xFE",
+                "D8": "0x3C"
+              },
+              "repeat": 3,
+              "delay_ms": 40
             }
           ]
         },
         {
           "label": "Turned OFF / Inactive",
           "match": {
-            "D4": "0x00"
+            "D2": "0x00"
           },
-          "mask": "0x04",
+          "mask": "0x0F",
+          "payload": {
+            "D1": "0x41",
+            "D2": "0x10",
+            "D3": "0xF0",
+            "D4": "0xF0",
+            "D5": "0x40",
+            "D6": "0xC2",
+            "D7": "0xFE",
+            "D8": "0x3C"
+          },
           "steps": [
             {
               "payload": {
-                "D1": "0x00",
-                "D2": "0x00",
-                "D3": "0x00",
-                "D4": "0x00",
-                "D5": "0x00",
-                "D6": "0x00",
-                "D7": "0x00",
-                "D8": "0x00"
+                "D1": "0x41",
+                "D2": "0x10",
+                "D3": "0xF0",
+                "D4": "0xF0",
+                "D5": "0x40",
+                "D6": "0xC2",
+                "D7": "0xFE",
+                "D8": "0x3C"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x41",
+                "D2": "0x10",
+                "D3": "0xF0",
+                "D4": "0xF0",
+                "D5": "0x40",
+                "D6": "0xF2",
+                "D7": "0xFE",
+                "D8": "0x3C"
+              },
+              "repeat": 3,
+              "delay_ms": 40
             }
           ]
         }
       ],
       "contributor": {
-        "name": "opendbc",
-        "github": "commaai/opendbc",
-        "notes": "Decoded from 0x413: D4=0x04 Hazard engaged, D2=0x50 lamps illuminated"
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x4D8 Byte D6[5:4] (HazardFromHUSVM, preserving 41 10 F0 F0 40 F2 FE 3C; 3x cmd @ 40ms + 3x idle 0xF2): 0xD2=ON/Flash (triggers 2-flash pulse; HU broadcasts idle 0xF2 at 1 Hz so repeating <1s holds flashing), 0xC2=OFF (cancels hazard state). Replaces non-existent legacy 0x587. Live RX on 0x413 (D1=CRC, D2[7:4]=counter): D2 & 0x0F (0x05=Active, 0x00=Inactive), D3 (0x50=Both L+R Lamps Lit, 0x00=Lamps Dark)."
       },
       "subcategory": "Lighting",
       "state_can_id": "0x413",
-      "action_can_id": "0x587"
+      "action_can_id": "0x4D8"
     },
     {
       "id": "turn_signal_left",
@@ -4647,6 +4708,140 @@
       },
       "subcategory": "Lighting",
       "state_can_id": "0x413"
+    },
+    {
+      "id": "headlight_delay",
+      "ha_metadata": {
+        "name": "Headlight Delay",
+        "domain": "switch",
+        "icon": "mdi:car-light-high"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Cockpit & Controls",
+      "subcategory": "Lighting",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition",
+        "action"
+      ],
+      "network": {
+        "bus": 0,
+        "type": "can_rx_tx",
+        "state_can_id": "0x432",
+        "state_byte": "D3",
+        "state_mask": "0xFF",
+        "action_can_id": "0x4A9",
+        "delay_ms": 40
+      },
+      "options": [
+        {
+          "label": "On",
+          "match": {
+            "D3": "0x02"
+          },
+          "mask": "0xFF",
+          "payload": {
+            "D1": "0x00",
+            "D2": "0x02",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x00",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x02",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "default": true
+        },
+        {
+          "label": "Off",
+          "match": {
+            "D3": "0x01"
+          },
+          "mask": "0xFF",
+          "payload": {
+            "D1": "0x00",
+            "D2": "0x01",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x00",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x01",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x4A9 Byte D2[1:0] (3x cmd @ 40ms + 3x 00 00 00 00 00 00 00 00 release, no CRC/counter): 0x01=Off, 0x02=On. Live RX state on 0x432 Byte D3 (D1=CRC, D2[7:4]=rolling counter): 0x01=Off, 0x02=On."
+      },
+      "state_can_id": "0x432",
+      "action_can_id": "0x4A9"
     },
     {
       "id": "wipers",
@@ -10457,71 +10652,171 @@
       "roles": [
         "sensor",
         "state",
+        "trigger",
+        "condition",
         "action"
       ],
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Charge port connector electronic locking latch configuration. Decoded from EV_CP5 (0x578) on Gen 2 and VCMS_02 (0x30C) on Gen 3 E-GMP (0x01 = Always Locked, 0x02 = Locked while charging, 0x03 = Do Not Lock)."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x43C Byte D3[7:5] (preserving idle E0 00 07 00 00 00 00 00; 3x cmd @ 40ms + 3x idle release, no CRC/counter): 0x27=While Charging (val=1), 0x47=Always (val=2), 0x67=Do Not Lock (val=3). Live RX state on 0x19C Byte D7 (mask 0x07; required because D7 bit 3 / 0x08 toggles independently): 0x01=While Charging, 0x02=Always, 0x03=Do Not Lock. Replaces non-updating 0x30C."
       },
       "network": {
         "bus": 0,
         "type": "can_rx_tx",
-        "state_can_id": "0x30C",
-        "action_can_id": "0x30C"
+        "state_can_id": "0x19C",
+        "state_byte": "D7",
+        "state_mask": "0x07",
+        "action_can_id": "0x43C",
+        "delay_ms": 40
       },
-      "variants": [
-        {
-          "targets": [
-            "all_egmp",
-            "hyundai_ioniq5",
-            "hyundai_ioniq6",
-            "kia_ev6",
-            "genesis_gv60"
-          ],
-          "network": {
-            "bus": 0,
-            "type": "can_rx",
-            "state_can_id": "0x30C",
-            "action_can_id": "0x30C"
-          }
-        }
-      ],
       "options": [
         {
-          "label": "Always Locked (Plugged In)",
+          "label": "While Charging",
           "match": {
-            "D1": "0x01"
+            "D7": "0x01"
           },
-          "mask": "0xFF",
+          "mask": "0x07",
           "payload": {
-            "D1": "0x01"
+            "D1": "0xE0",
+            "D2": "0x00",
+            "D3": "0x27",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x00",
+            "D8": "0x00"
           },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xE0",
+                "D2": "0x00",
+                "D3": "0x27",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xE0",
+                "D2": "0x00",
+                "D3": "0x07",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
           "default": true
         },
         {
-          "label": "Locked While Charging (Auto-Unlock at Full)",
+          "label": "Always",
           "match": {
-            "D1": "0x02"
+            "D7": "0x02"
           },
-          "mask": "0xFF",
+          "mask": "0x07",
           "payload": {
-            "D1": "0x02"
-          }
+            "D1": "0xE0",
+            "D2": "0x00",
+            "D3": "0x47",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x00",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xE0",
+                "D2": "0x00",
+                "D3": "0x47",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xE0",
+                "D2": "0x00",
+                "D3": "0x07",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         },
         {
-          "label": "Do Not Lock Connector",
+          "label": "Do Not Lock",
           "match": {
-            "D1": "0x03"
+            "D7": "0x03"
           },
-          "mask": "0xFF",
+          "mask": "0x07",
           "payload": {
-            "D1": "0x03"
-          }
+            "D1": "0xE0",
+            "D2": "0x00",
+            "D3": "0x67",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x00",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xE0",
+                "D2": "0x00",
+                "D3": "0x67",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xE0",
+                "D2": "0x00",
+                "D3": "0x07",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         }
       ],
-      "action_can_id": "0x30C",
-      "state_can_id": "0x30C"
+      "action_can_id": "0x43C",
+      "state_can_id": "0x19C"
     },
     {
       "id": "v2l_discharge_remaining_time",
@@ -14122,17 +14417,17 @@
       "state_can_id": "0x410"
     },
     {
-      "id": "cgw_vess_speaker_volume",
+      "id": "ev_charging_voice_prompts",
       "ha_metadata": {
-        "name": "Pedestrian Warning Speaker (VESS) Level",
+        "name": "Charging Voice Prompts",
         "domain": "select",
         "icon": "mdi:volume-high"
       },
       "tags": [
         "all_egmp"
       ],
-      "category": "Vehicle State & Telematics",
-      "subcategory": "Driving Dynamics",
+      "category": "High Voltage & Charging",
+      "subcategory": "Charging Audio",
       "roles": [
         "sensor",
         "state",
@@ -14141,143 +14436,211 @@
       "network": {
         "bus": 0,
         "type": "can_rx_tx",
-        "state_can_id": "0x410",
-        "action_can_id": "0x410"
+        "state_can_id": "0x485",
+        "state_byte": "D2",
+        "state_mask": "0xE0",
+        "action_can_id": "0x4FF",
+        "delay_ms": 40
       },
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "CF_Gway_PasSpkrLvRValue on CGW_USM1 (0x410) bits 40-42. Active control dispatched via sendEcoVehicle on 0x410 (Func ID 4379 / 0x111B, subtype 0x06). Values: 0=Normal, 1=Mute/Off, 2=Low, 3=High."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0 (SetVESSGuideModeLevelState): TX on 0x4FF Byte D8[3:1] (mask 0x0E, idle 00 00 00 00 00 00 0F 0E; 3x cmd + 3x idle @ 40ms: 0x0C=Off [val 6], 0x02=Low [val 1], 0x04=Medium [val 2], 0x06=High [val 3]). Live RX state on 0x485 (1 Hz, Bus 0) Byte D2[7:5] (mask 0xE0: 0xC0=Off, 0x20=Low, 0x40=Medium, 0x60=High). Replaces broken 0x410 cgw_vess_speaker_volume; pedestrian driving hum (0x43C D1[7:5] -> 0x485 D1[5:3]) is locked on US FMVSS 141 vehicles."
       },
       "options": [
         {
-          "label": "Volume Normal",
+          "label": "Off",
           "match": {
-            "D6": "0x00"
+            "D2": "0xC0"
           },
-          "mask": "0x07",
+          "mask": "0xE0",
           "payload": {
-            "D1": "0x92",
-            "D2": "0x11",
-            "D3": "0x11",
-            "D4": "0x1B",
-            "D5": "0x06",
+            "D1": "0x00",
+            "D2": "0x00",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x00",
             "D6": "0x00",
-            "D7": "0x00",
-            "D8": "0x00"
+            "D7": "0x0F",
+            "D8": "0x0C"
           },
           "steps": [
             {
               "payload": {
-                "D1": "0x92",
-                "D2": "0x11",
-                "D3": "0x11",
-                "D4": "0x1B",
-                "D5": "0x06",
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
                 "D6": "0x00",
-                "D7": "0x00",
-                "D8": "0x00"
+                "D7": "0x0F",
+                "D8": "0x0C"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x0F",
+                "D8": "0x0E"
+              },
+              "repeat": 3,
+              "delay_ms": 40
             }
           ],
           "default": true
         },
         {
-          "label": "Volume Mute / Off",
+          "label": "Low",
+          "match": {
+            "D2": "0x20"
+          },
+          "mask": "0xE0",
           "payload": {
-            "D1": "0x92",
-            "D2": "0x11",
-            "D3": "0x11",
-            "D4": "0x1B",
-            "D5": "0x06",
-            "D6": "0x01",
-            "D7": "0x00",
-            "D8": "0x00"
+            "D1": "0x00",
+            "D2": "0x00",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x0F",
+            "D8": "0x02"
           },
           "steps": [
             {
               "payload": {
-                "D1": "0x92",
-                "D2": "0x11",
-                "D3": "0x11",
-                "D4": "0x1B",
-                "D5": "0x06",
-                "D6": "0x01",
-                "D7": "0x00",
-                "D8": "0x00"
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x0F",
+                "D8": "0x02"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x0F",
+                "D8": "0x0E"
+              },
+              "repeat": 3,
+              "delay_ms": 40
             }
           ]
         },
         {
-          "label": "Volume Low",
+          "label": "Medium",
           "match": {
-            "D6": "0x01"
+            "D2": "0x40"
           },
-          "mask": "0x07",
+          "mask": "0xE0",
           "payload": {
-            "D1": "0x92",
-            "D2": "0x11",
-            "D3": "0x11",
-            "D4": "0x1B",
-            "D5": "0x06",
-            "D6": "0x02",
-            "D7": "0x00",
-            "D8": "0x00"
+            "D1": "0x00",
+            "D2": "0x00",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x0F",
+            "D8": "0x04"
           },
           "steps": [
             {
               "payload": {
-                "D1": "0x92",
-                "D2": "0x11",
-                "D3": "0x11",
-                "D4": "0x1B",
-                "D5": "0x06",
-                "D6": "0x02",
-                "D7": "0x00",
-                "D8": "0x00"
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x0F",
+                "D8": "0x04"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x0F",
+                "D8": "0x0E"
+              },
+              "repeat": 3,
+              "delay_ms": 40
             }
           ]
         },
         {
-          "label": "Volume High",
+          "label": "High",
           "match": {
-            "D6": "0x02"
+            "D2": "0x60"
           },
-          "mask": "0x07",
+          "mask": "0xE0",
           "payload": {
-            "D1": "0x92",
-            "D2": "0x11",
-            "D3": "0x11",
-            "D4": "0x1B",
-            "D5": "0x06",
-            "D6": "0x03",
-            "D7": "0x00",
-            "D8": "0x00"
+            "D1": "0x00",
+            "D2": "0x00",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x0F",
+            "D8": "0x06"
           },
           "steps": [
             {
               "payload": {
-                "D1": "0x92",
-                "D2": "0x11",
-                "D3": "0x11",
-                "D4": "0x1B",
-                "D5": "0x06",
-                "D6": "0x03",
-                "D7": "0x00",
-                "D8": "0x00"
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x0F",
+                "D8": "0x06"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x0F",
+                "D8": "0x0E"
+              },
+              "repeat": 3,
+              "delay_ms": 40
             }
           ]
         }
       ],
-      "action_can_id": "0x410",
-      "state_can_id": "0x410"
+      "action_can_id": "0x4FF",
+      "state_can_id": "0x485"
     },
     {
       "id": "smart_key_fob_detected",
@@ -14437,112 +14800,40 @@
       "category": "Powertrain & Performance",
       "subcategory": "Driving Dynamics",
       "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition",
         "action"
       ],
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Commands Smart Regenerative Braking (radar-guided deceleration) level via USMService.sendEcoVehicle on 0x410 (Func ID 4379 / 0x111B, subtype 0x04). Values: 0=Off, 1=Gentle, 2=Medium, 3=Strong."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x4FF Byte D2[7:5] (3x cmd @ 40ms + 3x 00 00 00 00 00 00 00 00 release; no CRC/counter, leaving D8=0x00 confirmed safe for 0x485 Charging Voice Prompts): 0x20=Slow, 0x40=Medium, 0x60=Strong. Live RX state on 0x2E2 (5 Hz) Byte D8[4:2] (mask 0x1C: 0x04=Slow, 0x08=Medium, 0x0C=Strong). Replaces legacy 0x410 sendEcoVehicle subtype 0x04."
       },
       "network": {
         "bus": 0,
-        "type": "can_tx",
-        "action_can_id": "0x410"
+        "type": "can_rx_tx",
+        "state_can_id": "0x2E2",
+        "state_byte": "D8",
+        "state_mask": "0x1C",
+        "action_can_id": "0x4FF",
+        "delay_ms": 40
       },
       "options": [
         {
-          "label": "Smart Regen Strong",
-          "payload": {
-            "D1": "0x92",
-            "D2": "0x11",
-            "D3": "0x11",
-            "D4": "0x1B",
-            "D5": "0x04",
-            "D6": "0x03",
-            "D7": "0x00",
-            "D8": "0x00"
+          "label": "Slow",
+          "match": {
+            "D8": "0x04"
           },
-          "steps": [
-            {
-              "payload": {
-                "D1": "0x92",
-                "D2": "0x11",
-                "D3": "0x11",
-                "D4": "0x1B",
-                "D5": "0x04",
-                "D6": "0x03",
-                "D7": "0x00",
-                "D8": "0x00"
-              },
-              "repeat": 3
-            }
-          ],
-          "default": true
-        },
-        {
-          "label": "Smart Regen Medium",
+          "mask": "0x1C",
           "payload": {
-            "D1": "0x92",
-            "D2": "0x11",
-            "D3": "0x11",
-            "D4": "0x1B",
-            "D5": "0x04",
-            "D6": "0x02",
-            "D7": "0x00",
-            "D8": "0x00"
-          },
-          "steps": [
-            {
-              "payload": {
-                "D1": "0x92",
-                "D2": "0x11",
-                "D3": "0x11",
-                "D4": "0x1B",
-                "D5": "0x04",
-                "D6": "0x02",
-                "D7": "0x00",
-                "D8": "0x00"
-              },
-              "repeat": 3
-            }
-          ]
-        },
-        {
-          "label": "Smart Regen Gentle",
-          "payload": {
-            "D1": "0x92",
-            "D2": "0x11",
-            "D3": "0x11",
-            "D4": "0x1B",
-            "D5": "0x04",
-            "D6": "0x01",
-            "D7": "0x00",
-            "D8": "0x00"
-          },
-          "steps": [
-            {
-              "payload": {
-                "D1": "0x92",
-                "D2": "0x11",
-                "D3": "0x11",
-                "D4": "0x1B",
-                "D5": "0x04",
-                "D6": "0x01",
-                "D7": "0x00",
-                "D8": "0x00"
-              },
-              "repeat": 3
-            }
-          ]
-        },
-        {
-          "label": "Smart Regen Off",
-          "payload": {
-            "D1": "0x92",
-            "D2": "0x11",
-            "D3": "0x11",
-            "D4": "0x1B",
-            "D5": "0x04",
+            "D1": "0x00",
+            "D2": "0x20",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x00",
             "D6": "0x00",
             "D7": "0x00",
             "D8": "0x00"
@@ -14550,21 +14841,266 @@
           "steps": [
             {
               "payload": {
-                "D1": "0x92",
-                "D2": "0x11",
-                "D3": "0x11",
-                "D4": "0x1B",
-                "D5": "0x04",
+                "D1": "0x00",
+                "D2": "0x20",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
                 "D6": "0x00",
                 "D7": "0x00",
                 "D8": "0x00"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "default": true
+        },
+        {
+          "label": "Medium",
+          "match": {
+            "D8": "0x08"
+          },
+          "mask": "0x1C",
+          "payload": {
+            "D1": "0x00",
+            "D2": "0x40",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x00",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x40",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Strong",
+          "match": {
+            "D8": "0x0C"
+          },
+          "mask": "0x1C",
+          "payload": {
+            "D1": "0x00",
+            "D2": "0x60",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x00",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x60",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
             }
           ]
         }
       ],
-      "action_can_id": "0x410"
+      "action_can_id": "0x4FF",
+      "state_can_id": "0x2E2"
+    },
+    {
+      "id": "ev_smart_regen_nav_link",
+      "ha_metadata": {
+        "name": "Smart Regen Link to Navigation",
+        "domain": "switch",
+        "icon": "mdi:navigation-variant"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Powertrain & Performance",
+      "subcategory": "Driving Dynamics",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition",
+        "action"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: Smart Regenerative System Link to Navigation. TX on 0x4FF Byte D2[4:3] (3x cmd @ 40ms + 3x 00 00 00 00 00 00 00 00 release; no CRC/counter, leaving D8=0x00 confirmed safe for 0x485 Charging Voice Prompts): 0x08=Off (Unchecked), 0x10=On (Checked). Live RX state on 0x2E2 (5 Hz) Byte D7[3:2] (mask 0x0C: 0x04=Off, 0x08=On)."
+      },
+      "network": {
+        "bus": 0,
+        "type": "can_rx_tx",
+        "state_can_id": "0x2E2",
+        "state_byte": "D7",
+        "state_mask": "0x0C",
+        "action_can_id": "0x4FF",
+        "delay_ms": 40
+      },
+      "options": [
+        {
+          "label": "On",
+          "match": {
+            "D7": "0x08"
+          },
+          "mask": "0x0C",
+          "payload": {
+            "D1": "0x00",
+            "D2": "0x10",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x00",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x10",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "default": true
+        },
+        {
+          "label": "Off",
+          "match": {
+            "D7": "0x04"
+          },
+          "mask": "0x0C",
+          "payload": {
+            "D1": "0x00",
+            "D2": "0x08",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x00",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x08",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "action_can_id": "0x4FF",
+      "state_can_id": "0x2E2"
     },
     {
       "id": "ev_charging_power",

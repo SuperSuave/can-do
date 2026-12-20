@@ -536,15 +536,109 @@ class TestRemoteClimate(unittest.TestCase):
             {"D1": "0x92", "D2": "0x11", "D3": "0x11", "D4": "0x1B", "D5": "0x0E", "D6": "0x00", "D7": "0x00", "D8": "0x00"}
         )
 
-        # 2. Smart Regenerative Braking
+        # 2. Smart Regenerative System (live-confirmed 0x4FF D2 -> 0x2E2 D8/D7)
         self.assertIn("ev_smart_regenerative_braking", cmds)
         sregen = cmds["ev_smart_regenerative_braking"]
-        self.assertEqual(sregen.get("action_can_id"), "0x410")
+        self.assertEqual(sregen.get("action_can_id"), "0x4FF")
+        self.assertEqual(sregen.get("state_can_id"), "0x2E2")
         ropts = {o["label"]: o for o in sregen.get("options", [])}
-        self.assertEqual(ropts["Smart Regen Strong"]["payload"]["D6"], "0x03")
-        self.assertEqual(ropts["Smart Regen Medium"]["payload"]["D6"], "0x02")
-        self.assertEqual(ropts["Smart Regen Gentle"]["payload"]["D6"], "0x01")
-        self.assertEqual(ropts["Smart Regen Off"]["payload"]["D6"], "0x00")
+        self.assertEqual(ropts["Slow"]["payload"]["D2"], "0x20")
+        self.assertEqual(ropts["Slow"]["match"], {"D8": "0x04"})
+        self.assertEqual(ropts["Slow"]["mask"], "0x1C")
+        self.assertEqual(ropts["Medium"]["payload"]["D2"], "0x40")
+        self.assertEqual(ropts["Medium"]["match"], {"D8": "0x08"})
+        self.assertEqual(ropts["Strong"]["payload"]["D2"], "0x60")
+        self.assertEqual(ropts["Strong"]["match"], {"D8": "0x0C"})
+        for lbl in ("Slow", "Medium", "Strong"):
+            steps = ropts[lbl]["steps"]
+            self.assertEqual(steps[0]["repeat"], 3)
+            self.assertEqual(steps[1]["payload"]["D2"], "0x00")
+            self.assertEqual(steps[1]["repeat"], 3)
+        self.assertTrue(check_match([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04], ropts["Slow"]["match"], mask_spec="0x1C"))
+        self.assertTrue(check_match([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08], ropts["Medium"]["match"], mask_spec="0x1C"))
+        self.assertTrue(check_match([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0C], ropts["Strong"]["match"], mask_spec="0x1C"))
+
+        # 2b. Smart Regen Link to Navigation (0x4FF D2[4:3] -> 0x2E2 D7[3:2])
+        self.assertIn("ev_smart_regen_nav_link", cmds)
+        nav = cmds["ev_smart_regen_nav_link"]
+        self.assertEqual(nav.get("action_can_id"), "0x4FF")
+        self.assertEqual(nav.get("state_can_id"), "0x2E2")
+        nopts = {o["label"]: o for o in nav.get("options", [])}
+        self.assertEqual(nopts["Off"]["payload"]["D2"], "0x08")
+        self.assertEqual(nopts["Off"]["match"], {"D7": "0x04"})
+        self.assertEqual(nopts["Off"]["mask"], "0x0C")
+        self.assertEqual(nopts["On"]["payload"]["D2"], "0x10")
+        self.assertEqual(nopts["On"]["match"], {"D7": "0x08"})
+        self.assertEqual(nopts["On"]["mask"], "0x0C")
+        for lbl in ("Off", "On"):
+            steps = nopts[lbl]["steps"]
+            self.assertEqual(steps[0]["repeat"], 3)
+            self.assertEqual(steps[1]["payload"]["D2"], "0x00")
+            self.assertEqual(steps[1]["repeat"], 3)
+        self.assertTrue(check_match([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00], nopts["Off"]["match"], mask_spec="0x0C"))
+        self.assertTrue(check_match([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00], nopts["On"]["match"], mask_spec="0x0C"))
+
+        # 2c. EV Charge Port Connector Auto-Lock (0x43C D3[7:5] -> 0x19C D7 & 0x07)
+        self.assertIn("ev_charge_port_lock_mode", cmds)
+        lock = cmds["ev_charge_port_lock_mode"]
+        self.assertEqual(lock.get("action_can_id"), "0x43C")
+        self.assertEqual(lock.get("state_can_id"), "0x19C")
+        lopts = {o["label"]: o for o in lock.get("options", [])}
+        self.assertEqual(lopts["While Charging"]["payload"]["D3"], "0x27")
+        self.assertEqual(lopts["While Charging"]["match"], {"D7": "0x01"})
+        self.assertEqual(lopts["Always"]["payload"]["D3"], "0x47")
+        self.assertEqual(lopts["Always"]["match"], {"D7": "0x02"})
+        self.assertEqual(lopts["Do Not Lock"]["payload"]["D3"], "0x67")
+        self.assertEqual(lopts["Do Not Lock"]["match"], {"D7": "0x03"})
+        for lbl in ("While Charging", "Always", "Do Not Lock"):
+            steps = lopts[lbl]["steps"]
+            self.assertEqual(steps[0]["repeat"], 3)
+            self.assertEqual(steps[1]["payload"]["D1"], "0xE0")
+            self.assertEqual(steps[1]["payload"]["D3"], "0x07")
+            self.assertEqual(steps[1]["repeat"], 3)
+        self.assertTrue(check_match([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x00], lopts["While Charging"]["match"], mask_spec="0x07"))
+        self.assertTrue(check_match([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00], lopts["Always"]["match"], mask_spec="0x07"))
+        self.assertTrue(check_match([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0B, 0x00], lopts["Do Not Lock"]["match"], mask_spec="0x07"))
+
+        # 2d. Hazard Lights (0x4D8 D6[5:4] -> 0x413 D2 & 0x0F / D3)
+        self.assertIn("hazard_lights", cmds)
+        hz = cmds["hazard_lights"]
+        self.assertEqual(hz.get("action_can_id"), "0x4D8")
+        self.assertEqual(hz.get("state_can_id"), "0x413")
+        hzopts = {o["label"]: o for o in hz.get("options", [])}
+        self.assertEqual(hzopts["Turned ON / Active"]["payload"]["D6"], "0xD2")
+        self.assertEqual(hzopts["Turned ON / Active"]["match"], {"D2": "0x05"})
+        self.assertEqual(hzopts["Turned ON / Active"]["mask"], "0x0F")
+        self.assertEqual(hzopts["Turned OFF / Inactive"]["payload"]["D6"], "0xC2")
+        self.assertEqual(hzopts["Turned OFF / Inactive"]["match"], {"D2": "0x00"})
+        self.assertEqual(hzopts["Turned OFF / Inactive"]["mask"], "0x0F")
+        for lbl in ("Turned ON / Active", "Turned OFF / Inactive"):
+            steps = hzopts[lbl]["steps"]
+            self.assertEqual(steps[0]["repeat"], 3)
+            self.assertEqual(steps[1]["payload"]["D6"], "0xF2")
+            self.assertEqual(steps[1]["repeat"], 3)
+        self.assertTrue(check_match([0x34, 0x75, 0x50, 0x41, 0x00, 0x00, 0x00, 0x00], hzopts["Flash Pulse (Lamps Lit)"]["match"], mask_spec=hzopts["Flash Pulse (Lamps Lit)"]["mask"]))
+        self.assertTrue(check_match([0xD9, 0x85, 0x00, 0x41, 0x00, 0x00, 0x00, 0x00], hzopts["Flash Pulse (Lamps Dark)"]["match"], mask_spec=hzopts["Flash Pulse (Lamps Dark)"]["mask"]))
+        self.assertTrue(check_match([0x34, 0x75, 0x50, 0x41, 0x00, 0x00, 0x00, 0x00], hzopts["Turned ON / Active"]["match"], mask_spec="0x0F"))
+        self.assertTrue(check_match([0xD9, 0x80, 0x00, 0x41, 0x00, 0x00, 0x00, 0x00], hzopts["Turned OFF / Inactive"]["match"], mask_spec="0x0F"))
+
+        # 2e. Headlight Delay (0x4A9 D2[1:0] -> 0x432 D3)
+        self.assertIn("headlight_delay", cmds)
+        hd = cmds["headlight_delay"]
+        self.assertEqual(hd.get("action_can_id"), "0x4A9")
+        self.assertEqual(hd.get("state_can_id"), "0x432")
+        hdopts = {o["label"]: o for o in hd.get("options", [])}
+        self.assertEqual(hdopts["Off"]["payload"]["D2"], "0x01")
+        self.assertEqual(hdopts["Off"]["match"], {"D3": "0x01"})
+        self.assertEqual(hdopts["On"]["payload"]["D2"], "0x02")
+        self.assertEqual(hdopts["On"]["match"], {"D3": "0x02"})
+        for lbl in ("Off", "On"):
+            steps = hdopts[lbl]["steps"]
+            self.assertEqual(steps[0]["repeat"], 3)
+            self.assertEqual(steps[1]["payload"]["D2"], "0x00")
+            self.assertEqual(steps[1]["repeat"], 3)
+        self.assertTrue(check_match([0xDB, 0x70, 0x01, 0x08, 0x12, 0x00, 0x00, 0x00], hdopts["Off"]["match"]))
+        self.assertTrue(check_match([0xB8, 0x80, 0x02, 0x08, 0x12, 0x00, 0x00, 0x00], hdopts["On"]["match"]))
 
         # 3. Welcome mirror unfold telemetry
         self.assertIn("cgw_welcome_mirror_light", cmds)
@@ -825,23 +919,41 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(popts["Right Paddle Pulled"]["match"]["D4"], "0x20")
 
     def test_vess_acoustic_telemetry_0x387(self) -> None:
-        """Verify VESS pedestrian warning sound states (0x387) and USM volume coordination (0x410)."""
+        """Verify VESS pedestrian warning sound states (0x387) and live-confirmed Charging Voice Prompts (0x4FF -> 0x485)."""
         cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"
         with open(cat_path, "r", encoding="utf-8") as f:
             cat = json.load(f)
 
         cmds = {c["id"]: c for c in cat.get("commands", [])}
 
-        # 1. Catalog VESS volume control command on 0x410
-        self.assertIn("cgw_vess_speaker_volume", cmds)
-        vess_cmd = cmds["cgw_vess_speaker_volume"]
-        self.assertEqual(vess_cmd.get("action_can_id"), "0x410")
-        self.assertEqual(vess_cmd.get("state_can_id"), "0x410")
+        # 1. Catalog EV Charging Voice Prompts command on 0x4FF -> state on 0x485
+        self.assertNotIn("cgw_vess_speaker_volume", cmds)
+        self.assertIn("ev_charging_voice_prompts", cmds)
+        vess_cmd = cmds["ev_charging_voice_prompts"]
+        self.assertEqual(vess_cmd.get("action_can_id"), "0x4FF")
+        self.assertEqual(vess_cmd.get("state_can_id"), "0x485")
         vopts = {o["label"]: o for o in vess_cmd.get("options", [])}
-        self.assertEqual(vopts["Volume Normal"]["payload"]["D6"], "0x00")
-        self.assertEqual(vopts["Volume Mute / Off"]["payload"]["D6"], "0x01")
-        self.assertEqual(vopts["Volume Low"]["payload"]["D6"], "0x02")
-        self.assertEqual(vopts["Volume High"]["payload"]["D6"], "0x03")
+        self.assertEqual(vopts["Off"]["payload"]["D8"], "0x0C")
+        self.assertEqual(vopts["Low"]["payload"]["D8"], "0x02")
+        self.assertEqual(vopts["Medium"]["payload"]["D8"], "0x04")
+        self.assertEqual(vopts["High"]["payload"]["D8"], "0x06")
+        self.assertEqual(vopts["Off"]["match"]["D2"], "0xC0")
+        self.assertEqual(vopts["Low"]["match"]["D2"], "0x20")
+        self.assertEqual(vopts["Medium"]["match"]["D2"], "0x40")
+        self.assertEqual(vopts["High"]["match"]["D2"], "0x60")
+        # Verify release step on 0x4FF idle (00 00 00 00 00 00 0F 0E)
+        for label in ("Off", "Low", "Medium", "High"):
+            steps = vopts[label]["steps"]
+            self.assertEqual(len(steps), 2)
+            self.assertEqual(steps[0]["repeat"], 3)
+            self.assertEqual(steps[1]["repeat"], 3)
+            self.assertEqual(steps[1]["payload"]["D7"], "0x0F")
+            self.assertEqual(steps[1]["payload"]["D8"], "0x0E")
+        # Verify live 0x485 RX matching (D2 & 0xE0)
+        self.assertTrue(check_match([0x00, 0xD8, 0x13, 0x02, 0x05, 0x01, 0x00, 0x00], {"D2": "0xC0"}, mask_spec="0xE0"))
+        self.assertTrue(check_match([0x00, 0x38, 0x13, 0x02, 0x05, 0x01, 0x00, 0x00], {"D2": "0x20"}, mask_spec="0xE0"))
+        self.assertTrue(check_match([0x00, 0x58, 0x13, 0x02, 0x05, 0x01, 0x00, 0x00], {"D2": "0x40"}, mask_spec="0xE0"))
+        self.assertTrue(check_match([0x00, 0x78, 0x13, 0x02, 0x05, 0x01, 0x00, 0x00], {"D2": "0x60"}, mask_spec="0xE0"))
 
         # 2. 0x387 Telemetry: Forward driving synthesized hum (Mode 1, Vol 2)
         p_forward = [0x21, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
