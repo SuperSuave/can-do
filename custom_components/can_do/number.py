@@ -105,11 +105,16 @@ class CanDoNumberEntity(CanDoEntity, NumberEntity):
             data[idx] = raw_val
 
         hex_payload = "".join(f"{b:02X}" for b in data)
-        steps = [{"payload": hex_payload, "repeat": 1, "delay_ms": 20}]
-        bus = self.command.get("network", {}).get("bus")
+        net = self.command.get("network", {})
+        delay_ms = int(net.get("delay_ms", 20))
+        repeat = int(net.get("repeat", 1))
+        steps = [{"payload": hex_payload, "repeat": repeat, "delay_ms": delay_ms}]
+        if net.get("release_idle"):
+            steps.append({"payload": "FFFFFFFFFFFFFFFF", "repeat": repeat, "delay_ms": delay_ms})
+        bus = net.get("bus")
 
         _LOGGER.info("Setting %s to %.0f (raw 0x%02X)", self.name, value, raw_val)
-        await self.coordinator.async_send_action(self.action_can_id, 20, steps, bus=bus)
+        await self.coordinator.async_send_action(self.action_can_id, delay_ms, steps, bus=bus)
 
         self._value = value
         self.async_write_ha_state()

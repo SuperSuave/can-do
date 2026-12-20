@@ -407,29 +407,59 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertTrue(check_match(shift_payload, {"D3": "0x07"}, mask_spec="0xFF"))
 
     def test_audio_amplifier_0x60c_payloads(self) -> None:
-        """Verify 0x60C audio DSP amplifier command structure and payload fields."""
+        """Verify live-confirmed Meridian AMP 0x637->0x60E (Vol/Bal/Fad/EQ) & 0x631->0x60D (Mute/AMP) entities."""
         cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"
         with open(cat_path, "r", encoding="utf-8") as f:
             cat = json.load(f)
 
-        # Normal listening payload: Vol 25 (0x19), unmuted, flat fader/balance/EQ (0x0A)
-        normal_payload = [0x19, 0x00, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x00]
-        self.assertEqual(normal_payload[0], 25)  # D1: Vol 25
-        self.assertEqual(normal_payload[1], 0)   # D2: Unmuted
-        self.assertEqual(normal_payload[2], 10)  # D3: Fader centered (10 = 0 offset)
-        self.assertEqual(normal_payload[3], 10)  # D4: Balance centered (10 = 0 offset)
-        self.assertEqual(normal_payload[4], 10)  # D5: Bass 0 dB
-        self.assertEqual(normal_payload[5], 10)  # D6: Mid 0 dB
-        self.assertEqual(normal_payload[6], 10)  # D7: Treb 0 dB
-        self.assertEqual(normal_payload[7], 0)   # D8: Standard stereo mode
+        cmds = {c["id"]: c for c in cat.get("commands", [])}
 
-        # Mute active payload
-        mute_payload = [0x19, 0x01, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x00]
-        self.assertEqual(mute_payload[1] & 0x01, 0x01)
+        # 1. 0x637 -> 0x60E byte-for-byte number entities (D1..D6) with 0xFF idle base_payload
+        expected_637 = {
+            "audio_master_volume": ("D1", 0, 0, 75),
+            "audio_amp_balance": ("D2", 10, -10, 10),
+            "audio_amp_fader": ("D3", 10, -10, 10),
+            "audio_bass_band": ("D4", 10, -10, 10),
+            "audio_midrange_band": ("D5", 10, -10, 10),
+            "audio_treble_band": ("D6", 10, -10, 10),
+        }
+        for cid, (byte_key, offset, mn, mx) in expected_637.items():
+            c = cmds[cid]
+            self.assertEqual(c.get("action_can_id"), "0x637")
+            self.assertEqual(c.get("state_can_id"), "0x60E")
+            net = c["network"]
+            self.assertEqual(net["state_byte"], byte_key)
+            self.assertEqual(net["action_byte"], byte_key)
+            self.assertEqual(net["offset"], offset)
+            self.assertEqual(net["min"], mn)
+            self.assertEqual(net["max"], mx)
+            self.assertEqual(net["base_payload"], ["0xFF"] * 8)
 
-        # Quiet mode active payload (limits front volume to 22, bit 2 on D8)
-        quiet_payload = [0x16, 0x00, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x04]
-        self.assertEqual(quiet_payload[7] & 0x04, 0x04)
+        # 2. audio_sound_focus (0x637 -> 0x60E)
+        focus = cmds["audio_sound_focus"]
+        self.assertEqual(focus.get("action_can_id"), "0x637")
+        self.assertEqual(focus.get("state_can_id"), "0x60E")
+        self.assertEqual(focus["options"][0]["steps"][0]["payload"]["D1"], "0xFF")
+        self.assertEqual(focus["options"][0]["steps"][1]["payload"]["D2"], "0xFF")
+
+        # 3. 0x631 -> 0x60D Mute & AMP Toggle
+        mute = cmds["audio_master_mute"]
+        self.assertEqual(mute.get("action_can_id"), "0x631")
+        self.assertEqual(mute.get("state_can_id"), "0x60D")
+        mopts = {o["label"]: o for o in mute["options"]}
+        self.assertEqual(mopts["Mute On"]["steps"][0]["payload"]["D3"], "0xF7")
+        self.assertEqual(mopts["Mute Off"]["steps"][0]["payload"]["D3"], "0xF3")
+        self.assertTrue(check_match([0x00, 0x0F, 0x41, 0x00, 0x20, 0x00, 0x07, 0x00], mopts["Mute On"]["match"], mask_spec=mopts["Mute On"]["mask"]))
+        self.assertTrue(check_match([0x00, 0x0F, 0x01, 0x00, 0x20, 0x00, 0x07, 0x00], mopts["Mute Off"]["match"], mask_spec=mopts["Mute Off"]["mask"]))
+
+        amp = cmds["audio_amp_toggle"]
+        self.assertEqual(amp.get("action_can_id"), "0x631")
+        self.assertEqual(amp.get("state_can_id"), "0x60D")
+        aopts = {o["label"]: o for o in amp["options"]}
+        self.assertEqual(aopts["AMP On"]["steps"][0]["payload"]["D3"], "0xFD")
+        self.assertEqual(aopts["AMP Off"]["steps"][0]["payload"]["D3"], "0xFC")
+        self.assertTrue(check_match([0x00, 0x0F, 0x01, 0x00, 0x20, 0x00, 0x07, 0x00], aopts["AMP On"]["match"], mask_spec=aopts["AMP On"]["mask"]))
+        self.assertTrue(check_match([0x00, 0x0F, 0x00, 0x00, 0x20, 0x00, 0x07, 0x00], aopts["AMP Off"]["match"], mask_spec=aopts["AMP Off"]["mask"]))
 
     def test_touchscreen_climate_0x4a0_setpoints(self) -> None:
         """Verify 0x4A0 HU_DATC_E_01 temperature setpoint encoding and Sync toggle."""
@@ -595,40 +625,53 @@ class TestRemoteClimate(unittest.TestCase):
 
         cmds = {c["id"]: c for c in cat.get("commands", [])}
 
-        # 1. Heated steering wheel on/off payloads
+        # 1. Heated steering wheel on/off payloads (live-confirmed on 0x4A1 D2[5:4] + 0x418 D2[3:2] mask 0x0C)
         self.assertIn("heated_steering_wheel_toggle", cmds)
         htd_wheel = cmds["heated_steering_wheel_toggle"]
-        self.assertEqual(htd_wheel.get("action_can_id"), "0x4A2")
+        self.assertEqual(htd_wheel.get("action_can_id"), "0x4A1")
+        self.assertEqual(htd_wheel.get("state_can_id"), "0x418")
         hopts = {o["label"]: o for o in htd_wheel.get("options", []) if "payload" in o and o["payload"]}
         self.assertEqual(
             hopts["Heated Steering Wheel On"]["payload"],
-            {"D1": "0x00", "D2": "0x00", "D3": "0x1F", "D4": "0x03", "D5": "0xFF", "D6": "0xFF", "D7": "0x00", "D8": "0x00"}
+            {"D1": "0xFF", "D2": "0xDF", "D3": "0xFF", "D4": "0xFF", "D5": "0xFF", "D6": "0xFF", "D7": "0xFF", "D8": "0xFF"}
         )
         self.assertEqual(
             hopts["Heated Steering Wheel Off"]["payload"],
-            {"D1": "0x00", "D2": "0x00", "D3": "0x0F", "D4": "0x03", "D5": "0xFF", "D6": "0xFF", "D7": "0x00", "D8": "0x00"}
+            {"D1": "0xFF", "D2": "0xCF", "D3": "0xFF", "D4": "0xFF", "D5": "0xFF", "D6": "0xFF", "D7": "0xFF", "D8": "0xFF"}
         )
-        # Empirical ICU_08_200ms (0x418) state decoding: D2 bit 2 (mask 0x04) with E2E CRC in D1 and mod-15 counter in D2[7:4]
+        self.assertEqual(hopts["Heated Steering Wheel On"]["steps"][0]["repeat"], 3)
+        self.assertEqual(hopts["Heated Steering Wheel On"]["steps"][1]["payload"]["D2"], "0xFF")
+        # Empirical 0x418 state decoding: D2[3:2] (mask 0x0C) with CRC in D1 and transition counter in D2[7:4]
         self.assertEqual(hopts["Heated Steering Wheel On"]["match"], {"D2": "0x04"})
-        self.assertEqual(hopts["Heated Steering Wheel On"]["mask"], "0x04")
+        self.assertEqual(hopts["Heated Steering Wheel On"]["mask"], "0x0C")
         self.assertEqual(hopts["Heated Steering Wheel Off"]["match"], {"D2": "0x00"})
-        self.assertEqual(hopts["Heated Steering Wheel Off"]["mask"], "0x04")
-        self.assertTrue(check_match([0xC1, 0x14, 0x00, 0x00, 0x12, 0x0C, 0x00, 0x00], hopts["Heated Steering Wheel On"]["match"], mask_spec=hopts["Heated Steering Wheel On"]["mask"]))
-        self.assertTrue(check_match([0xCF, 0x40, 0x00, 0x00, 0x12, 0x0C, 0x00, 0x00], hopts["Heated Steering Wheel Off"]["match"], mask_spec=hopts["Heated Steering Wheel Off"]["mask"]))
+        self.assertEqual(hopts["Heated Steering Wheel Off"]["mask"], "0x0C")
+        self.assertTrue(check_match([0x7E, 0x24, 0x00, 0x00, 0x14, 0x0C, 0x00, 0x00], hopts["Heated Steering Wheel On"]["match"], mask_spec=hopts["Heated Steering Wheel On"]["mask"]))
+        self.assertTrue(check_match([0xC1, 0x10, 0x00, 0x00, 0x14, 0x0C, 0x00, 0x00], hopts["Heated Steering Wheel Off"]["match"], mask_spec=hopts["Heated Steering Wheel Off"]["mask"]))
+        self.assertTrue(check_match([0xAE, 0x30, 0x00, 0x00, 0x14, 0x0C, 0x00, 0x00], hopts["Heated Steering Wheel Off"]["match"], mask_spec=hopts["Heated Steering Wheel Off"]["mask"]))
 
-        # 2. Rear Defroster & Heated Mirrors on/off payloads
+        # 2. Rear Defroster & Heated Mirrors on/off payloads (live-confirmed on 0x4A1 D2[7:6] + 0x414 D8[1:0] mask 0x03)
         self.assertIn("climate_rear_defrost", cmds)
         defrost = cmds["climate_rear_defrost"]
-        self.assertEqual(defrost.get("action_can_id"), "0x4A2")
+        self.assertEqual(defrost.get("action_can_id"), "0x4A1")
+        self.assertEqual(defrost.get("state_can_id"), "0x414")
         dopts = {o["label"]: o for o in defrost.get("options", [])}
         self.assertEqual(
             dopts["Defroster & Mirrors On"]["payload"],
-            {"D1": "0x00", "D2": "0x00", "D3": "0xCF", "D4": "0x03", "D5": "0xFF", "D6": "0xFF", "D7": "0x00", "D8": "0x00"}
+            {"D1": "0xFF", "D2": "0x7F", "D3": "0xFF", "D4": "0xFF", "D5": "0xFF", "D6": "0xFF", "D7": "0xFF", "D8": "0xFF"}
         )
         self.assertEqual(
             dopts["Defroster & Mirrors Off"]["payload"],
-            {"D1": "0x00", "D2": "0x00", "D3": "0x0F", "D4": "0x03", "D5": "0xFF", "D6": "0xFF", "D7": "0x00", "D8": "0x00"}
+            {"D1": "0xFF", "D2": "0x3F", "D3": "0xFF", "D4": "0xFF", "D5": "0xFF", "D6": "0xFF", "D7": "0xFF", "D8": "0xFF"}
         )
+        self.assertEqual(dopts["Defroster & Mirrors On"]["steps"][0]["repeat"], 3)
+        self.assertEqual(dopts["Defroster & Mirrors On"]["steps"][1]["payload"]["D2"], "0xFF")
+        self.assertEqual(dopts["Defroster & Mirrors On"]["match"], {"D8": "0x01"})
+        self.assertEqual(dopts["Defroster & Mirrors On"]["mask"], "0x03")
+        self.assertEqual(dopts["Defroster & Mirrors Off"]["match"], {"D8": "0x00"})
+        self.assertEqual(dopts["Defroster & Mirrors Off"]["mask"], "0x03")
+        self.assertTrue(check_match([0x6D, 0xB0, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x01], dopts["Defroster & Mirrors On"]["match"], mask_spec=dopts["Defroster & Mirrors On"]["mask"]))
+        self.assertTrue(check_match([0x78, 0xC0, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00], dopts["Defroster & Mirrors Off"]["match"], mask_spec=dopts["Defroster & Mirrors Off"]["mask"]))
 
         # 3. Charge port door open/close (2-step D4=0x10/0x20 -> 0x30 release on 0x4A2, state D5=0x52/0x54 on 0x3AA)
         self.assertIn("charge_port_door", cmds)
@@ -650,18 +693,20 @@ class TestRemoteClimate(unittest.TestCase):
 
         cmds = {c["id"]: c for c in cat.get("commands", [])}
 
-        # Volume up/down/mute on D5
+        # Volume up/down/mute (2023 Kia EV6 verified live on D4; Hyundai/Genesis variant retains D5)
         vol = cmds["sw_volume"]
         self.assertEqual(vol.get("state_can_id"), "0x448")
         vopts = {o["label"]: o for o in vol.get("options", [])}
-        self.assertEqual(vopts["Volume Up"]["match"]["D5"], "0x01")
-        self.assertEqual(vopts["Volume Down"]["match"]["D5"], "0x40")
-        self.assertEqual(vopts["Volume Press / Mute"]["match"]["D5"], "0x04")
+        self.assertEqual(vopts["Volume Up"]["match"]["D4"], "0x10")
+        self.assertEqual(vopts["Volume Down"]["match"]["D4"], "0x40")
+        self.assertEqual(vopts["Volume Press / Mute"]["match"]["D4"], "0x01")
 
-        # Kia EV6 variant maps Volume Down to D4=0x40; Hyundai Ioniq 5 retains D5=0x40
+        # Kia EV6 variant maps Volume to D4; Hyundai Ioniq 5 retains D5
         ev6_vol_opts = {o["label"]: o for o in resolve_variant(vol, "ev6_gtline").get("options", [])}
         hi5_vol_opts = {o["label"]: o for o in resolve_variant(vol, "hi5_limited").get("options", [])}
+        self.assertEqual(ev6_vol_opts["Volume Up"]["match"], {"D4": "0x10"})
         self.assertEqual(ev6_vol_opts["Volume Down"]["match"], {"D4": "0x40"})
+        self.assertEqual(ev6_vol_opts["Volume Press / Mute"]["match"], {"D4": "0x01"})
         self.assertEqual(hi5_vol_opts["Volume Down"]["match"], {"D5": "0x40"})
 
         # Custom Star (★) button on D6
@@ -669,16 +714,101 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(star.get("state_can_id"), "0x448")
         self.assertEqual(star.get("match"), {"D6": "0x10"})
 
-        # Mode button on D3
+        # Mode & Phone buttons on D3
         mode = cmds["sw_mode"]
         self.assertEqual(mode.get("state_can_id"), "0x448")
         self.assertEqual(mode.get("match"), {"D3": "0x40"})
+        call = cmds["sw_call"]
+        self.assertEqual(call.get("match"), {"D3": "0x04"})
 
-        # Voice & Call on D4
+        # Page button on D5, Menu Up on D7=0x04
+        page = cmds["sw_page"]
+        self.assertEqual(page.get("state_can_id"), "0x448")
+        self.assertEqual(page.get("match"), {"D5": "0x04"})
+        menu_opts = {o["label"]: o for o in cmds["sw_menu"].get("options", [])}
+        self.assertEqual(menu_opts["Menu Up"]["match"], {"D7": "0x04"})
+
+        # Voice on D4
         speak = cmds["sw_speak"]
         self.assertEqual(speak.get("match"), {"D4": "0x01"})
-        call = cmds["sw_call"]
-        self.assertEqual(call.get("match"), {"D4": "0x04"})
+
+    def test_sunroof_control_and_status_0x4a1_0x442(self) -> None:
+        """Verify live-confirmed M-CAN 0x4A1 sunroof Glass/Blind commands and 0x442 D6/D7 status."""
+        cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"
+        with open(cat_path, "r", encoding="utf-8") as f:
+            cat = json.load(f)
+
+        cmds = {c["id"]: c for c in cat.get("commands", [])}
+
+        # 1. Fixed sunroof_extended (0x442 D6 Glass / D7 Blind)
+        ext = cmds["sunroof_extended"]
+        self.assertEqual(ext.get("state_can_id"), "0x442")
+        eopts = {o["label"]: o for o in ext.get("options", [])}
+        self.assertEqual(eopts["Glass Closed"]["match"], {"D6": "0x30"})
+        self.assertEqual(eopts["Glass Opened"]["match"], {"D6": "0x60"})
+        self.assertEqual(eopts["Glass Tilted / Windbreak"]["match"], {"D6": "0x10"})
+        self.assertEqual(eopts["Glass Moving"]["match"], {"D6": "0x50"})
+        self.assertEqual(eopts["Cover Closed"]["match"], {"D7": "0x30"})
+        self.assertEqual(eopts["Cover Opened"]["match"], {"D7": "0x60"})
+        self.assertEqual(eopts["Cover Moving"]["match"], {"D7": "0x50"})
+
+        # 2. Sunroof Glass cover (0x4A1 D5[7:5] + 0x442 D6)
+        glass = cmds["sunroof_glass"]
+        self.assertEqual(glass.get("state_can_id"), "0x442")
+        self.assertEqual(glass.get("action_can_id"), "0x4A1")
+        gopts = {o["label"]: o for o in glass.get("options", [])}
+        self.assertEqual(gopts["Open (Slide)"]["match"], {"D6": "0x60"})
+        self.assertEqual(gopts["Open (Slide)"]["steps"][0]["payload"]["D5"], "0x3F")
+        self.assertEqual(gopts["Open (Slide)"]["steps"][0]["repeat"], 3)
+        self.assertEqual(gopts["Open (Slide)"]["steps"][1]["payload"]["D5"], "0xFF")
+        self.assertEqual(gopts["Closed"]["match"], {"D6": "0x30"})
+        self.assertEqual(gopts["Closed"]["steps"][0]["payload"]["D5"], "0x5F")
+        self.assertEqual(gopts["Tilt Open"]["match"], {"D6": "0x10"})
+        self.assertEqual(gopts["Tilt Open"]["steps"][0]["payload"]["D5"], "0x7F")
+        self.assertEqual(gopts["Moving"]["match"], {"D6": "0x50"})
+
+        # 3. Sunroof Blind cover (0x4A1 D5[4:2] + 0x442 D7)
+        blind = cmds["sunroof_blind"]
+        self.assertEqual(blind.get("state_can_id"), "0x442")
+        self.assertEqual(blind.get("action_can_id"), "0x4A1")
+        bopts = {o["label"]: o for o in blind.get("options", [])}
+        self.assertEqual(bopts["Open"]["match"], {"D7": "0x60"})
+        self.assertEqual(bopts["Open"]["steps"][0]["payload"]["D5"], "0xE7")
+        self.assertEqual(bopts["Closed"]["match"], {"D7": "0x30"})
+        self.assertEqual(bopts["Closed"]["steps"][0]["payload"]["D5"], "0xEB")
+        self.assertEqual(bopts["Moving"]["match"], {"D7": "0x50"})
+
+    def test_direct_blower_speed_0x49f_and_0x384_rx(self) -> None:
+        """Verify live-confirmed 0x49F D2[7:4] blower TX and 0x384 D4[3:0] RX."""
+        cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"
+        with open(cat_path, "r", encoding="utf-8") as f:
+            cat = json.load(f)
+
+        cmds = {c["id"]: c for c in cat.get("commands", [])}
+        blower = cmds["climate_blower_speed_direct"]
+        self.assertEqual(blower.get("action_can_id"), "0x49F")
+        self.assertEqual(blower.get("state_can_id"), "0x384")
+        opts = {o["label"]: o for o in blower.get("options", [])}
+
+        # Off = 0x0F -> D4: 0x00, Speed 1..8 = 0x2F..0x9F -> D4: 0x02..0x09
+        self.assertEqual(opts["Climate Off"]["payload"]["D2"], "0x0F")
+        self.assertEqual(opts["Climate Off"]["steps"][1]["payload"]["D2"], "0xFF")
+        self.assertEqual(opts["Climate Off"]["match"], {"D4": "0x00"})
+        self.assertTrue(check_match([0xE9, 0x50, 0x09, 0x00, 0x00, 0x00, 0x00, 0x21], opts["Climate Off"]["match"], mask_spec="0x0F"))
+
+        for speed in range(1, 9):
+            label = f"Speed {speed} (Max)" if speed == 8 else f"Speed {speed}"
+            raw = speed + 1
+            self.assertEqual(opts[label]["payload"]["D2"], f"0x{raw:X}F")
+            self.assertEqual(opts[label]["steps"][0]["repeat"], 3)
+            self.assertEqual(opts[label]["steps"][1]["payload"]["D2"], "0xFF")
+            self.assertEqual(opts[label]["match"], {"D4": f"0x0{raw:X}"})
+
+        # climate_blower_fan_status (0x384) also uses 0x00 / 0x02..0x09
+        status_opts = {o["label"]: o for o in cmds["climate_blower_fan_status"].get("options", [])}
+        self.assertEqual(status_opts["Off"]["match"], {"D4": "0x00"})
+        self.assertEqual(status_opts["Speed 1"]["match"], {"D4": "0x02"})
+        self.assertEqual(status_opts["Speed 8 (Max)"]["match"], {"D4": "0x09"})
 
     def test_rotary_knobs_and_paddles_0x651_0x1cf(self) -> None:
         """Verify console rotary encoder center buttons (0x651) and regen paddles (0x1CF)."""
@@ -1025,7 +1155,8 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(opts["Opened / Open"]["match"], {"D5": "0x34"})
         self.assertEqual(opts["Closed / Shut"]["match"], {"D5": "0x0C"})
         self.assertEqual(opts["Opening"]["match"], {"D5": "0x4C"})
-        self.assertEqual(opts["Closing"]["match"], {"D5": "0xB4"})
+        self.assertEqual(opts["Closing"]["match"], {"D5": "0x44"})
+        self.assertEqual(opts["Latching / Cinching"]["match"], {"D5": "0x14"})
         open_steps = opts["Opened / Open"].get("steps", [])
         self.assertEqual(len(open_steps), 2)
         self.assertEqual(open_steps[0]["payload"]["D2"], "0xFD")
@@ -1034,7 +1165,7 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(open_steps[1]["repeat"], 3)
         close_steps = opts["Closed / Shut"].get("steps", [])
         self.assertEqual(len(close_steps), 2)
-        self.assertEqual(close_steps[0]["payload"]["D2"], "0xFE")
+        self.assertEqual(close_steps[0]["payload"]["D2"], "0xFC")
         self.assertEqual(close_steps[0]["repeat"], 3)
         self.assertEqual(close_steps[1]["payload"]["D2"], "0xFF")
         self.assertEqual(close_steps[1]["repeat"], 3)

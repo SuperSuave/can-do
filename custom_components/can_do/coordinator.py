@@ -863,17 +863,55 @@ class CanDoDataCoordinator:
         sdvc: bool | None = None,
         can_id: str | None = None,
     ) -> None:
-        """Send DSP external amplifier audio control command on CAN 0x520 / 0x60C."""
-        target_can_id = can_id
-        if not target_can_id:
-            vid = self.vehicle_id.lower()
-            target_can_id = (
-                "0x60C"
-                if "egmp" in vid
-                or vid.startswith(("hi5", "hi6", "ev6", "gv60"))
-                or vid in ("hyundai_ioniq5", "hyundai_ioniq6", "kia_ev6", "genesis_gv60")
-                else "0x520"
-            )
+        """Send DSP external amplifier audio control command (E-GMP 0x637/0x631 or legacy 0x520/0x60C)."""
+        vid = self.vehicle_id.lower()
+        is_egmp = (
+            "egmp" in vid
+            or vid.startswith(("hi5", "hi6", "ev6", "gv60"))
+            or vid in ("hyundai_ioniq5", "hyundai_ioniq6", "kia_ev6", "genesis_gv60")
+        )
+
+        # Native E-GMP Meridian/External AMP path: 0x637 (Vol/Bal/Fad/EQ, 0xFF=no change) & 0x631 (Mute)
+        if not can_id and is_egmp and not any(x is not None for x in (quiet_mode, kids_mode, surround, sdvc)):
+            data_637 = [0xFF] * 8
+            has_637 = False
+            if volume is not None:
+                data_637[0] = max(0, min(75, int(volume)))
+                has_637 = True
+            if balance is not None:
+                data_637[1] = max(0, min(20, int(balance + 10)))
+                has_637 = True
+            if fader is not None:
+                data_637[2] = max(0, min(20, int(fader + 10)))
+                has_637 = True
+            if bass is not None:
+                data_637[3] = max(0, min(20, int(bass + 10)))
+                has_637 = True
+            if midrange is not None:
+                data_637[4] = max(0, min(20, int(midrange + 10)))
+                has_637 = True
+            if treble is not None:
+                data_637[5] = max(0, min(20, int(treble + 10)))
+                has_637 = True
+            if has_637:
+                hex_637 = "".join(f"{b:02X}" for b in data_637)
+                steps_637 = [
+                    {"payload": hex_637, "repeat": 3, "delay_ms": 40},
+                    {"payload": "FFFFFFFFFFFFFFFF", "repeat": 3, "delay_ms": 40},
+                ]
+                _LOGGER.debug("Sending Audio DSP 0x637 command: %s", hex_637)
+                await self.async_send_action("0x637", 40, steps_637, bus=0)
+            if master_mute is not None:
+                mute_hex = "FFFFF7FFFFFFFFFF" if master_mute else "FFFFF3FFFFFFFFFF"
+                steps_631 = [
+                    {"payload": mute_hex, "repeat": 3, "delay_ms": 40},
+                    {"payload": "FFFFFFFFFFFFFFFF", "repeat": 3, "delay_ms": 40},
+                ]
+                _LOGGER.debug("Sending Audio Master Mute 0x631 command: %s", mute_hex)
+                await self.async_send_action("0x631", 40, steps_631, bus=0)
+            return
+
+        target_can_id = can_id or ("0x60C" if is_egmp else "0x520")
 
         cached = self.get_can_payload(target_can_id)
         if cached and len(cached) == 8:

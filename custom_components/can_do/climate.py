@@ -82,7 +82,7 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
         # VCU HVAC/contactor status (0x2AD, 0x2AE), DATC blower (0x384), TMU (0x39B), and direct entity state keys.
         aux_ids = (
             "0x31c", "0x227", "0x226", "outdoor_temperature",
-            "0x31b", "0x541", "0x418", "0x465", "0x496", "0x49c", "0x475",
+            "0x31b", "0x414", "0x541", "0x418", "0x465", "0x496", "0x49c", "0x475",
             "0x438", "0x453", "0x587", "0x2ad", "0x2ae", "0x384", "0x39b",
             "drivers_seat_comfort", "passengers_seat_comfort",
             "rear_left_seat_comfort", "rear_right_seat_comfort",
@@ -138,11 +138,11 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             if fan_raw > 0:
                 return True
 
-        # 2. Check DATC Blower Fan Speed & active flag (0x384 / DATC_07_200ms)
+        # 2. Check DATC Blower Fan Speed & active flag (0x384 / DATC_07_200ms Byte D4[3:0])
+        # Note: D1 is CRC; D4[3:0] is 0x00=Off, 0x02..0x09=Speeds 1–8 (0x0A in legacy remote-climate tests)
         p_384 = self.coordinator.get_can_payload("0x384")
-        if p_384 and len(p_384) >= 1:
-            fan_raw = p_384[0] & 0x0F
-            if fan_raw > 0 or (len(p_384) >= 4 and p_384[3] == 0x0A):
+        if p_384 and len(p_384) >= 4:
+            if (p_384[3] & 0x0F) > 0:
                 return True
 
         # 3. Check VCU Aircon Controller Status (0x02AD / VCU_04_100ms_3 Byte D1 bits 2-3)
@@ -281,10 +281,13 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
         if p_31b and len(p_31b) >= 5:
             attrs["air_recirculation"] = bool(p_31b[4] & 0x40)
 
-        # 2. Rear Defroster (raw 0x541 ground truth unless direct state is newer)
+        # 2. Rear Defroster (raw 0x414 D8[1:0] mask 0x03 ground truth, fallback 0x541, unless direct state is newer)
         defrost_direct = (
             self.coordinator.get_can_state("climate_rear_defrost")
-            if self.coordinator.prefer_direct_state("climate_rear_defrost", "0x541")
+            if (
+                self.coordinator.prefer_direct_state("climate_rear_defrost", "0x414")
+                and self.coordinator.prefer_direct_state("climate_rear_defrost", "0x541")
+            )
             else None
         )
         if isinstance(defrost_direct, bool):
@@ -298,11 +301,15 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             elif "on" in ds or "defrost" in ds:
                 attrs["rear_defrost"] = True
         else:
-            p_541 = self.coordinator.get_can_payload("0x541")
-            if p_541 and len(p_541) >= 5:
-                attrs["rear_defrost"] = bool(p_541[4] & 0x10)
+            p_414 = self.coordinator.get_can_payload("0x414")
+            if p_414 and len(p_414) >= 8:
+                attrs["rear_defrost"] = (p_414[7] & 0x03) == 0x01
+            else:
+                p_541 = self.coordinator.get_can_payload("0x541")
+                if p_541 and len(p_541) >= 5:
+                    attrs["rear_defrost"] = bool(p_541[4] & 0x10)
 
-        # 3. Heated Steering Wheel (raw 0x418 D2 bit 2 ground truth unless direct state is newer)
+        # 3. Heated Steering Wheel (raw 0x418 D2[3:2] mask 0x0C ground truth unless direct state is newer)
         wheel_direct = (
             self.coordinator.get_can_state("heated_steering_wheel_toggle")
             if self.coordinator.prefer_direct_state("heated_steering_wheel_toggle", "0x418")
@@ -317,7 +324,7 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
         else:
             p_418 = self.coordinator.get_can_payload("0x418")
             if p_418 and len(p_418) >= 2:
-                attrs["heated_steering_wheel"] = "On" if (p_418[1] & 0x04) else "Off"
+                attrs["heated_steering_wheel"] = "On" if ((p_418[1] & 0x0C) == 0x04) else "Off"
 
         # 3b. Driver Only Climate Zone (raw 0x465 D7 ground truth unless direct state is newer)
         driver_only_direct = (

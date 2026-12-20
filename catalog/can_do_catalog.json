@@ -1,5 +1,5 @@
 {
-  "can_do_version": "2026.12.16-r002",
+  "can_do_version": "2026.12.19-r001",
   "vehicles": [
     {
       "id": "all_egmp",
@@ -545,15 +545,47 @@
         "state_can_id": "0x448"
       },
       "match": {
-        "D4": "0x04"
+        "D3": "0x04"
       },
       "roles": [
         "trigger"
       ],
       "mask": "0x0F",
       "contributor": {
-        "name": "Unknown",
-        "github": ""
+        "name": "SuperSuave",
+        "github": "SuperSuave",
+        "notes": "Verified live on 2023 Kia EV6 (D3=0x04 -> 0x00)"
+      },
+      "subcategory": "Steering Wheel",
+      "state_can_id": "0x448"
+    },
+    {
+      "id": "sw_page",
+      "ha_metadata": {
+        "name": "Page Button",
+        "domain": "event",
+        "icon": "mdi:steering"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Cockpit & Controls",
+      "network": {
+        "bus": 0,
+        "type": "can_rx",
+        "state_can_id": "0x448"
+      },
+      "match": {
+        "D5": "0x04"
+      },
+      "roles": [
+        "trigger"
+      ],
+      "mask": "0x0F",
+      "contributor": {
+        "name": "SuperSuave",
+        "github": "SuperSuave",
+        "notes": "Verified live on 2023 Kia EV6 (D5=0x04 -> 0x00)"
       },
       "subcategory": "Steering Wheel",
       "state_can_id": "0x448"
@@ -580,28 +612,28 @@
       "contributor": {
         "name": "Electroniq Buttons Community",
         "github": "",
-        "notes": "Steering wheel volume rocker (Up, Down, Press/Mute; Kia EV6 Volume Down on D4=0x40)"
+        "notes": "Steering wheel volume rocker (Up, Down, Press/Mute; 2023 Kia EV6 verified live on D4: Up=0x10, Down=0x40, Mute=0x01)"
       },
       "options": [
         {
           "label": "Volume Up",
           "match": {
-            "D5": "0x01"
+            "D4": "0x10"
           },
           "default": true,
-          "mask": "0x0F"
+          "mask": "0xF0"
         },
         {
           "label": "Volume Down",
           "match": {
-            "D5": "0x40"
+            "D4": "0x40"
           },
           "mask": "0xF0"
         },
         {
           "label": "Volume Press / Mute",
           "match": {
-            "D5": "0x04"
+            "D4": "0x01"
           },
           "mask": "0x0F"
         }
@@ -621,10 +653,10 @@
             {
               "label": "Volume Up",
               "match": {
-                "D5": "0x01"
+                "D4": "0x10"
               },
               "default": true,
-              "mask": "0x0F"
+              "mask": "0xF0"
             },
             {
               "label": "Volume Down",
@@ -636,7 +668,7 @@
             {
               "label": "Volume Press / Mute",
               "match": {
-                "D5": "0x04"
+                "D4": "0x01"
               },
               "mask": "0x0F"
             }
@@ -750,7 +782,7 @@
         {
           "label": "Menu Up",
           "match": {
-            "D7": "0x02"
+            "D7": "0x04"
           },
           "mask": "0x0F"
         },
@@ -1611,13 +1643,31 @@
       "contributor": {
         "name": "Electroniq Buttons Community",
         "github": "",
-        "notes": "Named vehicle seating sound zones mapped across balance (D2) and fader (D3) on CAN ID 0x60E"
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Named vehicle seating sound zones mapped across Balance (D2) and Fader (D3): live-confirmed TX on 0x637 (0xFF=no change; 3x cmd + 3x FF release @ 40ms) and RX on 0x60E."
       },
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
         "type": "can_rx_tx",
         "state_can_id": "0x60E",
-        "action_can_id": "0x60E"
+        "action_can_id": "0x637",
+        "delay_ms": 40,
+        "base_payload": [
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF"
+        ]
       },
       "options": [
         {
@@ -1627,9 +1677,45 @@
             "D3": "0x0A"
           },
           "payload": {
+            "D1": "0xFF",
             "D2": "0x0A",
-            "D3": "0x0A"
+            "D3": "0x0A",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0x0A",
+                "D3": "0x0A",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
           "default": true
         },
         {
@@ -1639,9 +1725,45 @@
             "D3": "0x0E"
           },
           "payload": {
+            "D1": "0xFF",
             "D2": "0x05",
-            "D3": "0x0E"
-          }
+            "D3": "0x0E",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0x05",
+                "D3": "0x0E",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         },
         {
           "label": "Front Center",
@@ -1650,9 +1772,45 @@
             "D3": "0x0E"
           },
           "payload": {
+            "D1": "0xFF",
             "D2": "0x0A",
-            "D3": "0x0E"
-          }
+            "D3": "0x0E",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0x0A",
+                "D3": "0x0E",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         },
         {
           "label": "Front Passenger",
@@ -1661,9 +1819,45 @@
             "D3": "0x0E"
           },
           "payload": {
+            "D1": "0xFF",
             "D2": "0x0F",
-            "D3": "0x0E"
-          }
+            "D3": "0x0E",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0x0F",
+                "D3": "0x0E",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         },
         {
           "label": "Rear Left",
@@ -1672,9 +1866,45 @@
             "D3": "0x05"
           },
           "payload": {
+            "D1": "0xFF",
             "D2": "0x05",
-            "D3": "0x05"
-          }
+            "D3": "0x05",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0x05",
+                "D3": "0x05",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         },
         {
           "label": "Rear Center",
@@ -1683,9 +1913,45 @@
             "D3": "0x05"
           },
           "payload": {
+            "D1": "0xFF",
             "D2": "0x0A",
-            "D3": "0x05"
-          }
+            "D3": "0x05",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0x0A",
+                "D3": "0x05",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         },
         {
           "label": "Rear Right",
@@ -1694,13 +1960,49 @@
             "D3": "0x05"
           },
           "payload": {
+            "D1": "0xFF",
             "D2": "0x0F",
-            "D3": "0x05"
-          }
+            "D3": "0x05",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0x0F",
+                "D3": "0x05",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         }
       ],
       "subcategory": "Audio & Media",
-      "action_can_id": "0x60E",
+      "action_can_id": "0x637",
       "state_can_id": "0x60E"
     },
     {
@@ -1716,10 +2018,18 @@
       "category": "Climate & Comfort",
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
         "type": "can_rx_tx",
-        "action_can_id": "0x4A2",
-        "state_can_id": "0x541",
-        "delay_ms": 20
+        "action_can_id": "0x4A1",
+        "state_can_id": "0x414",
+        "state_byte": "D8",
+        "state_mask": "0x03",
+        "delay_ms": 40
       },
       "roles": [
         "action",
@@ -1729,102 +2039,107 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Rear window defroster grid and heated exterior side mirrors commanded via 0x4A2 (Byte D3: 0xCF=On, 0x0F=Off, followed by 0xFF idle reset). Comfort bytes D5 and D6 are padded with 0xFF to prevent seat heating collisions. Live status read from DATC frame 0x541 Byte D5 (0x10=Active, 0x00=Inactive)."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0 & MICOM firmware (rx[310], C_DefoggerRly): TX on 0x4A1 Byte D2[7:6] (mask 0xC0, idle 0xFF; 3x cmd + 3x FF idle @ 40ms: 0x7F=On [raw 1], 0x3F=Off [raw 0]; 0x4A2 has no effect on EV6). Live RX state on 0x414 Byte D8[1:0] (mask 0x03: 0x00=Off, 0x01=On; D1 is CRC and D2[7:4] increments on transitions)."
       },
       "subcategory": "Defrost",
-      "state_can_id": "0x541",
-      "action_can_id": "0x4A2",
+      "state_can_id": "0x414",
+      "action_can_id": "0x4A1",
       "options": [
         {
           "label": "Defroster & Mirrors On",
           "payload": {
-            "D1": "0x00",
-            "D2": "0x00",
-            "D3": "0xCF",
-            "D4": "0x03",
+            "D1": "0xFF",
+            "D2": "0x7F",
+            "D3": "0xFF",
+            "D4": "0xFF",
             "D5": "0xFF",
             "D6": "0xFF",
-            "D7": "0x00",
-            "D8": "0x00"
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D1": "0x00",
-                "D2": "0x00",
-                "D3": "0xCF",
-                "D4": "0x03",
+                "D1": "0xFF",
+                "D2": "0x7F",
+                "D3": "0xFF",
+                "D4": "0xFF",
                 "D5": "0xFF",
                 "D6": "0xFF",
-                "D7": "0x00",
-                "D8": "0x00"
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
             },
             {
               "payload": {
-                "D1": "0x00",
-                "D2": "0x00",
+                "D1": "0xFF",
+                "D2": "0xFF",
                 "D3": "0xFF",
-                "D4": "0x03",
+                "D4": "0xFF",
                 "D5": "0xFF",
                 "D6": "0xFF",
-                "D7": "0x00",
-                "D8": "0x00"
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
             }
           ],
           "match": {
-            "D5": "0x10"
+            "D8": "0x01"
           },
-          "mask": "0xF0",
+          "mask": "0x03",
           "default": true
         },
         {
           "label": "Defroster & Mirrors Off",
           "payload": {
-            "D1": "0x00",
-            "D2": "0x00",
-            "D3": "0x0F",
-            "D4": "0x03",
+            "D1": "0xFF",
+            "D2": "0x3F",
+            "D3": "0xFF",
+            "D4": "0xFF",
             "D5": "0xFF",
             "D6": "0xFF",
-            "D7": "0x00",
-            "D8": "0x00"
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D1": "0x00",
-                "D2": "0x00",
-                "D3": "0x0F",
-                "D4": "0x03",
+                "D1": "0xFF",
+                "D2": "0x3F",
+                "D3": "0xFF",
+                "D4": "0xFF",
                 "D5": "0xFF",
                 "D6": "0xFF",
-                "D7": "0x00",
-                "D8": "0x00"
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
             },
             {
               "payload": {
-                "D1": "0x00",
-                "D2": "0x00",
+                "D1": "0xFF",
+                "D2": "0xFF",
                 "D3": "0xFF",
-                "D4": "0x03",
+                "D4": "0xFF",
                 "D5": "0xFF",
                 "D6": "0xFF",
-                "D7": "0x00",
-                "D8": "0x00"
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
             }
           ],
           "match": {
-            "D5": "0x00"
+            "D8": "0x00"
           },
-          "mask": "0xF0"
+          "mask": "0x03"
         }
       ]
     },
@@ -2562,7 +2877,7 @@
             {
               "payload": {
                 "D1": "0xFF",
-                "D2": "0xFE",
+                "D2": "0xFC",
                 "D3": "0xFF",
                 "D4": "0xFF",
                 "D5": "0xFF",
@@ -2599,7 +2914,14 @@
         {
           "label": "Closing",
           "match": {
-            "D5": "0xB4"
+            "D5": "0x44"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Latching / Cinching",
+          "match": {
+            "D5": "0x14"
           },
           "mask": "0xFF"
         }
@@ -2608,7 +2930,7 @@
         "name": "SuaveEV",
         "github": "supersuave",
         "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Consolidated M-CAN Power Tailgate entity: PTGM status on 0x3A6 D5 (verified: 0x0C=Closed, 0x4C=Opening, 0x34=Fully Open; guessed for testing: 0xB4=Closing) and Head Unit command on 0x4A1 (verified Open: 3x FF FD FF FF FF FF FF FF @ 40ms + 3x FF FF...; guessed Close for testing: D2=0xFE). Note: BCM binary latch switch also appears on 0x414 D3 (mask 0x10: 0x00=Closed, 0x10=Open)."
+        "notes": "Live-verified M-CAN Power Tailgate entity (2023 Kia EV6 US): PTGM_01_200ms status on 0x3A6 D5 (0x0C=Closed, 0x4C=Opening, 0x34=Fully Open, 0x44=Closing [~4.6s, D3 toggles 0x40/0x41 with chime], 0x14=Latching/Cinching [~1.6s soft-close pull-in]; D5 & 0x78 is PTGOpnClsState enum). Head Unit command on 0x4A1 D2[1:0] (3x cmd + 3x FF idle @ 40ms): 0xFD=Open (live-verified), 0xFC=Close (firmware voice-app value; ignored by US EV6 PTGM safety policy, may work on non-US PTGMs). BCM binary latch switch also appears on 0x414 D3 (mask 0x10: 0x00=Closed, 0x10=Open)."
       },
       "state_can_id": "0x3A6",
       "action_can_id": "0x4A1"
@@ -2766,43 +3088,358 @@
         "name": "SuaveEV",
         "github": "supersuave",
         "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "role": "State"
+        "role": "State",
+        "notes": "Live-verified on 2023 Kia EV6 Bus 0 (0x442): D6=Glass (0x30 Closed, 0x10 Tilted, 0x60 Slide Opened, 0x50 Moving), D7=Blind/Cover (0x30 Closed, 0x60 Opened, 0x50 Moving)."
       },
       "options": [
         {
+          "label": "Glass Closed",
+          "match": {
+            "D6": "0x30"
+          },
+          "mask": "0xF0",
+          "default": true
+        },
+        {
           "label": "Glass Opened",
           "match": {
-            "D7": "0x60"
+            "D6": "0x60"
           },
-          "default": true
+          "mask": "0xF0"
         },
         {
           "label": "Glass Tilted / Windbreak",
           "match": {
-            "D7": "0x00"
-          }
+            "D6": "0x10"
+          },
+          "mask": "0xF0"
         },
         {
-          "label": "Glass Closed",
+          "label": "Glass Moving",
           "match": {
-            "D7": "0x10"
-          }
+            "D6": "0x50"
+          },
+          "mask": "0xF0"
         },
         {
           "label": "Cover Opened",
           "match": {
-            "D8": "0x60"
-          }
+            "D7": "0x60"
+          },
+          "mask": "0xF0"
         },
         {
           "label": "Cover Closed",
           "match": {
-            "D8": "0x30"
-          }
+            "D7": "0x30"
+          },
+          "mask": "0xF0"
+        },
+        {
+          "label": "Cover Moving",
+          "match": {
+            "D7": "0x50"
+          },
+          "mask": "0xF0"
         }
       ],
       "subcategory": "Windows & Sunroof",
       "state_can_id": "0x442"
+    },
+    {
+      "id": "sunroof_glass",
+      "ha_metadata": {
+        "name": "Sunroof Glass",
+        "domain": "cover",
+        "icon": "mdi:window-open"
+      },
+      "device_class": "window",
+      "tags": [
+        "all_egmp"
+      ],
+      "requires_feature": "sunroof",
+      "category": "Doors, Access & Security",
+      "subcategory": "Windows & Sunroof",
+      "roles": [
+        "trigger",
+        "condition",
+        "sensor",
+        "state",
+        "action"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x442",
+        "state_byte": "D6",
+        "state_mask": "0xF0",
+        "action_can_id": "0x4A1",
+        "delay_ms": 40
+      },
+      "options": [
+        {
+          "label": "Closed",
+          "match": {
+            "D6": "0x30"
+          },
+          "mask": "0xF0",
+          "default": true,
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x5F",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Open (Slide)",
+          "match": {
+            "D6": "0x60"
+          },
+          "mask": "0xF0",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x3F",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Tilt Open",
+          "match": {
+            "D6": "0x10"
+          },
+          "mask": "0xF0",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x7F",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Moving",
+          "match": {
+            "D6": "0x50"
+          },
+          "mask": "0xF0"
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-verified on 2023 Kia EV6 Bus 0: 0x4A1 C_GlassCmdAVN on D5[7:5] (3x cmd + 3x FF idle @ 40ms: 0x3F=Slide Open [auto-opens blind], 0x5F=Close [slide or tilt], 0x7F=Tilt Open) and 0x442 D6 status (0x30=Closed, 0x10=Tilted, 0x60=Slide Opened, 0x50=Moving)."
+      },
+      "state_can_id": "0x442",
+      "action_can_id": "0x4A1"
+    },
+    {
+      "id": "sunroof_blind",
+      "ha_metadata": {
+        "name": "Sunroof Blind",
+        "domain": "cover",
+        "icon": "mdi:blinds-horizontal"
+      },
+      "device_class": "shade",
+      "tags": [
+        "all_egmp"
+      ],
+      "requires_feature": "sunroof",
+      "category": "Doors, Access & Security",
+      "subcategory": "Windows & Sunroof",
+      "roles": [
+        "trigger",
+        "condition",
+        "sensor",
+        "state",
+        "action"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x442",
+        "state_byte": "D7",
+        "state_mask": "0xF0",
+        "action_can_id": "0x4A1",
+        "delay_ms": 40
+      },
+      "options": [
+        {
+          "label": "Closed",
+          "match": {
+            "D7": "0x30"
+          },
+          "mask": "0xF0",
+          "default": true,
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xEB",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Open",
+          "match": {
+            "D7": "0x60"
+          },
+          "mask": "0xF0",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xE7",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Moving",
+          "match": {
+            "D7": "0x50"
+          },
+          "mask": "0xF0"
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-verified on 2023 Kia EV6 Bus 0: 0x4A1 C_BlindCmdAVN on D5[4:2] (3x cmd + 3x FF idle @ 40ms: 0xE7=Open [glass stays closed], 0xEB=Close) and 0x442 D7 status (0x30=Closed, 0x60=Opened, 0x50=Moving)."
+      },
+      "state_can_id": "0x442",
+      "action_can_id": "0x4A1"
     },
     {
       "id": "front_windows",
@@ -5181,10 +5818,18 @@
       "requires_feature": "heated_wheel",
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
         "type": "can_rx_tx",
-        "action_can_id": "0x4A2",
+        "action_can_id": "0x4A1",
         "state_can_id": "0x418",
-        "delay_ms": 20
+        "state_byte": "D2",
+        "state_mask": "0x0C",
+        "delay_ms": 40
       },
       "popup_message": "Heated Wheel Toggle",
       "category": "Climate & Comfort",
@@ -5196,102 +5841,107 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Commands heated steering wheel via telematics/comfort frame 0x4A2 (Byte D3: 0x1F=On, 0x0F=Off, followed by 0xFF idle reset; D5/D6 padded with 0xFF to prevent seat collisions). Live state monitored from ICU_08_200ms frame 0x418 Byte D2 bit 2 (mask 0x04: 0x04=On, 0x00=Off; D1 is E2E CRC and D2 upper nibble is mod-15 alive counter)."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x4A1 Byte D2[5:4] (mask 0x30, idle 0xFF; 3x cmd + 3x FF idle @ 40ms: 0xDF=On [raw 1], 0xCF=Off [raw 0]; 1-stage only — raw 2 / 0xEF has no effect; 0x4A2 has no effect on EV6). Live RX state on 0x418 Byte D2[3:2] (mask 0x0C: 0x00=Off, 0x04=On; D1 is CRC and D2[7:4] increments on transitions)."
       },
       "subcategory": "Steering Wheel Heat",
-      "action_can_id": "0x4A2",
+      "action_can_id": "0x4A1",
       "state_can_id": "0x418",
       "options": [
         {
           "label": "Heated Steering Wheel On",
           "payload": {
-            "D1": "0x00",
-            "D2": "0x00",
-            "D3": "0x1F",
-            "D4": "0x03",
+            "D1": "0xFF",
+            "D2": "0xDF",
+            "D3": "0xFF",
+            "D4": "0xFF",
             "D5": "0xFF",
             "D6": "0xFF",
-            "D7": "0x00",
-            "D8": "0x00"
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D1": "0x00",
-                "D2": "0x00",
-                "D3": "0x1F",
-                "D4": "0x03",
+                "D1": "0xFF",
+                "D2": "0xDF",
+                "D3": "0xFF",
+                "D4": "0xFF",
                 "D5": "0xFF",
                 "D6": "0xFF",
-                "D7": "0x00",
-                "D8": "0x00"
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
             },
             {
               "payload": {
-                "D1": "0x00",
-                "D2": "0x00",
+                "D1": "0xFF",
+                "D2": "0xFF",
                 "D3": "0xFF",
-                "D4": "0x03",
+                "D4": "0xFF",
                 "D5": "0xFF",
                 "D6": "0xFF",
-                "D7": "0x00",
-                "D8": "0x00"
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
             }
           ],
           "match": {
             "D2": "0x04"
           },
-          "mask": "0x04",
+          "mask": "0x0C",
           "default": true
         },
         {
           "label": "Heated Steering Wheel Off",
           "payload": {
-            "D1": "0x00",
-            "D2": "0x00",
-            "D3": "0x0F",
-            "D4": "0x03",
+            "D1": "0xFF",
+            "D2": "0xCF",
+            "D3": "0xFF",
+            "D4": "0xFF",
             "D5": "0xFF",
             "D6": "0xFF",
-            "D7": "0x00",
-            "D8": "0x00"
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D1": "0x00",
-                "D2": "0x00",
-                "D3": "0x0F",
-                "D4": "0x03",
+                "D1": "0xFF",
+                "D2": "0xCF",
+                "D3": "0xFF",
+                "D4": "0xFF",
                 "D5": "0xFF",
                 "D6": "0xFF",
-                "D7": "0x00",
-                "D8": "0x00"
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
             },
             {
               "payload": {
-                "D1": "0x00",
-                "D2": "0x00",
+                "D1": "0xFF",
+                "D2": "0xFF",
                 "D3": "0xFF",
-                "D4": "0x03",
+                "D4": "0xFF",
                 "D5": "0xFF",
                 "D6": "0xFF",
-                "D7": "0x00",
-                "D8": "0x00"
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 40
             }
           ],
           "match": {
             "D2": "0x00"
           },
-          "mask": "0x04"
+          "mask": "0x0C"
         }
       ]
     },
@@ -10434,47 +11084,78 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Real-time front blower fan bar level from Gen 3 DATC_07 frame 0x384 Byte D4 bits 0:3 (CR_Fatc_FrontBlwDisp, 0 to 15 bars). Legacy Gen 2 uses DATC3 frame 0x5F7."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0 & 1: DATC_07_200ms frame 0x384 Byte D4[3:0] (mask 0x0F, 5 Hz) reports 0x00=Off and 0x02..0x09=Speeds 1–8 (matching 0x31B D4[3:0] at 5x update rate)."
       },
       "network": {
         "bus": 0,
         "type": "can_rx",
-        "state_can_id": "0x384"
+        "state_can_id": "0x384",
+        "state_byte": "D4",
+        "state_mask": "0x0F"
       },
       "options": [
         {
-          "label": "Blower Off (0 Bars)",
+          "label": "Off",
           "match": {
             "D4": "0x00"
-          },
-          "mask": "0x0F"
-        },
-        {
-          "label": "Blower Low (1-2 Bars)",
-          "match": {
-            "D4": "0x01"
-          },
-          "mask": "0x0F"
-        },
-        {
-          "label": "Blower Medium (3-4 Bars)",
-          "match": {
-            "D4": "0x03"
           },
           "mask": "0x0F",
           "default": true
         },
         {
-          "label": "Blower High (5-6 Bars)",
+          "label": "Speed 1",
+          "match": {
+            "D4": "0x02"
+          },
+          "mask": "0x0F"
+        },
+        {
+          "label": "Speed 2",
+          "match": {
+            "D4": "0x03"
+          },
+          "mask": "0x0F"
+        },
+        {
+          "label": "Speed 3",
+          "match": {
+            "D4": "0x04"
+          },
+          "mask": "0x0F"
+        },
+        {
+          "label": "Speed 4",
           "match": {
             "D4": "0x05"
           },
           "mask": "0x0F"
         },
         {
-          "label": "Blower Max (7-8 Bars)",
+          "label": "Speed 5",
+          "match": {
+            "D4": "0x06"
+          },
+          "mask": "0x0F"
+        },
+        {
+          "label": "Speed 6",
           "match": {
             "D4": "0x07"
+          },
+          "mask": "0x0F"
+        },
+        {
+          "label": "Speed 7",
+          "match": {
+            "D4": "0x08"
+          },
+          "mask": "0x0F"
+        },
+        {
+          "label": "Speed 8 (Max)",
+          "match": {
+            "D4": "0x09"
           },
           "mask": "0x0F"
         }
@@ -10515,42 +11196,72 @@
           "network": {
             "bus": 0,
             "type": "can_rx",
-            "state_can_id": "0x384"
+            "state_can_id": "0x384",
+            "state_byte": "D4",
+            "state_mask": "0x0F"
           },
           "options": [
             {
-              "label": "Blower Off (0 Bars)",
+              "label": "Off",
               "match": {
                 "D4": "0x00"
-              },
-              "mask": "0x0F"
-            },
-            {
-              "label": "Blower Low (1-2 Bars)",
-              "match": {
-                "D4": "0x01"
-              },
-              "mask": "0x0F"
-            },
-            {
-              "label": "Blower Medium (3-4 Bars)",
-              "match": {
-                "D4": "0x03"
               },
               "mask": "0x0F",
               "default": true
             },
             {
-              "label": "Blower High (5-6 Bars)",
+              "label": "Speed 1",
+              "match": {
+                "D4": "0x02"
+              },
+              "mask": "0x0F"
+            },
+            {
+              "label": "Speed 2",
+              "match": {
+                "D4": "0x03"
+              },
+              "mask": "0x0F"
+            },
+            {
+              "label": "Speed 3",
+              "match": {
+                "D4": "0x04"
+              },
+              "mask": "0x0F"
+            },
+            {
+              "label": "Speed 4",
               "match": {
                 "D4": "0x05"
               },
               "mask": "0x0F"
             },
             {
-              "label": "Blower Max (7-8 Bars)",
+              "label": "Speed 5",
+              "match": {
+                "D4": "0x06"
+              },
+              "mask": "0x0F"
+            },
+            {
+              "label": "Speed 6",
               "match": {
                 "D4": "0x07"
+              },
+              "mask": "0x0F"
+            },
+            {
+              "label": "Speed 7",
+              "match": {
+                "D4": "0x08"
+              },
+              "mask": "0x0F"
+            },
+            {
+              "label": "Speed 8 (Max)",
+              "match": {
+                "D4": "0x09"
               },
               "mask": "0x0F"
             }
@@ -11311,50 +12022,263 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "External DSP amplifier master mute command decoded from AMP_HU_PE_01 Byte 7 Bit 0 (0x01) on CAN ID 0x520 (Gen 2/C-CAN/M-CAN) or 0x60C (Gen 3 E-GMP)."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Meridian AMP (Bus 0): TX on 0x631 D3[3:2] (3x cmd + 3x FF release @ 40ms: 0xF7=Mute On, 0xF3=Mute Off); RX on 0x60D D3[7:6] (mask 0xC0: 0x40=Muted, 0x00=Unmuted)."
       },
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
         "type": "can_rx_tx",
-        "state_can_id": "0x60C",
-        "action_can_id": "0x60C",
-        "base_payload": [
-          "0x19",
-          "0x00",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x00"
-        ]
+        "state_can_id": "0x60D",
+        "state_byte": "D3",
+        "state_mask": "0xC0",
+        "action_can_id": "0x631",
+        "delay_ms": 40
       },
       "options": [
         {
           "label": "Mute On",
           "match": {
-            "D8": "0x01"
+            "D3": "0x40"
           },
-          "mask": "0x01",
+          "mask": "0xC0",
           "payload": {
-            "D8": "0x01"
-          }
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xF7",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xF7",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         },
         {
           "label": "Mute Off",
           "match": {
-            "D8": "0x00"
+            "D3": "0x00"
           },
-          "mask": "0x01",
+          "mask": "0xC0",
           "payload": {
-            "D8": "0x00"
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xF3",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xF3",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
           "default": true
         }
       ],
       "subcategory": "Audio & Media",
-      "action_can_id": "0x60C",
-      "state_can_id": "0x60C"
+      "action_can_id": "0x631",
+      "state_can_id": "0x60D"
+    },
+    {
+      "id": "audio_amp_toggle",
+      "ha_metadata": {
+        "name": "Audio AMP Toggle",
+        "domain": "switch",
+        "icon": "mdi:amplifier"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Cockpit & Controls",
+      "roles": [
+        "trigger",
+        "condition",
+        "state",
+        "action"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Meridian AMP (Bus 0, case 0x47): TX on 0x631 D3[1:0] (3x cmd + 3x FF release @ 40ms: 0xFD=On, 0xFC=Off); RX on 0x60D D3[1:0] (mask 0x03: 0x01=On, 0x00=Off)."
+      },
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x60D",
+        "state_byte": "D3",
+        "state_mask": "0x03",
+        "action_can_id": "0x631",
+        "delay_ms": 40
+      },
+      "options": [
+        {
+          "label": "AMP On",
+          "match": {
+            "D3": "0x01"
+          },
+          "mask": "0x03",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFD",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFD",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "default": true
+        },
+        {
+          "label": "AMP Off",
+          "match": {
+            "D3": "0x00"
+          },
+          "mask": "0x03",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFC",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFC",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "subcategory": "Audio & Media",
+      "action_can_id": "0x631",
+      "state_can_id": "0x60D"
     },
     {
       "id": "audio_master_volume",
@@ -11376,33 +12300,43 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "External DSP amplifier master volume step decoded from AMP_HU_PE_01 Byte 0 (D1) on CAN ID 0x520 / 0x60C. 0 = Mute/0, max = 75 (0x4B) on premium systems (45 on standard)."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Meridian AMP (Bus 0): TX on 0x637 D1 (0x00..0x4B = 0–75; 0xFF in other bytes = no change; 3x cmd + 3x FF release @ 40ms); RX on 0x60E D1."
       },
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
         "type": "can_rx_tx",
-        "state_can_id": "0x60C",
-        "action_can_id": "0x60C",
+        "state_can_id": "0x60E",
+        "action_can_id": "0x637",
         "offset": 0,
         "min": 0,
         "max": 75,
         "step": 1,
+        "delay_ms": 40,
+        "repeat": 3,
+        "release_idle": true,
         "base_payload": [
-          "0x19",
-          "0x00",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x00"
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF"
         ],
         "state_byte": "D1",
         "action_byte": "D1"
       },
       "subcategory": "Audio & Media",
-      "action_can_id": "0x60C",
-      "state_can_id": "0x60C"
+      "action_can_id": "0x637",
+      "state_can_id": "0x60E"
     },
     {
       "id": "audio_amp_fader",
@@ -11424,33 +12358,43 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "External DSP amplifier Front-to-Rear speaker fader decoded from AMP_HU_PE_01 Byte 2 (D3) on CAN ID 0x520 / 0x60C. -10 = Full Front (0x00), 0 = Center 50/50 (0x0A), +10 = Full Rear (0x14)."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Meridian AMP (Bus 0): TX on 0x637 D3 (0x00..0x14, 0x0A = Center; 0xFF in other bytes = no change; 3x cmd + 3x FF release @ 40ms); RX on 0x60E D3."
       },
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
         "type": "can_rx_tx",
-        "state_can_id": "0x60C",
-        "action_can_id": "0x60C",
+        "state_can_id": "0x60E",
+        "action_can_id": "0x637",
         "offset": 10,
         "min": -10,
         "max": 10,
         "step": 1,
+        "delay_ms": 40,
+        "repeat": 3,
+        "release_idle": true,
         "base_payload": [
-          "0x19",
-          "0x00",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x00"
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF"
         ],
         "state_byte": "D3",
         "action_byte": "D3"
       },
       "subcategory": "Audio & Media",
-      "action_can_id": "0x60C",
-      "state_can_id": "0x60C"
+      "action_can_id": "0x637",
+      "state_can_id": "0x60E"
     },
     {
       "id": "audio_amp_balance",
@@ -11472,33 +12416,43 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "External DSP amplifier Left-to-Right speaker balance decoded from AMP_HU_PE_01 Byte 3 (D4) on CAN ID 0x520 / 0x60C. -10 = Full Left (0x00), 0 = Center (0x0A), +10 = Full Right (0x14)."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Meridian AMP (Bus 0): TX on 0x637 D2 (0x00..0x14, 0x0A = Center; 0xFF in other bytes = no change; 3x cmd + 3x FF release @ 40ms); RX on 0x60E D2."
       },
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
         "type": "can_rx_tx",
-        "state_can_id": "0x60C",
-        "action_can_id": "0x60C",
+        "state_can_id": "0x60E",
+        "action_can_id": "0x637",
         "offset": 10,
         "min": -10,
         "max": 10,
         "step": 1,
+        "delay_ms": 40,
+        "repeat": 3,
+        "release_idle": true,
         "base_payload": [
-          "0x19",
-          "0x00",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x00"
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF"
         ],
-        "state_byte": "D4",
-        "action_byte": "D4"
+        "state_byte": "D2",
+        "action_byte": "D2"
       },
       "subcategory": "Audio & Media",
-      "action_can_id": "0x60C",
-      "state_can_id": "0x60C"
+      "action_can_id": "0x637",
+      "state_can_id": "0x60E"
     },
     {
       "id": "audio_bass_band",
@@ -11520,33 +12474,43 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "External DSP amplifier Bass EQ level decoded from AMP_HU_PE_01 Byte 4 (D5) on CAN ID 0x520 / 0x60C. -10 dB (0x00) to +10 dB (0x14), 0 dB Flat = 0x0A."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Meridian AMP (Bus 0): TX on 0x637 D4 (0x00..0x14, 0x0A = Flat; 0xFF in other bytes = no change; 3x cmd + 3x FF release @ 40ms); RX on 0x60E D4."
       },
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
         "type": "can_rx_tx",
-        "state_can_id": "0x60C",
-        "action_can_id": "0x60C",
+        "state_can_id": "0x60E",
+        "action_can_id": "0x637",
         "offset": 10,
         "min": -10,
         "max": 10,
         "step": 1,
+        "delay_ms": 40,
+        "repeat": 3,
+        "release_idle": true,
         "base_payload": [
-          "0x19",
-          "0x00",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x00"
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF"
         ],
-        "state_byte": "D5",
-        "action_byte": "D5"
+        "state_byte": "D4",
+        "action_byte": "D4"
       },
       "subcategory": "Audio & Media",
-      "action_can_id": "0x60C",
-      "state_can_id": "0x60C"
+      "action_can_id": "0x637",
+      "state_can_id": "0x60E"
     },
     {
       "id": "audio_midrange_band",
@@ -11568,33 +12532,43 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "External DSP amplifier Midrange EQ level decoded from AMP_HU_PE_01 Byte 5 (D6) on CAN ID 0x520 / 0x60C. -10 dB (0x00) to +10 dB (0x14), 0 dB Flat = 0x0A."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Meridian AMP (Bus 0): TX on 0x637 D5 (0x00..0x14, 0x0A = Flat; 0xFF in other bytes = no change; 3x cmd + 3x FF release @ 40ms); RX on 0x60E D5."
       },
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
         "type": "can_rx_tx",
-        "state_can_id": "0x60C",
-        "action_can_id": "0x60C",
+        "state_can_id": "0x60E",
+        "action_can_id": "0x637",
         "offset": 10,
         "min": -10,
         "max": 10,
         "step": 1,
+        "delay_ms": 40,
+        "repeat": 3,
+        "release_idle": true,
         "base_payload": [
-          "0x19",
-          "0x00",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x00"
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF"
         ],
-        "state_byte": "D6",
-        "action_byte": "D6"
+        "state_byte": "D5",
+        "action_byte": "D5"
       },
       "subcategory": "Audio & Media",
-      "action_can_id": "0x60C",
-      "state_can_id": "0x60C"
+      "action_can_id": "0x637",
+      "state_can_id": "0x60E"
     },
     {
       "id": "audio_treble_band",
@@ -11616,33 +12590,43 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "External DSP amplifier Treble EQ level decoded from AMP_HU_PE_01 Byte 6 (D7) on CAN ID 0x520 / 0x60C. -10 dB (0x00) to +10 dB (0x14), 0 dB Flat = 0x0A."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Meridian AMP (Bus 0): TX on 0x637 D6 (0x00..0x14, 0x0A = Flat; 0xFF in other bytes = no change; 3x cmd + 3x FF release @ 40ms); RX on 0x60E D6."
       },
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
         "type": "can_rx_tx",
-        "state_can_id": "0x60C",
-        "action_can_id": "0x60C",
+        "state_can_id": "0x60E",
+        "action_can_id": "0x637",
         "offset": 10,
         "min": -10,
         "max": 10,
         "step": 1,
+        "delay_ms": 40,
+        "repeat": 3,
+        "release_idle": true,
         "base_payload": [
-          "0x19",
-          "0x00",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x00"
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF"
         ],
-        "state_byte": "D7",
-        "action_byte": "D7"
+        "state_byte": "D6",
+        "action_byte": "D6"
       },
       "subcategory": "Audio & Media",
-      "action_can_id": "0x60C",
-      "state_can_id": "0x60C"
+      "action_can_id": "0x637",
+      "state_can_id": "0x60E"
     },
     {
       "id": "audio_surround_sound",
@@ -12674,185 +13658,461 @@
       "category": "Climate & Comfort",
       "subcategory": "Blower & Fans",
       "roles": [
-        "action"
+        "action",
+        "state",
+        "sensor",
+        "trigger",
+        "condition"
       ],
       "network": {
         "bus": 0,
-        "type": "can_tx",
-        "action_can_id": "0x146",
-        "delay_ms": 20
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "action_can_id": "0x49F",
+        "state_can_id": "0x384",
+        "state_byte": "D4",
+        "state_mask": "0x0F",
+        "delay_ms": 25
       },
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "HU_DATC_MainBlower on DATC_01_20ms_1 (0x146 / 326 dec). Byte 3 is 0x10 (DATC Active), Byte 4 is 0x04 (MainBlower flag), Byte 5 is Speed Step (0=Off, 1-8=Speed 1 to 8). Requires live CRC8 and 4-bit alive counter on Bytes 0-2."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x49F Byte D2[7:4] (mask 0xF0, idle 0xFF; 3x cmd + 3x FF release @ 25ms, no CRC/counter required). Raw = speed + 1 (0x0F=Climate Off, 0x2F..0x9F=Speeds 1–8; wakes climate from Off). Live RX on 0x384 D4[3:0] (5 Hz) and 0x31B D4[3:0] (1 Hz): 0x00=Off, 0x02..0x09=Speeds 1–8."
       },
       "options": [
         {
           "label": "Climate Off",
           "payload": {
-            "D4": "0x10",
-            "D5": "0x04",
-            "D6": "0x00"
+            "D1": "0xFF",
+            "D2": "0x0F",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D4": "0x10",
-                "D5": "0x04",
-                "D6": "0x00"
+                "D1": "0xFF",
+                "D2": "0x0F",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 25
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 25
             }
           ],
+          "match": {
+            "D4": "0x00"
+          },
+          "mask": "0x0F",
           "default": true
         },
         {
           "label": "Speed 1",
           "payload": {
-            "D4": "0x10",
-            "D5": "0x04",
-            "D6": "0x01"
+            "D1": "0xFF",
+            "D2": "0x2F",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D4": "0x10",
-                "D5": "0x04",
-                "D6": "0x01"
+                "D1": "0xFF",
+                "D2": "0x2F",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 25
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 25
             }
-          ]
+          ],
+          "match": {
+            "D4": "0x02"
+          },
+          "mask": "0x0F"
         },
         {
           "label": "Speed 2",
           "payload": {
-            "D4": "0x10",
-            "D5": "0x04",
-            "D6": "0x02"
+            "D1": "0xFF",
+            "D2": "0x3F",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D4": "0x10",
-                "D5": "0x04",
-                "D6": "0x02"
+                "D1": "0xFF",
+                "D2": "0x3F",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 25
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 25
             }
-          ]
+          ],
+          "match": {
+            "D4": "0x03"
+          },
+          "mask": "0x0F"
         },
         {
           "label": "Speed 3",
           "payload": {
-            "D4": "0x10",
-            "D5": "0x04",
-            "D6": "0x03"
+            "D1": "0xFF",
+            "D2": "0x4F",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D4": "0x10",
-                "D5": "0x04",
-                "D6": "0x03"
+                "D1": "0xFF",
+                "D2": "0x4F",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 25
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 25
             }
-          ]
+          ],
+          "match": {
+            "D4": "0x04"
+          },
+          "mask": "0x0F"
         },
         {
           "label": "Speed 4",
           "payload": {
-            "D4": "0x10",
-            "D5": "0x04",
-            "D6": "0x04"
+            "D1": "0xFF",
+            "D2": "0x5F",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D4": "0x10",
-                "D5": "0x04",
-                "D6": "0x04"
+                "D1": "0xFF",
+                "D2": "0x5F",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 25
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 25
             }
-          ]
+          ],
+          "match": {
+            "D4": "0x05"
+          },
+          "mask": "0x0F"
         },
         {
           "label": "Speed 5",
           "payload": {
-            "D4": "0x10",
-            "D5": "0x04",
-            "D6": "0x05"
+            "D1": "0xFF",
+            "D2": "0x6F",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D4": "0x10",
-                "D5": "0x04",
-                "D6": "0x05"
+                "D1": "0xFF",
+                "D2": "0x6F",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 25
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 25
             }
-          ]
+          ],
+          "match": {
+            "D4": "0x06"
+          },
+          "mask": "0x0F"
         },
         {
           "label": "Speed 6",
           "payload": {
-            "D4": "0x10",
-            "D5": "0x04",
-            "D6": "0x06"
+            "D1": "0xFF",
+            "D2": "0x7F",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D4": "0x10",
-                "D5": "0x04",
-                "D6": "0x06"
+                "D1": "0xFF",
+                "D2": "0x7F",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 25
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 25
             }
-          ]
+          ],
+          "match": {
+            "D4": "0x07"
+          },
+          "mask": "0x0F"
         },
         {
           "label": "Speed 7",
           "payload": {
-            "D4": "0x10",
-            "D5": "0x04",
-            "D6": "0x07"
+            "D1": "0xFF",
+            "D2": "0x8F",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D4": "0x10",
-                "D5": "0x04",
-                "D6": "0x07"
+                "D1": "0xFF",
+                "D2": "0x8F",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 25
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 25
             }
-          ]
+          ],
+          "match": {
+            "D4": "0x08"
+          },
+          "mask": "0x0F"
         },
         {
           "label": "Speed 8 (Max)",
           "payload": {
-            "D4": "0x10",
-            "D5": "0x04",
-            "D6": "0x08"
+            "D1": "0xFF",
+            "D2": "0x9F",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D4": "0x10",
-                "D5": "0x04",
-                "D6": "0x08"
+                "D1": "0xFF",
+                "D2": "0x9F",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
-              "repeat": 3
+              "repeat": 3,
+              "delay_ms": 25
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 25
             }
-          ]
+          ],
+          "match": {
+            "D4": "0x09"
+          },
+          "mask": "0x0F"
         }
       ],
-      "action_can_id": "0x146"
+      "action_can_id": "0x49F",
+      "state_can_id": "0x384"
     },
     {
       "id": "cgw_smart_proximity_trunk",

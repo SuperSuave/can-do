@@ -97,9 +97,10 @@ Each command sends **3x active frame @ ~40 ms**, **3x idle (`FF FF FF FF FF FF F
 | Byte Index | 1-Based (Catalog) | Name | Description / Valid Values |
 | :---: | :---: | :--- | :--- |
 | `0` | `D1` | **Front Window Target** | High nibble `[7:4]` = **Driver** (`0x30/0x40/0x50/0x60`), Low nibble `[3:0]` = **Passenger** (`0x03/0x04/0x05/0x06`). Per nibble: `0x0`=Release/No-Op, `0x3`=Slightly Open, `0x4`=Half Open, `0x5`=Full Open, `0x6`=Close, `0xF`=Idle/SNA. Dual-window: `0x33`, `0x44`, `0x55`, `0x66`, release `0x00`. |
-| `1`–`2` | `D2`–`D3` | **Other Body Controls** | `0xFF` (Note: `D2` is Power Tailgate Open/Close `0xFD`/`0xFE`) |
+| `1`–`2` | `D2`–`D3` | **Other Body Controls** | `0xFF` idle. `D2[1:0]` = Power Tailgate (`0xFD` = Open [verified], `0xFC` = Close [firmware value; blocked by US EV6 PTGM]); `D2[5:4]` (`0x30` mask) = **Heated Steering Wheel** (`0xDF` = On, `0xCF` = Off; 1-stage only); `D2[7:6]` (`0xC0` mask) = **Rear Defrost & Heated Mirrors** (`0x7F` = On, `0x3F` = Off). All send 3× cmd + 3× `FF` release. |
 | `3` | `D4` | **Window Command Gate** | `0x00` during active command and release frames; `0xFF` when idle |
-| `4`–`7` | `D5`–`D8` | **Reserved / Idle** | `0xFF` |
+| `4` | `D5` | **Sunroof Glass & Blind** | `0xFF` idle; `C_GlassCmdAVN` on `D5[7:5]` (`0x3F`/`0x5F`/`0x7F`), `C_BlindCmdAVN` on `D5[4:2]` (`0xE7`/`0xEB`) — see §2.4 |
+| `5`–`7` | `D6`–`D8` | **Reserved / Idle** | `0xFF` |
 
 #### Live Window Status (`0x464`, M-CAN, 5 Hz heartbeat + ~30 ms event bursts)
 
@@ -113,6 +114,29 @@ Each command sends **3x active frame @ ~40 ms**, **3x idle (`FF FF FF FF FF FF F
 | `4` | `D5` | `[5:3]` (`0x38`) | **Passenger Window Position** | `0x00` (0) = Closed, `0x08` (1) = Slightly Open, `0x10` (2) = Half Open, `0x18` (3) = Full Open |
 | `4` | `D5` | `[5:0]` (`0x3F`) | **Both Front Windows** | `0x00` = Both Closed, `0x09` = Both Slightly Open, `0x12` = Both Half Open, `0x1B` = Both Full Open |
 | `5` | `D6` | `[5:0]` (`0x3F`) | Rear Window Positions | `0x3F` (`7, 7` = SNA / not equipped) |
+
+---
+
+### 2.4 M-CAN Sunroof Glass & Blind Control (`0x4A1`) & Status Telemetry (`0x442`)
+
+Empirically verified live on 2023 Kia EV6 GT-Line (US) M-CAN (Bus 0). Front windows (`0x464`) remain completely unaffected when sending sunroof `D5` commands.
+
+#### Action Command (`0x4A1`, M-CAN)
+Send **3× active frame @ 40 ms** followed by **3× idle (`FF FF FF FF FF FF FF FF`) @ 40 ms**:
+
+| Action | Signal | `0x4A1` Payload (`D1..D8`) | `D5` Value | Live `0x442` Transition (`D6` Glass / `D7` Blind) |
+| :--- | :--- | :--- | :---: | :--- |
+| **Glass Slide Open** *(auto-opens blind)* | `C_GlassCmdAVN = 1` (`D5[7:5]`) | `FF FF FF FF 3F FF FF FF` | `0x3F` | `D6: 0x30 → 0x60`, `D7: 0x30 → 0x50 → 0x60` |
+| **Glass Close** *(closes slide or tilt)* | `C_GlassCmdAVN = 2` (`D5[7:5]`) | `FF FF FF FF 5F FF FF FF` | `0x5F` | `D6: 0x60/0x10 → 0x50 → 0x30` |
+| **Glass Tilt Open** | `C_GlassCmdAVN = 3` (`D5[7:5]`) | `FF FF FF FF 7F FF FF FF` | `0x7F` | `D6: 0x30 → 0x10` |
+| **Blind / Cover Open** *(glass stays closed)* | `C_BlindCmdAVN = 1` (`D5[4:2]`) | `FF FF FF FF E7 FF FF FF` | `0xE7` | `D7: 0x30 → 0x50 → 0x60` |
+| **Blind / Cover Close** | `C_BlindCmdAVN = 2` (`D5[4:2]`) | `FF FF FF FF EB FF FF FF` | `0xEB` | `D7: 0x60 → 0x50 → 0x30` |
+
+#### Live Sunroof Status (`0x442`, M-CAN)
+| Byte Index | 1-Based (Catalog) | Mask | Signal | Values |
+| :---: | :---: | :---: | :--- | :--- |
+| `5` | `D6` | `0xF0` | **Sunroof Glass** | `0x30` = Closed, `0x10` = Tilted, `0x60` = Slide Opened, `0x50` = Moving |
+| `6` | `D7` | `0xF0` | **Sunroof Blind / Cover** | `0x30` = Closed, `0x60` = Opened, `0x50` = Moving |
 
 ---
 
@@ -396,13 +420,12 @@ The vehicle confirms active remote climate operation across multiple independent
 
 | CAN ID | Frame / ECU | Byte (1-Based) | Mask / Bits | Signal Name | Meaning / Active Value |
 | :---: | :---: | :---: | :---: | :--- | :--- |
-| **`0x384`** | `DATC_07_200ms` | Byte `D4` | `0xFF` | `CF_Datc_RemtClimStat` | **`0x0A`** = Remote Climate Active, **`0x00`** = Inactive / Off |
-| **`0x384`** | `DATC_07_200ms` | Byte `D1` | `0x0F` | `CF_Datc_BlowerSpeed` | Blower fan speed level (`1`–`8`, `0` = fan off) |
+| **`0x384`** | `DATC_07_200ms` | Byte `D4` | `0x0F` | `CF_Datc_BlowerSpeed` | Live-confirmed 5 Hz blower fan speed (`0x00` = Off, `0x02`–`0x09` = Speeds 1–8; `D1` is CRC) |
 | **`0x02AD`**| `VCU_04_100ms_3`| Byte `D1` | Bits 2–3 | `CF_Vcu_AirconAct` | **`> 0`** = High-voltage A/C compressor / PTC heater running |
 | **`0x02AE`**| `VCU_04_100ms_4`| Byte `D5` | Bits 6–7 | `CF_Vcu_HvContactStat` | **`> 0`** = High-voltage battery main contactors closed |
 | **`0x5F5`** | `DATC1` | Byte `D2` | `0xFF` | `CR_Datc_DrTargetTempC`| Driver Displayed Target Temp in $0.5^\circ\text{C}$ steps |
 | **`0x5F5`** | `DATC1` | Byte `D3` | `0xFF` | `CR_Datc_DrTargetTempF`| Driver Displayed Target Temp in $^\circ\text{F}$ integer (`0x44` = 68°F, `0x48` = 72°F) |
-| **`0x31B`** | `HVAC` | Byte `D4` | `0x0F` | `CF_Datc_BlowerFan` | Blower fan speed status (`0` = Off, `1`–`8` = Active) |
+| **`0x31B`** | `HVAC` | Byte `D4` | `0x0F` | `CF_Datc_BlowerFan` | 1 Hz blower fan speed status (`0x00` = Off, `0x02`–`0x09` = Speeds 1–8) |
 | **`0x31C`** | `DATC_31_1000ms_2` | Byte `D1` | `0xFF` | `CR_Datc_OutTempC` | Ambient outdoor temperature ($\text{Temp\_C} = (\text{raw} \times 0.5) - 41$, valid `0x02`–`0xCA`; fallback `0x227` bits 51–58 `CLU_OutTempF` / `0x226` `D4` `CLU_OutTempC` which is `0xFF` on US °F vehicles) |
 
 ---
@@ -449,11 +472,12 @@ While the vehicle is awake or driving, touchscreen target temperature adjustment
 * **Driver-Only Airflow & Cabin Heat (`0x41D`)**:
   * **Driver-Only Toggle**: TX on **CAN ID `0x41D`** Byte `D5`: `0xFD` (On, 3x @ 25 ms) / `0xFC` (Off, 3x @ 25 ms) followed by `0xFF` release (3x @ 25 ms). Telemetry feedback on **CAN ID `0x465` (`Climate_Button_Status`)**, Byte `D7` (`0x04` = Driver-Only Active, `0x0C` = Inactive).
   * **Heat Toggle**: TX on **CAN ID `0x41D`** Byte `D5`: `0xF7` (On, 3x @ 25 ms) / `0xF3` (Off, 3x @ 25 ms) followed by `0xFF` release (3x @ 25 ms).
-* **A/C, Smart Ventilation & Auto Defog (`0x49F`)**:
+* **Direct Blower Speed, A/C, Smart Ventilation & Auto Defog (`0x49F`)**:
+  * **Direct Blower Speed**: TX on **CAN ID `0x49F`** Byte `D2[7:4]` (mask `0xF0`, idle `0xFF`, 3× cmd + 3× `FF` release @ 25 ms, no CRC/counter required): `0x0F` = Climate Off, `0x2F`–`0x9F` = Speeds 1–8 (`raw = speed + 1`; wakes climate from Off). Telemetry on **`0x384`** `D4[3:0]` (5 Hz) and **`0x31B`** `D4[3:0]` (1 Hz): `0x00` = Off, `0x02`–`0x09` = Speeds 1–8.
   * **A/C Toggle**: TX on **CAN ID `0x49F`** Byte `D6`: `0x7F` (On, 3x @ 25 ms) / `0x3F` (Off, 3x @ 25 ms) followed by `0xFF` release (3x @ 25 ms).
   * **Smart Ventilation**: TX on **CAN ID `0x49F`** Byte `D7`: `0xF7` (On, 3x @ 25 ms) / `0xF3` (Off, 3x @ 25 ms) followed by `0xFF` release (3x @ 25 ms).
   * **Auto Defog**: TX on **CAN ID `0x49F`** Byte `D7`: `0xFD` (On, 3x @ 25 ms) / `0xFC` (Off, 3x @ 25 ms) followed by `0xFF` release (3x @ 25 ms).
-* **Rear Defogger & Heated Mirrors**: **CAN ID `0x4A2`**, Byte `D3`: `0xCF` (On) / `0x0F` (Off) followed by `0xFF` release, with telemetry feedback on **`0x541` (`CGW1`)** Byte `D5` Bit 4 (`0x10` = Defogger active).
+* **Rear Defogger & Heated Mirrors**: **CAN ID `0x4A1`**, Byte `D2[7:6]`: `0x7F` (On) / `0x3F` (Off) followed by `0xFF` release (3× @ 40 ms), with live telemetry feedback on **`0x414`** Byte `D8[1:0]` (`mask = 0x03`: `0x01` = On, `0x00` = Off).
 
 ---
 
@@ -476,12 +500,27 @@ Sends unified commands to driver seat warmer, passenger seat warmer, and heated 
 * **Driver Heat Level 2 + Wheel On**: `02 FF CD FF 03 01 00 00`
 * **Both Front Seats Level 2 + Wheel On**: `02 FF DD FF 03 01 00 00`
 
-### 6.3 Heated Steering Wheel Telemetry
-* **CAN ID**: **`0x559` (`CGW4`)**
+### 6.3 Heated Steering Wheel Control (`0x4A1`) & Telemetry (`0x418` / `0x559`)
+* **TX Command (`0x4A1`, M-CAN / Bus 0)** — Live-confirmed on 2023 Kia EV6 (`0x4A2` has no effect):
+  * Byte 1 (`D2`) bits `[5:4]` (mask `0x30`, idle `0xFF`), send **3× command @ 40 ms** followed by **3× idle (`FF FF FF FF FF FF FF FF`)**:
+    * **On** (raw `1`, `D2 = 0xDF`): `FF DF FF FF FF FF FF FF`
+    * **Off** (raw `0`, `D2 = 0xCF`): `FF CF FF FF FF FF FF FF`
+    * *(1-stage only: raw `2` / `D2 = 0xEF` has no effect)*
+* **RX Telemetry (`0x418`, Bus 0 & Bus 1)**:
+  * Byte 1 (`D2`) bits `[3:2]` (`mask = 0x0C`): `0x00` = Off (e.g. `D2 = 0x10`, `0x30`), `0x04` = On (e.g. `D2 = 0x24`).
+  * `D1` is CRC and `D2[7:4]` increments on state transitions, so matching must mask `D2 & 0x0C`.
+* **Legacy / CGW4 Telemetry (`0x559`)**:
   * Byte 0 (`D1`), Bit 4 (`mask = 0x10`): `0` = Off, `1` = Heated Steering Wheel Active.
 
-### 6.4 Rear Defogger & Mirror Heaters Telemetry
-* **CAN ID**: **`0x541` (`CGW1`)**
+### 6.4 Rear Defogger & Mirror Heaters Control (`0x4A1`) & Telemetry (`0x414` / `0x541`)
+* **TX Command (`0x4A1`, M-CAN / Bus 0)** — Live-confirmed on 2023 Kia EV6 (`0x4A2` has no effect):
+  * Byte 1 (`D2`) bits `[7:6]` (mask `0xC0`, idle `0xFF`), send **3× command @ 40 ms** followed by **3× idle (`FF FF FF FF FF FF FF FF`)**:
+    * **On** (raw `1`, `D2 = 0x7F`): `FF 7F FF FF FF FF FF FF`
+    * **Off** (raw `0`, `D2 = 0x3F`): `FF 3F FF FF FF FF FF FF`
+* **RX Telemetry (`0x414`, Bus 0 & Bus 1 — MICOM `rx[310]` `C_DefoggerRly`)**:
+  * Byte 7 (`D8`) bits `[1:0]` (`mask = 0x03`): `0x00` = Off (e.g. `78 c0 00 00 2c 00 00 00`), `0x01` = On (e.g. `6d b0 00 00 2c 00 00 01`).
+  * `D1` is CRC and `D2[7:4]` increments on state transitions, so matching must mask `D8 & 0x03`.
+* **Legacy / CGW1 Telemetry (`0x541`, not present on Kia EV6)**:
   * Byte 4 (`D5`), Bit 4 (`mask = 0x10`): `0` = Off, `1` = Rear Defogger / Heated Side Mirrors Active.
 
 ---
@@ -519,6 +558,7 @@ Broadcast periodically at 100 ms (10 Hz). DLC = 8 bytes. Transmitting node: **BC
 | :---: | :---: | :---: | :---: | :--- | :--- |
 | `3` | `D4` | [0] | `0x01` | `CF_Bcm_TrunkSw` | Trunk / Tailgate Latch: `0` = Closed & Latched, `1` = Open / Ajar |
 | `3` | `D4` | [1] | `0x02` | `CF_Bcm_TrunkPawl`| Trunk Safety Secondary Pawl: `0` = Latched, `1` = Released |
+| `7` | `D8` | [1:0] | `0x03` | `C_DefoggerRly` | Rear Defroster & Heated Side Mirrors: `0x00` = Off, `0x01` = On (CRC in `D1`, counter in `D2[7:4]`) |
 
 #### C. Central Gateway Consolidated Frame (`0x541` / `CGW1`)
 Broadcast periodically at 100 ms (10 Hz). DLC = 8 bytes. Transmitting node: **Central Gateway (CGW)**.
@@ -563,27 +603,28 @@ The cockpit touchscreen injects a progressive 4-step frame sequence to command d
 
 ---
 
-### 7.3 Power Tailgate Module (PTGM) State Machine & Remote Actuation (`0x3A6` / `0x588`)
+### 7.3 Power Tailgate Module (PTGM) State Machine & Remote Actuation (`0x3A6` / `0x4A1` / `0x414`)
 
 Vehicles equipped with an electric power liftgate communicate via the dedicated Power Tailgate Module (PTGM).
 
-#### A. PTGM Status & Motion Telemetry (`0x3A6` / `PTGM_01`)
-Broadcast periodically at 100 ms (10 Hz). DLC = 8 bytes. Transmitting node: **PTGM**.
+#### A. Live-Confirmed PTGM Status & Motion Telemetry (`0x3A6` / `PTGM_01_200ms`, Bus 0)
+Broadcast periodically at 200 ms (5 Hz). DLC = 8 bytes. Transmitting node: **PTGM**.
 
-| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name | Values & Functional Description |
-| :---: | :---: | :---: | :---: | :--- | :--- |
-| `0` | `D1` | [3:0] | `0x0F` | `PTGM_TailgateStatus` | Tailgate Operating State:<br>`0x01`: Fully Opened<br>`0x02`: Fully Closed & Latched<br>`0x03`: Actively Opening in Motion<br>`0x04`: Actively Closing in Motion<br>`0x05`: Stopped / Paused at Intermediate Position<br>`0x08`: Anti-Pinch / Obstacle Detected (safety reversing) |
-| `1` | `D2` | [7:0] | `0xFF` | `PTGM_OpeningHeight` | Real-time opening height percentage: `0` to `100%` (`0x00` = Closed, `0x64` = 100% Full Open) |
-| `2` | `D3` | [7:0] | `0xFF` | `PTGM_PinchSensors` | Anti-pinch left/right contact strip resistance & warning flags |
+| State | `0x3A6` `D5` | `D5 & 0x78` (`PTGOpnClsState`) | Observed Payload | Notes |
+| :--- | :---: | :---: | :--- | :--- |
+| **Closed** | **`0x0C`** | `0x08` (`1`) | `5d 61 42 10 0c 10 00 06` | `0x414 D3 = 0x00` (mask `0x10`) |
+| **Opening** | **`0x4C`** | `0x48` (`9`) | `dd 21 41 10 4c 10 00 06` | Active upward motion |
+| **Fully Open** | **`0x34`** | `0x30` (`6`) | `32 81 40 10 34 10 00 06` | `0x414 D3 = 0x10` (mask `0x10`) |
+| **Closing** | **`0x44`** | `0x40` (`8`) | `70 91 40 10 44 10 00 06` | ~4.6 s (`D3` toggles `0x40`/`0x41` with chime) |
+| **Latching / Cinching** | **`0x14`** | `0x10` (`2`) | `07 41 40 10 14 10 00 06` | ~1.6 s soft-close pull-in right before `0x0C` |
 
-#### B. Remote Tailgate Actuation Command (`0x588` / `TMU2_0x588`)
-Handled by the Head Unit MICOM at firmware routine `sub_can_047D40_TMU2_0x588` (`0x047D40`). Injected across M-CAN / C-CAN:
+#### B. Head Unit M-CAN Tailgate Command (`0x4A1`, Bus 0)
+Send **3× active frame @ 40 ms** followed by **3× idle (`FF FF FF FF FF FF FF FF`) @ 40 ms**:
 
-| Action | Payload (`0x588`) | Transmission Pattern | Functional Behavior |
+| Action | `D2[1:0]` Raw | Payload (`0x4A1`) | Live Result (2023 Kia EV6 US) |
 | :--- | :---: | :---: | :--- |
-| **Open Tailgate** | `[01 00 00 00 00 00 00 00]` | 3 repeats @ 25 ms | Unlatches cinch motor and raises tailgate to programmed user height |
-| **Close Tailgate** | `[02 00 00 00 00 00 00 00]` | 3 repeats @ 25 ms | Drives spindle motors downward and triggers motorized cinch latch |
-| **Stop Motion** | `[03 00 00 00 00 00 00 00]` | 3 repeats @ 25 ms | Immediately brakes spindle motors at current height |
+| **Open Tailgate** | `1` (`0xFD`) | `FF FD FF FF FF FF FF FF` | **Works** (`0x3A6 D5`: `0x0C → 0x4C → 0x34`; `0x414 D3`: `0x00 → 0x10`) |
+| **Close Tailgate** | `0` (`0xFC`) | `FF FC FF FF FF FF FF FF` | Firmware voice-app value; **ignored by US EV6 PTGM** (US safety interlock; `0xFE` also ignored) |
 
 ---
 
@@ -954,9 +995,33 @@ The Head Unit MICOM broadcasts vehicle user preferences configured on the touchs
 
 ---
 
-## 12. External Audio DSP Amplifier (`HU_AMP_E_01` on `0x60C` / `0x520`)
+## 12. External Audio DSP Amplifier (`0x637` → `0x60E`, `0x631` → `0x60D`, Legacy `0x60C` / `0x520`)
 
-On E-GMP vehicles equipped with premium sound systems (Meridian on Kia EV6, Bose on Ioniq 5/6, Lexicon / Bang & Olufsen on Genesis GV60), the Head Unit outputs raw digital audio over SPDIF / A2B while full digital signal processing (volume, balance, fader, 3-band EQ, surround sound, and quiet mode) is executed by the external DSP amplifier over M-CAN via **CAN ID `0x60C`** (or legacy **`0x520`**).
+### 12.1 Live-Confirmed Meridian External AMP Control (`0x637` / `0x631`, Bus 0)
+Empirically verified live on 2023 Kia EV6 GT-Line (US) Meridian AMP (responds and updates live RX even with no media playing):
+
+#### A. Volume, Balance, Fader & 3-Band EQ (`0x637` TX → `0x60E` RX)
+`0x637` (`D1`–`D6`) maps **byte-for-byte** to `0x60E` (`D1`–`D6`). Any byte set to **`0xFF`** is ignored ("no change"), so individual settings can be adjusted independently without clobbering others. Send **3× command @ 40 ms** followed by **3× idle (`FF FF FF FF FF FF FF FF`) @ 40 ms**:
+
+| Byte (`0x637` TX & `0x60E` RX) | Parameter | Range / Center | Live Verified |
+| :---: | :--- | :--- | :--- |
+| **`D1`** | **Master Volume** | `0x00`–`0x4B` (0–75) | `0x2B → 0x29 → 0x2B` |
+| **`D2`** | **Balance (L/R)** | `0x00`–`0x14` (`0x0A` = Center) | `0x0A → 0x0C → 0x0A` |
+| **`D3`** | **Fader (F/R)** | `0x00`–`0x14` (`0x0A` = Center) | `0x0A → 0x08 → 0x0A` |
+| **`D4`** | **Bass** | `0x00`–`0x14` (`0x0A` = Flat) | `0x0C → 0x0E → 0x0C` |
+| **`D5`** | **Midrange** | `0x00`–`0x14` (`0x0A` = Flat) | `0x0A → 0x0B → 0x0A` |
+| **`D6`** | **Treble** | `0x00`–`0x14` (`0x0A` = Flat) | `0x0A → 0x09 → 0x0A` |
+
+#### B. Master Mute & AMP Toggles (`0x631` TX → `0x60D` RX)
+Send **3× command @ 40 ms** followed by **3× idle (`FF FF FF FF FF FF FF FF`) @ 40 ms**:
+
+| Control | TX (`0x631`) | Live RX (`0x60D`) |
+| :--- | :--- | :--- |
+| **Master Mute** (`D3[3:2]`) | On (`1`): `FF FF F7 FF FF FF FF FF` / Off (`0`): `FF FF F3 FF FF FF FF FF` | `D3[7:6]` (mask `0xC0`): `0x40` = Muted, `0x00` = Unmuted |
+| **AMP Toggle** (`D3[1:0]`, `case 0x47`) | On (`1`): `FF FF FD FF FF FF FF FF` / Off (`0`): `FF FF FC FF FF FF FF FF` | `D3[1:0]` (mask `0x03`): `0x01` = On, `0x00` = Off |
+
+### 12.2 Legacy `0x60C` / `0x520` Reference
+On legacy Gen5/pre-Meridian systems, external DSP commands used `0x60C` / `0x520`:
 
 * **Native E-GMP CAN ID**: **`0x60C`** (`HU_AMP_E_01`, M-CAN)
 * **Legacy Gen5 CAN ID**: **`0x520`** (`AMP_HU_PE_01`, C-CAN)
@@ -1165,17 +1230,18 @@ The Instrument Cluster digitizes the steering wheel clockspring resistance ladde
 
 | Signal Name | Byte | Bit(s) | Mask | Value Meaning |
 | :--- | :---: | :---: | :---: | :--- |
+| `CF_Clu_CallSw` | `D3` | Bit 2 | `0x04` | `1` = Phone Call / Answer Pressed (verified live on 2023 Kia EV6) |
 | `CF_Clu_ModeSw` | `D3` | Bit 6 | `0x40` | `1` = Mode Button Pressed (Cycle AM/FM/Media/CarPlay) |
-| `CF_Clu_VoiceSw` | `D4` | Bit 0 | `0x01` | `1` = Voice Recognition Button Pressed (Siri/Assistant) |
-| `CF_Clu_CallSw` | `D4` | Bit 2 | `0x04` | `1` = Phone Call / Answer Pressed |
-| `CF_Clu_SeekUp` | `D4` | Bit 4 | `0x10` | `1` = Seek / Track Up Pressed |
-| `CF_Clu_SeekDown` | `D4` | Bit 2 | `0x04` | `1` = Seek / Track Down Pressed (when Call inactive) |
-| `CF_Clu_VolUp` | `D5` | Bit 0 | `0x01` | `1` = Volume Toggle Up Pressed |
-| `CF_Clu_VolDown` | `D5` | Bit 6 | `0x40` | `1` = Volume Toggle Down Pressed |
-| `CF_Clu_VolMute` | `D5` | Bit 2 | `0x04` | `1` = Volume Toggle Pressed In (Mute) |
+| `CF_Clu_VolMute` / `CF_Clu_VoiceSw` | `D4` | Bit 0 | `0x01` | `1` = Volume Press / Mute on 2023 Kia EV6 (`0x01 -> 0x00`); Voice Recognition on legacy mapping |
+| `CF_Clu_SeekDown` | `D4` | Bit 2 | `0x04` | `1` = Seek / Track Down Pressed |
+| `CF_Clu_SeekUp` / `CF_Clu_VolUp` (EV6) | `D4` | Bit 4 | `0x10` | `1` = Seek / Track Up Pressed (also reported on 2023 Kia EV6 Vol Up) |
+| `CF_Clu_VolDown` (EV6) | `D4` | Bit 6 | `0x40` | `1` = Volume Toggle Down Pressed (2023 Kia EV6) |
+| `CF_Clu_VolUp` (Hyundai/Genesis) | `D5` | Bit 0 | `0x01` | `1` = Volume Toggle Up Pressed (Ioniq 5/6, GV60) |
+| `CF_Clu_PageSw` / `CF_Clu_VolMute` | `D5` | Bit 2 | `0x04` | `1` = Cluster Page Button Pressed (verified live on 2023 Kia EV6); Vol Mute on Ioniq 5/6 |
+| `CF_Clu_VolDown` (Hyundai/Genesis) | `D5` | Bit 6 | `0x40` | `1` = Volume Toggle Down Pressed (Ioniq 5/6, GV60) |
 | `CF_Clu_CustomSw` | `D6` | Bit 4 | `0x10` | `1` = Custom Star Button (★) Pressed |
-| `CF_Clu_MenuUp` | `D7` | Bit 1 | `0x02` | `1` = Cluster Menu Toggle Up |
 | `CF_Clu_MenuDown` | `D7` | Bit 0 | `0x01` | `1` = Cluster Menu Toggle Down |
+| `CF_Clu_MenuUp` | `D7` | Bit 2 | `0x04` | `1` = Cluster Menu Toggle Up (verified live on 2023 Kia EV6) |
 | `CF_Clu_MenuOk` | `D7` | Bit 4 | `0x10` | `1` = Cluster Menu OK / Select Pressed In |
 
 #### Valid Example Payloads (`0x448`):

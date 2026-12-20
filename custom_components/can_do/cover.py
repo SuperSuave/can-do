@@ -49,6 +49,8 @@ class CanDoCoverEntity(CanDoEntity, CoverEntity):
         dev_class = command.get("device_class")
         if dev_class == "window" or "window" in cid:
             self._attr_device_class = CoverDeviceClass.WINDOW
+        elif dev_class == "shade" or "blind" in cid or "shade" in cid:
+            self._attr_device_class = getattr(CoverDeviceClass, "SHADE", CoverDeviceClass.WINDOW)
         elif dev_class == "door" or "tailgate" in cid or "trunk" in cid or "door" in cid:
             self._attr_device_class = CoverDeviceClass.DOOR
         elif dev_class == "garage" or "garage" in cid:
