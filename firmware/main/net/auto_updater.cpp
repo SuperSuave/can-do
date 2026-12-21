@@ -845,6 +845,7 @@ static bool stage_update_catalog(bool hot_reload_after, std::string* err_out) {
             bool fl = w && (fflush(f) == 0);
             bool cl = (fclose(f) == 0);
             if (w && fl && cl && rename(tmp_cat, "/spiffs/catalog.json") == 0) {
+                unlink("/spiffs/catalog.json.gz");
                 write_ok = true;
             } else {
                 remove(tmp_cat);

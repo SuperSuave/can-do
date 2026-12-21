@@ -102,10 +102,42 @@ export function detectBrowserTimezone(): string {
 }
 
 /**
+ * Normalize a timezone string (canonical ID or known IANA/POSIX alias) to a STANDARD_TIMEZONES ID.
+ */
+export function normalizeTimezoneId(tzId?: string | null): string | undefined {
+  if (!tzId || typeof tzId !== 'string') return undefined;
+  const trimmed = tzId.trim();
+  if (!trimmed) return undefined;
+
+  const lower = trimmed.toLowerCase();
+  const direct = TIMEZONE_MAP.get(lower);
+  if (direct) return direct.id;
+
+  if (lower === 'gmt' || lower === 'etc/utc' || lower === 'utc0') return 'UTC';
+  if (lower.includes('honolulu') || lower.includes('hawaii') || lower === 'hst' || lower === 'hst10') return 'US/Hawaii';
+  if (lower.includes('los_angeles') || lower.includes('vancouver') || lower.includes('tijuana') || lower.includes('pacific') || lower.startsWith('pst8pdt')) return 'US/Pacific';
+  if (lower.includes('denver') || lower.includes('edmonton') || lower.includes('mountain') || lower.includes('boise') || lower.startsWith('mst7mdt')) return 'US/Mountain';
+  if (lower.includes('phoenix') || lower === 'mst' || lower === 'mst7') return 'US/Arizona';
+  if (lower.includes('chicago') || lower.includes('winnipeg') || lower.includes('central') || lower.includes('mexico_city') || lower.startsWith('cst6cdt')) return 'US/Central';
+  if (lower.includes('new_york') || lower.includes('toronto') || lower.includes('detroit') || lower.includes('eastern') || lower.includes('montreal') || lower.startsWith('est5edt')) return 'US/Eastern';
+  if (lower.includes('anchorage') || lower.includes('alaska') || lower.includes('juneau') || lower.startsWith('akst9akdt')) return 'US/Alaska';
+  if (lower.includes('london') || lower.includes('dublin') || lower.includes('lisbon') || lower === 'gb' || lower.startsWith('gmt0bst')) return 'Europe/London';
+  if (lower.includes('berlin') || lower.includes('paris') || lower.includes('rome') || lower.includes('madrid') || lower.includes('amsterdam') || lower.includes('brussels') || lower.includes('warsaw') || lower.includes('vienna') || lower.startsWith('cet-1cest')) return 'Europe/Berlin';
+  if (lower.includes('helsinki') || lower.includes('athens') || lower.includes('bucharest') || lower.includes('kyiv') || lower.startsWith('eet-2eest')) return 'Europe/Helsinki';
+  if (lower.includes('tokyo') || lower.includes('japan') || lower === 'jst-9') return 'Asia/Tokyo';
+  if (lower.includes('sydney') || lower.includes('melbourne') || lower.includes('brisbane') || lower.includes('canberra') || lower.startsWith('aest-10aedt')) return 'Australia/Sydney';
+  if (lower.includes('adelaide') || lower.includes('darwin') || lower.startsWith('acst-9:30acdt')) return 'Australia/Adelaide';
+  if (lower.includes('perth') || lower === 'awst-8') return 'Australia/Perth';
+
+  return trimmed;
+}
+
+/**
  * Returns user-friendly label for a timezone identifier.
  */
 export function getTimezoneLabel(tzId?: string): string {
   if (!tzId) return 'UTC / GMT';
-  const found = TIMEZONE_MAP.get(tzId.toLowerCase());
-  return found ? found.label : tzId;
+  const normalized = normalizeTimezoneId(tzId) || tzId;
+  const found = TIMEZONE_MAP.get(normalized.toLowerCase());
+  return found ? found.label : normalized;
 }

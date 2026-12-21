@@ -135,8 +135,9 @@ static void save_tz_to_preferences(const char* tz_id) {
         root = cJSON_CreateObject();
     }
 
-    cJSON_ReplaceItemInObject(root, "timezone", cJSON_CreateString(tz_id));
-    if (!cJSON_GetObjectItem(root, "timezone")) {
+    if (cJSON_GetObjectItemCaseSensitive(root, "timezone") != nullptr) {
+        cJSON_ReplaceItemInObjectCaseSensitive(root, "timezone", cJSON_CreateString(tz_id));
+    } else {
         cJSON_AddStringToObject(root, "timezone", tz_id);
     }
 
@@ -144,18 +145,28 @@ static void save_tz_to_preferences(const char* tz_id) {
     cJSON_Delete(root);
     if (!rendered) return;
 
+    size_t rendered_len = strlen(rendered);
     FILE* out = fopen(temp_filepath, "w");
     if (!out) {
         out = fopen(filepath, "w");
         if (out) {
-            fputs(rendered, out);
+            fwrite(rendered, 1, rendered_len, out);
+            fflush(out);
             fclose(out);
         }
     } else {
-        fputs(rendered, out);
-        fclose(out);
-        remove(filepath);
-        rename(temp_filepath, filepath);
+        size_t written = fwrite(rendered, 1, rendered_len, out);
+        bool flush_ok = (written == rendered_len) && (fflush(out) == 0);
+        bool close_ok = (fclose(out) == 0);
+        if (flush_ok && close_ok) {
+            if (rename(temp_filepath, filepath) != 0) {
+                remove(temp_filepath);
+                ESP_LOGE(TAG, "Failed atomically renaming %s -> %s", temp_filepath, filepath);
+            }
+        } else {
+            remove(temp_filepath);
+            ESP_LOGE(TAG, "Failed writing timezone to %s", temp_filepath);
+        }
     }
     free(rendered);
 }
@@ -214,37 +225,47 @@ void timezone_mgr_format_local(time_t epoch, char* out_buf, size_t max_len) {
     strftime(out_buf, max_len, "%Y-%m-%d %H:%M:%S", &timeinfo);
 }
 
+static bool read_tz_from_preferences(std::string& out_tz) {
+    out_tz.clear();
+    FILE* f = fopen("/spiffs/preferences.json", "r");
+    if (!f) return false;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz > 0) {
+        char* buf = (char*)malloc(sz + 1);
+        if (buf) {
+            size_t nread = fread(buf, 1, sz, f);
+            buf[nread] = '\0';
+            cJSON* root = cJSON_Parse(buf);
+            if (root) {
+                cJSON* tz = cJSON_GetObjectItem(root, "timezone");
+                if (cJSON_IsString(tz) && tz->valuestring && strlen(tz->valuestring) > 0) {
+                    out_tz = tz->valuestring;
+                }
+                cJSON_Delete(root);
+            }
+            free(buf);
+        }
+    }
+    fclose(f);
+    return !out_tz.empty();
+}
+
+bool timezone_mgr_has_preference(void) {
+    std::string tz;
+    return read_tz_from_preferences(tz);
+}
+
 void timezone_mgr_load_from_fs(void) {
     std::string found_tz = "";
 
-    // 1. Try /spiffs/preferences.json
-    FILE* f = fopen("/spiffs/preferences.json", "r");
-    if (f) {
-        fseek(f, 0, SEEK_END);
-        long sz = ftell(f);
-        fseek(f, 0, SEEK_SET);
-        if (sz > 0) {
-            char* buf = (char*)malloc(sz + 1);
-            if (buf) {
-                fread(buf, 1, sz, f);
-                buf[sz] = '\0';
-                cJSON* root = cJSON_Parse(buf);
-                if (root) {
-                    cJSON* tz = cJSON_GetObjectItem(root, "timezone");
-                    if (cJSON_IsString(tz) && tz->valuestring && strlen(tz->valuestring) > 0) {
-                        found_tz = tz->valuestring;
-                    }
-                    cJSON_Delete(root);
-                }
-                free(buf);
-            }
-        }
-        fclose(f);
-    }
+    // 1. Try /spiffs/preferences.json (authoritative)
+    read_tz_from_preferences(found_tz);
 
     // 2. If not found in preferences, check /spiffs/automations.json settings
     if (found_tz.empty()) {
-        f = fopen("/spiffs/automations.json", "r");
+        FILE* f = fopen("/spiffs/automations.json", "r");
         if (f) {
             fseek(f, 0, SEEK_END);
             long sz = ftell(f);

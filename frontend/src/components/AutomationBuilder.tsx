@@ -133,6 +133,7 @@ interface AutomationBuilderProps {
   onUpdateRules: React.Dispatch<React.SetStateAction<AutomationRule[]>>;
   settings: AutomationSettings;
   onUpdateSettings: (newSettings: AutomationSettings) => void;
+  deviceTimezone?: string;
   canTopology?: CanTopologyConfig;
   mitmBridgeEnabled?: boolean;
   equippedFeatures?: Set<string>;
@@ -312,6 +313,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   onUpdateRules,
   settings,
   onUpdateSettings,
+  deviceTimezone,
   canTopology,
   mitmBridgeEnabled = false,
   equippedFeatures,
@@ -2174,11 +2176,16 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     setBulkCategoryValue('');
   };
 
+  const getEffectiveExportSettings = (): AutomationSettings => ({
+    ...settings,
+    timezone: deviceTimezone || settings.timezone,
+  });
+
   const handleBatchExportSelected = () => {
     if (selectedRuleIdsForDelete.size === 0) return;
     const selected = rules.filter(r => selectedRuleIdsForDelete.has(r.id));
     if (selected.length === 0) return;
-    const jsonStr = exportToCandoJson(selected, settings, catalog);
+    const jsonStr = exportToCandoJson(selected, getEffectiveExportSettings(), catalog);
     const blob = new Blob([jsonStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -2191,7 +2198,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   };
 
   const handleDownloadJson = () => {
-    const content = exportToCandoJson(rules, settings, catalog);
+    const content = exportToCandoJson(rules, getEffectiveExportSettings(), catalog);
     const blob = new Blob([content], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -2204,7 +2211,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   };
 
   const buildAndCheckPushPayload = (): { payload: string; bytes: number } | null => {
-    const payload = exportToCandoJson(rules, settings, catalog, null, { minify: true });
+    const payload = exportToCandoJson(rules, getEffectiveExportSettings(), catalog, null, { minify: true });
     const bytes = getPayloadByteLength(payload);
     if (bytes > MAX_AUTOMATIONS_PAYLOAD_BYTES) {
       const kb = (bytes / 1024).toFixed(1);

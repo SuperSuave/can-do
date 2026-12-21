@@ -3033,7 +3033,8 @@ bool load_automations_from_fs(const char* filepath) {
         cJSON* settings_obj = cJSON_GetObjectItem(root, "settings");
         if (cJSON_IsObject(settings_obj)) {
             cJSON* tz = cJSON_GetObjectItem(settings_obj, "timezone");
-            if (cJSON_IsString(tz) && tz->valuestring && strlen(tz->valuestring) > 0) {
+            if (cJSON_IsString(tz) && tz->valuestring && strlen(tz->valuestring) > 0 &&
+                !timezone_mgr_has_preference()) {
                 timezone_mgr_set_ext(tz->valuestring, false);
             }
         }

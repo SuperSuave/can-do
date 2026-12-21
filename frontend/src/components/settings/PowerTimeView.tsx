@@ -9,27 +9,29 @@ import {
 } from 'lucide-react';
 import type { UserPreferences } from '../../types/settings';
 import type { PowerGateStatus, SystemStatusSnapshot } from '../../utils/systemStatus';
-import { STANDARD_TIMEZONES, getTimezoneLabel } from '../../utils/timezone';
+import { STANDARD_TIMEZONES, getTimezoneLabel, normalizeTimezoneId } from '../../utils/timezone';
 
 export interface PowerTimeViewProps {
   status: SystemStatusSnapshot | null;
   localPrefs: UserPreferences;
   powerGate: PowerGateStatus;
-  getApiUrl: (endpoint: string) => string;
   onSavePreferences: (updated: Partial<UserPreferences>) => void;
+  onChangeTimezone: (newTimezone: string) => void;
   onSyncTime: () => void;
-  onRefreshStatus: () => void;
 }
 
 export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
   status,
   localPrefs,
   powerGate,
-  getApiUrl,
   onSavePreferences,
+  onChangeTimezone,
   onSyncTime,
-  onRefreshStatus,
 }) => {
+  const effectiveTimezone =
+    normalizeTimezoneId(status?.timezone) ||
+    normalizeTimezoneId(localPrefs.timezone) ||
+    'UTC';
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -309,18 +311,13 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-foreground">Device Timezone</label>
             <select
-              value={localPrefs.timezone || status?.timezone || 'US/Pacific'}
-              onChange={e => {
-                const newTz = e.target.value;
-                onSavePreferences({ timezone: newTz });
-                fetch(getApiUrl('/api/system/time'), {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ epoch: Math.floor(Date.now() / 1000), timezone: newTz }),
-                }).then(() => onRefreshStatus());
-              }}
+              value={effectiveTimezone}
+              onChange={e => onChangeTimezone(e.target.value)}
               className="w-full px-3 py-2 rounded-lg bg-surface-secondary border border-border text-xs text-foreground focus:outline-none focus:border-focus"
             >
+              {!STANDARD_TIMEZONES.some(tz => tz.id === effectiveTimezone) && (
+                <option value={effectiveTimezone}>{effectiveTimezone}</option>
+              )}
               {STANDARD_TIMEZONES.map(tz => (
                 <option key={tz.id} value={tz.id}>
                   {tz.label}
@@ -344,7 +341,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
               {status?.system_time || 'Not set'}
             </div>
             <div className="text-[11px] text-muted">
-              Time zone: <span className="text-foreground font-medium">{getTimezoneLabel(status?.timezone || localPrefs.timezone)}</span>
+              Time zone: <span className="text-foreground font-medium">{getTimezoneLabel(effectiveTimezone)}</span>
             </div>
           </div>
         </div>

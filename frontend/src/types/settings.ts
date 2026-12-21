@@ -3,7 +3,7 @@
  */
 
 import { resolveDeviceBaseUrl } from '../utils/hostUtils';
-import { detectBrowserTimezone } from '../utils/timezone';
+import { detectBrowserTimezone, normalizeTimezoneId } from '../utils/timezone';
 import { CanPortBusId, CANONICAL_VEHICLE_BUS_IDS } from './catalog';
 
 export type UpdatePolicy = 'auto' | 'prompt' | 'manual';
@@ -191,49 +191,82 @@ export function getUserPreferences(): UserPreferences {
   }
 }
 
-export async function fetchDevicePreferences(): Promise<UserPreferences | null> {
+export async function fetchDevicePreferences(
+  targetHost?: string | null
+): Promise<UserPreferences | null> {
   if (typeof window === 'undefined') return null;
   try {
-    const baseUrl = resolveDeviceBaseUrl();
+    const baseUrl = resolveDeviceBaseUrl(targetHost);
     if (window.location.protocol === 'https:' && baseUrl.startsWith('http://')) {
       return null;
     }
     const res = await fetch(`${baseUrl}/api/preferences`, { cache: 'no-store' });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && typeof data === 'object' && Object.keys(data).length > 0) {
-        const mitmEnabled = Boolean(data.mitm_bridge_enabled ?? DEFAULT_USER_PREFERENCES.mitm_bridge_enabled);
-        const canTopology = normalizeCanTopology(data.can_topology, mitmEnabled);
-        const min12vGateEnabled =
-          typeof data.min_12v_gate_enabled === 'boolean'
-            ? data.min_12v_gate_enabled
-            : data.low_vbat_cutoff_volts !== 0;
-        const merged: UserPreferences = {
-          ...DEFAULT_USER_PREFERENCES,
-          ...data,
-          min_12v_gate_enabled: min12vGateEnabled,
-          can_topology: canTopology,
-          mitm_bridge_enabled: mitmEnabled && canTopology.can0 !== 'none' && canTopology.can0 === canTopology.can1,
-          feature_overrides: {
-            add: Array.isArray(data.feature_overrides?.add) ? data.feature_overrides.add : [],
-            remove: Array.isArray(data.feature_overrides?.remove) ? data.feature_overrides.remove : [],
-          },
-          update_components: {
-            ...DEFAULT_USER_PREFERENCES.update_components,
-            ...(data.update_components || {}),
-          },
-          update_schedule: {
-            ...DEFAULT_USER_PREFERENCES.update_schedule,
-            ...(data.update_schedule || {}),
-          },
-        };
-        try {
-          localStorage.setItem(STORAGE_KEY_USER_PREFERENCES, JSON.stringify(merged));
-        } catch {
-          // Ignore localStorage quota errors
+    if (!res.ok) return null;
+
+    const data = await res.json().catch(() => null);
+    if (!data || typeof data !== 'object') return null;
+
+    // If preferences.json doesn't yet have a timezone, check live /api/system/status so
+    // the browser reflects the device's real timezone instead of masking it with a default.
+    let resolvedTz = normalizeTimezoneId(
+      typeof data.timezone === 'string' ? data.timezone : undefined
+    );
+    if (!resolvedTz) {
+      try {
+        const statusRes = await fetch(`${baseUrl}/api/system/status`, { cache: 'no-store' });
+        if (statusRes.ok) {
+          const statusData = await statusRes.json().catch(() => null);
+          resolvedTz = normalizeTimezoneId(
+            typeof statusData?.timezone === 'string' ? statusData.timezone : undefined
+          );
         }
-        return merged;
+      } catch {
+        // Ignore status fallback errors
       }
+    }
+
+    if (Object.keys(data).length > 0 || resolvedTz) {
+      const basePrefs = Object.keys(data).length > 0 ? DEFAULT_USER_PREFERENCES : getUserPreferences();
+      const mitmEnabled = Boolean(data.mitm_bridge_enabled ?? basePrefs.mitm_bridge_enabled);
+      const canTopology = normalizeCanTopology(data.can_topology ?? basePrefs.can_topology, mitmEnabled);
+      const min12vGateEnabled =
+        typeof data.min_12v_gate_enabled === 'boolean'
+          ? data.min_12v_gate_enabled
+          : data.low_vbat_cutoff_volts !== undefined
+          ? data.low_vbat_cutoff_volts !== 0
+          : basePrefs.min_12v_gate_enabled;
+      const merged: UserPreferences = {
+        ...basePrefs,
+        ...data,
+        ...(resolvedTz ? { timezone: resolvedTz } : {}),
+        min_12v_gate_enabled: min12vGateEnabled,
+        can_topology: canTopology,
+        mitm_bridge_enabled: mitmEnabled && canTopology.can0 !== 'none' && canTopology.can0 === canTopology.can1,
+        feature_overrides: {
+          add: Array.isArray(data.feature_overrides?.add)
+            ? data.feature_overrides.add
+            : basePrefs.feature_overrides?.add || [],
+          remove: Array.isArray(data.feature_overrides?.remove)
+            ? data.feature_overrides.remove
+            : basePrefs.feature_overrides?.remove || [],
+        },
+        update_components: {
+          ...DEFAULT_USER_PREFERENCES.update_components,
+          ...(basePrefs.update_components || {}),
+          ...(data.update_components || {}),
+        },
+        update_schedule: {
+          ...DEFAULT_USER_PREFERENCES.update_schedule,
+          ...(basePrefs.update_schedule || {}),
+          ...(data.update_schedule || {}),
+        },
+      };
+      try {
+        localStorage.setItem(STORAGE_KEY_USER_PREFERENCES, JSON.stringify(merged));
+      } catch {
+        // Ignore localStorage quota errors
+      }
+      return merged;
     }
   } catch {
     // Offline / device not currently reachable
@@ -241,10 +274,16 @@ export async function fetchDevicePreferences(): Promise<UserPreferences | null> 
   return null;
 }
 
-export async function savePreferencesToDevice(prefs: UserPreferences): Promise<boolean> {
+export async function savePreferencesToDevice(
+  prefs: UserPreferences,
+  targetHost?: string | null
+): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   try {
-    const baseUrl = resolveDeviceBaseUrl();
+    const baseUrl = resolveDeviceBaseUrl(targetHost);
+    if (window.location.protocol === 'https:' && baseUrl.startsWith('http://')) {
+      return false;
+    }
     const res = await fetch(`${baseUrl}/api/preferences`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -258,8 +297,7 @@ export async function savePreferencesToDevice(prefs: UserPreferences): Promise<b
 
 let savePrefsDebounceTimer: any = null;
 
-export function saveUserPreferences(prefs: Partial<UserPreferences>): UserPreferences {
-  const current = getUserPreferences();
+function mergeUserPreferences(current: UserPreferences, prefs: Partial<UserPreferences>): UserPreferences {
   const mergedTopology = prefs.can_topology
     ? normalizeCanTopology(
         {
@@ -275,9 +313,14 @@ export function saveUserPreferences(prefs: Partial<UserPreferences>): UserPrefer
     : current.can_topology || DEFAULT_CAN_TOPOLOGY;
   const rawMitm = prefs.mitm_bridge_enabled ?? current.mitm_bridge_enabled ?? false;
   const effectiveMitm = rawMitm && mergedTopology.can0 !== 'none' && mergedTopology.can0 === mergedTopology.can1;
-  const updated: UserPreferences = {
+  const normalizedTz =
+    prefs.timezone !== undefined
+      ? normalizeTimezoneId(prefs.timezone) || prefs.timezone
+      : current.timezone;
+  return {
     ...current,
     ...prefs,
+    timezone: normalizedTz,
     can_topology: mergedTopology,
     mitm_bridge_enabled: effectiveMitm,
     feature_overrides: prefs.feature_overrides
@@ -295,12 +338,27 @@ export function saveUserPreferences(prefs: Partial<UserPreferences>): UserPrefer
       ...(prefs.update_schedule || {}),
     },
   };
+}
 
+/**
+ * Updates cached browser preferences in localStorage WITHOUT pushing back to the device.
+ * Used when reconciling authoritative state pulled from the ESP32 (e.g., /api/preferences or /api/system/status).
+ */
+export function saveUserPreferencesLocalOnly(prefs: Partial<UserPreferences>): UserPreferences {
+  const updated = mergeUserPreferences(getUserPreferences(), prefs);
   try {
     localStorage.setItem(STORAGE_KEY_USER_PREFERENCES, JSON.stringify(updated));
   } catch (e) {
     console.error('Failed to save user preferences to localStorage', e);
   }
+  return updated;
+}
+
+export function saveUserPreferences(
+  prefs: Partial<UserPreferences>,
+  targetHost?: string | null
+): UserPreferences {
+  const updated = saveUserPreferencesLocalOnly(prefs);
 
   // Debounce push to CAN Do hardware device flash/spiffs storage asynchronously (250ms)
   if (savePrefsDebounceTimer) {
@@ -308,7 +366,7 @@ export function saveUserPreferences(prefs: Partial<UserPreferences>): UserPrefer
   }
   savePrefsDebounceTimer = setTimeout(() => {
     savePrefsDebounceTimer = null;
-    savePreferencesToDevice(updated).catch(() => {});
+    savePreferencesToDevice(updated, targetHost).catch(() => {});
   }, 250);
 
   return updated;
@@ -317,16 +375,17 @@ export function saveUserPreferences(prefs: Partial<UserPreferences>): UserPrefer
 /**
  * Persists preferences locally and immediately flushes them to the ESP32
  * without waiting for the 250ms debounce timer. Used on onboarding completion
- * so preferences are committed to flash BEFORE switching Wi-Fi networks.
+ * and timezone updates so preferences are committed to flash immediately.
  */
 export async function saveUserPreferencesImmediate(
-  prefs: Partial<UserPreferences>
+  prefs: Partial<UserPreferences>,
+  targetHost?: string | null
 ): Promise<{ preferences: UserPreferences; syncedToDevice: boolean }> {
-  const updated = saveUserPreferences(prefs);
   if (savePrefsDebounceTimer) {
     clearTimeout(savePrefsDebounceTimer);
     savePrefsDebounceTimer = null;
   }
-  const syncedToDevice = await savePreferencesToDevice(updated);
+  const updated = saveUserPreferencesLocalOnly(prefs);
+  const syncedToDevice = await savePreferencesToDevice(updated, targetHost);
   return { preferences: updated, syncedToDevice };
 }

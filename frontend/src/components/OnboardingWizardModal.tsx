@@ -91,7 +91,14 @@ export function OnboardingWizardModal({
     normalizeFeatureOverrides(initialPreferences.feature_overrides)
   );
   const [unitSystem, setUnitSystem] = useState<'imperial' | 'metric'>(initialPreferences.unit_system || 'imperial');
-  const [timezone, setTimezone] = useState<string>(initialPreferences.timezone || detectBrowserTimezone());
+  const [timezone, setTimezone] = useState<string>(() => {
+    if (initialPreferences.onboarding_completed && initialPreferences.timezone) {
+      return initialPreferences.timezone;
+    }
+    return initialPreferences.timezone && initialPreferences.timezone !== 'UTC'
+      ? initialPreferences.timezone
+      : detectBrowserTimezone();
+  });
 
   // CAN Bus Wiring & MITM
   const [canTopology, setCanTopology] = useState<CanTopologyConfig>(() =>

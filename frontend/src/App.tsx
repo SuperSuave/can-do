@@ -14,8 +14,16 @@ import {
 import { resolveVariant, formatCommandForCatalog } from './utils/catalogUtils';
 import { getAmbientColorHex } from './utils/cockpitDecoders';
 import { deviceWs } from './services/deviceWs';
+import {
+  STORAGE_KEY_CATALOG_DIRTY,
+  CatalogSyncQueue,
+  CatalogSyncStatus,
+  createCatalogSyncQueue,
+  shouldSkipStartupCatalogFetch,
+} from './services/catalogSync';
 import { getSavedRepoConfig, saveRepoConfig } from './utils/githubHelper';
 import { isRunningOnDevice, resolveDeviceBaseUrl } from './utils/hostUtils';
+import { normalizeTimezoneId } from './utils/timezone';
 import { CommandFilter } from './components/CommandFilter';
 import { CommandCard } from './components/CommandCard';
 import { CommandDetailModal, getAutomationQueueKey } from './components/CommandDetailModal';
@@ -52,6 +60,7 @@ import {
   getUserPreferences,
   saveUserPreferences,
   saveUserPreferencesImmediate,
+  saveUserPreferencesLocalOnly,
   fetchDevicePreferences,
 } from './types/settings';
 import {
@@ -302,6 +311,18 @@ export default function App() {
   const catalogRef = useRef<Catalog>(catalog);
   catalogRef.current = catalog;
   const needsCatalogDecompileRef = useRef<boolean>(catalog.commands.length === 0);
+  const catalogSyncQueueRef = useRef<CatalogSyncQueue | null>(null);
+  const catalogSyncVersionRef = useRef<number>(0);
+  const catalogSyncResetTimerRef = useRef<number | null>(null);
+  const [catalogSyncStatus, setCatalogSyncStatus] = useState<CatalogSyncStatus>('idle');
+  const [catalogSyncError, setCatalogSyncError] = useState<string | null>(null);
+  const [isCatalogDirty, setIsCatalogDirty] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEY_CATALOG_DIRTY) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   const activeMainTabRef = useRef<'dashboard' | 'automations' | 'catalog' | 'device'>('dashboard');
 
@@ -489,6 +510,7 @@ export default function App() {
     try {
       const base = resolveDeviceBaseUrl(localStorage.getItem('cando_device_host'));
       const res = await fetch(`${base}/api/system/status`, {
+        cache: 'no-store',
         signal: AbortSignal.timeout(4000),
       });
       if (!res.ok) {
@@ -680,25 +702,42 @@ export default function App() {
     setIsContributeOpen(true);
   };
 
-  // Pull latest catalog strictly from /catalog/can_do_catalog.json (with fallback paths)
+  // Pull latest catalog from device (/catalog.json on-device) or static assets unless unsynced local edits exist
   useEffect(() => {
     let cancelled = false;
     const fetchCatalog = async () => {
-      const hasDrafts = (localStorage.getItem(STORAGE_KEY_DRAFT_ADDED) || '[]') !== '[]' ||
-                        (localStorage.getItem(STORAGE_KEY_DRAFT_MODIFIED) || '[]') !== '[]';
-      if (hasDrafts) return;
+      const hasLegacyDrafts =
+        (localStorage.getItem(STORAGE_KEY_DRAFT_ADDED) || '[]') !== '[]' ||
+        (localStorage.getItem(STORAGE_KEY_DRAFT_MODIFIED) || '[]') !== '[]' ||
+        (localStorage.getItem(STORAGE_KEY_DRAFT_ADDED_VEHICLES) || '[]') !== '[]' ||
+        (localStorage.getItem(STORAGE_KEY_DRAFT_MODIFIED_VEHICLES) || '[]') !== '[]';
+      if (
+        shouldSkipStartupCatalogFetch({
+          dirtyFlag: localStorage.getItem(STORAGE_KEY_CATALOG_DIRTY),
+          hasLegacyDrafts,
+        })
+      ) {
+        return;
+      }
 
-      const endpoints = [
-        `${import.meta.env.BASE_URL}catalog/can_do_catalog.json`,
-        `${import.meta.env.BASE_URL}can_do_catalog.json`,
-        '/catalog.json',
-        '/catalog/can_do_catalog.json',
-      ];
+      const endpoints = isRunningOnDevice()
+        ? [
+            '/catalog.json',
+            `${import.meta.env.BASE_URL}catalog/can_do_catalog.json`,
+            `${import.meta.env.BASE_URL}can_do_catalog.json`,
+            '/catalog/can_do_catalog.json',
+          ]
+        : [
+            `${import.meta.env.BASE_URL}catalog/can_do_catalog.json`,
+            `${import.meta.env.BASE_URL}can_do_catalog.json`,
+            '/catalog.json',
+            '/catalog/can_do_catalog.json',
+          ];
 
       for (const endpoint of endpoints) {
         if (cancelled) return;
         try {
-          const res = await fetch(endpoint, { cache: 'no-cache' });
+          const res = await fetch(endpoint, { cache: 'no-store' });
           if (res.ok) {
             const data = await res.json();
             if (data && Array.isArray(data.commands) && Array.isArray(data.vehicles)) {
@@ -742,6 +781,11 @@ export default function App() {
         const devicePrefs = await fetchDevicePreferences();
         if (!cancelled && devicePrefs) {
           setUserPreferences(devicePrefs);
+          if (devicePrefs.timezone) {
+            setAutomationSettings(prev =>
+              prev.timezone === devicePrefs.timezone ? prev : { ...prev, timezone: devicePrefs.timezone }
+            );
+          }
           if (devicePrefs.onboarding_completed) {
             setIsOnboardingOpen(false);
           }
@@ -787,6 +831,26 @@ export default function App() {
     // 1. Flush preferences to localStorage AND ESP32 flash BEFORE touching Wi-Fi
     const { preferences: saved } = await saveUserPreferencesImmediate(prefs);
     setUserPreferences(saved);
+    if (saved.timezone) {
+      setAutomationSettings(prev =>
+        prev.timezone === saved.timezone ? prev : { ...prev, timezone: saved.timezone }
+      );
+      // Immediately sync device clock & timezone before Wi-Fi switch
+      try {
+        const baseUrl = resolveDeviceBaseUrl();
+        await fetch(`${baseUrl}/api/system/time`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            epoch: Math.floor(Date.now() / 1000),
+            timezone: saved.timezone,
+          }),
+          signal: AbortSignal.timeout(4000),
+        });
+      } catch {
+        // Device offline or unreachable; timezone is still persisted in preferences.json
+      }
+    }
     if (prefs.vehicle_id && prefs.vehicle_id !== 'all') {
       setSelectedVehicleId(prefs.vehicle_id);
     }
@@ -869,10 +933,40 @@ export default function App() {
   const handleUpdatePreferences = (prefs: Partial<UserPreferences>) => {
     const saved = saveUserPreferences(prefs);
     setUserPreferences(saved);
+    if (saved.timezone) {
+      setAutomationSettings(prev =>
+        prev.timezone === saved.timezone ? prev : { ...prev, timezone: saved.timezone }
+      );
+    }
     if (prefs.vehicle_id && prefs.vehicle_id !== 'all') {
       setSelectedVehicleId(prefs.vehicle_id);
     }
   };
+
+  // Apply preferences pulled from device (or already persisted directly) without triggering an echo POST
+  const handleSyncPreferencesFromDevice = React.useCallback((prefs: Partial<UserPreferences>) => {
+    const saved = saveUserPreferencesLocalOnly(prefs);
+    setUserPreferences(saved);
+    if (saved.timezone) {
+      setAutomationSettings(prev =>
+        prev.timezone === saved.timezone ? prev : { ...prev, timezone: saved.timezone }
+      );
+    }
+    if (prefs.vehicle_id && prefs.vehicle_id !== 'all') {
+      setSelectedVehicleId(prefs.vehicle_id);
+    }
+  }, []);
+
+  // Keep browser timezone aligned when liveSystemStatus reports the device's active timezone
+  const lastStatusTzRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const deviceTz = normalizeTimezoneId(liveSystemStatus?.timezone);
+    if (!deviceTz || deviceTz === lastStatusTzRef.current) return;
+    lastStatusTzRef.current = deviceTz;
+    if (userPreferences.timezone !== deviceTz) {
+      handleSyncPreferencesFromDevice({ timezone: deviceTz });
+    }
+  }, [liveSystemStatus?.timezone, userPreferences.timezone, handleSyncPreferencesFromDevice]);
 
   // Sync to LocalStorage
   useEffect(() => {
@@ -1079,18 +1173,65 @@ export default function App() {
     userPreferences.feature_overrides
   ]);
 
+  const persistCatalogToDevice = React.useCallback((nextCatalog: Catalog) => {
+    const seq = ++catalogSyncVersionRef.current;
+    setIsCatalogDirty(true);
+    try {
+      localStorage.setItem(STORAGE_KEY_CATALOG_DIRTY, 'true');
+    } catch {}
+
+    if (!catalogSyncQueueRef.current) {
+      catalogSyncQueueRef.current = createCatalogSyncQueue();
+    }
+    if (catalogSyncResetTimerRef.current !== null) {
+      window.clearTimeout(catalogSyncResetTimerRef.current);
+      catalogSyncResetTimerRef.current = null;
+    }
+
+    setCatalogSyncStatus('syncing');
+    setCatalogSyncError(null);
+
+    void catalogSyncQueueRef.current.enqueue(nextCatalog).then((result) => {
+      if (catalogSyncVersionRef.current !== seq) return;
+      if (result.ok) {
+        setIsCatalogDirty(false);
+        try {
+          localStorage.setItem(STORAGE_KEY_CATALOG_DIRTY, 'false');
+        } catch {}
+        setCatalogSyncStatus('synced');
+        setCatalogSyncError(null);
+        catalogSyncResetTimerRef.current = window.setTimeout(() => {
+          setCatalogSyncStatus((curr) => (curr === 'synced' ? 'idle' : curr));
+        }, 4000);
+      } else if (result.skipped) {
+        setCatalogSyncStatus('idle');
+        setCatalogSyncError(result.error || null);
+      } else {
+        setCatalogSyncStatus('error');
+        setCatalogSyncError(result.error || 'Failed to save catalog to device');
+      }
+    });
+  }, []);
+
+  const applyCatalogMutation = (updater: (prev: Catalog) => Catalog) => {
+    const next = updater(catalogRef.current);
+    catalogRef.current = next;
+    setCatalog(next);
+    persistCatalogToDevice(next);
+  };
+
   // Command handlers
   const handleSaveCommand = (cmd: Command, isNew: boolean, originalId?: string) => {
     const formatted = normalizeCommand(formatCommandForCatalog(cmd));
     const targetId = originalId || formatted.id;
     if (isNew) {
-      setCatalog(prev => ({
+      applyCatalogMutation(prev => ({
         ...prev,
         commands: [formatted, ...prev.commands]
       }));
       setDraftAddedIds(prev => Array.from(new Set([...prev, formatted.id])));
     } else {
-      setCatalog(prev => ({
+      applyCatalogMutation(prev => ({
         ...prev,
         commands: prev.commands.map(c => (c.id === targetId ? formatted : c))
       }));
@@ -1124,7 +1265,7 @@ export default function App() {
   };
 
   const handleDeleteCommand = (cmdId: string) => {
-    setCatalog(prev => ({
+    applyCatalogMutation(prev => ({
       ...prev,
       commands: prev.commands.filter(c => c.id !== cmdId)
     }));
@@ -1140,7 +1281,7 @@ export default function App() {
     _actionDescription: string,
     affectedCommandIds: string[]
   ) => {
-    setCatalog(prev => ({
+    applyCatalogMutation(prev => ({
       ...prev,
       commands: updatedCommands
     }));
@@ -1161,7 +1302,7 @@ export default function App() {
     modifiedVehicleId?: string,
     isNew?: boolean
   ) => {
-    setCatalog(prev => ({ ...prev, vehicles: newVehicles }));
+    applyCatalogMutation(prev => ({ ...prev, vehicles: newVehicles }));
     if (modifiedVehicleId) {
       if (isNew) {
         setDraftAddedVehicleIds(prev => Array.from(new Set([...prev, modifiedVehicleId])));
@@ -1177,20 +1318,20 @@ export default function App() {
 
   const handleImport = (importedCatalog: Catalog, mode: 'merge' | 'replace') => {
     if (mode === 'replace') {
-      setCatalog(importedCatalog);
+      applyCatalogMutation(() => importedCatalog);
       setDraftAddedIds([]);
       setDraftModifiedIds([]);
       setDraftAddedVehicleIds([]);
       setDraftModifiedVehicleIds([]);
     } else {
       // Record new commands in draftAddedIds
-      const existingIds = new Set(catalog.commands.map(c => c.id));
+      const existingIds = new Set(catalogRef.current.commands.map(c => c.id));
       const newlyAdded = importedCatalog.commands.filter(c => !existingIds.has(c.id)).map(c => c.id);
 
-      const existingVehicleIds = new Set(catalog.vehicles.map(v => v.id));
+      const existingVehicleIds = new Set(catalogRef.current.vehicles.map(v => v.id));
       const newlyAddedVehicles = importedCatalog.vehicles.filter(v => !existingVehicleIds.has(v.id)).map(v => v.id);
 
-      setCatalog(importedCatalog);
+      applyCatalogMutation(() => importedCatalog);
       setDraftAddedIds(prev => Array.from(new Set([...prev, ...newlyAdded])));
       setDraftAddedVehicleIds(prev => Array.from(new Set([...prev, ...newlyAddedVehicles])));
     }
@@ -1202,7 +1343,11 @@ export default function App() {
     setDraftAddedVehicleIds([]);
     setDraftModifiedVehicleIds([]);
     setDiscoveredFeatures([]);
+    setIsCatalogDirty(false);
+    setCatalogSyncStatus('idle');
+    setCatalogSyncError(null);
     localStorage.removeItem(STORAGE_KEY_CATALOG);
+    localStorage.removeItem(STORAGE_KEY_CATALOG_DIRTY);
     localStorage.removeItem(STORAGE_KEY_DRAFT_ADDED);
     localStorage.removeItem(STORAGE_KEY_DRAFT_MODIFIED);
     localStorage.removeItem(STORAGE_KEY_DRAFT_ADDED_VEHICLES);
@@ -1212,23 +1357,35 @@ export default function App() {
   };
 
   const handleReloadCatalog = async () => {
+    const endpoints = isRunningOnDevice()
+      ? ['/catalog.json', `${import.meta.env.BASE_URL}catalog/can_do_catalog.json`]
+      : [`${import.meta.env.BASE_URL}catalog/can_do_catalog.json`, '/catalog.json'];
     try {
-      const res = await fetch(`${import.meta.env.BASE_URL}catalog/can_do_catalog.json`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.commands && data.vehicles) {
-          const normalized = normalizeCatalog(data);
-          setCatalog(normalized);
-          localStorage.setItem(STORAGE_KEY_CATALOG, JSON.stringify(normalized));
-          alert(`Successfully reloaded catalog (v${data.can_do_version || 'unknown'}) from /catalog!`);
-          return;
+      for (const endpoint of endpoints) {
+        const res = await fetch(endpoint, { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.commands && data.vehicles) {
+            const normalized = normalizeCatalog(data);
+            catalogRef.current = normalized;
+            setCatalog(normalized);
+            setIsCatalogDirty(false);
+            setCatalogSyncStatus('idle');
+            setCatalogSyncError(null);
+            localStorage.setItem(STORAGE_KEY_CATALOG, JSON.stringify(normalized));
+            localStorage.setItem(STORAGE_KEY_CATALOG_DIRTY, 'false');
+            alert(`Successfully reloaded catalog (v${data.can_do_version || 'unknown'}) from ${endpoint}!`);
+            return;
+          }
         }
       }
+      catalogRef.current = DEFAULT_CATALOG;
       setCatalog(DEFAULT_CATALOG);
       localStorage.setItem(STORAGE_KEY_CATALOG, JSON.stringify(DEFAULT_CATALOG));
       alert('Reloaded catalog from /catalog/can_do_catalog.json.');
     } catch (e) {
       console.error(e);
+      catalogRef.current = DEFAULT_CATALOG;
       setCatalog(DEFAULT_CATALOG);
       alert('Reloaded catalog from /catalog.');
     }
@@ -1255,7 +1412,11 @@ export default function App() {
         );
       }
 
-      const payloadStr = exportToCandoJson(automationRules, automationSettings, catalog, null, { minify: true });
+      const effectiveSettings: AutomationSettings = {
+        ...automationSettings,
+        timezone: userPreferences.timezone || automationSettings.timezone,
+      };
+      const payloadStr = exportToCandoJson(automationRules, effectiveSettings, catalog, null, { minify: true });
       const payloadBytes = getPayloadByteLength(payloadStr);
       if (payloadBytes > MAX_AUTOMATIONS_PAYLOAD_BYTES) {
         const kb = (payloadBytes / 1024).toFixed(1);
@@ -1674,6 +1835,38 @@ export default function App() {
 
               {/* Right: Consolidated Action Toolbar */}
               <div className="flex flex-wrap items-center justify-center md:justify-end gap-2 text-xs w-full order-3 md:order-3">
+                {/* Catalog Device Sync Status / Retry */}
+                {catalogSyncStatus === 'syncing' && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Saving to Device...</span>
+                  </span>
+                )}
+                {catalogSyncStatus === 'synced' && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-success-soft text-success-soft-foreground border border-success/30">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Saved to Device</span>
+                  </span>
+                )}
+                {catalogSyncStatus !== 'syncing' && (catalogSyncStatus === 'error' || isCatalogDirty) && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onPress={() => persistCatalogToDevice(catalogRef.current)}
+                    aria-label="Sync edited catalog to CAN Do device"
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition ${
+                      catalogSyncStatus === 'error'
+                        ? 'bg-danger-soft text-danger-soft-foreground border-danger/30 hover:bg-danger/20'
+                        : 'bg-warning-soft text-warning-soft-foreground border-warning/30 hover:bg-warning/20'
+                    }`}
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span title={catalogSyncError || 'Local catalog changes have not been written to the CAN Do dongle yet'}>
+                      {catalogSyncStatus === 'error' ? 'Retry Device Sync' : 'Sync to Device'}
+                    </span>
+                  </Button>
+                )}
+
                 {/* Catalog Health Status */}
                 <Button
                   variant="outline"
@@ -1866,6 +2059,7 @@ export default function App() {
         onUpdateRules={setAutomationRules}
         settings={automationSettings}
         onUpdateSettings={setAutomationSettings}
+        deviceTimezone={userPreferences.timezone}
         canTopology={userPreferences.can_topology}
         mitmBridgeEnabled={Boolean(userPreferences.mitm_bridge_enabled)}
         equippedFeatures={effectiveEquippedFeatures}
@@ -1909,6 +2103,7 @@ export default function App() {
         automationRules={automationRules}
         preferences={userPreferences}
         onUpdatePreferences={handleUpdatePreferences}
+        onSyncPreferencesFromDevice={handleSyncPreferencesFromDevice}
         onRerunOnboarding={() => setIsOnboardingOpen(true)}
         onSyncAutomationsToDevice={handleSyncAutomationsToDevice}
         onPullAutomationsFromDevice={handlePullAutomationsFromDevice}

@@ -19,6 +19,11 @@ void timezone_mgr_init(void);
 void timezone_mgr_load_from_fs(void);
 
 /**
+ * Returns true if /spiffs/preferences.json explicitly specifies a non-empty timezone.
+ */
+bool timezone_mgr_has_preference(void);
+
+/**
  * Set timezone using standard identifier (e.g. "US/Pacific", "America/New_York", "UTC")
  * or friendly alias, applying POSIX TZ to runtime and saving to preferences.
  * Returns true if recognized or applied.

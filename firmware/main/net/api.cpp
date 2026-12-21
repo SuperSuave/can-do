@@ -551,9 +551,17 @@ static esp_err_t static_file_handler(httpd_req_t *req) {
         httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
     }
 
-    // Cache control: immutable for hashed assets, no-cache for index.html
-    if (strstr(filepath, ".js") || strstr(filepath, ".css") || strstr(filepath, ".woff2") || strstr(filepath, ".png") || strstr(filepath, ".svg")) {
+    // Cache control: immutable only for exact hashed static asset extensions (never .json!)
+    auto has_suffix = [](const char *str, const char *suffix) -> bool {
+        size_t slen = strlen(str);
+        size_t suflen = strlen(suffix);
+        return slen >= suflen && strcmp(str + slen - suflen, suffix) == 0;
+    };
+    if (has_suffix(filepath, ".js") || has_suffix(filepath, ".css") || has_suffix(filepath, ".woff2") ||
+        has_suffix(filepath, ".png") || has_suffix(filepath, ".svg")) {
         httpd_resp_set_hdr(req, "Cache-Control", "public, max-age=31536000, immutable");
+    } else if (has_suffix(filepath, ".json")) {
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store, no-cache, must-revalidate");
     } else {
         httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     }
@@ -2023,6 +2031,11 @@ static esp_err_t api_file_upload_handler(httpd_req_t *req) {
         return ESP_OK;
     }
 
+    if (is_catalog) {
+        // Remove any stale pre-compressed catalog so static_file_handler always serves the uploaded file
+        unlink("/spiffs/catalog.json.gz");
+    }
+
     if (is_preferences) {
         uds_engine_load_preferences();
         can_engine_load_preferences();
@@ -2036,6 +2049,25 @@ static esp_err_t api_file_upload_handler(httpd_req_t *req) {
 
     if (is_catalog && !skip_reboot) {
         return send_reboot_json_response(req, "{\"status\":\"success\",\"message\":\"Catalog saved. Rebooting...\"}");
+    } else if (is_catalog && skip_reboot) {
+        bool reloaded = false;
+        {
+            CatalogReloadGuard reload_guard;
+            reloaded = load_catalog_from_fs("/spiffs/catalog.json");
+        }
+        size_t cat_cnt = 0;
+        {
+            std::lock_guard<std::mutex> lock(g_catalog_mutex);
+            cat_cnt = global_catalog.size();
+        }
+        char resp_buf[192];
+        snprintf(resp_buf, sizeof(resp_buf),
+                 "{\"status\":\"success\",\"hot_reloaded\":%s,\"entities\":%zu,\"message\":\"%s\"}",
+                 reloaded ? "true" : "false",
+                 cat_cnt,
+                 reloaded ? "Catalog saved and hot-reloaded." : "Catalog saved (reload failed).");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, resp_buf);
     } else {
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, "{\"status\":\"success\",\"message\":\"File saved successfully.\"}");
@@ -3179,9 +3211,10 @@ static esp_err_t api_system_set_time_handler(httpd_req_t *req) {
         return ESP_OK;
     }
 
+    bool tz_updated = false;
     cJSON *tz_item = cJSON_GetObjectItem(root, "timezone");
     if (tz_item && cJSON_IsString(tz_item) && tz_item->valuestring && strlen(tz_item->valuestring) > 0) {
-        timezone_mgr_set(tz_item->valuestring);
+        tz_updated = timezone_mgr_set(tz_item->valuestring);
     }
 
     cJSON *epoch_item = cJSON_GetObjectItem(root, "epoch");
@@ -3198,12 +3231,21 @@ static esp_err_t api_system_set_time_handler(httpd_req_t *req) {
             ESP_LOGI(TAG, "Device clock synchronized via HTTP: %s (%s)", strftime_buf, timezone_mgr_get_id());
             broadcast_ws_state("system_time", strftime_buf);
             cJSON_Delete(root);
-            httpd_resp_set_type(req, "application/json");
-            httpd_resp_sendstr(req, "{\"status\":\"success\",\"message\":\"Clock and timezone updated\"}");
-            return ESP_OK;
+            cJSON *resp = cJSON_CreateObject();
+            cJSON_AddStringToObject(resp, "status", "success");
+            cJSON_AddStringToObject(resp, "timezone", timezone_mgr_get_id());
+            cJSON_AddStringToObject(resp, "message", "Clock and timezone updated");
+            return send_cjson_response(req, resp);
         }
     }
     cJSON_Delete(root);
+    if (tz_updated) {
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddStringToObject(resp, "status", "success");
+        cJSON_AddStringToObject(resp, "timezone", timezone_mgr_get_id());
+        cJSON_AddStringToObject(resp, "message", "Timezone updated");
+        return send_cjson_response(req, resp);
+    }
     httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing or invalid epoch");
     return ESP_OK;
 }

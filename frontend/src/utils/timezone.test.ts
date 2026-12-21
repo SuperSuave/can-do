@@ -4,6 +4,7 @@ import {
   STANDARD_TIMEZONES,
   getTimezoneLabel,
   detectBrowserTimezone,
+  normalizeTimezoneId,
 } from './timezone.js';
 
 const originalDateTimeFormat = Intl.DateTimeFormat;
@@ -159,4 +160,25 @@ test('detectBrowserTimezone approximates timezone by UTC offset when city is unk
   // Completely unknown offset -> UTC
   mockBrowserTimezone('Unknown/Region', 720);
   assert.strictEqual(detectBrowserTimezone(), 'UTC');
+});
+
+test('normalizeTimezoneId maps aliases, case variants, and POSIX strings to canonical IDs', () => {
+  assert.strictEqual(normalizeTimezoneId(undefined), undefined);
+  assert.strictEqual(normalizeTimezoneId(''), undefined);
+  assert.strictEqual(normalizeTimezoneId('   '), undefined);
+  assert.strictEqual(normalizeTimezoneId('us/pacific'), 'US/Pacific');
+  assert.strictEqual(normalizeTimezoneId('America/Los_Angeles'), 'US/Pacific');
+  assert.strictEqual(normalizeTimezoneId('PST8PDT,M3.2.0,M11.1.0'), 'US/Pacific');
+  assert.strictEqual(normalizeTimezoneId('America/New_York'), 'US/Eastern');
+  assert.strictEqual(normalizeTimezoneId('EST5EDT'), 'US/Eastern');
+  assert.strictEqual(normalizeTimezoneId('Etc/UTC'), 'UTC');
+  assert.strictEqual(normalizeTimezoneId('UTC0'), 'UTC');
+  assert.strictEqual(normalizeTimezoneId('Europe/Paris'), 'Europe/Berlin');
+  assert.strictEqual(normalizeTimezoneId('Custom/Zone'), 'Custom/Zone');
+});
+
+test('getTimezoneLabel resolves IANA aliases to friendly labels', () => {
+  assert.strictEqual(getTimezoneLabel('America/Los_Angeles'), 'US Pacific (PT)');
+  assert.strictEqual(getTimezoneLabel('America/New_York'), 'US Eastern (ET)');
+  assert.strictEqual(getTimezoneLabel('Etc/UTC'), 'UTC / GMT');
 });

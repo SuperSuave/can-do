@@ -21,6 +21,9 @@ import {
   UserPreferences,
   getUserPreferences,
   saveUserPreferences,
+  saveUserPreferencesImmediate,
+  saveUserPreferencesLocalOnly,
+  fetchDevicePreferences,
   CanTopologyConfig,
   FeatureOverridesConfig,
   normalizeCanTopology,
@@ -46,7 +49,7 @@ import {
   resolveMdnsHost,
   validateWifiCredentials,
 } from '../utils/networkSwitch';
-import { detectBrowserTimezone, getTimezoneLabel } from '../utils/timezone';
+import { detectBrowserTimezone, getTimezoneLabel, normalizeTimezoneId } from '../utils/timezone';
 import {
   MITM_MISMATCH_LOCK_REASON,
   getChannelChipSummary,
@@ -148,6 +151,7 @@ export interface DeviceDashboardProps {
   automationRules?: AutomationRule[];
   preferences?: UserPreferences;
   onUpdatePreferences?: (prefs: Partial<UserPreferences>) => void;
+  onSyncPreferencesFromDevice?: (prefs: Partial<UserPreferences>) => void;
   onRerunOnboarding?: () => void;
   onSyncAutomationsToDevice?: () => Promise<void>;
   onPullAutomationsFromDevice?: (silent?: boolean) => Promise<void>;
@@ -173,6 +177,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
   automationRules = [],
   preferences,
   onUpdatePreferences,
+  onSyncPreferencesFromDevice,
   onRerunOnboarding,
   onSyncAutomationsToDevice,
   onPullAutomationsFromDevice,
@@ -316,6 +321,30 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
   }, [preferences]);
 
   const [wiringSaving, setWiringSaving] = useState<boolean>(false);
+  const isSavingTimezoneRef = useRef<boolean>(false);
+
+  const syncDevicePrefsLocally = useCallback(
+    (patch: Partial<UserPreferences>) => {
+      const next = saveUserPreferencesLocalOnly(patch);
+      setLocalPrefs(next);
+      onSyncPreferencesFromDevice?.(patch);
+    },
+    [onSyncPreferencesFromDevice]
+  );
+
+  // Pull device preferences whenever DeviceDashboard mounts or deviceHost changes
+  useEffect(() => {
+    let cancelled = false;
+    fetchDevicePreferences(deviceHost).then(devicePrefs => {
+      if (!cancelled && devicePrefs) {
+        setLocalPrefs(devicePrefs);
+        onSyncPreferencesFromDevice?.(devicePrefs);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [deviceHost, onSyncPreferencesFromDevice]);
 
   // Jump straight to target settings section & anchor when navigated from another view
   useEffect(() => {
@@ -435,6 +464,15 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
         setStatus(data);
         setRestConnected(true);
         setLastPingMs(Math.round(performance.now() - start));
+        const deviceTz = normalizeTimezoneId(data?.timezone);
+        if (deviceTz && !isSavingTimezoneRef.current) {
+          setLocalPrefs(prev => {
+            if (prev.timezone === deviceTz) return prev;
+            const next = saveUserPreferencesLocalOnly({ timezone: deviceTz });
+            onSyncPreferencesFromDevice?.({ timezone: deviceTz });
+            return next;
+          });
+        }
       } else {
         setRestConnected(false);
       }
@@ -816,9 +854,11 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
   };
 
   const handleSavePreferences = (updated: Partial<UserPreferences>) => {
-    const next = saveUserPreferences(updated);
+    const next = saveUserPreferences(updated, deviceHost);
     setLocalPrefs(next);
-    if (onUpdatePreferences) {
+    if (onSyncPreferencesFromDevice) {
+      onSyncPreferencesFromDevice(updated);
+    } else if (onUpdatePreferences) {
       onUpdatePreferences(updated);
     }
     showNotice('Preferences saved');
@@ -1084,25 +1124,60 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
     }
   };
 
-  // System: Sync Time & Timezone from Browser
-  const handleSyncTime = async () => {
+  // Persist timezone to both /api/preferences and /api/system/time atomically (no debounce race)
+  const commitTimezoneToDevice = async (tz: string, includeClockSync: boolean) => {
+    const normalizedTz = normalizeTimezoneId(tz) || tz;
+    isSavingTimezoneRef.current = true;
+    syncDevicePrefsLocally({ timezone: normalizedTz });
+    setStatus(prev => (prev ? { ...prev, timezone: normalizedTz } : prev));
     try {
-      const epoch = Math.floor(Date.now() / 1000);
-      const tz = localPrefs.timezone || detectBrowserTimezone();
-      const res = await fetch(getApiUrl('/api/system/time'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ epoch, timezone: tz }),
-      });
-      if (res.ok) {
-        showNotice(`Device clock & timezone (${getTimezoneLabel(tz)}) synced`, 'success');
-        fetchStatus();
+      const { syncedToDevice } = await saveUserPreferencesImmediate(
+        { timezone: normalizedTz },
+        deviceHost
+      );
+
+      let timeResOk = false;
+      try {
+        const epoch = Math.floor(Date.now() / 1000);
+        const res = await fetch(getApiUrl('/api/system/time'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ epoch, timezone: normalizedTz }),
+        });
+        timeResOk = res.ok;
+      } catch {
+        timeResOk = false;
+      }
+
+      if (timeResOk || syncedToDevice) {
+        await fetchStatus();
+        window.dispatchEvent(new CustomEvent('cando:status-changed'));
+        showNotice(
+          includeClockSync
+            ? `Device clock & timezone (${getTimezoneLabel(normalizedTz)}) synced`
+            : `Device timezone set to ${getTimezoneLabel(normalizedTz)}`,
+          'success'
+        );
       } else {
-        showNotice('Time sync is handled by the device. Update the firmware to send time from this browser.', 'info');
+        await fetchStatus();
+        showNotice('Could not reach device to save timezone', 'error');
       }
     } catch (e: any) {
-      showNotice(`Sync request failed: ${e.message}`, 'error');
+      await fetchStatus();
+      showNotice(`Timezone sync failed: ${e.message}`, 'error');
+    } finally {
+      isSavingTimezoneRef.current = false;
     }
+  };
+
+  const handleChangeTimezone = async (newTz: string) => {
+    await commitTimezoneToDevice(newTz, false);
+  };
+
+  // System: Sync Time & Timezone directly from Browser
+  const handleSyncTime = async () => {
+    const browserTz = detectBrowserTimezone();
+    await commitTimezoneToDevice(browserTz, true);
   };
 
   // Wi-Fi Handlers
@@ -1446,10 +1521,9 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
               status={status}
               localPrefs={localPrefs}
               powerGate={powerGate}
-              getApiUrl={getApiUrl}
               onSavePreferences={handleSavePreferences}
+              onChangeTimezone={handleChangeTimezone}
               onSyncTime={handleSyncTime}
-              onRefreshStatus={fetchStatus}
             />
           )}
 
