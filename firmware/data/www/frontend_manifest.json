@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.20-r002",
+  "version": "2026.12.20-r003",
   "files": [
     {
       "name": "7ttHsnPm.js.gz",
@@ -7,19 +7,29 @@
       "size": 70265
     },
     {
-      "name": "BX4WoKWL.js.gz",
-      "path": "/spiffs/www/BX4WoKWL.js.gz",
-      "size": 51886
+      "name": "BdD5nWo-.js.gz",
+      "path": "/spiffs/www/BdD5nWo-.js.gz",
+      "size": 52045
     },
     {
-      "name": "BmJabzX8.js.gz",
-      "path": "/spiffs/www/BmJabzX8.js.gz",
-      "size": 58137
+      "name": "Be1wIRBp.js.gz",
+      "path": "/spiffs/www/Be1wIRBp.js.gz",
+      "size": 57422
     },
     {
-      "name": "CHB6GQ9Q.js.gz",
-      "path": "/spiffs/www/CHB6GQ9Q.js.gz",
-      "size": 3585
+      "name": "BuDoT353.js.gz",
+      "path": "/spiffs/www/BuDoT353.js.gz",
+      "size": 3587
+    },
+    {
+      "name": "Csb01aeE.js.gz",
+      "path": "/spiffs/www/Csb01aeE.js.gz",
+      "size": 102326
+    },
+    {
+      "name": "D81VTYHl.js.gz",
+      "path": "/spiffs/www/D81VTYHl.js.gz",
+      "size": 58136
     },
     {
       "name": "DDghHrAf.js.gz",
@@ -27,19 +37,14 @@
       "size": 11065
     },
     {
-      "name": "DLMlnzK5.js.gz",
-      "path": "/spiffs/www/DLMlnzK5.js.gz",
-      "size": 102234
-    },
-    {
       "name": "DjQclGJg.js.gz",
       "path": "/spiffs/www/DjQclGJg.js.gz",
       "size": 1886
     },
     {
-      "name": "index-BKtrkg.js.gz",
-      "path": "/spiffs/www/index-BKtrkg.js.gz",
-      "size": 89901
+      "name": "index-1ndyqZ.js.gz",
+      "path": "/spiffs/www/index-1ndyqZ.js.gz",
+      "size": 91772
     },
     {
       "name": "index-SV6J_O.css.gz",
@@ -54,7 +59,7 @@
     {
       "name": "index.html.gz",
       "path": "/spiffs/www/index.html.gz",
-      "size": 2281
+      "size": 2282
     },
     {
       "name": "logo.svg",
@@ -65,11 +70,6 @@
       "name": "wmNHCFCn.js.gz",
       "path": "/spiffs/www/wmNHCFCn.js.gz",
       "size": 251070
-    },
-    {
-      "name": "y_j80EeK.js.gz",
-      "path": "/spiffs/www/y_j80EeK.js.gz",
-      "size": 56753
     }
   ]
 }
