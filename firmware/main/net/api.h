@@ -21,6 +21,8 @@ int custom_websocket_logger(const char *fmt, va_list args);
 bool is_serving_static_page(void);
 bool has_active_websocket_clients(void);
 bool api_is_ota_in_progress(void);
+void api_begin_flash_transfer(void);
+void api_end_flash_transfer(void);
 PsramUnorderedMap<std::string, std::string> get_live_state_cache(void);
 std::string get_live_entity_state(const std::string& entity_id);
 

@@ -23,6 +23,7 @@ idf_component_register(
         "core/can_engine.cpp"
         "core/mcp2518fd.cpp"
         "net/api.cpp"
+        "net/auto_updater.cpp"
         "net/ble_gatt_srv.cpp"
         "net/ble_mgr.cpp"
         "net/config_server.c"

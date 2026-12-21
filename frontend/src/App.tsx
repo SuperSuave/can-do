@@ -64,7 +64,6 @@ import {
   reconcileWsWifiSwitchEvent,
   resolveMdnsHost,
 } from './utils/networkSwitch';
-import { checkForUpdates, executeUpdateSequence } from './services/updateService';
 import { 
   AutomationRule, 
   AutomationSettings, 
@@ -759,49 +758,6 @@ export default function App() {
       clearTimeout(timer);
     };
   }, []);
-
-  // Scheduled Off-Hours Update Checker
-  useEffect(() => {
-    if (!userPreferences.update_schedule?.enabled || userPreferences.update_policy === 'manual') {
-      return;
-    }
-
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      const now = new Date();
-      const currentHhMm = now.toTimeString().slice(0, 5);
-      if (currentHhMm === userPreferences.update_schedule.time) {
-        const currentFront = (typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ !== 'unknown') ? __APP_VERSION__ : (catalog?.can_do_version || '');
-        const currentCat = catalog?.can_do_version || currentFront;
-        checkForUpdates(currentCat, currentCat, currentFront).then(async (res) => {
-          if (res.has_update) {
-            console.log('[Scheduler] New update available:', res.release_name || res.version);
-            if (userPreferences.update_policy === 'auto') {
-              console.log('[Scheduler] Executing auto-update sequence...');
-              try {
-                const targetHost = resolveDeviceBaseUrl();
-                await executeUpdateSequence(
-                  targetHost,
-                  userPreferences.update_components,
-                  res,
-                  (stage, pct, msg) => {
-                    console.log(`[Scheduler] Update progress: [${stage}] ${pct}% - ${msg}`);
-                  }
-                );
-                console.log('[Scheduler] Auto-update completed successfully.');
-              } catch (err) {
-                console.error('[Scheduler] Auto-update execution failed:', err);
-              }
-            }
-          }
-        }).catch((e) => {
-          console.warn('[Scheduler] Update check error:', e);
-        });
-      }
-    }, 60000);
-
-    return () => clearInterval(interval);
-  }, [userPreferences.update_schedule, userPreferences.update_policy, userPreferences.update_components, catalog.can_do_version]);
 
   // Listen for unsolicited device-initiated Wi-Fi network switch events over WebSocket
   useEffect(() => {

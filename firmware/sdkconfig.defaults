@@ -1,15 +1,18 @@
-# Target chip
-CONFIG_IDF_TARGET="esp32c3"
+# Target chip (ESP32-S3 only; ESP32-C3 is discontinued)
+CONFIG_IDF_TARGET="esp32s3"
 
-# Partition table
+# Partition table (WiCAN-EB-S3 16MB default; overridden by sdkconfig.defaults.s3_devkit for 8MB DevKit)
 CONFIG_PARTITION_TABLE_CUSTOM=y
-CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
-CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_16mb.csv"
+CONFIG_PARTITION_TABLE_FILENAME="partitions_16mb.csv"
 CONFIG_PARTITION_TABLE_OFFSET=0x8000
 
-# Flash size configuration (4MB)
-CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
-CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+# Flash size configuration (16MB default; overridden by sdkconfig.defaults.s3_devkit)
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+
+# Automatic OTA rollback protection if a new firmware image fails to boot cleanly
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
 # Web server WebSocket support (required for /ws endpoint and live logs)
 CONFIG_HTTPD_WS_SUPPORT=y
@@ -27,10 +30,10 @@ CONFIG_TWAI_ISR_IN_IRAM=y
 CONFIG_TWAI_ISR_IN_IRAM_LEGACY=y
 CONFIG_RINGBUF_IN_IRAM=y
 
-# Sockets: balanced for HTTP, WebSocket, MQTT, and GVRET on ESP32-C3
+# Sockets: balanced for HTTP, WebSocket, MQTT, and GVRET on ESP32-S3
 CONFIG_LWIP_MAX_SOCKETS=16
 
-# Wi-Fi buffer tuning: balanced for ESP32-C3 and ESP32-S3
+# Wi-Fi buffer tuning (ESP32-S3)
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
 CONFIG_ESP32_WIFI_DYNAMIC_RX_BUFFER_NUM=16
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=32

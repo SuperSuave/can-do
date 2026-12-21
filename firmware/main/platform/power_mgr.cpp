@@ -4,6 +4,7 @@
 #include "vbat_sensor.h"
 #include "network_mgr.h"
 #include "api.h"
+#include "auto_updater.h"
 #include "can_engine.h"
 #include "mcp2518fd.h"
 #include "ble_mgr.h"
@@ -226,6 +227,9 @@ static void power_mgr_task(void* arg) {
         if (power_mgr_is_restarting()) {
             continue;
         }
+
+        // Autonomous firmware/catalog/frontend updater tick (non-blocking)
+        auto_updater_tick();
 
         bool awake = uds_engine_is_vehicle_awake();
         bool vbat_fresh = vbat_sensor_is_fresh();

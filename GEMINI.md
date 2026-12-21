@@ -37,8 +37,9 @@ This file (`GEMINI.md`) is automatically loaded as context into every conversati
 /can-do
 ├── catalog/
 │   └── can_do_catalog.json       # PRIMARY TRUTH: Entities, D1-D8 byte masks, commands, automations
-├── firmware/                     # ESP-IDF C++ engine (ESP32-S3 Dual CAN FD / ESP32-C3)
-│   ├── partitions.csv            # Partition table (dual OTA A/B + LittleFS storage)
+├── firmware/                     # ESP-IDF C++ engine (ESP32-S3 Dual CAN FD only; ESP32-C3 discontinued)
+│   ├── partitions_16mb.csv       # WiCAN-EB-S3 partition table (dual 6MB OTA A/B + 2MB LittleFS)
+│   ├── partitions_8mb.csv        # ESP32-S3 DevKit partition table (dual 3MB OTA A/B + 1.94MB LittleFS)
 │   └── main/                     # FreeRTOS tasks (can_rx_task prio 5, can_tx_task prio 4, API, parser)
 ├── frontend/                     # React 19 + Vite 6 + TypeScript + Tailwind 4 UI & Automation Builder
 │   ├── src/                      # Catalog explorer, live logs, automation builder
@@ -65,7 +66,7 @@ npm run lint       # Type check via tsc --noEmit
 ### ESP-IDF Firmware (`firmware/`)
 ```bash
 cd firmware
-idf.py set-target esp32s3    # or esp32c3
+idf.py set-target esp32s3
 idf.py build
 idf.py -p <PORT> flash monitor
 ```
@@ -74,9 +75,10 @@ idf.py -p <PORT> flash monitor
 
 ## 💡 Guidelines for AI Assistants
 
-1. **Strict E-GMP Focus (No Legacy Carryover)**:
+1. **Strict E-GMP & ESP32-S3 Hardware Focus (No Legacy Carryover)**:
    - This project strictly targets **E-GMP vehicles (Kia EV6, Hyundai Ioniq 5/6, Genesis GV60)**.
    - Discard older Gen 1 / Gen 2 / pre-E-GMP information (e.g., analog IG3 relays, older ICE/HEV/PHEV schemas) unless empirically verified to still apply to E-GMP.
+   - **Supported hardware is strictly ESP32-S3** (`esp32s3` WiCAN-EB-S3 16MB Flash / 8MB PSRAM, and `esp32s3-devkit` 8MB Flash / 2MB PSRAM). **ESP32-C3 is discontinued and unsupported** — do not add ESP32-C3 fallbacks, constraints, or workarounds.
 2. **Strict Ground-Truth Verification (Do Not Trust Unverified Scripts)**:
    - **Never rely on unverified documentation, scratch scripts, or third-party snippets** outside of what we have directly verified and updated ourselves. Many older/community scripts in the workspace contain guesswork, non-working payloads, or incorrect assumptions.
    - Ground truth must come exclusively from:
@@ -87,7 +89,7 @@ idf.py -p <PORT> flash monitor
    - Check [`docs/architecture.md`](file:///d:/Documents/can-do/docs/architecture.md) and [`docs/egmp_can_reference.md`](file:///d:/Documents/can-do/docs/egmp_can_reference.md) before inventing CAN IDs, byte patterns, or altering state-machine conventions.
    - When adding entities or automations, adhere to existing schemas in [`catalog/can_do_catalog.json`](file:///d:/Documents/can-do/catalog/can_do_catalog.json).
 4. **Flash Budget Awareness**:
-   - Embedded LittleFS storage is constrained (e.g., 960KB `storage` partition). Static frontend assets must remain lean and be gzip-compressed where appropriate.
+   - Embedded LittleFS storage is constrained (~1.94–2MB `storage` partition on ESP32-S3). Static frontend assets must remain lean and be gzip-compressed where appropriate.
 5. **Firmware Concurrency, Memory & Radio Guardrails (Do Not Regress)**:
    - **Lock Ordering**: Never call `mqtt_mgr_publish_*`, `broadcast_ws_*`, or `can_engine_on_*` while holding `s_ble_mutex`, `g_automations_mutex`, or `g_catalog_mutex` (MQTT API calls take `MQTT_API_LOCK`, which causes AB-BA deadlocks and freezes `nimble_host`/`httpd`).
    - **MQTT Timeouts, Publishing & Callbacks**:

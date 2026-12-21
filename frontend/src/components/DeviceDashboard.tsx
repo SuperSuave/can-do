@@ -12,7 +12,7 @@ import {
   ModalHeader,
   ModalHeading,
 } from '@heroui/react';
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { isRunningOnDevice, getDefaultDeviceHost, resolveDeviceBaseUrl } from '../utils/hostUtils';
 import { deviceWs } from '../services/deviceWs';
 import { Catalog, GitHubRepoConfig, Vehicle } from '../types/catalog';
@@ -25,7 +25,17 @@ import {
   FeatureOverridesConfig,
   normalizeCanTopology,
 } from '../types/settings';
-import { checkForUpdates, executeUpdateSequence, UpdateCheckResult, UpdateStage } from '../services/updateService';
+import {
+  checkForUpdates,
+  deviceStatusToUpdateCheckResult,
+  DeviceUpdateStatus,
+  executeDeviceAutonomousUpdate,
+  executeUpdateSequence,
+  fetchDeviceUpdateStatus,
+  triggerDeviceUpdateCheck,
+  UpdateCheckResult,
+  UpdateStage,
+} from '../services/updateService';
 import { BluetoothManager } from './BluetoothManager';
 import { DeviceRebootModal } from './DeviceRebootModal';
 import {
@@ -286,18 +296,17 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
     () => preferences || getUserPreferences()
   );
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [deviceUpdateStatus, setDeviceUpdateStatus] = useState<DeviceUpdateStatus | null>(null);
+  const [forceResyncRequested, setForceResyncRequested] = useState<boolean>(false);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState<boolean>(false);
   const [isExecutingUpdate, setIsExecutingUpdate] = useState<boolean>(false);
   const [, setUpdateStage] = useState<UpdateStage>('idle');
   const [updateProgressPct, setUpdateProgressPct] = useState<number>(0);
   const [updateMessage, setUpdateMessage] = useState<string>('');
 
-  const isS3Device = Boolean(
-    status?.target === 'esp32s3' ||
-      (status?.device &&
-        (status.device.toLowerCase().includes('esp32s3') ||
-          status.device.toLowerCase().includes('esp32-s3') ||
-          status.device.toLowerCase().includes('dual can')))
+  const isDevkitDevice = Boolean(
+    status?.target === 'esp32s3-devkit' ||
+      (status?.device && status.device.toLowerCase().includes('devkit'))
   );
 
   useEffect(() => {
@@ -596,9 +605,32 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
     }
   };
 
-  // Cloud update check & execution
+  // Refresh device autonomous updater status snapshot
+  const refreshDeviceUpdateStatus = useCallback(async () => {
+    const devSt = await fetchDeviceUpdateStatus(deviceHost);
+    if (!devSt) return null;
+    setDeviceUpdateStatus(devSt);
+    if (devSt.state === 'updating' || devSt.state === 'rebooting') {
+      setIsExecutingUpdate(true);
+      setUpdateProgressPct(devSt.progress || 0);
+      setUpdateMessage(devSt.message || 'ESP32 is applying updates...');
+    }
+    if (devSt.last_check_ok && devSt.available?.version) {
+      setUpdateResult(prev =>
+        deviceStatusToUpdateCheckResult(devSt, {
+          release_name: prev?.release_name,
+          notes: prev?.notes,
+          published_at: prev?.published_at,
+        })
+      );
+    }
+    return devSt;
+  }, [deviceHost]);
+
+  // Cloud update check & execution (ESP32-first, with browser fallback for offline SoftAP / legacy firmware)
   const handleCheckForUpdates = async () => {
     setIsCheckingUpdate(true);
+    setForceResyncRequested(false);
     try {
       let liveStatus = status;
       if (!liveStatus) {
@@ -621,10 +653,35 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
         liveStatus?.target === 'esp32s3-devkit' || devName.includes('devkit')
           ? 'esp32s3-devkit'
           : 'esp32s3';
-      const res = await checkForUpdates(currentCat, currentFw, currentFront, targetDev);
-      setUpdateResult(res);
-      if (res.has_update) {
-        showNotice(`Update available: ${res.release_name || res.version}`);
+
+      // 1. Trigger on-device check first so the ESP32 itself evaluates installed vs remote versions
+      const devSt = await triggerDeviceUpdateCheck(deviceHost);
+      if (devSt) {
+        setDeviceUpdateStatus(devSt);
+      }
+
+      // 2. Also query GitHub release metadata from browser (for release notes, or as fallback if device is offline/SoftAP)
+      let browserRes: UpdateCheckResult | null = null;
+      try {
+        browserRes = await checkForUpdates(currentCat, currentFw, currentFront, targetDev);
+      } catch {}
+
+      let finalRes: UpdateCheckResult;
+      if (devSt && devSt.last_check_ok && devSt.available?.version) {
+        finalRes = deviceStatusToUpdateCheckResult(devSt, {
+          release_name: browserRes?.version === devSt.available.version ? browserRes.release_name : undefined,
+          notes: browserRes?.version === devSt.available.version ? browserRes.notes : undefined,
+          published_at: browserRes?.version === devSt.available.version ? browserRes.published_at : undefined,
+        });
+      } else if (browserRes) {
+        finalRes = browserRes;
+      } else {
+        throw new Error(devSt?.last_check_error || 'Unable to reach GitHub from device or browser');
+      }
+
+      setUpdateResult(finalRes);
+      if (finalRes.has_update) {
+        showNotice(`Update available: ${finalRes.release_name || finalRes.version}`);
       } else {
         showNotice(`All components are up to date (${currentFw || currentFront || 'Current'})`);
       }
@@ -635,10 +692,13 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
     }
   };
 
-  // Automatically check updates once when entering Software Updates
+  // Automatically load device updater state and check updates once when entering Software Updates
   useEffect(() => {
-    if (activeSection === 'updates' && !updateResult && !isCheckingUpdate) {
-      handleCheckForUpdates();
+    if (activeSection === 'updates') {
+      refreshDeviceUpdateStatus();
+      if (!updateResult && !isCheckingUpdate) {
+        handleCheckForUpdates();
+      }
     }
   }, [activeSection]);
 
@@ -648,7 +708,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       return;
     }
     setIsExecutingUpdate(true);
-    setUpdateProgressPct(10);
+    setUpdateProgressPct(5);
     setUpdateStage('checking');
     setUpdateMessage('Initiating update sequence...');
 
@@ -661,10 +721,12 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
         status?.target === 'esp32s3-devkit' || (status?.device || '').toLowerCase().includes('devkit')
           ? 'esp32s3-devkit'
           : 'esp32s3';
-      await executeUpdateSequence(
+
+      // 1. Prefer autonomous on-device 3-stage update directly from GitHub on the ESP32-S3
+      const deviceOutcome = await executeDeviceAutonomousUpdate(
         deviceHost,
         effectiveComponents,
-        updateResult,
+        forceResyncRequested || Boolean(updateResult.is_rebuild),
         (stage, pct, msg) => {
           setUpdateStage(stage);
           setUpdateProgressPct(pct);
@@ -673,25 +735,57 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
             setRebootModalInfo({
               title: 'Updates Applied! Device Rebooting',
               message:
-                'Web front-end, catalog, and firmware updates have been installed to flash memory. Hardware is rebooting into the new image...',
+                'Web front-end, catalog, and firmware updates have been installed directly by the ESP32-S3. Hardware is rebooting into the new image...',
             });
             setIsRebootModalOpen(true);
           }
-        },
-        installTarget
+        }
       );
+
+      if (deviceOutcome === 'unsupported') {
+        // 2. Fallback to browser-pushed OTA (e.g. device on SoftAP without Wi-Fi STA internet, or pre-autonomous firmware)
+        await executeUpdateSequence(
+          deviceHost,
+          effectiveComponents,
+          updateResult,
+          (stage, pct, msg) => {
+            setUpdateStage(stage);
+            setUpdateProgressPct(pct);
+            setUpdateMessage(msg);
+            if (stage === 'rebooting') {
+              setRebootModalInfo({
+                title: 'Updates Applied! Device Rebooting',
+                message:
+                  'Web front-end, catalog, and firmware updates have been installed to flash memory. Hardware is rebooting into the new image...',
+              });
+              setIsRebootModalOpen(true);
+            }
+          },
+          installTarget
+        );
+      }
+
+      setForceResyncRequested(false);
       setUpdateStage('complete');
       setUpdateProgressPct(100);
-      setUpdateMessage('Updates completed successfully! Rebooting device...');
-      showNotice('Updates applied successfully! Device is restarting...', 'success');
-      setRebootModalInfo({
-        title: 'Updates Applied! Device Rebooting',
-        message:
-          'All selected updates have been committed to flash memory. Hardware is restarting and reconnecting...',
-      });
-      setIsRebootModalOpen(true);
-      fetchStatus();
-      handleCheckForUpdates();
+
+      if (deviceOutcome === 'completed') {
+        setUpdateMessage('Web front-end / catalog updated on device!');
+        showNotice('Updates applied on device! Refreshing dashboard...', 'success');
+        await refreshDeviceUpdateStatus();
+        fetchStatus();
+      } else {
+        setUpdateMessage('Updates completed successfully! Rebooting device...');
+        showNotice('Updates applied successfully! Device is restarting...', 'success');
+        setRebootModalInfo({
+          title: 'Updates Applied! Device Rebooting',
+          message:
+            'All selected updates have been committed to flash memory. Hardware is restarting and reconnecting...',
+        });
+        setIsRebootModalOpen(true);
+        fetchStatus();
+        handleCheckForUpdates();
+      }
     } catch (e: any) {
       setUpdateStage('error');
       setUpdateMessage(`Update failed: ${e.message || e}`);
@@ -728,6 +822,16 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       onUpdatePreferences(updated);
     }
     showNotice('Preferences saved');
+    if (
+      updated.update_policy !== undefined ||
+      updated.update_components !== undefined ||
+      updated.update_schedule !== undefined
+    ) {
+      // Refresh device autonomous updater status after debounced /api/preferences push lands
+      window.setTimeout(() => {
+        refreshDeviceUpdateStatus();
+      }, 600);
+    }
   };
 
   const handleDownloadLogs = () => {
@@ -772,6 +876,25 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
         setStatus(prev =>
           prev ? { ...prev, time_synced: true, system_time: String(data.state) } : prev
         );
+      } else if (data.type === 'update_status') {
+        const devSt = data as unknown as DeviceUpdateStatus;
+        setDeviceUpdateStatus(devSt);
+        if (devSt.state === 'updating' || devSt.state === 'rebooting') {
+          setIsExecutingUpdate(true);
+          setUpdateProgressPct(devSt.progress || 0);
+          setUpdateMessage(devSt.message || 'ESP32 is applying updates...');
+        } else if (devSt.state === 'complete' || devSt.state === 'idle' || devSt.state === 'error') {
+          setIsExecutingUpdate(false);
+        }
+        if (devSt.last_check_ok && devSt.available?.version) {
+          setUpdateResult(prev =>
+            deviceStatusToUpdateCheckResult(devSt, {
+              release_name: prev?.release_name,
+              notes: prev?.notes,
+              published_at: prev?.published_at,
+            })
+          );
+        }
       }
     });
 
@@ -1384,21 +1507,6 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
                 </p>
               </div>
 
-              {!isS3Device && connected && status?.device && (
-                <div className="p-3.5 rounded-xl bg-warning-soft border border-warning/40 text-xs text-warning-soft-foreground flex items-start gap-2.5">
-                  <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <p className="font-semibold">
-                      Native Bluetooth (BLE HID & Beacon tracking) requires ESP32-S3 hardware.
-                    </p>
-                    <p className="text-[11px] opacity-85 leading-relaxed">
-                      The connected device reports as{' '}
-                      <span className="font-mono text-foreground font-bold">{status.device}</span>.
-                    </p>
-                  </div>
-                </div>
-              )}
-
               <BluetoothManager
                 deviceHost={deviceHost}
                 onSelectTriggerForAutomation={trigger => {
@@ -1417,9 +1525,10 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
               status={status}
               catalog={catalog}
               localPrefs={localPrefs}
-              isS3Device={isS3Device}
+              isDevkitDevice={isDevkitDevice}
               channelSummary={channelSummary}
               updateResult={updateResult}
+              deviceUpdateStatus={deviceUpdateStatus}
               isCheckingUpdate={isCheckingUpdate}
               isExecutingUpdate={isExecutingUpdate}
               updateProgressPct={updateProgressPct}
@@ -1432,6 +1541,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
               onInstallCloudUpdates={handleInstallCloudUpdates}
               onForceResyncCurrent={() => {
                 if (!updateResult) return;
+                setForceResyncRequested(true);
                 setUpdateResult({
                   ...updateResult,
                   has_update: true,

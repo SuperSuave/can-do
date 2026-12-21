@@ -1,4 +1,5 @@
 #include "api.h"
+#include "auto_updater.h"
 #include "ble_mgr.h"
 #include "ble_gatt_srv.h"
 #include "esp_littlefs.h"
@@ -57,6 +58,14 @@ extern std::string g_device_id;
 httpd_handle_t global_web_server = nullptr;
 static vprintf_like_t original_log_vprintf = nullptr;
 static std::atomic<int> s_active_static_transfers{0};
+
+void api_begin_flash_transfer(void) {
+    s_active_static_transfers.fetch_add(1, std::memory_order_relaxed);
+}
+
+void api_end_flash_transfer(void) {
+    s_active_static_transfers.fetch_sub(1, std::memory_order_relaxed);
+}
 
 struct StaticTransferGuard {
     StaticTransferGuard() {
@@ -2070,12 +2079,12 @@ struct OtaState {
 static OtaState g_ota_state;
 
 bool api_is_ota_in_progress(void) {
-    return g_ota_state.in_progress.load();
+    return g_ota_state.in_progress.load() || auto_updater_is_installing();
 }
 
 static esp_err_t api_ota_handler(httpd_req_t *req) {
     set_cors_headers(req);
-    if (g_ota_state.in_progress.exchange(true)) {
+    if (auto_updater_is_installing() || g_ota_state.in_progress.exchange(true)) {
         httpd_resp_set_status(req, "409 Conflict");
         httpd_resp_set_type(req, "application/json");
         if (req->content_len > 0) {
@@ -2417,7 +2426,7 @@ static esp_err_t api_ota_cloud_pull_handler(httpd_req_t *req) {
         return ESP_OK;
     }
 
-    if (g_ota_state.in_progress.exchange(true)) {
+    if (auto_updater_is_installing() || g_ota_state.in_progress.exchange(true)) {
         httpd_resp_set_status(req, "409 Conflict");
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"OTA already in progress\"}");
@@ -2464,6 +2473,75 @@ static esp_err_t api_ota_status_handler(httpd_req_t *req) {
     cJSON_AddStringToObject(root, "error", err_copy.c_str());
 
     return send_cjson_response(req, root);
+}
+
+static esp_err_t api_updates_status_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    cJSON *root = auto_updater_build_status_json();
+    if (!root) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+        return ESP_OK;
+    }
+    return send_cjson_response(req, root);
+}
+
+static esp_err_t api_updates_check_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    std::string err;
+    if (!auto_updater_trigger_check(&err)) {
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddStringToObject(resp, "status", "error");
+        cJSON_AddStringToObject(resp, "message", err.empty() ? "Unable to start update check" : err.c_str());
+        httpd_resp_set_status(req, auto_updater_is_busy() ? "409 Conflict" : "503 Service Unavailable");
+        return send_cjson_response(req, resp);
+    }
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, "{\"status\":\"started\",\"message\":\"Device update check initiated\"}");
+    return ESP_OK;
+}
+
+static esp_err_t api_updates_install_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    bool has_override = false;
+    AutoUpdateComponents comps{};
+    bool force = false;
+
+    if (req->content_len > 0) {
+        std::string body;
+        esp_err_t body_err = ESP_OK;
+        if (!read_req_body(req, 1024, body, &body_err)) {
+            return body_err;
+        }
+        cJSON *root = cJSON_Parse(body.c_str());
+        if (root && cJSON_IsObject(root)) {
+            cJSON *f_item = cJSON_GetObjectItem(root, "force");
+            if (cJSON_IsBool(f_item)) force = cJSON_IsTrue(f_item);
+
+            cJSON *c_obj = cJSON_GetObjectItem(root, "components");
+            if (cJSON_IsObject(c_obj)) {
+                has_override = true;
+                cJSON *fe = cJSON_GetObjectItem(c_obj, "frontend");
+                cJSON *cat = cJSON_GetObjectItem(c_obj, "catalog");
+                cJSON *fw = cJSON_GetObjectItem(c_obj, "firmware");
+                if (cJSON_IsBool(fe)) comps.frontend = cJSON_IsTrue(fe);
+                if (cJSON_IsBool(cat)) comps.catalog = cJSON_IsTrue(cat);
+                if (cJSON_IsBool(fw)) comps.firmware = cJSON_IsTrue(fw);
+            }
+        }
+        if (root) cJSON_Delete(root);
+    }
+
+    std::string err;
+    if (!auto_updater_trigger_install(has_override ? &comps : nullptr, force, &err)) {
+        cJSON *resp = cJSON_CreateObject();
+        cJSON_AddStringToObject(resp, "status", "error");
+        cJSON_AddStringToObject(resp, "message", err.empty() ? "Unable to start device update" : err.c_str());
+        httpd_resp_set_status(req, auto_updater_is_busy() ? "409 Conflict" : "503 Service Unavailable");
+        return send_cjson_response(req, resp);
+    }
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, "{\"status\":\"started\",\"message\":\"Autonomous device update initiated\"}");
+    return ESP_OK;
 }
 
 static esp_err_t api_get_automations_handler(httpd_req_t *req) {
@@ -2806,6 +2884,7 @@ static esp_err_t api_post_preferences_handler(httpd_req_t *req) {
     timezone_mgr_load_from_fs();
     config_server_load_preferences();
     power_mgr_load_preferences();
+    auto_updater_load_preferences();
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, "{\"status\":\"success\",\"message\":\"Preferences saved to device.\"}");
     return ESP_OK;
@@ -4928,7 +5007,7 @@ httpd_handle_t start_webserver(void) {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 8192;
     config.uri_match_fn = httpd_uri_match_wildcard;
-    config.max_uri_handlers = 58;
+    config.max_uri_handlers = 64;
     config.lru_purge_enable = true;
     config.keep_alive_enable = true;
     config.keep_alive_idle = 10;
@@ -4996,6 +5075,9 @@ httpd_handle_t start_webserver(void) {
         reg_uri("/api/ota", HTTP_POST, api_ota_handler);
         reg_uri("/api/ota/cloud_pull", HTTP_POST, api_ota_cloud_pull_handler);
         reg_uri("/api/ota/status", HTTP_GET, api_ota_status_handler);
+        reg_uri("/api/updates/status", HTTP_GET, api_updates_status_handler);
+        reg_uri("/api/updates/check", HTTP_POST, api_updates_check_handler);
+        reg_uri("/api/updates/install", HTTP_POST, api_updates_install_handler);
         reg_uri("/ws", HTTP_GET, ws_handler, true);
         reg_uri("/*", HTTP_OPTIONS, options_handler);
         reg_uri("/*", HTTP_GET, static_file_handler);

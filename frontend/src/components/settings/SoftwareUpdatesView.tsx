@@ -16,7 +16,11 @@ import {
 import type { Catalog } from '../../types/catalog';
 import type { UserPreferences } from '../../types/settings';
 import type { SystemStatusSnapshot } from '../../utils/systemStatus';
-import type { UpdateCheckResult } from '../../services/updateService';
+import type {
+  DeviceUpdateStatus,
+  UpdateCheckResult,
+} from '../../services/updateService';
+import { formatAutoUpdateBlockReason } from '../../services/updateService';
 import type { ChannelSummary } from './OverviewDiagnosticsView';
 import { isRunningOnDevice } from '../../utils/hostUtils';
 
@@ -24,9 +28,10 @@ export interface SoftwareUpdatesViewProps {
   status: SystemStatusSnapshot | null;
   catalog?: Catalog;
   localPrefs: UserPreferences;
-  isS3Device: boolean;
+  isDevkitDevice: boolean;
   channelSummary: ChannelSummary;
   updateResult: UpdateCheckResult | null;
+  deviceUpdateStatus: DeviceUpdateStatus | null;
   isCheckingUpdate: boolean;
   isExecutingUpdate: boolean;
   updateProgressPct: number;
@@ -47,9 +52,10 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
   status,
   catalog,
   localPrefs,
-  isS3Device,
+  isDevkitDevice,
   channelSummary,
   updateResult,
+  deviceUpdateStatus,
   isCheckingUpdate,
   isExecutingUpdate,
   updateProgressPct,
@@ -66,6 +72,18 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
   onSubmitOtaUpload,
 }) => {
   const [manualOtaOpen, setManualOtaOpen] = useState(false);
+
+  const binLabel = isDevkitDevice ? 'S3 DevKit .bin' : 'S3 .bin';
+  const lastCheckLabel =
+    deviceUpdateStatus && deviceUpdateStatus.last_check_epoch > 0
+      ? new Date(deviceUpdateStatus.last_check_epoch * 1000).toLocaleString()
+      : null;
+  const blockReasonText = deviceUpdateStatus
+    ? formatAutoUpdateBlockReason(
+        deviceUpdateStatus.auto_install_blocked_reason,
+        localPrefs.update_schedule.time
+      )
+    : null;
 
   // Automatically expand if an upload is active or a file was selected
   useEffect(() => {
@@ -222,7 +240,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface hover:bg-default-hover text-foreground border border-border text-xs font-medium transition whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5 text-accent" />
-                  <span>{isS3Device ? 'S3 .bin' : 'WiCAN .bin'}</span>
+                  <span>{binLabel}</span>
                 </a>
               )}
               <Button
@@ -286,18 +304,18 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
         <div>
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
             <Sliders className="w-4 h-4 text-accent" />
-            <span>Update Policy & Off-Hours Schedule</span>
+            <span>Autonomous Update Policy & Off-Hours Schedule</span>
           </h3>
           <p className="text-xs text-muted mt-0.5">
-            Choose whether updates install overnight automatically, notify you first, or stay manual.
+            Runs directly on the ESP32-S3 over Wi-Fi — only auto-installs while parked, ignition OFF, and 12V battery healthy.
           </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {(
             [
-              { id: 'auto', title: 'Full Auto', desc: 'Automatic overnight installs' },
-              { id: 'prompt', title: 'Prompt Me', desc: 'Notify in dashboard first' },
+              { id: 'auto', title: 'Full Auto', desc: 'ESP32 installs automatically when parked' },
+              { id: 'prompt', title: 'Prompt Me', desc: 'ESP32 checks & notifies in dashboard' },
               { id: 'manual', title: 'Manual Only', desc: 'Never check automatically' },
             ] as const
           ).map(option => {
@@ -411,7 +429,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                 </Switch>
               </div>
               {localPrefs.update_schedule.enabled && (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="time"
                     value={localPrefs.update_schedule.time}
@@ -422,10 +440,42 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                     }
                     className="px-2.5 py-1 rounded-lg bg-surface-secondary border border-border text-xs text-foreground font-mono tabular-nums"
                   />
-                  <span className="text-[11px] text-muted">Device local time</span>
+                  <span className="text-[11px] text-muted">2-hr window (device local time)</span>
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {deviceUpdateStatus && (
+          <div className="pt-3 border-t border-separator flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  localPrefs.update_policy === 'manual'
+                    ? 'bg-muted/50'
+                    : deviceUpdateStatus.auto_install_blocked_reason === 'wifi_disconnected' ||
+                      deviceUpdateStatus.auto_install_blocked_reason === 'low_vbat'
+                    ? 'bg-warning'
+                    : 'bg-success'
+                }`}
+              />
+              <span className="truncate">
+                {localPrefs.update_policy === 'manual'
+                  ? 'Autonomous background checks disabled'
+                  : localPrefs.update_policy === 'prompt'
+                  ? 'ESP32 checks GitHub every 6 hours and flags updates here'
+                  : blockReasonText ||
+                    (deviceUpdateStatus.available?.has_update
+                      ? 'Ready — installing on next parked cycle'
+                      : 'Autonomous updates active — watching for new releases')}
+              </span>
+            </div>
+            {lastCheckLabel && (
+              <span className="font-mono text-[10px] text-muted shrink-0">
+                Device checked: {lastCheckLabel}
+              </span>
+            )}
           </div>
         )}
       </section>
@@ -468,7 +518,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                   className="inline-flex items-center gap-1.5 text-accent font-medium hover:underline underline-offset-2 shrink-0"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>{isS3Device ? 'Download Latest S3 .bin' : 'Download Latest WiCAN .bin'}</span>
+                  <span>{isDevkitDevice ? 'Download Latest S3 DevKit .bin' : 'Download Latest S3 .bin'}</span>
                 </a>
               </div>
             )}

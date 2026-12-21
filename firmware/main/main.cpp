@@ -19,6 +19,7 @@
 #include "parser.h"
 #include "can_engine.h"
 #include "api.h"
+#include "auto_updater.h"
 #include "beep.h"
 #include "config_server.h"
 #include "persistent_settings.h"
@@ -40,6 +41,7 @@
 #include "ble_mgr.h"
 
 #include "esp_mac.h"
+#include "esp_ota_ops.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_netif.h"
@@ -238,6 +240,7 @@ extern "C" void app_main(void) {
     load_automations_from_fs("/spiffs/automations.json");
     rtc_can_state_restore();
     uds_engine_init();
+    auto_updater_init();
     power_mgr_init();
     usb_can_init();
 
@@ -251,6 +254,19 @@ extern "C" void app_main(void) {
     dual_can_clear_boot_overflows();
 #endif
     rtc_crash_record_event("boot_complete");
+
+    // Confirm newly flashed OTA firmware image so bootloader cancels rollback
+    const esp_partition_t* running_part = esp_ota_get_running_partition();
+    esp_ota_img_states_t ota_img_state = ESP_OTA_IMG_UNDEFINED;
+    if (running_part && esp_ota_get_state_partition(running_part, &ota_img_state) == ESP_OK &&
+        ota_img_state == ESP_OTA_IMG_PENDING_VERIFY) {
+        esp_err_t valid_err = esp_ota_mark_app_valid_cancel_rollback();
+        if (valid_err == ESP_OK) {
+            ESP_LOGI(TAG, "Confirmed OTA firmware boot on partition '%s' (rollback cancelled)", running_part->label);
+        } else {
+            ESP_LOGW(TAG, "Failed to confirm OTA firmware image: %s", esp_err_to_name(valid_err));
+        }
+    }
 
     size_t free_heap = esp_get_free_heap_size();
     size_t internal_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);

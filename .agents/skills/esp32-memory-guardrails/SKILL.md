@@ -1,7 +1,7 @@
 ---
 name: esp32-memory-guardrails
 description: >-
-  Enforces ESP32-S3 and ESP32-C3 internal DRAM vs. PSRAM memory guardrails for CAN Do firmware.
+  Enforces ESP32-S3 internal DRAM vs. PSRAM memory guardrails for CAN Do firmware (ESP32-C3 is discontinued/unsupported).
   Activate whenever modifying firmware/main/ (types.h, parser.cpp, main.cpp, FreeRTOS tasks or queues),
   editing sdkconfig.defaults*, adding catalog fields/structs, or debugging MQTT connection failures
   ("Error create mqtt task"), SNTP/mDNS failures, Cloud OTA failures, or low internal_free_heap.

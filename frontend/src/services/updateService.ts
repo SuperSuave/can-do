@@ -25,10 +25,235 @@ export interface UpdateCheckResult {
     firmware_url?: string;
     catalog_url?: string;
     frontend_manifest_url?: string;
-    wican_firmware_url?: string;
     s3_firmware_url?: string;
     s3_devkit_firmware_url?: string;
   };
+}
+
+export interface DeviceUpdateStatus {
+  state: 'idle' | 'checking' | 'updating' | 'rebooting' | 'complete' | 'error' | string;
+  stage: UpdateStage | string;
+  progress: number;
+  message: string;
+  error: string;
+  busy: boolean;
+  target: 'esp32s3' | 'esp32s3-devkit' | string;
+  policy: 'auto' | 'prompt' | 'manual' | string;
+  auto_install_blocked_reason: string;
+  components: {
+    frontend: boolean;
+    catalog: boolean;
+    firmware: boolean;
+  };
+  schedule: {
+    enabled: boolean;
+    time: string;
+    window_minutes?: number;
+  };
+  installed: {
+    firmware: string;
+    catalog: string;
+    frontend: string;
+  };
+  available: {
+    has_update: boolean;
+    version: string;
+    frontend: boolean;
+    catalog: boolean;
+    firmware: boolean;
+    firmware_url?: string;
+    catalog_url?: string;
+    frontend_manifest_url?: string;
+  };
+  last_check_epoch: number;
+  last_check_ok: boolean;
+  last_check_error: string;
+}
+
+export function formatAutoUpdateBlockReason(reason?: string, scheduleTime = '03:00'): string | null {
+  switch (reason) {
+    case 'wifi_disconnected':
+      return 'Device is not connected to a Wi-Fi network with internet access';
+    case 'vehicle_driving':
+      return 'Paused while vehicle is in motion or in gear';
+    case 'ignition_on':
+      return 'Waiting for ignition OFF before auto-installing';
+    case 'vehicle_awake':
+      return 'Waiting for vehicle CAN bus to sleep (parked)';
+    case 'low_vbat':
+      return 'Paused — 12V battery voltage is below safe flash threshold';
+    case 'time_unsynced':
+      return 'Waiting for SNTP clock sync before checking off-hours window';
+    case 'outside_schedule_window':
+      return `Armed — waiting for 2-hour off-hours window starting at ${scheduleTime}`;
+    case 'gvret_active':
+      return 'Paused while SavvyCAN (GVRET) client is connected';
+    case 'low_heap':
+      return 'Deferred — waiting for sufficient internal DRAM';
+    case 'backoff_active':
+      return 'Previous auto-install attempt failed — waiting before retry';
+    case 'max_retries_reached':
+      return 'Auto-install paused after repeated failures for this release';
+    case 'ota_busy':
+      return 'Update or restart already in progress';
+    default:
+      return null;
+  }
+}
+
+export function deviceStatusToUpdateCheckResult(
+  devStatus: DeviceUpdateStatus,
+  existingNotes?: { release_name?: string; notes?: string; published_at?: string }
+): UpdateCheckResult {
+  const version = devStatus.available?.version || devStatus.installed?.firmware || '';
+  const isDevkit = (devStatus.target || '').toLowerCase().includes('devkit');
+  const s3Url = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32s3.bin`;
+  const s3DevkitUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32s3-devkit.bin`;
+  return {
+    has_update: Boolean(devStatus.available?.has_update),
+    version,
+    release_name: existingNotes?.release_name || (version ? `CAN Do ${version}` : undefined),
+    published_at: existingNotes?.published_at,
+    notes: existingNotes?.notes,
+    components: {
+      frontend: Boolean(devStatus.available?.frontend),
+      catalog: Boolean(devStatus.available?.catalog),
+      firmware: Boolean(devStatus.available?.firmware),
+    },
+    assets: {
+      firmware_url: devStatus.available?.firmware_url || (isDevkit ? s3DevkitUrl : s3Url),
+      s3_firmware_url: s3Url,
+      s3_devkit_firmware_url: s3DevkitUrl,
+      catalog_url: devStatus.available?.catalog_url || `https://raw.githubusercontent.com/${GITHUB_REPO}/main/catalog/can_do_catalog.json`,
+      frontend_manifest_url:
+        devStatus.available?.frontend_manifest_url ||
+        `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/data/www/frontend_manifest.json`,
+    },
+  };
+}
+
+/**
+ * Query live autonomous updater state from the ESP32 (`GET /api/updates/status`).
+ * Returns null if unreachable or running older firmware that predates `/api/updates/status`.
+ */
+export async function fetchDeviceUpdateStatus(targetDeviceHost: string): Promise<DeviceUpdateStatus | null> {
+  const deviceBaseUrl = resolveDeviceBaseUrl(targetDeviceHost);
+  try {
+    const res = await fetch(`${deviceBaseUrl}/api/updates/status`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data && typeof data === 'object' && 'installed' in data && 'available' in data) {
+      return data as DeviceUpdateStatus;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ask the ESP32 to perform an on-device check against GitHub (`POST /api/updates/check`)
+ * and wait for completion. Returns null if the endpoint is unsupported (404) or offline (503).
+ */
+export async function triggerDeviceUpdateCheck(targetDeviceHost: string): Promise<DeviceUpdateStatus | null> {
+  const deviceBaseUrl = resolveDeviceBaseUrl(targetDeviceHost);
+  try {
+    const res = await fetch(`${deviceBaseUrl}/api/updates/check`, { method: 'POST' });
+    if (res.status === 404 || res.status === 503) {
+      return null;
+    }
+    if (!res.ok && res.status !== 409) {
+      return null;
+    }
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 700));
+      const st = await fetchDeviceUpdateStatus(targetDeviceHost);
+      if (st && !st.busy && st.state !== 'checking') {
+        return st;
+      }
+    }
+    return await fetchDeviceUpdateStatus(targetDeviceHost);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Execute the full 3-stage update directly on the ESP32 (`POST /api/updates/install`)
+ * and stream progress updates back to the UI.
+ * Returns `'unsupported'` when the caller should fall back to browser-pushed OTA
+ * (e.g. older firmware without `/api/updates/install` or device on SoftAP without internet).
+ */
+export async function executeDeviceAutonomousUpdate(
+  targetDeviceHost: string,
+  componentsToUpdate: UpdateComponentSelection,
+  force: boolean,
+  onProgress: UpdateProgressCallback
+): Promise<'completed' | 'rebooting' | 'unsupported'> {
+  const deviceBaseUrl = resolveDeviceBaseUrl(targetDeviceHost);
+  let res: Response;
+  try {
+    res = await fetch(`${deviceBaseUrl}/api/updates/install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        components: componentsToUpdate,
+        force,
+      }),
+    });
+  } catch {
+    return 'unsupported';
+  }
+
+  if (res.status === 404 || res.status === 503) {
+    return 'unsupported';
+  }
+  if (!res.ok && res.status !== 409) {
+    let msg = `Device update failed (HTTP ${res.status})`;
+    try {
+      const errJson = await res.json();
+      if (errJson?.message) msg = errJson.message;
+    } catch {}
+    throw new Error(msg);
+  }
+
+  onProgress('checking', 5, 'ESP32 started autonomous update...');
+  let lastPct = 5;
+  let lastStage: UpdateStage = 'checking';
+
+  for (let i = 0; i < 240; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const st = await fetchDeviceUpdateStatus(targetDeviceHost);
+    if (!st) {
+      // Loss of connection after firmware flashing started signals device reboot
+      if (lastStage === 'firmware' || lastStage === 'rebooting' || lastPct >= 80) {
+        onProgress('rebooting', 100, 'Firmware flashed! Device is rebooting...');
+        return 'rebooting';
+      }
+      continue;
+    }
+
+    const stage = (st.stage as UpdateStage) || 'checking';
+    lastStage = stage;
+    if (typeof st.progress === 'number') {
+      lastPct = st.progress;
+    }
+    onProgress(stage, lastPct, st.message || 'Updating on device...');
+
+    if (st.state === 'rebooting' || st.stage === 'rebooting') {
+      recordUpdateInstalledTime();
+      return 'rebooting';
+    }
+    if (st.state === 'complete' || st.stage === 'complete') {
+      recordUpdateInstalledTime();
+      return 'completed';
+    }
+    if (st.state === 'error' || (st.error && st.error.length > 0 && !st.busy)) {
+      throw new Error(st.error || st.message || 'Autonomous device update failed');
+    }
+  }
+
+  throw new Error('Timed out waiting for device update to complete');
 }
 
 export type UpdateStage = 'idle' | 'checking' | 'cleaning' | 'frontend' | 'catalog' | 'firmware' | 'rebooting' | 'complete' | 'error';
@@ -114,7 +339,7 @@ export async function checkForUpdates(
   currentCatalogVersion = '',
   currentFirmwareVersion = '',
   currentFrontendVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '',
-  targetDevice = 'esp32c3'
+  targetDevice = 'esp32s3'
 ): Promise<UpdateCheckResult> {
   try {
     const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
@@ -134,15 +359,13 @@ export async function checkForUpdates(
     const isCatNewer = Boolean(tag && (!currentCatalogVersion || currentCatalogVersion === 'unknown' || isVersionNewer(tag, currentCatalogVersion)));
     const isFrontNewer = Boolean(tag && (!currentFrontendVersion || currentFrontendVersion === 'unknown' || isVersionNewer(tag, currentFrontendVersion)));
 
-    // Locate assets if attached to GitHub release
-    let wicanFirmwareUrl: string | undefined;
+    // Locate assets if attached to GitHub release (ESP32-S3 WiCAN-EB-S3 and ESP32-S3 DevKit)
     let s3FirmwareUrl: string | undefined;
     let s3DevkitFirmwareUrl: string | undefined;
     let catalogUrl: string | undefined;
     let manifestUrl: string | undefined;
 
     if (Array.isArray(release.assets)) {
-      let bestWicanScore = -1;
       let bestS3Score = -1;
       let bestS3DevkitScore = -1;
 
@@ -180,18 +403,6 @@ export async function checkForUpdates(
               bestS3Score = score;
               s3FirmwareUrl = downloadUrl;
             }
-          } else {
-            // WiCAN (ESP32-C3) application binary
-            let score = 10;
-            if (name.includes('esp32c3')) score += 30;
-            if (tag && name.includes(tag.toLowerCase())) score += 30;
-            if (tag && name === `can-do-esp32c3-${tag.toLowerCase()}.bin`) score += 50;
-            if (name === 'can-do-esp32c3.bin') score += 20;
-            if (name === 'can-do.bin') score += 15;
-            if (score > bestWicanScore) {
-              bestWicanScore = score;
-              wicanFirmwareUrl = downloadUrl;
-            }
           }
         } else if (name.includes('catalog') && name.endsWith('.json')) {
           if (!catalogUrl || (tag && name.includes(tag.toLowerCase()))) {
@@ -204,9 +415,6 @@ export async function checkForUpdates(
     }
 
     // Fallback to raw main repository binaries if release assets are still uploading or missing
-    if (!wicanFirmwareUrl) {
-      wicanFirmwareUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32c3.bin`;
-    }
     if (!s3FirmwareUrl) {
       s3FirmwareUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32s3.bin`;
     }
@@ -214,11 +422,10 @@ export async function checkForUpdates(
       s3DevkitFirmwareUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32s3-devkit.bin`;
     }
 
-    // Select the firmware URL for the active device target (WiCAN-EB-S3 vs S3-DevKit vs ESP32-C3)
+    // Select the firmware URL for the active ESP32-S3 target (WiCAN-EB-S3 vs S3-DevKit)
     const tgtLower = (targetDevice || '').toLowerCase();
     const isS3Devkit = tgtLower.includes('devkit');
-    const isS3 = !isS3Devkit && (tgtLower.includes('esp32s3') || tgtLower.includes('s3') || tgtLower.includes('dual can'));
-    const firmwareUrl = isS3Devkit ? s3DevkitFirmwareUrl : (isS3 ? s3FirmwareUrl : wicanFirmwareUrl);
+    const firmwareUrl = isS3Devkit ? s3DevkitFirmwareUrl : s3FirmwareUrl;
 
     // Check if the release was rebuilt/re-published after last install even if same version tag
     const lastInstalledTs = getLastUpdateInstalledTime();
@@ -250,7 +457,6 @@ export async function checkForUpdates(
       },
       assets: {
         firmware_url: firmwareUrl,
-        wican_firmware_url: wicanFirmwareUrl,
         s3_firmware_url: s3FirmwareUrl,
         s3_devkit_firmware_url: s3DevkitFirmwareUrl,
         catalog_url: catalogUrl,
@@ -266,7 +472,7 @@ async function checkFallbackCatalogUpdate(
   currentCatalogVersion: string,
   currentFirmwareVersion = '',
   currentFrontendVersion = '',
-  targetDevice = 'esp32c3'
+  targetDevice = 'esp32s3'
 ): Promise<UpdateCheckResult> {
   try {
     const res = await fetch(`https://raw.githubusercontent.com/${GITHUB_REPO}/main/catalog/can_do_catalog.json`, {
@@ -278,12 +484,10 @@ async function checkFallbackCatalogUpdate(
       const hasCatalogUpdate = Boolean(remoteVersion && (!currentCatalogVersion || currentCatalogVersion === 'unknown' || isVersionNewer(remoteVersion, currentCatalogVersion)));
       const hasFirmwareUpdate = Boolean(remoteVersion && (!currentFirmwareVersion || currentFirmwareVersion === 'unknown' || isVersionNewer(remoteVersion, currentFirmwareVersion)));
       const hasFrontendUpdate = Boolean(remoteVersion && (!currentFrontendVersion || currentFrontendVersion === 'unknown' || isVersionNewer(remoteVersion, currentFrontendVersion)));
-      const wicanFirmwareUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32c3.bin`;
       const s3FirmwareUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32s3.bin`;
       const s3DevkitFirmwareUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32s3-devkit.bin`;
       const tgtLower = (targetDevice || '').toLowerCase();
       const isS3Devkit = tgtLower.includes('devkit');
-      const isS3 = !isS3Devkit && (tgtLower.includes('esp32s3') || tgtLower.includes('s3') || tgtLower.includes('dual can'));
 
       return {
         has_update: hasCatalogUpdate || hasFirmwareUpdate || hasFrontendUpdate,
@@ -296,8 +500,7 @@ async function checkFallbackCatalogUpdate(
           firmware: hasFirmwareUpdate,
         },
         assets: {
-          firmware_url: isS3Devkit ? s3DevkitFirmwareUrl : (isS3 ? s3FirmwareUrl : wicanFirmwareUrl),
-          wican_firmware_url: wicanFirmwareUrl,
+          firmware_url: isS3Devkit ? s3DevkitFirmwareUrl : s3FirmwareUrl,
           s3_firmware_url: s3FirmwareUrl,
           s3_devkit_firmware_url: s3DevkitFirmwareUrl,
           catalog_url: `https://raw.githubusercontent.com/${GITHUB_REPO}/main/catalog/can_do_catalog.json`,
@@ -427,7 +630,7 @@ export async function executeUpdateSequence(
   componentsToUpdate: UpdateComponentSelection,
   updateData: UpdateCheckResult,
   onProgress: UpdateProgressCallback,
-  targetDevice = 'esp32c3'
+  targetDevice = 'esp32s3'
 ): Promise<void> {
   const deviceBaseUrl = resolveDeviceBaseUrl(targetDeviceHost);
   const pagesHost = `${GITHUB_REPO.split('/')[0].toLowerCase()}.github.io/${GITHUB_REPO.split('/')[1]}`;
@@ -439,10 +642,10 @@ export async function executeUpdateSequence(
       const st = await stRes.json();
       const dev = (st.device || '').toLowerCase();
       const target = (st.target || '').toLowerCase();
-      if (target === 'esp32s3' || dev.includes('esp32s3') || dev.includes('esp32-s3') || dev.includes('s3') || dev.includes('dual can')) {
+      if (target === 'esp32s3-devkit' || dev.includes('devkit')) {
+        effectiveTarget = 'esp32s3-devkit';
+      } else {
         effectiveTarget = 'esp32s3';
-      } else if (dev.includes('wican') || dev.includes('esp32c3')) {
-        effectiveTarget = 'esp32c3';
       }
     }
   } catch {}
@@ -746,46 +949,32 @@ export async function executeUpdateSequence(
     // STAGE 3: FIRMWARE BINARY (Final step, triggers reboot)
     // -------------------------------------------------------------
     const tgtLower = (effectiveTarget || '').toLowerCase();
-    const isS3 = tgtLower.includes('esp32s3') || tgtLower.includes('s3') || tgtLower.includes('dual can');
-    const defaultRawFwUrl = isS3
-      ? `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32s3.bin`
-      : `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32c3.bin`;
-    const selectedFwUrl = isS3
-      ? (updateData.assets.s3_firmware_url || updateData.assets.firmware_url || defaultRawFwUrl)
-      : (updateData.assets.wican_firmware_url || updateData.assets.firmware_url || defaultRawFwUrl);
+    const isS3Devkit = tgtLower.includes('devkit');
+    const binFilename = isS3Devkit ? 'can-do-esp32s3-devkit.bin' : 'can-do-esp32s3.bin';
+    const defaultRawFwUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/${binFilename}`;
+    const selectedFwUrl = isS3Devkit
+      ? (updateData.assets.s3_devkit_firmware_url || updateData.assets.firmware_url || defaultRawFwUrl)
+      : (updateData.assets.s3_firmware_url || updateData.assets.firmware_url || defaultRawFwUrl);
 
     if (componentsToUpdate.firmware) {
       let browserStreamSuccess = false;
       onProgress('firmware', 80, 'Downloading firmware binary...');
 
-      // Priority list of binary sources based on target:
+      // Priority list of binary sources for the active ESP32-S3 variant:
       // 1. Raw main branch (CORS-enabled AND updated by CI release commit with compiled binary)
       // 2. GitHub Pages CDN (CORS-enabled)
       // 3. GitHub Release asset URL
       // 4. Release tag raw repository
-      const fwCandidates = isS3
-        ? Array.from(
-            new Set(
-              [
-                `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32s3.bin`,
-                `https://${pagesHost}/can-do-esp32s3.bin`,
-                selectedFwUrl,
-                `https://raw.githubusercontent.com/${GITHUB_REPO}/${updateData.version}/firmware/can-do-esp32s3.bin`,
-              ].filter(Boolean) as string[]
-            )
-          )
-        : Array.from(
-            new Set(
-              [
-                `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32c3.bin`,
-                `https://${pagesHost}/can-do-esp32c3.bin`,
-                `https://${pagesHost}/can-do.bin`,
-                selectedFwUrl,
-                `https://raw.githubusercontent.com/${GITHUB_REPO}/${updateData.version}/firmware/can-do-esp32c3.bin`,
-                `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/build/can-do.bin`,
-              ].filter(Boolean) as string[]
-            )
-          );
+      const fwCandidates = Array.from(
+        new Set(
+          [
+            `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/${binFilename}`,
+            `https://${pagesHost}/${binFilename}`,
+            selectedFwUrl,
+            `https://raw.githubusercontent.com/${GITHUB_REPO}/${updateData.version}/firmware/${binFilename}`,
+          ].filter(Boolean) as string[]
+        )
+      );
 
       let verifiedFwBuf: ArrayBuffer | null = null;
       let fallbackFwBuf: ArrayBuffer | null = null;
