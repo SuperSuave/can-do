@@ -21,6 +21,7 @@ import {
   LiveBleItem,
   parseHexPayload
 } from '../components/automation/liveEvaluator';
+import { resolveCatalogStateCanId, resolveCatalogActionCanId, resolveCycleEntityStateLabels } from './catalogUtils';
 
 export interface RuleFireRecord {
   lastFiredAt: number;
@@ -84,6 +85,7 @@ export interface RuleSimulationContext {
   liveWifiStatus?: LiveWifiStatus | null;
   liveBleMap?: Map<string, LiveBleItem>;
   pingPongDirections?: Map<string, number>;
+  deviceTimezone?: string;
 }
 
 export interface RuleSimulationResult {
@@ -191,7 +193,7 @@ export function discoverRuleSimulationInputs(
       entityMap.set(key, {
         entityId: cmd.id,
         name: cmd.ha_metadata?.name || cmd.name || cmd.id,
-        canId: cmd.state_can_id || cmd.action_can_id,
+        canId: resolveCatalogStateCanId(cmd) || resolveCatalogActionCanId(cmd),
         options: cmd.options,
         usedIn: [role]
       });
@@ -295,13 +297,18 @@ export function discoverRuleSimulationInputs(
       if (cmd && cmd.options && cmd.options.length > 0) {
         addEntity(cmd, 'cycle_entity');
       } else if (entId) {
-        const stateNames = act.states && act.states.length > 0 ? act.states : ['Off', 'On'];
-        entityMap.set(entId, {
-          entityId: entId,
-          name: act.source_command_name || entId,
-          options: stateNames.map(s => ({ label: s })),
-          usedIn: ['cycle_entity']
-        });
+        const stateNames =
+          act.states && act.states.length > 0
+            ? act.states
+            : resolveCycleEntityStateLabels(cmd);
+        if (stateNames.length > 0) {
+          entityMap.set(entId, {
+            entityId: entId,
+            name: act.source_command_name || entId,
+            options: stateNames.map(s => ({ label: s })),
+            usedIn: ['cycle_entity']
+          });
+        }
       }
     }
   };
@@ -464,7 +471,8 @@ export function simulateAutomationRule(
         firedTriggerId,
         context.catalog,
         context.liveWifiStatus,
-        context.liveBleMap
+        context.liveBleMap,
+        context.deviceTimezone
       );
       const label = describeConditionLabel(cond, idx, context.catalog);
       const passed = res.state === 'valid';
@@ -516,7 +524,8 @@ export function simulateAutomationRule(
         firedTriggerId,
         context.catalog,
         context.liveWifiStatus,
-        context.liveBleMap
+        context.liveBleMap,
+        context.deviceTimezone
       );
       const lbl = describeConditionLabel(c, i, context.catalog);
       reasons.push(`${lbl}: ${r.state.toUpperCase()} (${r.reason || ''})`);
@@ -632,7 +641,7 @@ export function simulateAutomationRule(
       const states =
         act.states && act.states.length > 0
           ? act.states
-          : cmd?.options?.map(o => o.label) || ['Off', 'On'];
+          : resolveCycleEntityStateLabels(cmd);
 
       const curStateRaw = nextEntityStates.get(entId) || nextEntityStates.get(entId.toLowerCase()) || '';
       const curIdx = states.findIndex(s => s.toLowerCase() === curStateRaw.toLowerCase());
@@ -700,7 +709,7 @@ export function simulateAutomationRule(
       nextEntityStates.set(entId, targetState);
       nextEntityStates.set(entId.toLowerCase(), targetState);
       const matchedOpt = cmd?.options?.find(o => o.label.toLowerCase() === targetState!.toLowerCase());
-      const canId = cmd?.action_can_id || cmd?.state_can_id;
+      const canId = resolveCatalogActionCanId(cmd) || resolveCatalogStateCanId(cmd);
       let txDetail = '';
       if (cmd && matchedOpt && canId) {
         const cid = normalizeCanId(canId);
@@ -815,7 +824,7 @@ export function simulateAutomationRule(
     const cmd = resolved.command;
     const opt = resolved.matchedOption;
     const eff = cmd ? findMatchingEffectForAction(cmd, act) : undefined;
-    const canId = formatCanId(act.can_id || cmd?.action_can_id || cmd?.state_can_id || '0x000');
+    const canId = formatCanId(act.can_id || resolveCatalogActionCanId(cmd) || resolveCatalogStateCanId(cmd) || '0x000');
     const label = cmd?.name || act.source_command_name || canId;
     if (cmd && eff) {
       nextEntityStates.set(cmd.id, eff.label);
@@ -841,7 +850,7 @@ export function simulateAutomationRule(
       nextEntityStates.set(cmd.id.toLowerCase(), optLabel);
       const matchedOpt =
         opt || cmd.options?.find(o => o.label.toLowerCase() === optLabel.toLowerCase());
-      const stateCanId = cmd.state_can_id || cmd.action_can_id;
+      const stateCanId = resolveCatalogStateCanId(cmd) || resolveCatalogActionCanId(cmd);
       if (matchedOpt && stateCanId) {
         const cid = normalizeCanId(stateCanId);
         nextFrames.set(cid, { data: applyOptionToHexFrame(nextFrames.get(cid)?.data, matchedOpt) });

@@ -8,6 +8,56 @@ import {
 import { AutomationRule } from '../types/automation.js';
 import { Catalog } from '../types/catalog.js';
 
+test('simulateAutomationRule resolves CAN IDs stored only under catalog network', () => {
+  const catalog: Catalog = {
+    can_do_version: 'test',
+    vehicles: [],
+    commands: [
+      {
+        id: 'charge_port_door',
+        name: 'Charge Port Door',
+        category: 'Charging',
+        roles: ['action'],
+        network: { state_can_id: '0x3AA', action_can_id: '0x4A2' },
+        options: [
+          { label: 'Open', match: { D5: '0x52' }, payload: { D5: '0x52' } },
+          { label: 'Close', match: { D5: '0x51' }, payload: { D5: '0x51' } }
+        ]
+      }
+    ]
+  };
+  const rule: AutomationRule = {
+    id: 'sim_network_ids',
+    name: 'Network IDs',
+    enabled: true,
+    ha_expose: true,
+    ha_icon: 'mdi:car-cog',
+    exec_mode: 'one_shot',
+    cooldown_ms: 0,
+    triggers: [{ id: 't1', source: 'can', type: 'can_rx', can_id: '0x120' }],
+    conditions: [],
+    actions: [
+      {
+        id: 'a_cycle',
+        type: 'cycle_entity',
+        entity_id: 'charge_port_door',
+        states: ['Open', 'Close']
+      }
+    ]
+  };
+  const inputs = discoverRuleSimulationInputs(rule, catalog);
+  assert.strictEqual(inputs.entities[0]?.canId, '0x3AA');
+  const res = simulateAutomationRule(rule, {
+    catalog,
+    entityStates: new Map([['charge_port_door', 'Open']]),
+    liveFrames: new Map()
+  });
+  assert.ok(
+    res.traces.some(t => /CAN TX 0x4A2/.test(t.detail || '')),
+    JSON.stringify(res.traces, null, 2)
+  );
+});
+
 const MOCK_CATALOG: Catalog = {
   can_do_version: '2026.11.6',
   vehicles: [],

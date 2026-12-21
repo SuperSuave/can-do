@@ -49,6 +49,7 @@ export interface RuleSimulatorModalProps {
   liveWifiStatus: LiveWifiStatus | null;
   liveBleMap: Map<string, LiveBleItem>;
   lastFiredTriggerId?: string;
+  deviceTimezone?: string;
   onQueryHardwareDryRun?: (rule: AutomationRule) => Promise<{ passed: boolean; message: string } | null>;
 }
 
@@ -62,6 +63,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
   liveWifiStatus,
   liveBleMap,
   lastFiredTriggerId,
+  deviceTimezone,
   onQueryHardwareDryRun
 }) => {
   const [firedTriggerId, setFiredTriggerId] = useState<string>('');
@@ -185,7 +187,8 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
     sta_ssid: mockWifiSsid,
     sta_rssi: mockWifiRssi,
     ap_active: liveWifiStatus?.ap_active ?? true,
-    ap_clients: liveWifiStatus?.ap_clients ?? 0
+    ap_clients: liveWifiStatus?.ap_clients ?? 0,
+    ...(liveWifiStatus?.ap_stations ? { ap_stations: liveWifiStatus.ap_stations } : {})
   };
 
   const effectiveBleMap = new Map<string, LiveBleItem>(liveBleMap);
@@ -239,7 +242,8 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
     liveFrames: mockCanFrames,
     liveWifiStatus: effectiveWifi,
     liveBleMap: effectiveBleMap,
-    pingPongDirections: pingPongDirs
+    pingPongDirections: pingPongDirs,
+    deviceTimezone
   });
 
   const handleStepNextState = () => {

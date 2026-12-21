@@ -72,6 +72,7 @@ export interface LiveConditionEvalContext {
   liveFrames?: Map<string, { data: string }>;
   liveWifiStatus?: LiveWifiStatus | null;
   liveBleMap?: Map<string, LiveBleItem>;
+  deviceTimezone?: string;
 }
 
 /**
@@ -209,7 +210,8 @@ function formatSingleConditionChip(
       undefined,
       catalog,
       liveContext.liveWifiStatus,
-      liveContext.liveBleMap
+      liveContext.liveBleMap,
+      liveContext.deviceTimezone
     );
     status = evalRes.state === 'valid' ? 'pass' : evalRes.state === 'invalid' ? 'fail' : 'unknown';
     fallbackReason = evalRes.reason || '';

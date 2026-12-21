@@ -3536,6 +3536,15 @@ static esp_err_t api_wifi_status_handler(httpd_req_t *req) {
     cJSON_AddNumberToObject(root, "ap_clients", st.ap_clients);
     cJSON_AddBoolToObject(root, "has_ap_password", st.has_ap_password);
 
+    cJSON *ap_stations_arr = cJSON_CreateArray();
+    for (const auto& sta : network_mgr_get_ap_stations()) {
+        cJSON *sta_obj = cJSON_CreateObject();
+        cJSON_AddStringToObject(sta_obj, "mac", sta.mac.c_str());
+        cJSON_AddNumberToObject(sta_obj, "rssi", sta.rssi);
+        cJSON_AddItemToArray(ap_stations_arr, sta_obj);
+    }
+    cJSON_AddItemToObject(root, "ap_stations", ap_stations_arr);
+
     const char* ap_mode_str = "auto";
     if (st.ap_mode == AP_MODE_ALWAYS_ON) ap_mode_str = "always_on";
     else if (st.ap_mode == AP_MODE_DISABLED) ap_mode_str = "disabled";

@@ -77,6 +77,15 @@ function formatBleActionLabel(action: string): string {
   return action.charAt(0).toUpperCase() + action.slice(1);
 }
 
+function isBleTrigger(trig?: AutomationTrigger | null): boolean {
+  return Boolean(
+    trig &&
+      (trig.source === 'ble' ||
+        trig.type === 'ble_button' ||
+        trig.type === 'ble_key')
+  );
+}
+
 /**
  * Evaluates a live `/ws` message during Trigger Learn mode and returns an
  * auto-populated `AutomationTrigger` on the first real CAN trigger or BLE button event.
@@ -112,16 +121,18 @@ export function matchWsMessageToLearnedTrigger(
 
     const baseId =
       existingTrigger?.id || `trig_ble_${Date.now().toString(36).slice(-4)}`;
+    // Only reuse BLE-specific fields when re-learning an existing BLE trigger.
+    // Re-learning a CAN trigger as BLE must not keep stale CAN fields.
+    const existingIsBle = isBleTrigger(existingTrigger);
     const learned: AutomationTrigger = {
-      ...(existingTrigger || {}),
       id: baseId,
       ...(existingTrigger?._clientId ? { _clientId: existingTrigger._clientId } : {}),
       type: 'ble_button',
       source: 'ble',
       ble_button: capturedButton,
       ble_action: normalizedAction,
-      ble_device: deviceAddr || existingTrigger?.ble_device || '',
-      click_count: isMultiAllowed ? (existingTrigger?.click_count || 1) : 1,
+      ble_device: deviceAddr || (existingIsBle ? existingTrigger?.ble_device || '' : ''),
+      click_count: isMultiAllowed ? (existingIsBle ? existingTrigger?.click_count || 1 : 1) : 1,
       name: `${friendlyButton} (${friendlyAction})`,
     };
 
@@ -161,9 +172,11 @@ export function matchWsMessageToLearnedTrigger(
     }
 
     const generated = commandToTrigger(cmd, matchedOpt);
-    const clickCount = existingTrigger?.click_count && existingTrigger.click_count > 1
-      ? existingTrigger.click_count
-      : 1;
+    // Re-learning a BLE multi-click trigger as CAN must not require a triple CAN press.
+    const clickCount =
+      !isBleTrigger(existingTrigger) && existingTrigger?.click_count && existingTrigger.click_count > 1
+        ? existingTrigger.click_count
+        : 1;
     const cmdDisplayName = cmd.ha_metadata?.name || cmd.name || cmd.id;
     const stateLabel = matchedOpt?.label || rawState;
 

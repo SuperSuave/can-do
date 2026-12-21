@@ -29,6 +29,40 @@ export function normalizeByteKey(byteKey?: string | number | null): string {
 }
 
 /**
+ * Resolve the effective state (RX) CAN ID for a catalog command.
+ * `network.state_can_id` takes precedence over the legacy root field.
+ */
+export function resolveCatalogStateCanId(cmd?: Command | null): string | undefined {
+  return cmd?.network?.state_can_id || cmd?.state_can_id;
+}
+
+/**
+ * Resolve the effective action (TX) CAN ID for a catalog command.
+ * `network.action_can_id` takes precedence over the legacy root field.
+ */
+export function resolveCatalogActionCanId(cmd?: Command | null): string | undefined {
+  return cmd?.network?.action_can_id || cmd?.action_can_id;
+}
+
+/**
+ * Resolve the effective state labels for a CYCLE_ENTITY action: catalog option
+ * labels first, then catalog effect labels, with duplicates removed.
+ */
+export function resolveCycleEntityStateLabels(cmd?: Command | null): string[] {
+  if (!cmd) return [];
+  const labels: string[] = [];
+  for (const opt of cmd.options || []) {
+    const label = typeof opt?.label === 'string' ? opt.label : '';
+    if (label && !labels.includes(label)) labels.push(label);
+  }
+  for (const eff of cmd.effects || []) {
+    const label = typeof eff?.label === 'string' ? eff.label : '';
+    if (label && !labels.includes(label)) labels.push(label);
+  }
+  return labels;
+}
+
+/**
  * Determine whether a command represents a continuous/stepped numeric range without explicit discrete options.
  */
 export function isRangeCommand(cmd?: Command | null): boolean {

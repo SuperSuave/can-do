@@ -69,6 +69,7 @@ export interface ConditionNodeEditorProps {
   lastFiredTriggerId?: string;
   liveWifiStatus?: LiveWifiStatus | null;
   liveBleMap?: Map<string, LiveBleItem>;
+  deviceTimezone?: string;
   onUpdate: (updated: AutomationCondition) => void;
   onDelete: () => void;
   onDuplicate?: () => void;
@@ -94,6 +95,7 @@ export interface ConditionListEditorProps {
   lastFiredTriggerId?: string;
   liveWifiStatus?: LiveWifiStatus | null;
   liveBleMap?: Map<string, LiveBleItem>;
+  deviceTimezone?: string;
   onUpdate: (conditions: AutomationCondition[]) => void;
   onOpenAddConditionDialog?: (onAdd: (cond: AutomationCondition) => void) => void;
   canTopology?: CanTopologyConfig;
@@ -111,6 +113,7 @@ export function ConditionNodeEditor({
   lastFiredTriggerId,
   liveWifiStatus,
   liveBleMap,
+  deviceTimezone,
   onUpdate,
   onDelete,
   onDuplicate,
@@ -188,7 +191,7 @@ export function ConditionNodeEditor({
   ) : null;
 
   // Evaluate current condition state against live telemetry
-  const evalResult = evaluateConditionState(cond, liveFrames, entityStates, lastFiredTriggerId, catalog, liveWifiStatus, liveBleMap);
+  const evalResult = evaluateConditionState(cond, liveFrames, entityStates, lastFiredTriggerId, catalog, liveWifiStatus, liveBleMap, deviceTimezone);
 
   const validityBadge = (
     <div
@@ -329,6 +332,7 @@ export function ConditionNodeEditor({
               lastFiredTriggerId={lastFiredTriggerId}
               liveWifiStatus={liveWifiStatus}
               liveBleMap={liveBleMap}
+              deviceTimezone={deviceTimezone}
               emptyText="Empty group. Add conditions below."
               onUpdate={updatedSubs => onUpdate({ ...cond, conditions: updatedSubs })}
               onOpenAddConditionDialog={onOpenAddConditionDialog}
@@ -798,7 +802,7 @@ export function ConditionNodeEditor({
     cond.type === 'ble_device'
   ) {
     const isPaakMode = cond.type === 'paak' || cond.type === 'ble_paak';
-    const isDeviceMode = !isPaakMode && (cond.type === 'ble_device' || cond.device_property === 'connected' || (cond.device_property === 'rssi' && !cond.beacon_uuid));
+    const isDeviceMode = !isPaakMode && (cond.type === 'ble_device' || cond.device_property === 'connected' || cond.device_property === 'disconnected' || (cond.device_property === 'rssi' && !cond.beacon_uuid));
     const currentMode = isPaakMode ? 'paak_phone' : isDeviceMode ? 'paired_device' : 'phone_beacon';
 
     return (
@@ -1410,7 +1414,6 @@ export function ConditionNodeEditor({
               >
                 <option value={0}>Bus 0</option>
                 <option value={1}>Bus 1</option>
-                <option value={2}>Bus 2</option>
               </select>
             </div>
             <div className="col-span-1">
@@ -1511,6 +1514,7 @@ export function ConditionListEditor({
   lastFiredTriggerId,
   liveWifiStatus,
   liveBleMap,
+  deviceTimezone,
   onUpdate,
   onOpenAddConditionDialog,
   canTopology,
@@ -1574,6 +1578,7 @@ export function ConditionListEditor({
                         lastFiredTriggerId={lastFiredTriggerId}
                         liveWifiStatus={liveWifiStatus}
                         liveBleMap={liveBleMap}
+                        deviceTimezone={deviceTimezone}
                         canTopology={canTopology}
                         onNavigateToSettings={onNavigateToSettings}
                         onUpdate={updated => {

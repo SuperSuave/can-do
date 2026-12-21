@@ -187,3 +187,157 @@ test('evaluateConditionState respects not_equal and invert on multi-byte match (
     'valid'
   );
 });
+
+test('evaluateConditionState evaluates hotspot client conditions (ap_client_connected / ap_client_rssi)', () => {
+  const wifi = {
+    sta_connected: false,
+    sta_ssid: '',
+    sta_rssi: -70,
+    ap_active: true,
+    ap_clients: 1,
+    ap_stations: [{ mac: 'AA:BB:CC:DD:EE:FF', rssi: -58 }]
+  };
+  const connected: AutomationCondition = {
+    id: 'ap_conn',
+    type: 'device_state',
+    device_property: 'ap_client_connected',
+    target_string: 'aa:bb:cc:dd:ee:ff',
+    target_bool: true
+  };
+  assert.strictEqual(evaluateConditionState(connected, undefined, undefined, undefined, undefined, wifi).state, 'valid');
+  // MAC matching ignores separators and case, like the firmware mac_matches()
+  assert.strictEqual(
+    evaluateConditionState({ ...connected, target_string: 'aabbccddeeff' }, undefined, undefined, undefined, undefined, wifi).state,
+    'valid'
+  );
+  assert.strictEqual(
+    evaluateConditionState(
+      { ...connected, target_string: '11:22:33:44:55:66' },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      wifi
+    ).state,
+    'invalid'
+  );
+
+  // Without the station list, a MAC-less check still uses the client count
+  const noMac: AutomationCondition = {
+    id: 'ap_any',
+    type: 'device_state',
+    device_property: 'ap_client_connected',
+    target_bool: true
+  };
+  assert.strictEqual(
+    evaluateConditionState(noMac, undefined, undefined, undefined, undefined, { ...wifi, ap_stations: undefined }).state,
+    'valid'
+  );
+  assert.strictEqual(
+    evaluateConditionState(
+      { ...noMac, target_bool: false },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { ...wifi, ap_stations: undefined, ap_clients: 0 }
+    ).state,
+    'valid'
+  );
+
+  const rssiCond: AutomationCondition = {
+    id: 'ap_rssi',
+    type: 'device_state',
+    device_property: 'ap_client_rssi',
+    target_string: 'AA:BB:CC:DD:EE:FF',
+    operator: 'greater_than',
+    target_rssi: -65
+  };
+  assert.strictEqual(evaluateConditionState(rssiCond, undefined, undefined, undefined, undefined, wifi).state, 'valid');
+  assert.strictEqual(
+    evaluateConditionState({ ...rssiCond, target_rssi: -50 }, undefined, undefined, undefined, undefined, wifi).state,
+    'invalid'
+  );
+  assert.strictEqual(
+    evaluateConditionState(rssiCond, undefined, undefined, undefined, undefined, { ...wifi, ap_stations: undefined }).state,
+    'unknown'
+  );
+
+  // Without a MAC filter, the firmware checks the first connected station only.
+  const multiWifi = {
+    ...wifi,
+    ap_clients: 2,
+    ap_stations: [
+      { mac: 'AA:BB:CC:DD:EE:FF', rssi: -70 },
+      { mac: '11:22:33:44:55:66', rssi: -50 }
+    ]
+  };
+  const anyRssi: AutomationCondition = {
+    id: 'ap_rssi_any',
+    type: 'device_state',
+    device_property: 'ap_client_rssi',
+    operator: 'greater_than',
+    target_rssi: -65
+  };
+  assert.strictEqual(
+    evaluateConditionState(anyRssi, undefined, undefined, undefined, undefined, multiWifi).state,
+    'invalid'
+  );
+});
+
+test('evaluateConditionState evaluates time windows in the device timezone, not the browser timezone', () => {
+  // UTC+14 and UTC-10 are always exactly 24 hours apart, so their weekdays always differ.
+  const weekdayInGmtMinus14 = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Etc/GMT-14',
+    weekday: 'short'
+  })
+    .format(new Date())
+    .slice(0, 3)
+    .toLowerCase();
+  const cond: AutomationCondition = {
+    id: 'tz_cond',
+    type: 'time_condition',
+    days: [weekdayInGmtMinus14],
+    start_time: '00:00',
+    end_time: '23:59'
+  };
+  assert.strictEqual(
+    evaluateConditionState(cond, undefined, undefined, undefined, undefined, undefined, undefined, 'Etc/GMT-14').state,
+    'valid'
+  );
+  assert.strictEqual(
+    evaluateConditionState(cond, undefined, undefined, undefined, undefined, undefined, undefined, 'Etc/GMT+10').state,
+    'invalid'
+  );
+});
+
+test('evaluateConditionState resolves a catalog condition CAN ID from network.state_can_id', () => {
+  const catalog: Catalog = {
+    can_do_version: 'test',
+    vehicles: [],
+    commands: [
+      {
+        id: 'charge_port_door',
+        name: 'Charge Port Door',
+        category: 'Charging',
+        roles: ['condition'],
+        network: { state_can_id: '0x3AA', action_can_id: '0x4A2' }
+      }
+    ]
+  };
+  const cond: AutomationCondition = {
+    id: 'cpd',
+    type: 'can_state',
+    source_command_id: 'charge_port_door',
+    byte: 'D5',
+    value: '0x52'
+  };
+  const res = evaluateConditionState(
+    cond,
+    new Map([['0x3AA', { data: '00 00 00 00 52 00 00 00' }]]),
+    undefined,
+    undefined,
+    catalog
+  );
+  assert.strictEqual(res.state, 'valid');
+});

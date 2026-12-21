@@ -17,7 +17,8 @@ import {
   getDefaultPhysicalValue,
   buildRangeActionPayload,
   resolveRangeSteps,
-  normalizeByteKey
+  normalizeByteKey,
+  resolveCycleEntityStateLabels
 } from './catalogUtils';
 
 /**
@@ -1038,10 +1039,10 @@ export function compileAction(
   if (act.type === 'cycle_entity') {
     const entId = act.entity_id || act.target_command_id || 'drivers_seat_comfort';
     const cmd = catalog.commands?.find(c => c.id === entId || c.entity_id === entId);
-    const defaultStates = cmd?.options && cmd.options.length > 0
-      ? cmd.options.map(o => o.label)
-      : ['Off', 'Low Heat', 'Medium Heat', 'High Heat'];
-    const states = act.states && act.states.length > 0 ? act.states : defaultStates;
+    const states =
+      act.states && act.states.length > 0
+        ? act.states
+        : resolveCycleEntityStateLabels(cmd);
 
     return {
       ...(act.id ? { id: act.id } : {}),
@@ -1422,6 +1423,37 @@ function deduplicateActionSequence(actions: any[]): any[] {
   return deduped;
 }
 
+function stepNeedsValidLoopCondition(step: any): boolean {
+  if (!step || typeof step !== 'object') return false;
+  if (step.type === 'repeat_until' || step.type === 'wait_for') {
+    const hasCondition =
+      Boolean(step.condition) ||
+      (Array.isArray(step.conditions) && step.conditions.length > 0);
+    if (!hasCondition) return true;
+  }
+  const childLists: any[][] = [];
+  if (Array.isArray(step.sequence)) childLists.push(step.sequence);
+  if (Array.isArray(step.then)) childLists.push(step.then);
+  if (Array.isArray(step.else)) childLists.push(step.else);
+  if (Array.isArray(step.default)) childLists.push(step.default);
+  if (Array.isArray(step.choices)) {
+    for (const choice of step.choices) {
+      if (choice && Array.isArray(choice.sequence)) childLists.push(choice.sequence);
+    }
+  }
+  return childLists.some(list => list.some(stepNeedsValidLoopCondition));
+}
+
+/**
+ * Returns true when a compiled action list cannot be parsed completely by the
+ * firmware inline-test parser: an empty list, or any nested repeat_until/wait_for
+ * without a condition (the firmware drops those steps silently).
+ */
+export function hasUnsupportedDeviceTestSteps(compiledSteps: any[]): boolean {
+  if (!Array.isArray(compiledSteps) || compiledSteps.length === 0) return true;
+  return compiledSteps.some(stepNeedsValidLoopCondition);
+}
+
 /**
  * Compiles a list of actions, flattening inlined action sequences
  */
@@ -1761,9 +1793,7 @@ export function decompileActionList(
     if (raw.type === 'cycle_entity') {
       const entId = raw.entity_id || raw.target_command_id || 'drivers_seat_comfort';
       const cmd = catalog.commands?.find(c => c.id === entId || c.entity_id === entId);
-      const fallbackStates = cmd?.options && cmd.options.length > 0
-        ? cmd.options.map(o => o.label)
-        : ['Off', 'Low Heat', 'Medium Heat', 'High Heat'];
+      const fallbackStates = resolveCycleEntityStateLabels(cmd);
       result.push({
         id: raw.id || generateBlockId('act'),
         type: 'cycle_entity',
@@ -1784,12 +1814,16 @@ export function decompileActionList(
     if (raw.type === 'choose') {
       if (isPlainObject(raw._cycle_entity)) {
         const ce = raw._cycle_entity;
+        const ceEntityId = ce.entity_id || 'drivers_seat_comfort';
+        const ceCmd = catalog.commands?.find(c => c.id === ceEntityId || c.entity_id === ceEntityId);
         result.push({
           id: ce.id || raw.id || generateBlockId('act'),
           type: 'cycle_entity',
-          entity_id: ce.entity_id || 'drivers_seat_comfort',
+          entity_id: ceEntityId,
           ...(ce.target_command_id ? { target_command_id: ce.target_command_id } : {}),
-          states: Array.isArray(ce.states) ? ce.states : ['Off', 'Low Heat', 'Medium Heat', 'High Heat'],
+          states: Array.isArray(ce.states) && ce.states.length > 0
+            ? ce.states
+            : resolveCycleEntityStateLabels(ceCmd),
           ...(ce.direction ? { direction: ce.direction } : {}),
           wrap: ce.wrap !== false,
           ...(ce.fallback_state ? { fallback_state: ce.fallback_state } : {}),

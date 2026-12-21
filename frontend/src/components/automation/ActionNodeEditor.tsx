@@ -60,7 +60,8 @@ import {
   physicalToRawByte,
   getDefaultPhysicalValue,
   buildRangeActionPayload,
-  resolveRangeSteps,  normalizeByteKey
+  resolveRangeSteps,  normalizeByteKey,
+  resolveCycleEntityStateLabels
 } from '../../utils/catalogUtils';
 import {
   groupOptionsIntoGridRows,
@@ -672,15 +673,10 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
     return base;
   }, [showAllEntities, allMultiOptionCommands, stateReadableCommands, selectedCmd]);
 
-  const catalogOptionLabels = useMemo(() => {
-    const optLabels =
-      selectedCmd?.options && selectedCmd.options.length > 0
-        ? selectedCmd.options.map(o => o.label)
-        : ['Off', 'Low Heat', 'Medium Heat', 'High Heat'];
-    const effLabels = (selectedCmd?.effects || []).map(e => e.label).filter(Boolean);
-    if (effLabels.length === 0) return optLabels;
-    return [...optLabels, ...effLabels.filter(l => !optLabels.includes(l))];
-  }, [selectedCmd]);
+  const catalogOptionLabels = useMemo(
+    () => resolveCycleEntityStateLabels(selectedCmd),
+    [selectedCmd]
+  );
 
   const activeStates = useMemo(() => {
     if (act.states && act.states.length > 0) return act.states;
@@ -1643,6 +1639,7 @@ export interface ActionNodeEditorProps {
   lastFiredTriggerId?: string;
   liveWifiStatus?: LiveWifiStatus | null;
   liveBleMap?: Map<string, LiveBleItem>;
+  deviceTimezone?: string;
   onUpdate: (updated: AutomationAction) => void;
   onDelete: () => void;
   onDuplicate?: () => void;
@@ -1671,6 +1668,7 @@ export interface ActionListEditorProps {
   lastFiredTriggerId?: string;
   liveWifiStatus?: LiveWifiStatus | null;
   liveBleMap?: Map<string, LiveBleItem>;
+  deviceTimezone?: string;
   onUpdate: (actions: AutomationAction[]) => void;
   onPullCatalog?: () => void;
   onOpenAddConditionDialog?: (onAdd: (cond: AutomationCondition) => void) => void;
@@ -1692,6 +1690,7 @@ export function ActionNodeEditor({
   lastFiredTriggerId,
   liveWifiStatus,
   liveBleMap,
+  deviceTimezone,
   onUpdate,
   onDelete,
   onDuplicate,
@@ -1938,7 +1937,8 @@ export function ActionNodeEditor({
             lastFiredTriggerId,
             catalog,
             liveWifiStatus,
-            liveBleMap
+            liveBleMap,
+            deviceTimezone
           );
 
     const updateIfAct = (patch: Partial<AutomationAction>) => {
@@ -2020,6 +2020,7 @@ export function ActionNodeEditor({
                 entityStates={entityStates}
                 lastFiredTriggerId={lastFiredTriggerId}
                 liveWifiStatus={liveWifiStatus}
+                deviceTimezone={deviceTimezone}
                 liveBleMap={liveBleMap}
                 onUpdate={updatedConds => updateIfAct({ conditions: updatedConds })}
                 onOpenAddConditionDialog={onOpenAddConditionDialog}
@@ -2045,6 +2046,7 @@ export function ActionNodeEditor({
                 entityStates={entityStates}
                 lastFiredTriggerId={lastFiredTriggerId}
                 liveWifiStatus={liveWifiStatus}
+                deviceTimezone={deviceTimezone}
                 liveBleMap={liveBleMap}
                 onTestSingleAction={onTestSingleAction}
                 onUpdate={updatedThen => updateIfAct({ then: updatedThen })}
@@ -2073,6 +2075,7 @@ export function ActionNodeEditor({
                 entityStates={entityStates}
                 lastFiredTriggerId={lastFiredTriggerId}
                 liveWifiStatus={liveWifiStatus}
+                deviceTimezone={deviceTimezone}
                 liveBleMap={liveBleMap}
                 onTestSingleAction={onTestSingleAction}
                 onUpdate={updatedElse => updateIfAct({ else: updatedElse })}
@@ -2317,6 +2320,7 @@ export function ActionNodeEditor({
                             entityStates={entityStates}
                             lastFiredTriggerId={lastFiredTriggerId}
                             liveWifiStatus={liveWifiStatus}
+                            deviceTimezone={deviceTimezone}
                             liveBleMap={liveBleMap}
                             canTopology={canTopology}
                             onNavigateToSettings={onNavigateToSettings}
@@ -2342,6 +2346,7 @@ export function ActionNodeEditor({
                             entityStates={entityStates}
                             lastFiredTriggerId={lastFiredTriggerId}
                             liveWifiStatus={liveWifiStatus}
+                            deviceTimezone={deviceTimezone}
                             liveBleMap={liveBleMap}
                             onTestSingleAction={onTestSingleAction}
                             onUpdate={updatedSeq => {
@@ -2413,6 +2418,7 @@ export function ActionNodeEditor({
                 entityStates={entityStates}
                 lastFiredTriggerId={lastFiredTriggerId}
                 liveWifiStatus={liveWifiStatus}
+                deviceTimezone={deviceTimezone}
                 liveBleMap={liveBleMap}
                 onTestSingleAction={onTestSingleAction}
                 onUpdate={updatedDef => onUpdate({ ...act, default: updatedDef })}
@@ -2662,6 +2668,7 @@ export function ActionNodeEditor({
                     entityStates={entityStates}
                     lastFiredTriggerId={lastFiredTriggerId}
                     liveWifiStatus={liveWifiStatus}
+                    deviceTimezone={deviceTimezone}
                     liveBleMap={liveBleMap}
                     onUpdate={updatedConds => {
                       onUpdate({
@@ -2768,6 +2775,7 @@ export function ActionNodeEditor({
                 entityStates={entityStates}
                 lastFiredTriggerId={lastFiredTriggerId}
                 liveWifiStatus={liveWifiStatus}
+                deviceTimezone={deviceTimezone}
                 liveBleMap={liveBleMap}
                 onTestSingleAction={onTestSingleAction}
                 onUpdate={updatedSeq => onUpdate({ ...act, sequence: updatedSeq })}
@@ -2791,6 +2799,7 @@ export function ActionNodeEditor({
                 entityStates={entityStates}
                 lastFiredTriggerId={lastFiredTriggerId}
                 liveWifiStatus={liveWifiStatus}
+                deviceTimezone={deviceTimezone}
                 liveBleMap={liveBleMap}
                 onUpdate={updatedConds => {
                   onUpdate({
@@ -3407,7 +3416,6 @@ export function ActionNodeEditor({
                   >
                     <option value={0}>Bus 0</option>
                     <option value={1}>Bus 1</option>
-                    <option value={2}>Bus 2</option>
                   </select>
                 </div>
                 <div>
@@ -3651,7 +3659,6 @@ export function ActionNodeEditor({
                           >
                             <option value={0}>Bus 0</option>
                             <option value={1}>Bus 1</option>
-                            <option value={2}>Bus 2</option>
                           </select>
                         </div>
                         <div>
@@ -3720,6 +3727,7 @@ export function ActionListEditor({
   lastFiredTriggerId,
   liveWifiStatus,
   liveBleMap,
+  deviceTimezone,
   onUpdate,
   onOpenAddConditionDialog,
   onOpenAddActionDialog,
@@ -3784,6 +3792,7 @@ export function ActionListEditor({
                         entityStates={entityStates}
                         lastFiredTriggerId={lastFiredTriggerId}
                         liveWifiStatus={liveWifiStatus}
+                        deviceTimezone={deviceTimezone}
                         liveBleMap={liveBleMap}
                         onTestSingleAction={onTestSingleAction}
                         onUpdate={updated => {

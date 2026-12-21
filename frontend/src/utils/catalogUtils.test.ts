@@ -13,9 +13,25 @@ import {
   resolveRangeSteps,
   cleanMitmConfig,
   cleanToByteMap,
+  resolveCycleEntityStateLabels,
 } from './catalogUtils.js';
 import { normalizeCommand } from '../data/defaultCatalog.js';
 import type { Command, CommandOption, Vehicle } from '../types/catalog.js';
+
+test('resolveCycleEntityStateLabels prefers options then effects without seat fallback', () => {
+  const cmd = {
+    id: 'ambient_test',
+    name: 'Ambient',
+    category: 'Lighting',
+    roles: ['action'],
+    options: [{ label: 'Solid' }],
+    effects: [{ label: 'Solid' }, { label: 'Rainbow' }]
+  } as unknown as Command;
+  assert.deepStrictEqual(resolveCycleEntityStateLabels(cmd), ['Solid', 'Rainbow']);
+  const bare = { id: 'bare', name: 'Bare', category: 'Test', roles: ['action'] } as unknown as Command;
+  assert.deepStrictEqual(resolveCycleEntityStateLabels(bare), []);
+  assert.deepStrictEqual(resolveCycleEntityStateLabels(undefined), []);
+});
 
 test('getEffectiveOptions returns command options for regular discrete command', () => {
   const discreteOptions: CommandOption[] = [

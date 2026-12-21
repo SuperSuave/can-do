@@ -5,6 +5,7 @@ import {
   AutomationCondition,
   AutomationAction
 } from '../types/automation';
+import { resolveCatalogStateCanId, resolveCatalogActionCanId, resolveCycleEntityStateLabels } from './catalogUtils';
 
 // Cluster track-selection popup payload limit (firmware/main/subsystems/track_popup.h):
 // 50 UTF-16 code units total, including the 2-char severity prefix ("ⓘ ", "⚠ ", "‼ ")
@@ -944,15 +945,17 @@ export function validateCatalog(catalog: Catalog): CatalogValidationReport {
     }
 
     // CAN ID group tracking (bus + state_can_id)
-    if (cmd.state_can_id) {
-      const key = `${cmd.state_can_id} (Bus ${cmd.bus ?? 0})`;
+    const stateCanId = resolveCatalogStateCanId(cmd);
+    if (stateCanId) {
+      const key = `${stateCanId} (Bus ${cmd.bus ?? 0})`;
       if (!canIdGroups[key]) {
         canIdGroups[key] = [];
       }
       canIdGroups[key].push(cmd.name || cmd.id);
     }
-    if (cmd.action_can_id) {
-      const actKey = `${cmd.action_can_id} (Bus ${cmd.action_bus ?? cmd.bus ?? 0}) [Tx]`;
+    const actionCanId = resolveCatalogActionCanId(cmd);
+    if (actionCanId) {
+      const actKey = `${actionCanId} (Bus ${cmd.action_bus ?? cmd.bus ?? 0}) [Tx]`;
       if (!canIdGroups[actKey]) {
         canIdGroups[actKey] = [];
       }
@@ -1169,7 +1172,7 @@ function validateTriggerNode(
 
   // CAN Trigger (can_rx, byte_transition, preset, default CAN)
   const catalogCmd = findCatalogCommand(trig.source_command_id || trig.target_entity_id, catalog);
-  const canId = trig.can_id || catalogCmd?.state_can_id;
+  const canId = trig.can_id || resolveCatalogStateCanId(catalogCmd);
 
   if (!canId || !canId.trim()) {
     push('error', 'can_id', 'CAN trigger is missing a CAN ID.');
@@ -1337,7 +1340,7 @@ function validateConditionNode(
 
   // CAN condition
   const catalogCmd = findCatalogCommand(cond.source_command_id, catalog);
-  const canId = cond.can_id || catalogCmd?.state_can_id;
+  const canId = cond.can_id || resolveCatalogStateCanId(catalogCmd);
 
   if (!canId || !canId.trim()) {
     push('error', 'can_id', 'CAN condition is missing a CAN ID.');
@@ -1531,17 +1534,25 @@ function validateActionNode(
       push('warning', 'entity_id', `Entity '${entId}' was not found in the active catalog.`);
     }
 
-    if (!Array.isArray(act.states) || act.states.length === 0) {
-      push('error', 'states', `Cycle Entity action${entId ? ` for '${entId}'` : ''} has 0 states selected.`);
-    } else if (act.states.length === 1) {
+    // An empty `states` list is valid when the catalog command has options or effects:
+    // the compiler, UI and firmware use those labels. Only warn when the explicit list is too short.
+    const explicitStates = Array.isArray(act.states) ? act.states : [];
+    const catalogStates = resolveCycleEntityStateLabels(cmd);
+    if (explicitStates.length === 0 && catalogStates.length === 0) {
+      push(
+        'error',
+        'states',
+        `Cycle Entity action for '${entId || 'entity'}' has no states selected and no catalog options or effects to choose from.`
+      );
+    } else if (explicitStates.length === 1) {
       push('warning', 'states', `Cycle Entity action for '${entId || 'entity'}' only has 1 state; add 2+ states to cycle.`);
     }
 
-    if (act.show_popup !== false && Array.isArray(act.states) && act.states.length > 0) {
+    if (act.show_popup !== false && explicitStates.length > 0) {
       const entityName = cmd?.ha_metadata?.name || cmd?.name || entId || 'Entity';
       let worstState = '';
       let worstTotal = 0;
-      for (const stateLabel of act.states) {
+      for (const stateLabel of explicitStates) {
         const resolved = resolveCycleEntityPopupText(act.popup_prefix, entityName, stateLabel);
         const totalUnits = getClusterPopupTotalCodeUnits(resolved, true);
         if (totalUnits > worstTotal) {
@@ -1562,8 +1573,8 @@ function validateActionNode(
 
   if (aType === 'delay') {
     const ms = act.delay_ms ?? act.ms;
-    if (ms === undefined || isNaN(Number(ms)) || Number(ms) <= 0) {
-      push('error', 'delay_ms', 'Delay action must have a positive duration in milliseconds.');
+    if (ms === undefined || isNaN(Number(ms)) || Number(ms) < 0) {
+      push('error', 'delay_ms', 'Delay action must have a duration of 0 ms or more.');
     }
     return;
   }
@@ -1632,12 +1643,12 @@ function validateActionNode(
     act.steps.forEach((step, sIdx) => {
       if (step.type === 'delay') {
         const ms = step.delay_ms ?? step.ms;
-        if (ms !== undefined && (isNaN(Number(ms)) || Number(ms) <= 0)) {
-          push('error', `steps[${sIdx}]`, `Step #${sIdx + 1} delay must be > 0 ms.`);
+        if (ms !== undefined && (isNaN(Number(ms)) || Number(ms) < 0)) {
+          push('error', `steps[${sIdx}]`, `Step #${sIdx + 1} delay must be 0 ms or more.`);
         }
         return;
       }
-      const stepCanId = step.can_id || step.action_can_id || act.can_id || catalogCmd?.action_can_id || catalogCmd?.state_can_id;
+      const stepCanId = step.can_id || step.action_can_id || act.can_id || resolveCatalogActionCanId(catalogCmd) || resolveCatalogStateCanId(catalogCmd);
       if (!stepCanId || !stepCanId.trim()) {
         push('error', `steps[${sIdx}].can_id`, `Step #${sIdx + 1} is missing a CAN ID.`);
       } else {
@@ -1661,7 +1672,7 @@ function validateActionNode(
     return;
   }
 
-  const canId = act.can_id || catalogCmd?.action_can_id || catalogCmd?.state_can_id;
+  const canId = act.can_id || resolveCatalogActionCanId(catalogCmd) || resolveCatalogStateCanId(catalogCmd);
   if (!canId || !canId.trim()) {
     push('error', 'can_id', 'CAN Transmit action is missing a target CAN ID.');
   } else {

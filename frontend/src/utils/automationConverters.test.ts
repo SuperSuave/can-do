@@ -16,6 +16,7 @@ import {
   compileCondition,
   compileAction,
   compileActionList,
+  hasUnsupportedDeviceTestSteps,
   compileAutomationRule,
   decompileCondition,
   decompileActionList,
@@ -3916,6 +3917,106 @@ test('Phone auto lock and unlock (paak) triggers and conditions compile, decompi
   assert.strictEqual(paakTrigBack.source, 'ble');
   assert.strictEqual(paakTrigBack.ble_event, 'present');
   assert.strictEqual(paakTrigBack.ble_device, 'a1b2c3d4e5f6');
+});
+
+test('hasUnsupportedDeviceTestSteps flags loop steps without a condition at any depth', () => {
+  const bareLoop = {
+    id: 'loop_empty',
+    type: 'repeat_until',
+    sequence: [{ id: 'a1', type: 'delay', delay_ms: 10 }]
+  };
+  const chooseWithBareLoop = {
+    id: 'choose_bare',
+    type: 'choose',
+    choices: [{ _clientId: 'b1', conditions: [], sequence: [bareLoop] }],
+    default: []
+  };
+  assert.strictEqual(
+    hasUnsupportedDeviceTestSteps(compileActionList([chooseWithBareLoop as any])),
+    true
+  );
+
+  const guardedLoop = {
+    ...bareLoop,
+    conditions: [{ id: 'c1', type: 'can_state', can_id: '0x4A2', value: '0x01' }]
+  };
+  const chooseWithGuardedLoop = {
+    ...chooseWithBareLoop,
+    choices: [{ _clientId: 'b1', conditions: [], sequence: [guardedLoop] }]
+  };
+  assert.strictEqual(
+    hasUnsupportedDeviceTestSteps(compileActionList([chooseWithGuardedLoop as any])),
+    false
+  );
+
+  const ifThenWithBareLoop = {
+    id: 'if_bare',
+    type: 'if_then',
+    conditions: [],
+    then: [bareLoop],
+    else: []
+  };
+  assert.strictEqual(
+    hasUnsupportedDeviceTestSteps(compileActionList([ifThenWithBareLoop as any])),
+    true
+  );
+  assert.strictEqual(hasUnsupportedDeviceTestSteps([]), true);
+});
+
+test('compileAction cycle_entity uses catalog options/effects instead of hard-coded seat labels', () => {
+  const catalog = {
+    can_do_version: 'test',
+    vehicles: [],
+    commands: [
+      {
+        id: 'effect_only_cmd',
+        name: 'Effect Only',
+        category: 'Lighting',
+        roles: ['action'],
+        network: { state_can_id: '0x59A', action_can_id: '0x59A' },
+        effects: [{ label: 'Rainbow' }, { label: 'Wave' }]
+      },
+      {
+        id: 'bare_cmd',
+        name: 'Bare',
+        category: 'Test',
+        roles: ['action'],
+        network: { state_can_id: '0x111', action_can_id: '0x111' }
+      },
+      {
+        id: 'option_cmd',
+        name: 'Option Cmd',
+        category: 'Test',
+        roles: ['action'],
+        network: { state_can_id: '0x222', action_can_id: '0x222' },
+        options: [{ label: 'Alpha' }, { label: 'Beta' }]
+      }
+    ]
+  } as any;
+
+  const compiledEffect = compileAction(
+    { id: 'a1', type: 'cycle_entity', entity_id: 'effect_only_cmd' } as any,
+    catalog
+  ) as any;
+  assert.deepStrictEqual(compiledEffect.states, ['Rainbow', 'Wave']);
+
+  const compiledBare = compileAction(
+    { id: 'a2', type: 'cycle_entity', entity_id: 'bare_cmd', states: [] } as any,
+    catalog
+  ) as any;
+  assert.deepStrictEqual(compiledBare.states, []);
+
+  const compiledOption = compileAction(
+    { id: 'a3', type: 'cycle_entity', entity_id: 'option_cmd' } as any,
+    catalog
+  ) as any;
+  assert.deepStrictEqual(compiledOption.states, ['Alpha', 'Beta']);
+
+  const decompiled = decompileActionList(
+    [{ type: 'cycle_entity', entity_id: 'effect_only_cmd', states: [] }],
+    catalog
+  ) as any[];
+  assert.deepStrictEqual(decompiled[0].states, ['Rainbow', 'Wave']);
 });
 
 

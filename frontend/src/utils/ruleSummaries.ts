@@ -13,6 +13,7 @@ import {
   resolveCatalogCommandForAction,
   findMatchingEffectForAction
 } from './automationConverters';
+import { resolveCatalogStateCanId, resolveCatalogActionCanId, resolveCycleEntityStateLabels } from './catalogUtils';
 
 function collectTextTokens(values: unknown[], out: string[]) {
   for (const val of values) {
@@ -215,7 +216,7 @@ export function formatTriggerSummary(trig: AutomationTrigger, catalog?: Catalog)
 
   // CAN Trigger
   const resolved = catalog ? resolveCatalogCommandForTrigger(trig, catalog) : {};
-  const cid = formatCanId(trig.can_id || resolved.command?.state_can_id || '0x000');
+  const cid = formatCanId(trig.can_id || resolveCatalogStateCanId(resolved.command) || '0x000');
   const byteKey = trig.byte || trig.evaluate?.byte || (trig.byte_index !== undefined ? `D${trig.byte_index + 1}` : 'D1');
   const sustainedMs = trig.for_ms ?? (trig.for_sec ? trig.for_sec * 1000 : 0);
   const sustained = sustainedMs > 0 ? ` · hold ${formatDurationMsCompact(sustainedMs)}` : '';
@@ -319,7 +320,7 @@ export function formatConditionSummary(cond: AutomationCondition, catalog?: Cata
 
   // CAN condition
   const resolved = catalog ? resolveCatalogCommandForCondition(cond, catalog) : {};
-  const cid = formatCanId(cond.can_id || resolved.command?.state_can_id || '0x000');
+  const cid = formatCanId(cond.can_id || resolveCatalogStateCanId(resolved.command) || '0x000');
   const negated = cond.invert || cond.operator === 'not_equal' || cond.operator === '!=' ? 'NOT ' : '';
 
   if (cond.selected_options && cond.selected_options.length > 0) {
@@ -381,7 +382,9 @@ export function formatActionSummary(act: AutomationAction, catalog?: Catalog): s
     const entId = act.entity_id || act.target_command_id || '';
     const cmd = catalog?.commands?.find(c => c.id === entId || c.entity_id === entId);
     const name = cmd?.ha_metadata?.name || cmd?.name || act.source_command_name || entId || 'Entity';
-    const states = act.states && act.states.length > 0 ? act.states.join(' ➔ ') : 'no states';
+    const stateLabels =
+      act.states && act.states.length > 0 ? act.states : resolveCycleEntityStateLabels(cmd);
+    const states = stateLabels.length > 0 ? stateLabels.join(' ➔ ') : 'no states';
     const dir = act.direction === 'ping_pong' ? 'Ping-Pong' : act.direction === 'reverse' ? 'Reverse' : 'Forward';
     return `Cycle ${name}: ${states} (${dir})`;
   }
@@ -418,7 +421,7 @@ export function formatActionSummary(act: AutomationAction, catalog?: Catalog): s
   if (eff) {
     return `Light animation · ${eff.label}`;
   }
-  const cid = formatCanId(act.can_id || cmd?.action_can_id || cmd?.state_can_id || '0x000');
+  const cid = formatCanId(act.can_id || resolveCatalogActionCanId(cmd) || resolveCatalogStateCanId(cmd) || '0x000');
 
   if (act.steps && act.steps.length > 1) {
     const optLbl = act.option_label || act.command || opt?.label;

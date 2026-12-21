@@ -248,10 +248,121 @@ test('validateAutomationRule validates cycle_entity, control flow, and multi-tri
   const issues = validateAutomationRule(rule, populatedCatalog);
   assert.ok(issues.some(i => i.type === 'warning' && /2 or more triggers/i.test(i.message)));
   assert.ok(issues.some(i => i.type === 'warning' && /not found in the active catalog/i.test(i.message)));
-  assert.ok(issues.some(i => i.type === 'error' && /0 states selected/i.test(i.message)));
+  // Empty `states` is valid: the compiler, UI and firmware fall back to the catalog option labels.
+  assert.ok(!issues.some(i => i.type === 'error' && /0 states selected/i.test(i.message)));
   assert.ok(issues.some(i => i.type === 'error' && /no actions in either Then or Else/i.test(i.message)));
   assert.ok(issues.some(i => i.type === 'error' && /requires at least one stop condition/i.test(i.message)));
   assert.ok(issues.some(i => i.type === 'error' && /between 0 and 8/i.test(i.message)));
+});
+
+test('validateAutomationRule accepts 0 ms delays, empty cycle states, and network-only CAN IDs', () => {
+  const rule: AutomationRule = {
+    id: 'network_ids_ok',
+    name: 'Network IDs OK',
+    enabled: true,
+    ha_expose: true,
+    ha_icon: 'mdi:car-cog',
+    exec_mode: 'one_shot',
+    trigger_mode: 'any',
+    cooldown_ms: 0,
+    triggers: [
+      { id: 't1', source: 'preset', source_command_id: 'network_only_cmd', option_label: 'Open' }
+    ],
+    conditions: [
+      { id: 'c1', type: 'can_state', source_command_id: 'network_only_cmd', option_label: 'Open' }
+    ],
+    actions: [
+      { id: 'a_delay', type: 'delay', delay_ms: 0 },
+      { id: 'a_cycle', type: 'cycle_entity', entity_id: 'network_only_cmd', states: [] },
+      { id: 'a_tx', type: 'can_tx', source_command_id: 'network_only_cmd', option_label: 'Open', payload: { D1: '0x01' } }
+    ]
+  };
+  const catalog = {
+    ...DEFAULT_CATALOG,
+    commands: [
+      {
+        id: 'network_only_cmd',
+        name: 'Network Only Command',
+        category: 'Test',
+        roles: ['trigger', 'condition', 'action'] as const,
+        network: { state_can_id: '0x3AA', action_can_id: '0x4A2' },
+        options: [
+          { label: 'Open', match: { D1: '0x01' } },
+          { label: 'Closed', match: { D1: '0x00' } }
+        ]
+      }
+    ]
+  };
+  const issues = validateAutomationRule(rule, catalog as any);
+  assert.ok(!issues.some(i => i.field === 'delay_ms'), `unexpected delay error: ${JSON.stringify(issues)}`);
+  assert.ok(!issues.some(i => /0 states selected/i.test(i.message)));
+  assert.ok(
+    !issues.some(i => /missing a CAN ID|missing a target CAN ID/i.test(i.message)),
+    `unexpected CAN ID error: ${JSON.stringify(issues)}`
+  );
+});
+
+test('validateAutomationRule rejects empty cycle states without catalog options or effects and accepts effect-only commands', () => {
+  const base: AutomationRule = {
+    id: 'cycle_catalog_contract',
+    name: 'Cycle Catalog Contract',
+    enabled: true,
+    ha_expose: true,
+    ha_icon: 'mdi:car-cog',
+    exec_mode: 'one_shot',
+    trigger_mode: 'any',
+    cooldown_ms: 0,
+    triggers: [{ id: 't1', source: 'ble', type: 'ble_button', ble_button: 'volume_up' }],
+    conditions: [],
+    actions: []
+  };
+  const catalog = {
+    ...DEFAULT_CATALOG,
+    commands: [
+      {
+        id: 'bare_entity',
+        name: 'Bare Entity',
+        category: 'Test',
+        roles: ['action'],
+        network: { state_can_id: '0x4A2', action_can_id: '0x4A2' }
+      },
+      {
+        id: 'effect_entity',
+        name: 'Effect Entity',
+        category: 'Test',
+        roles: ['action'],
+        network: { state_can_id: '0x59A', action_can_id: '0x59A' },
+        effects: [
+          { label: 'Rainbow', steps: [{ payload: { D1: '0x01' } }] },
+          { label: 'Wave', steps: [{ payload: { D1: '0x02' } }] }
+        ]
+      }
+    ]
+  } as any;
+
+  const bareIssues = validateAutomationRule(
+    {
+      ...base,
+      actions: [{ id: 'a1', type: 'cycle_entity', entity_id: 'bare_entity', states: [] }]
+    },
+    catalog
+  );
+  assert.ok(
+    bareIssues.some(i => i.type === 'error' && i.field === 'states'),
+    `expected states error: ${JSON.stringify(bareIssues)}`
+  );
+
+  const effectIssues = validateAutomationRule(
+    {
+      ...base,
+      actions: [{ id: 'a1', type: 'cycle_entity', entity_id: 'effect_entity', states: [] }]
+    },
+    catalog
+  );
+  assert.ok(
+    !effectIssues.some(i => i.field === 'states'),
+    `unexpected states issue: ${JSON.stringify(effectIssues)}`
+  );
 });
 
 test('validateAutomationRules detects duplicate rule IDs and groups issues cleanly', () => {

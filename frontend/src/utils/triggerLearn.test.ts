@@ -98,6 +98,34 @@ describe('triggerLearn WebSocket matching', () => {
     assert.equal(res.trigger.click_count, 2);
   });
 
+  it('drops BLE fields and click_count when re-learning a BLE trigger as CAN', () => {
+    const existing: AutomationTrigger = {
+      id: 'trig_ble_existing',
+      _clientId: 'client_ble',
+      type: 'ble_button',
+      source: 'ble',
+      ble_button: 'volume_up',
+      ble_action: 'press',
+      ble_device: 'AA:BB:CC:DD:EE:FF',
+      click_count: 3,
+    };
+
+    const res = matchWsMessageToLearnedTrigger(
+      { type: 'state', entity: 'sw_volume', state: 'Volume Up' },
+      'can',
+      TEST_CATALOG,
+      existing
+    );
+
+    assert.ok(res);
+    assert.equal(res.kind, 'can');
+    assert.equal(res.trigger.id, 'trig_ble_existing');
+    assert.equal(res.trigger.click_count, 1);
+    assert.equal(res.trigger.ble_button, undefined);
+    assert.equal(res.trigger.ble_action, undefined);
+    assert.equal(res.trigger.ble_device, undefined);
+  });
+
   it('auto-populates a single-match CAN button trigger without options', () => {
     const res = matchWsMessageToLearnedTrigger(
       { type: 'state', entity: 'sw_star', state: 'Pressed' },
@@ -171,5 +199,45 @@ describe('triggerLearn WebSocket matching', () => {
     assert.equal(res.trigger.ble_device, 'AA:BB:CC:DD:EE:FF');
     assert.equal(res.trigger.click_count, 1);
     assert.match(res.summary, /Mute \+ Vol \+/i);
+  });
+
+  it('re-learning a BLE button over an existing CAN trigger removes stale CAN fields', () => {
+    const existingCan: AutomationTrigger = {
+      id: 'trig_can',
+      _clientId: 'client_can',
+      type: 'byte_transition',
+      source: 'can',
+      can_id: '0x123',
+      byte: 'D2',
+      to: '0x01',
+      option_label: 'Press',
+      source_command_id: 'sw_star',
+      click_count: 2,
+    };
+
+    const res = matchWsMessageToLearnedTrigger(
+      {
+        type: 'ble_event',
+        button: 'volume_up',
+        action: 'press',
+        address: 'AA:BB:CC:DD:EE:FF',
+      },
+      'ble',
+      TEST_CATALOG,
+      existingCan
+    );
+
+    assert.ok(res);
+    assert.equal(res.trigger.type, 'ble_button');
+    assert.equal(res.trigger.source, 'ble');
+    assert.equal(res.trigger.id, 'trig_can');
+    assert.equal(res.trigger._clientId, 'client_can');
+    assert.equal(res.trigger.ble_button, 'volume_up');
+    assert.equal(res.trigger.can_id, undefined);
+    assert.equal(res.trigger.byte, undefined);
+    assert.equal(res.trigger.to, undefined);
+    assert.equal(res.trigger.option_label, undefined);
+    assert.equal(res.trigger.source_command_id, undefined);
+    assert.equal(res.trigger.click_count, 1);
   });
 });

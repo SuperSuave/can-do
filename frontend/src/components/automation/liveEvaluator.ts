@@ -1,6 +1,19 @@
 import { AutomationCondition, AutomationTrigger } from '../../types/automation';
 import { Catalog, CommandOption, ByteMap } from '../../types/catalog';
 import { normalizeCanId } from '../../utils/automationConverters';
+import { resolveCatalogStateCanId, resolveCatalogActionCanId } from '../../utils/catalogUtils';
+import { normalizeTimezoneId } from '../../utils/timezone';
+
+// Matches firmware mac_matches(): compare hex digits only, ignoring separators and case.
+function normalizeMacHex(value: string): string {
+  return value.replace(/[^0-9a-fA-F]/g, '').toLowerCase();
+}
+
+function macMatches(a: string, b: string): boolean {
+  const na = normalizeMacHex(a);
+  const nb = normalizeMacHex(b);
+  return na.length > 0 && na === nb;
+}
 
 export interface OptionGridGroup {
   key?: string;
@@ -24,6 +37,7 @@ export interface LiveWifiStatus {
   sta_ip?: string;
   ap_active?: boolean;
   ap_clients: number;
+  ap_stations?: { mac: string; rssi: number }[];
 }
 
 export interface LiveBleItem {
@@ -274,7 +288,8 @@ export function evaluateConditionState(
   lastFiredTriggerId?: string,
   catalog?: Catalog,
   liveWifiStatus?: LiveWifiStatus | null,
-  liveBleMap?: Map<string, LiveBleItem>
+  liveBleMap?: Map<string, LiveBleItem>,
+  deviceTimezone?: string | null
 ): EvaluatedConditionResult {
   const hasAndShorthand = Array.isArray(cond.and);
   const hasOrShorthand = Array.isArray(cond.or);
@@ -321,7 +336,7 @@ export function evaluateConditionState(
     }
 
     const subResults = children.map(c =>
-      evaluateConditionState(c, liveFrames, entityStates, lastFiredTriggerId, catalog, liveWifiStatus, liveBleMap)
+      evaluateConditionState(c, liveFrames, entityStates, lastFiredTriggerId, catalog, liveWifiStatus, liveBleMap, deviceTimezone)
     );
 
     if (groupLogic === 'and') {
@@ -367,13 +382,40 @@ export function evaluateConditionState(
   // Time window condition
   if (cond.type === 'time_condition' || cond.type === 'time') {
     const now = new Date();
-    const curMin = now.getHours() * 60 + now.getMinutes();
+    const daysOfWeek = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+    let curMin = now.getHours() * 60 + now.getMinutes();
+    let curDayIdx = now.getDay();
+    let tzLabel = '';
+
+    // The rule runs on the device clock, so evaluate the window in the device timezone.
+    if (deviceTimezone) {
+      const tz = normalizeTimezoneId(deviceTimezone) || deviceTimezone;
+      try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz,
+          weekday: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+          hourCycle: 'h23'
+        }).formatToParts(now);
+        const weekdayPart = (parts.find(p => p.type === 'weekday')?.value || '').slice(0, 3).toLowerCase();
+        const wdIdx = daysOfWeek.indexOf(weekdayPart);
+        const hour = Number(parts.find(p => p.type === 'hour')?.value);
+        const minute = Number(parts.find(p => p.type === 'minute')?.value);
+        if (wdIdx >= 0 && Number.isFinite(hour) && Number.isFinite(minute)) {
+          curDayIdx = wdIdx;
+          curMin = (hour % 24) * 60 + minute;
+          tzLabel = ` (${deviceTimezone})`;
+        }
+      } catch {
+        // Unknown timezone — fall back to the browser clock
+      }
+    }
 
     if (cond.days && cond.days.length > 0) {
-      const daysOfWeek = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-      const curDay = daysOfWeek[now.getDay()];
+      const curDay = daysOfWeek[curDayIdx];
       if (!cond.days.map(d => d.toLowerCase()).includes(curDay)) {
-        return { state: 'invalid', reason: `Not active on ${curDay.toUpperCase()}` };
+        return { state: 'invalid', reason: `Not active on ${curDay.toUpperCase()}${tzLabel}` };
       }
     }
 
@@ -389,11 +431,11 @@ export function evaluateConditionState(
           : curMin >= startMin || curMin <= endMin;
 
       return inWindow
-        ? { state: 'valid', reason: `Current time is within ${cond.start_time} - ${cond.end_time}` }
-        : { state: 'invalid', reason: `Current time is outside ${cond.start_time} - ${cond.end_time}` };
+        ? { state: 'valid', reason: `Current time is within ${cond.start_time} - ${cond.end_time}${tzLabel}` }
+        : { state: 'invalid', reason: `Current time is outside ${cond.start_time} - ${cond.end_time}${tzLabel}` };
     }
 
-    return { state: 'valid', reason: 'Time window guardrail active' };
+    return { state: 'valid', reason: `Time window guardrail active${tzLabel}` };
   }
 
   // Wi-Fi and Device State condition
@@ -463,6 +505,81 @@ export function evaluateConditionState(
       return liveWifiStatus.ap_active === expected
         ? { state: 'valid', reason: `AP active: ${liveWifiStatus.ap_active}` }
         : { state: 'invalid', reason: `AP active is ${liveWifiStatus.ap_active} (expected ${expected})` };
+    }
+    if (prop === 'ap_client_connected') {
+      const expected = cond.target_bool !== false;
+      const macFilter = (cond.target_string || '').trim();
+      const stations = Array.isArray(liveWifiStatus.ap_stations) ? liveWifiStatus.ap_stations : null;
+      if (macFilter) {
+        if (stations) {
+          const found = stations.some(st => macMatches(st.mac, macFilter));
+          return found === expected
+            ? { state: 'valid', reason: `Hotspot client '${macFilter}' is ${found ? 'connected' : 'not connected'}` }
+            : {
+                state: 'invalid',
+                reason: `Hotspot client '${macFilter}' is ${found ? 'connected' : 'not connected'} (expected ${expected ? 'connected' : 'disconnected'})`
+              };
+        }
+        if (liveWifiStatus.ap_clients === 0) {
+          return expected === false
+            ? { state: 'valid', reason: `Hotspot client '${macFilter}' is not connected (no hotspot clients)` }
+            : { state: 'invalid', reason: `Hotspot client '${macFilter}' is not connected (no hotspot clients)` };
+        }
+        return { state: 'unknown', reason: 'Waiting for hotspot client list' };
+      }
+      const clientCount = stations ? stations.length : liveWifiStatus.ap_clients;
+      const hasClient = clientCount > 0;
+      if (hasClient === expected) {
+        return {
+          state: 'valid',
+          reason: hasClient
+            ? `${clientCount} hotspot client${clientCount === 1 ? '' : 's'} connected`
+            : 'No hotspot clients connected'
+        };
+      }
+      return {
+        state: 'invalid',
+        reason: hasClient
+          ? `${clientCount} hotspot client${clientCount === 1 ? '' : 's'} connected (expected none)`
+          : 'No hotspot clients connected (expected a client)'
+      };
+    }
+    if (prop === 'ap_client_rssi') {
+      const stations = Array.isArray(liveWifiStatus.ap_stations) ? liveWifiStatus.ap_stations : null;
+      if (!stations) {
+        return { state: 'unknown', reason: 'Waiting for hotspot client signal strength' };
+      }
+      const macFilter = (cond.target_string || '').trim();
+      const candidates = macFilter
+        ? stations.filter(st => macMatches(st.mac, macFilter))
+        : stations;
+      if (candidates.length === 0) {
+        return {
+          state: 'invalid',
+          reason: macFilter
+            ? `Hotspot client '${macFilter}' is not connected`
+            : 'No hotspot clients connected'
+        };
+      }
+      // The firmware evaluates the first matching station, so mirror that here.
+      const station = candidates[0];
+      const targetRssi = cond.target_rssi ?? -65;
+      const op = cond.operator || 'greater_than_or_equal';
+      const passed =
+        op === 'less_than' || op === '<'
+          ? station.rssi < targetRssi
+          : op === 'less_than_or_equal' || op === '<='
+          ? station.rssi <= targetRssi
+          : op === 'equal' || op === '=='
+          ? station.rssi === targetRssi
+          : op === 'not_equal' || op === '!='
+          ? station.rssi !== targetRssi
+          : op === 'greater_than' || op === '>'
+          ? station.rssi > targetRssi
+          : station.rssi >= targetRssi;
+      return passed
+        ? { state: 'valid', reason: `Hotspot client RSSI (${station.rssi} dBm) meets threshold ${targetRssi} dBm` }
+        : { state: 'invalid', reason: `Hotspot client RSSI (${station.rssi} dBm) failed threshold ${targetRssi} dBm` };
     }
   }
 
@@ -581,13 +698,23 @@ export function evaluateConditionState(
   }
 
   // Leaf CAN / Catalog command condition
-  const cid = normalizeCanId(cond.can_id);
+  const rawEntityId = cond.source_command_id;
+  let cid = normalizeCanId(cond.can_id);
+  if (!cid && rawEntityId && catalog?.commands?.length) {
+    const fallbackCmd = catalog.commands.find(
+      c => c.id === rawEntityId || c.entity_id === rawEntityId
+    );
+    if (fallbackCmd) {
+      cid = normalizeCanId(
+        resolveCatalogStateCanId(fallbackCmd) || resolveCatalogActionCanId(fallbackCmd)
+      );
+    }
+  }
   if (!cid) {
     return { state: 'unknown', reason: 'No CAN ID defined' };
   }
 
   // Check catalog entity state if condition is linked to a command (with proper negation & multi-select check)
-  const rawEntityId = cond.source_command_id;
   const entityId = rawEntityId?.toLowerCase();
   const resolvedState =
     entityId && entityStates
@@ -635,7 +762,7 @@ export function evaluateConditionState(
     const matchedCmd = catalog.commands.find(
       c =>
         (rawEntityId && (c.id === rawEntityId || c.entity_id === rawEntityId)) ||
-        normalizeCanId(c.state_can_id) === cid
+        normalizeCanId(resolveCatalogStateCanId(c)) === cid
     );
     if (matchedCmd?.options && matchedCmd.options.length > 0) {
       const targetOpts = matchedCmd.options.filter(opt =>

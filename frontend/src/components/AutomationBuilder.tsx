@@ -31,6 +31,7 @@ import {
   exportToCandoJson,
   commandToAction,
   compileToByteMap,
+  findMatchingEffectForAction,
   resolveCatalogCommandForAction,
   regenerateTriggerIds,
   cloneRuleWithNewIds,
@@ -39,9 +40,11 @@ import {
   decompileAutomationRule,
   decompileAutomationRules,
   compileActionList,
+  hasUnsupportedDeviceTestSteps,
   MAX_AUTOMATIONS_PAYLOAD_BYTES,
   getPayloadByteLength
 } from '../utils/automationConverters';
+import { resolveCycleEntityStateLabels } from '../utils/catalogUtils';
 import { getDefaultEspIp, resolveDeviceBaseUrl } from '../utils/hostUtils';
 import { deviceWs } from '../services/deviceWs';
 import { DraftNumberInput } from './DraftNumberInput';
@@ -162,7 +165,17 @@ const mapWifi = (wData: any): LiveWifiStatus => ({
   sta_ip: wData.sta_ip || '',
   sta_rssi: typeof wData.sta_rssi === 'number' ? wData.sta_rssi : -65,
   ap_active: !!wData.ap_active,
-  ap_clients: typeof wData.ap_clients === 'number' ? wData.ap_clients : 0
+  ap_clients: typeof wData.ap_clients === 'number' ? wData.ap_clients : 0,
+  ...(Array.isArray(wData.ap_stations)
+    ? {
+        ap_stations: wData.ap_stations
+          .filter((s: any) => s && typeof s.mac === 'string')
+          .map((s: any) => ({
+            mac: s.mac,
+            rssi: typeof s.rssi === 'number' ? s.rssi : -95
+          }))
+      }
+    : {})
 });
 
 const upsertBle = (
@@ -923,7 +936,13 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       mode: TriggerLearnMode;
     }) => {
       setTriggerLearnSession(prev => {
-        if (prev && prev.targetKey === opts.targetKey && prev.ruleId === opts.ruleId) {
+        if (
+          prev &&
+          prev.targetKey === opts.targetKey &&
+          prev.ruleId === opts.ruleId &&
+          prev.triggerIndex === opts.triggerIndex &&
+          prev.mode === opts.mode
+        ) {
           return null;
         }
         return {
@@ -993,30 +1012,33 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       );
     });
 
+    let cancelled = false;
     const countdownInterval = setInterval(() => {
       setTriggerLearnSession(prev => {
-        if (!prev) return null;
-        if (prev.secondsLeft <= 1) {
-          if (!completed) {
-            completed = true;
-            showToast(
-              mode === 'ble'
-                ? 'No Bluetooth button press found in 10 seconds.'
-                : mode === 'can'
-                ? 'No vehicle button or CAN trigger found in 10 seconds.'
-                : 'No CAN or Bluetooth button press found in 10 seconds.',
-              'info',
-              3800
-            );
-          }
-          return null;
-        }
+        if (!prev || prev.secondsLeft <= 1) return prev;
         return { ...prev, secondsLeft: prev.secondsLeft - 1 };
       });
     }, 1000);
 
+    const timeoutTimer = setTimeout(() => {
+      if (completed || cancelled) return;
+      completed = true;
+      setTriggerLearnSession(null);
+      showToast(
+        mode === 'ble'
+          ? 'No Bluetooth button press found in 10 seconds.'
+          : mode === 'can'
+          ? 'No vehicle button or CAN trigger found in 10 seconds.'
+          : 'No CAN or Bluetooth button press found in 10 seconds.',
+        'info',
+        3800
+      );
+    }, TRIGGER_LEARN_DURATION_MS);
+
     return () => {
+      cancelled = true;
       clearInterval(countdownInterval);
+      clearTimeout(timeoutTimer);
       unsubscribe();
       if (includesBle) {
         deviceWs.send(JSON.stringify({ type: 'ble_learn', active: false }));
@@ -1313,6 +1335,50 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     try {
       const base = resolveDeviceBaseUrl(espIpRef.current);
 
+      // Runs a compound action (IF-THEN / CHOOSE / REPEAT_UNTIL) atomically on the device.
+      // Returns null when the device is unreachable or does not support the endpoint (offline fallback).
+      const tryCompoundOnDevice = async (
+        targetAct: AutomationAction,
+        blockLabel: string
+      ): Promise<{ ok: boolean; error?: string } | null> => {
+        try {
+          const compiledSingle = compileActionList([targetAct], catalog);
+          // Never send an empty or incomplete payload: the device drops steps it cannot
+          // parse and could fall back to the saved rule. Use the local fallback instead.
+          if (hasUnsupportedDeviceTestSteps(compiledSingle)) return null;
+          const signal =
+            typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+              ? AbortSignal.timeout(2500)
+              : undefined;
+          const res = await fetch(`${base}/api/automations/test`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              // No rule ID: this request only runs the inline test block. If the device
+              // cannot parse it, it returns 404 instead of firing the saved rule.
+              id: '',
+              mode: 'live_fire',
+              actions: compiledSingle
+            }),
+            signal
+          });
+          if (res.ok) {
+            showToast(`${blockLabel} block checked and ran on the device.`, 'success', 4000);
+            return { ok: true };
+          }
+          if (res.status === 404) {
+            return null;
+          }
+          const errBody = (await res.text().catch(() => '')).trim();
+          const errMsg = `Device rejected ${blockLabel} (HTTP ${res.status}): ${errBody || res.statusText}`;
+          showToast(errMsg, 'error', 5000);
+          return { ok: false, error: errMsg };
+        } catch {
+          // Offline / preview sandbox / timeout — use the local fallback
+          return null;
+        }
+      };
+
       // Flow 1: Delay
       if (act.type === 'delay') {
         const ms = act.delay_ms || act.ms || 1000;
@@ -1329,7 +1395,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
           showToast('Wait-for has no target condition, so it will continue at once', 'info', 4000);
           return { ok: true };
         }
-        const results = condList.map(c => evaluateConditionState(c, undefined, entityStates, undefined, catalog, liveWifiStatus, liveBleMap));
+        const results = condList.map(c => evaluateConditionState(c, undefined, entityStates, undefined, catalog, liveWifiStatus, liveBleMap, deviceTimezone));
         const matchedResult = results.find(r => r.state === 'valid') || results[0];
         const isMatched = matchedResult.state === 'valid';
         showToast(
@@ -1340,12 +1406,14 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         return { ok: true };
       }
 
-      // Flow 2b: Repeat Until (Loop) - preview 1 safe iteration when stop condition is not yet met
+      // Flow 2b: Repeat Until (Loop) — run the compiled loop on the device first, with local preview fallback
       if (act.type === 'repeat_until') {
         const condList = act.conditions && act.conditions.length > 0 ? act.conditions : (act.condition ? [act.condition] : []);
         const seq = act.sequence || [];
+        const deviceResult = await tryCompoundOnDevice(act, 'REPEAT_UNTIL');
+        if (deviceResult) return deviceResult;
         if (condList.length > 0) {
-          const results = condList.map(c => evaluateConditionState(c, undefined, entityStates, undefined, catalog, liveWifiStatus, liveBleMap));
+          const results = condList.map(c => evaluateConditionState(c, undefined, entityStates, undefined, catalog, liveWifiStatus, liveBleMap, deviceTimezone));
           const met = results.some(r => r.state === 'valid');
           if (met) {
             showToast(
@@ -1384,36 +1452,11 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
         // When connected to an ESP32 device, evaluate and execute the compiled IF-THEN-ELSE
         // atomically on hardware so real-time CAN frames, RTC, Wi-Fi, and BLE caches are used.
-        try {
-          const compiledSingle = compileActionList([act], catalog);
-          const signal =
-            typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-              ? AbortSignal.timeout(2000)
-              : undefined;
-          const res = await fetch(`${base}/api/automations/test`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              id: activeRule?.id || '',
-              mode: 'live_fire',
-              actions: compiledSingle
-            }),
-            signal
-          });
-          if (res.ok) {
-            showToast('IF-THEN-ELSE block checked and queued on the device.', 'success', 4000);
-            return { ok: true };
-          }
-          if (res.status !== 404) {
-            const errBody = (await res.text().catch(() => '')).trim();
-            return { ok: false, error: `HTTP ${res.status}: ${errBody || res.statusText}` };
-          }
-        } catch {
-          // Offline / preview fallback below
-        }
+        const deviceResult = await tryCompoundOnDevice(act, 'IF-THEN-ELSE');
+        if (deviceResult) return deviceResult;
 
         const evalResults = condList.map(c =>
-          evaluateConditionState(c, undefined, entityStates, undefined, catalog, liveWifiStatus, liveBleMap)
+          evaluateConditionState(c, undefined, entityStates, undefined, catalog, liveWifiStatus, liveBleMap, deviceTimezone)
         );
         const hasInvalid = evalResults.some(r => r.state === 'invalid');
         const hasUnknown = evalResults.some(r => r.state === 'unknown');
@@ -1443,15 +1486,17 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         return { ok: true };
       }
 
-      // Flow 4: CHOOSE
+      // Flow 4: CHOOSE — run the compiled CHOOSE block on the device first so live telemetry decides the branch
       if (act.type === 'choose') {
+        const deviceResult = await tryCompoundOnDevice(act, 'CHOOSE');
+        if (deviceResult) return deviceResult;
         const choices = act.choices || [];
         let matchedBranch: AutomationAction[] | null = null;
         let matchedIdx = -1;
         for (let i = 0; i < choices.length; i++) {
           const ch = choices[i];
           const conds = ch.conditions || [];
-          if (conds.length === 0 || conds.every(c => evaluateConditionState(c, undefined, entityStates, undefined, catalog, liveWifiStatus, liveBleMap).state === 'valid')) {
+          if (conds.length === 0 || conds.every(c => evaluateConditionState(c, undefined, entityStates, undefined, catalog, liveWifiStatus, liveBleMap, deviceTimezone).state === 'valid')) {
             matchedBranch = ch.sequence || [];
             matchedIdx = i;
             break;
@@ -1570,11 +1615,15 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         const { command: cycleCmd } = catalog
           ? resolveCatalogCommandForAction({ ...act, entity_id: entId }, catalog)
           : { command: undefined };
-        const defaultStates =
-          cycleCmd?.options && cycleCmd.options.length > 0
-            ? cycleCmd.options.map(o => o.label)
-            : ['Off', 'Low Heat', 'Medium Heat', 'High Heat'];
-        const states = act.states && act.states.length > 0 ? act.states : defaultStates;
+        const states =
+          act.states && act.states.length > 0
+            ? act.states
+            : resolveCycleEntityStateLabels(cycleCmd);
+        if (states.length === 0) {
+          const errMsg = `Cycle ${entId}: no states configured and no catalog options or effects were found. Nothing was sent.`;
+          showToast(errMsg, 'error', 5000);
+          return { ok: false, error: errMsg };
+        }
         const curState =
           entityStatesRef.current.get(entId.toLowerCase()) ||
           entityStatesRef.current.get(entId) ||
@@ -1630,11 +1679,35 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         const nextOpt = cycleCmd?.options?.find(
           o => o.label.toLowerCase() === nextState!.toLowerCase() || o.id === nextState
         );
+        const nextEffect =
+          !nextOpt && cycleCmd
+            ? findMatchingEffectForAction(cycleCmd, {
+                ...act,
+                option_label: nextState || '',
+                command: nextState || ''
+              })
+            : undefined;
+        let syntheticAct: AutomationAction | null = null;
         if (cycleCmd && nextOpt) {
-          const syntheticAct = commandToAction(cycleCmd, nextOpt);
-          const stepRes = await handleTestSingleAction(syntheticAct);
-          if (!stepRes.ok) return stepRes;
+          syntheticAct = commandToAction(cycleCmd, nextOpt);
+        } else if (cycleCmd && nextEffect) {
+          syntheticAct = {
+            id: act.id || `act_cycle_effect_${Date.now().toString(36)}`,
+            type: 'entity_command',
+            entity_id: cycleCmd.id,
+            command: nextEffect.label,
+            option_label: nextEffect.label
+          };
         }
+        if (!syntheticAct) {
+          const errMsg = cycleCmd
+            ? `Cycle ${entId}: target state "${nextState}" is not a catalog option or effect. Nothing was sent.`
+            : `Cycle ${entId}: entity was not found in the active catalog. Nothing was sent.`;
+          showToast(errMsg, 'error', 5000);
+          return { ok: false, error: errMsg };
+        }
+        const stepRes = await handleTestSingleAction(syntheticAct);
+        if (!stepRes.ok) return stepRes;
 
         // Update local entity state map so consecutive Test clicks step cleanly through the sequence
         entityStatesRef.current.set(entId.toLowerCase(), nextState);
@@ -3070,7 +3143,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       undefined,
                       catalog,
                       liveWifiStatus,
-                      liveBleMap
+                      liveBleMap,
+                      deviceTimezone
                     );
                     if (gateEval.state === 'valid') {
                       return (
@@ -3118,6 +3192,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                   entityStates={entityStates}
                   liveWifiStatus={liveWifiStatus}
                   liveBleMap={liveBleMap}
+                  deviceTimezone={deviceTimezone}
                   emptyText="No conditions. The actions run every time a trigger matches."
                   onUpdate={conds => handleUpdateActiveRule({ conditions: conds })}
                   onOpenAddConditionDialog={openAddConditionDialog}
@@ -3157,6 +3232,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                   entityStates={entityStates}
                   liveWifiStatus={liveWifiStatus}
                   liveBleMap={liveBleMap}
+                  deviceTimezone={deviceTimezone}
                   emptyText="No actions yet."
                   onUpdate={acts => handleUpdateActiveRule({ actions: acts })}
                   onOpenAddConditionDialog={openAddConditionDialog}
@@ -3548,6 +3624,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       entityStates,
                       liveWifiStatus,
                       liveBleMap,
+                      deviceTimezone,
                     }
                   );
 
@@ -3610,16 +3687,14 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
           onInstallRule={(newRule) => {
             const decompiledRule = ensureRuleTriggerClientIds(decompileAutomationRule(newRule, catalog));
             const fallbackId = `rule_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
-            let installedId = decompiledRule.id;
-            onUpdateRules(prev => {
-              const existing = prev.find(r => r.id === decompiledRule.id);
-              const ruleToInstall = existing
-                ? { ...decompiledRule, id: fallbackId }
-                : decompiledRule;
-              installedId = ruleToInstall.id;
-              return [ruleToInstall, ...prev];
-            });
-            setSelectedRuleId(installedId);
+            const currentRules = latestRulesRef.current;
+            const existing = currentRules.find(r => r.id === decompiledRule.id);
+            const ruleToInstall = existing ? { ...decompiledRule, id: fallbackId } : decompiledRule;
+            onUpdateRules(prev => [
+              ruleToInstall,
+              ...prev.filter(r => r.id !== ruleToInstall.id),
+            ]);
+            setSelectedRuleId(ruleToInstall.id);
           }}
           onClose={() => setShowCommunityModal(false)}
         />
@@ -3646,6 +3721,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         entityStates={entityStates}
         liveWifiStatus={liveWifiStatus}
         liveBleMap={liveBleMap}
+        deviceTimezone={deviceTimezone}
         onQueryHardwareDryRun={queryHardwareDryRun}
       />
 
