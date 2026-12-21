@@ -464,7 +464,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                 {localPrefs.update_policy === 'manual'
                   ? 'Autonomous background checks disabled'
                   : localPrefs.update_policy === 'prompt'
-                  ? 'ESP32 checks GitHub every 6 hours and flags updates here'
+                  ? 'ESP32 checks GitHub every 15 minutes and flags updates here'
                   : blockReasonText ||
                     (deviceUpdateStatus.available?.has_update
                       ? 'Ready — installing on next parked cycle'

@@ -64,8 +64,7 @@ static constexpr size_t kMinFirmwareBytes = 100 * 1024;
 static constexpr uint32_t kWorkerStackBytes = 10240;
 
 static constexpr int64_t kBootSettleBeforeFirstCheckUs = 90LL * 1000000LL;         // 90s after STA IP
-static constexpr int64_t kPeriodicCheckIntervalUs = 6LL * 3600LL * 1000000LL;      // 6 hours
-static constexpr int64_t kScheduleWindowCheckCooldownUs = 30LL * 60LL * 1000000LL; // 30 min
+static constexpr int64_t kPeriodicCheckIntervalUs = 15LL * 60LL * 1000000LL;       // 15 minutes
 static constexpr int kScheduleWindowMinutes = 120;                                 // 2-hour off-hours window
 static constexpr int kMaxAutoInstallFailuresPerVersion = 3;
 
@@ -1312,17 +1311,14 @@ void auto_updater_tick(void) {
         return;
     }
 
-    // 1. Check if a scheduled / periodic version check is due
+    // 1. Check if a periodic version check is due (skip background TLS checks while driving)
     bool check_due = false;
-    if (st_copy.last_check_monotonic_us == 0) {
-        check_due = true;
-    } else if ((now_us - st_copy.last_check_monotonic_us) >= kPeriodicCheckIntervalUs) {
-        check_due = true;
-    } else if (cfg_copy.policy == UpdatePolicyMode::AUTO &&
-               cfg_copy.schedule_enabled &&
-               is_in_schedule_window(cfg_copy.schedule_hour, cfg_copy.schedule_minute) &&
-               (now_us - st_copy.last_check_monotonic_us) >= kScheduleWindowCheckCooldownUs) {
-        check_due = true;
+    if (!is_vehicle_driving()) {
+        if (st_copy.last_check_monotonic_us == 0) {
+            check_due = true;
+        } else if ((now_us - st_copy.last_check_monotonic_us) >= kPeriodicCheckIntervalUs) {
+            check_due = true;
+        }
     }
 
     if (check_due) {
