@@ -279,7 +279,7 @@ export class AbrpTelemetryRelay {
     if (!payload) {
       this.stats = {
         ...this.stats,
-        lastError: 'Waiting for HV Battery SoC telemetry before uploading to ABRP.',
+        lastError: 'Waiting for battery data before sending to ABRP.',
       };
       this.emit();
       return false;

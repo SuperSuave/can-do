@@ -70,7 +70,7 @@ describe('systemStatus power gate & global blocking ribbon derivation', () => {
     assert.equal(low12v.hasValid12vReading, true);
     assert.equal(low12v.is12vGated, true);
     assert.equal(low12v.isGated, true);
-    assert.equal(low12v.badgeText, 'Paused — 12V at 12.0V, below 12.2V cutoff');
+    assert.equal(low12v.badgeText, 'Paused — 12V battery at 12.0V, below the 12.2V cut-off');
 
     // Healthy 12.6V reading -> clear
     const healthy = evaluatePowerGateStatus({ vbat_volts: 12.6, power_tier: 'active' }, 12.2);
@@ -143,7 +143,7 @@ describe('systemStatus power gate & global blocking ribbon derivation', () => {
       ['vbat_gate', 'bus_asleep']
     );
     assert.equal(asleepAndLow[0].actionLabel, 'Power Settings');
-    assert.match(asleepAndLow[1].message, /Vehicle bus asleep/);
+    assert.match(asleepAndLow[1].message, /Vehicle is asleep/);
   });
 
   it('detects bus asleep only when all connected buses are stale', () => {
@@ -189,7 +189,7 @@ describe('systemStatus power gate & global blocking ribbon derivation', () => {
     const reenabled = evaluatePowerGateStatus(lowStatus, 12.2, undefined, true);
     assert.equal(reenabled.is12vGateEnabled, true);
     assert.equal(reenabled.is12vGated, true);
-    assert.equal(reenabled.badgeText, 'Paused — 12V at 11.1V, below 12.2V cutoff');
+    assert.equal(reenabled.badgeText, 'Paused — 12V battery at 11.1V, below the 12.2V cut-off');
 
     const reenabledBanners = deriveGlobalBlockingStates(lowStatus, TOPO_M_ONLY, 12.2, true);
     assert.deepEqual(

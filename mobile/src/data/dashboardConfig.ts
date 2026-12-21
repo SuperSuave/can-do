@@ -144,7 +144,7 @@ export function getVbatHealth(vbat: number): {
     return {
       label: 'Caution',
       tone: 'warning',
-      gateWarning: vbat < 12.2 ? 'Below 12.2V safety gate — UDS/remote climate may pause' : undefined,
+      gateWarning: vbat < 12.2 ? 'Below 12.2V cut-off — battery checks and remote climate may pause' : undefined,
     };
   }
   return {

@@ -55,13 +55,13 @@ export const MQTT_BROKER_PRESETS: readonly MqttBrokerPreset[] = [
     id: 'hivemq',
     label: 'HiveMQ Cloud',
     url: 'wss://<cluster>.s1.eu.hivemq.cloud:8884/mqtt',
-    esp32Hint: 'ESP32 uses mqtts://<cluster>.s1.eu.hivemq.cloud:8883',
+    esp32Hint: 'The CAN Do device uses mqtts://<cluster>.s1.eu.hivemq.cloud:8883',
   },
   {
     id: 'emqx',
     label: 'EMQX Cloud',
     url: 'wss://<broker>.emqxsl.com:8084/mqtt',
-    esp32Hint: 'ESP32 uses mqtts://<broker>.emqxsl.com:8883',
+    esp32Hint: 'The CAN Do device uses mqtts://<broker>.emqxsl.com:8883',
   },
   {
     id: 'mosquitto',
@@ -78,40 +78,40 @@ export function normalizeMqttWsUrl(raw: string): {
 } {
   const trimmed = raw.trim();
   if (!trimmed) {
-    return { url: null, error: 'Enter a WebSocket MQTT broker URL (wss:// or ws://).' };
+    return { url: null, error: 'Enter the MQTT server URL (starts with wss:// or ws://).' };
   }
   const lower = trimmed.toLowerCase();
   if (lower.startsWith('mqtts://') || lower.startsWith('ssl://') || lower.startsWith('tls://')) {
     const hostPart = trimmed.replace(/^[a-z]+:\/\//i, '').replace(/:\d+.*$/, '');
     return {
       url: null,
-      error: 'Mobile WebViews require WebSocket MQTT (wss://), not raw TCP mqtts://.',
+      error: 'The phone app needs a WebSocket MQTT address (wss://), not a plain mqtts:// address.',
       hint: hostPart
-        ? `Keep mqtts://${hostPart}:8883 on the ESP32, and use wss://${hostPart}:8884/mqtt here.`
-        : 'Keep mqtts://...:8883 on the ESP32, and use the broker WebSocket port (wss://...:8884/mqtt) here.',
+        ? `Set the device to mqtts://${hostPart}:8883 and use wss://${hostPart}:8884/mqtt here.`
+        : 'Set the device to mqtts://...:8883 and use the WebSocket port here (wss://...:8884/mqtt).',
     };
   }
   if (lower.startsWith('mqtt://') || lower.startsWith('tcp://')) {
     const hostPart = trimmed.replace(/^[a-z]+:\/\//i, '').replace(/:\d+.*$/, '');
     return {
       url: null,
-      error: 'Mobile WebViews require WebSocket MQTT (ws:// or wss://), not raw TCP mqtt://.',
+      error: 'The phone app needs a WebSocket MQTT address (ws:// or wss://), not a plain mqtt:// address.',
       hint: hostPart
-        ? `Keep mqtt://${hostPart}:1883 on the ESP32, and use ws://${hostPart}:9001 here.`
-        : 'Keep mqtt://...:1883 on the ESP32, and use your broker WebSocket port (e.g., ws://...:9001) here.',
+        ? `Set the device to mqtt://${hostPart}:1883 and use ws://${hostPart}:9001 here.`
+        : 'Set the device to mqtt://...:1883 and use the WebSocket port here (for example, ws://...:9001).',
     };
   }
   if (!lower.startsWith('ws://') && !lower.startsWith('wss://')) {
-    return { url: null, error: 'Broker URL must start with wss:// or ws://.' };
+    return { url: null, error: 'The MQTT server URL must start with wss:// or ws://.' };
   }
   try {
     const parsed = new URL(trimmed);
     if (!parsed.hostname) {
-      return { url: null, error: 'Broker URL is missing a hostname.' };
+      return { url: null, error: 'The MQTT server URL needs a host name.' };
     }
     return { url: trimmed };
   } catch {
-    return { url: null, error: 'Invalid broker URL format.' };
+    return { url: null, error: 'The MQTT server URL is not valid.' };
   }
 }
 
@@ -122,7 +122,7 @@ export function normalizeLanBaseUrl(raw: string): {
 } {
   const trimmed = raw.trim();
   if (!trimmed) {
-    return { httpUrl: null, wsUrl: null, error: 'Enter your ESP32 LAN IP, .local host, or Tailscale URL.' };
+    return { httpUrl: null, wsUrl: null, error: 'Enter your CAN Do device address on your network or Tailscale.' };
   }
   let candidate = trimmed;
   if (!/^[a-z]+:\/\//i.test(candidate)) {
@@ -131,10 +131,10 @@ export function normalizeLanBaseUrl(raw: string): {
   try {
     const parsed = new URL(candidate);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return { httpUrl: null, wsUrl: null, error: 'LAN / Tailscale URL must use http:// or https://.' };
+      return { httpUrl: null, wsUrl: null, error: 'The device URL must start with http:// or https://.' };
     }
     if (!parsed.hostname) {
-      return { httpUrl: null, wsUrl: null, error: 'URL is missing a hostname or IP address.' };
+      return { httpUrl: null, wsUrl: null, error: 'The URL needs a host name or IP address.' };
     }
     const basePath = parsed.pathname.replace(/\/+$/, '');
     const httpUrl = `${parsed.protocol}//${parsed.host}${basePath}`;
@@ -142,7 +142,7 @@ export function normalizeLanBaseUrl(raw: string): {
     const wsUrl = `${wsProto}//${parsed.host}${basePath}/ws`;
     return { httpUrl, wsUrl };
   } catch {
-    return { httpUrl: null, wsUrl: null, error: 'Invalid LAN / Tailscale URL.' };
+    return { httpUrl: null, wsUrl: null, error: 'The device URL is not valid.' };
   }
 }
 

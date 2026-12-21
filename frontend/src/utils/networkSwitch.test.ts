@@ -20,7 +20,7 @@ describe('Wi-Fi credential validation & onboarding normalization', () => {
 
   it('rejects password entered without an SSID', () => {
     const err = validateWifiCredentials('', 'secret1234');
-    assert.ok(err && err.includes('Network Name'));
+    assert.ok(err && err.includes('network name'));
     assert.strictEqual(normalizeOnboardingWifi('', 'secret1234'), null);
   });
 

@@ -480,7 +480,7 @@ export function getCommandAvailability(
   const featureSet = normalizeFeatureSet(equippedFeatures);
   const reqFeature = cmd?.requires_feature;
   const featureMissing = Boolean(reqFeature && featureSet && !featureSet.has(reqFeature));
-  const featureReason = featureMissing && reqFeature ? `Requires ${formatPrettyFeature(reqFeature)}` : undefined;
+  const featureReason = featureMissing && reqFeature ? `Needs ${formatPrettyFeature(reqFeature)}` : undefined;
 
   const rxAvailable = !featureMissing && isRxCapable && rxBusWired;
   const txAvailable =
@@ -493,7 +493,7 @@ export function getCommandAvailability(
   if (featureReason) {
     rxDimmedReason = featureReason;
   } else if (isRxCapable && !rxBusWired) {
-    rxDimmedReason = `Requires ${formatBusListLabel(rxBuses, ' or ')}`;
+    rxDimmedReason = `Needs ${formatBusListLabel(rxBuses, ' or ')}`;
   }
 
   let txDimmedReason: string | undefined;
@@ -505,16 +505,16 @@ export function getCommandAvailability(
     const label = reqTxBuses.length > 0
       ? formatBusListLabel(missingBuses, ' + ')
       : formatBusListLabel(txBuses, ' or ');
-    txDimmedReason = isRxCapable && rxBusWired ? `TX requires ${label}` : `Requires ${label}`;
+    txDimmedReason = isRxCapable && rxBusWired ? `Needs ${label} to send` : `Needs ${label}`;
     txReasonKind = 'bus';
   } else if (isTxCapable && mitmRequirement === 'required' && !mitmSatisfied && mitmBus) {
-    txDimmedReason = `Requires ${getBusLabel(mitmBus, true)} MITM`;
+    txDimmedReason = `Needs ${getBusLabel(mitmBus, true)} in-line bridge`;
     txReasonKind = 'mitm';
   }
 
   const warningBadge =
     isTxCapable && txAvailable && mitmRequirement === 'recommended' && !mitmSatisfied && mitmBus
-      ? `${getBusLabel(mitmBus, true)} MITM recommended`
+      ? `${getBusLabel(mitmBus, true)} in-line bridge recommended`
       : undefined;
 
   const available = isTxCapable ? txAvailable : rxAvailable;
@@ -847,6 +847,6 @@ export function getAutomationActionAvailability(
   return null;
 }
 
-export const MITM_MISMATCH_LOCK_REASON = 'MITM requires both ports inline on the same bus';
+export const MITM_MISMATCH_LOCK_REASON = 'The in-line bridge needs both ports on the same bus';
 export const MITM_UNCUT_BUS_WARNING =
-  'Only enable MITM Bridge if this bus is physically cut and wired inline through CAN 0 and CAN 1. Enabling on an uncut Y-tap echoes frames and can trigger bus errors.';
+  'Turn on the in-line bridge (MITM) only if this bus is cut and wired in-line through CAN 0 and CAN 1. On an uncut Y-tap, it repeats messages and can cause bus errors.';

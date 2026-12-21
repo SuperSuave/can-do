@@ -226,11 +226,11 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-bold text-accent flex items-center gap-1.5">
           <Navigation className="w-3.5 h-3.5 text-accent" />
-          <span>HUD & Cluster Turn-by-Turn Navigation</span>
+          <span>HUD and cluster directions</span>
         </span>
         <div className="flex items-center gap-2 text-[10px] font-mono text-muted">
           {navMode === 'clear' ? (
-            <span className="text-warning font-semibold">Action: Clear / Dismiss HUD Guidance</span>
+            <span className="text-warning font-semibold">Action: clear HUD directions</span>
           ) : (
             <span>
               <span className="text-accent font-bold">{selectedManeuver.symbol}</span>{' '}
@@ -243,7 +243,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
       {/* Operation Mode Selector */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
         <div>
-          <label className="block text-[10px] text-muted mb-1">HUD Operation</label>
+          <label className="block text-[10px] text-muted mb-1">HUD action</label>
           <select
             value={navMode}
             onChange={e => {
@@ -252,8 +252,8 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
             }}
             className="w-full bg-surface-secondary border border-border rounded px-2 py-1 text-foreground font-medium"
           >
-            <option value="update">Show / Update HUD Guidance</option>
-            <option value="clear">Clear / Dismiss HUD Guidance</option>
+            <option value="update">Show or update HUD directions</option>
+            <option value="clear">Clear HUD directions</option>
           </select>
         </div>
 
@@ -261,7 +261,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
           <>
             {/* Maneuver Icon */}
             <div>
-              <label className="block text-[10px] text-muted mb-1">Maneuver Arrow / Graphic</label>
+              <label className="block text-[10px] text-muted mb-1">Turn arrow</label>
               <select
                 value={act.icon ?? 1}
                 onChange={e => onUpdate({ ...act, icon: parseInt(e.target.value, 10) })}
@@ -278,7 +278,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
             {/* Street / Banner Label (UTF-8 ISO-TP) */}
             <div className="sm:col-span-2">
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-[10px] text-muted">Street / Alert Banner Text (ISO-TP)</label>
+                <label className="block text-[10px] text-muted">Street or alert text</label>
                 <span className="text-[9px] font-mono text-muted">{(act.street || '').length}/32</span>
               </div>
               <input
@@ -301,7 +301,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
             {/* Distance with Imperial/Metric Unit Switcher */}
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-[10px] text-muted">Distance to Maneuver</label>
+                <label className="block text-[10px] text-muted">Distance to turn</label>
                 <span className="text-[9px] font-mono text-accent">
                   {distUnit === 'ft' || distUnit === 'mi'
                     ? `${distanceMeters} m`
@@ -321,7 +321,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
                   value={distUnit}
                   onChange={e => setDistUnit(e.target.value as any)}
                   className="bg-surface-secondary border border-border rounded px-1.5 py-1 text-[10px] text-accent font-mono shrink-0"
-                  title="Distance Unit (Imperial ft/mi or Metric m/km)"
+                  title="Distance unit (ft/mi or m/km)"
                 >
                   <option value="ft">ft</option>
                   <option value="mi">mi</option>
@@ -334,7 +334,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
             {/* Countdown Bar Graph (0-8 bars) */}
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-[10px] text-muted">Countdown Bar Graph</label>
+                <label className="block text-[10px] text-muted">Countdown bars</label>
                 <span className="text-[9px] font-mono text-accent">
                   {bars === 0 ? 'Off' : `${bars}/8 bars`}
                 </span>
@@ -344,10 +344,10 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
                 onChange={e => onUpdate({ ...act, bars: parseInt(e.target.value, 10) })}
                 className="w-full bg-surface-secondary border border-border rounded px-2 py-1 text-foreground font-mono"
               >
-                <option value={0}>0 — Off / Hidden</option>
+                <option value={0}>0 — Off</option>
                 {[1, 2, 3, 4, 5, 6, 7, 8].map(n => (
                   <option key={n} value={n}>
-                    {n} / 8 Bars ({'█'.repeat(n)}{'░'.repeat(8 - n)})
+                    {n} / 8 bars ({'█'.repeat(n)}{'░'.repeat(8 - n)})
                   </option>
                 ))}
               </select>
@@ -356,7 +356,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
             {/* Turn Angle */}
             <div>
               <label htmlFor={turnAngleId} className="block text-[10px] text-muted mb-1">
-                Turn Angle (°)
+                Turn angle (°)
               </label>
               <DraftNumberInput
                 id={turnAngleId}
@@ -383,21 +383,21 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
                 isSelected={hasLaneGuidance}
                 onChange={handleToggleLaneGuidance}
                 size="sm"
-                aria-label="Enable Multi-Lane Guidance"
+                aria-label="Show lane guidance"
               >
                 <Switch.Content>
                   <Switch.Control>
                     <Switch.Thumb />
                   </Switch.Control>
                   <span className="text-foreground text-[11px] font-medium">
-                    Multi-Lane Guidance (Up to 8 Lanes via ISO-TP 0x6E2)
+                    Lane guidance (up to 8 lanes)
                   </span>
                 </Switch.Content>
               </Switch>
 
               {hasLaneGuidance && (
                 <div className="flex items-center gap-1.5 text-[11px]">
-                  <span className="text-[10px] text-muted">Lane Count:</span>
+                  <span className="text-[10px] text-muted">Number of lanes:</span>
                   <select
                     value={numLanes}
                     onChange={e => handleLaneCountChange(parseInt(e.target.value, 10))}
@@ -812,7 +812,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-bold text-warning flex items-center gap-1.5">
           <RotateCw className="w-3.5 h-3.5 text-warning" />
-          <span>Cyclic Stepper Configuration</span>
+          <span>Change states in a cycle</span>
         </span>
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-[10px] px-2 py-0.5 rounded bg-surface-secondary border border-border font-mono text-muted">
@@ -835,14 +835,14 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
         {/* Catalog Entity Selector */}
         <div>
           <div className="flex items-center justify-between mb-1">
-            <label className="block text-[10px] text-muted">Target Catalog Entity</label>
+            <label className="block text-[10px] text-muted">Catalog item</label>
             <button
               type="button"
               onClick={() => setShowAllEntities(v => !v)}
               className="text-[9px] text-accent hover:underline font-mono"
               title="Toggle between state-readable multi-option entities and all catalog entities"
             >
-              {showAllEntities ? 'Filter State-Aware' : `Show All (${allMultiOptionCommands.length})`}
+              {showAllEntities ? 'Only state items' : `Show all (${allMultiOptionCommands.length})`}
             </button>
           </div>
           {!customEntityMode && displayedCommands.length > 0 ? (
@@ -1211,13 +1211,13 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
               isSelected={act.show_popup ?? true}
               onChange={isSelected => onUpdate({ ...act, show_popup: isSelected })}
               size="sm"
-              aria-label="Auto-show Cluster / HUD Popup Toast"
+              aria-label="Show car popup message"
             >
               <Switch.Content>
                 <Switch.Control>
                   <Switch.Thumb />
                 </Switch.Control>
-                <span className="text-foreground">Auto-show Cluster Popup Toast</span>
+                <span className="text-foreground">Show car popup message</span>
               </Switch.Content>
             </Switch>
           </div>
@@ -1225,7 +1225,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
             <>
               <div className="sm:col-span-6 flex items-center gap-1.5">
                 <span className="text-[10px] text-muted shrink-0" title="Supports {state} and {entity} placeholders">
-                  Popup Prefix / Template:
+                  Popup text prefix:
                 </span>
                 <input
                   type="text"
@@ -1254,7 +1254,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
                   value={act.level || 'info'}
                   onChange={e => onUpdate({ ...act, level: e.target.value as any })}
                   className="w-full bg-surface-secondary border border-border rounded px-1.5 py-0.5 text-[10px] text-foreground"
-                  title="Popup Severity"
+                  title="Message type"
                 >
                   <option value="info">Info</option>
                   <option value="warning">Warning</option>
@@ -1269,11 +1269,11 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
           <div className="p-2 rounded bg-danger/10 border border-danger/40 text-[10px] text-danger flex items-start gap-1.5">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <span>
-              Toast exceeds the {CLUSTER_POPUP_MAX_CODE_UNITS}-character cluster limit (including 2-char severity icon) for{' '}
+              Message is longer than {CLUSTER_POPUP_MAX_CODE_UNITS} characters (including the 2-character icon) for{' '}
               <strong>
                 {popupLengthCheck.overLimit.map(e => `"${e.state}" (${e.totalChars}/${CLUSTER_POPUP_MAX_CODE_UNITS})`).join(', ')}
               </strong>
-              . Firmware drops oversized popups — shorten the prefix or use <code className="font-mono">{'{state}'}</code> (≤{CLUSTER_POPUP_MAX_TEXT_CODE_UNITS} chars before icon).
+              . The device drops long messages. Shorten the prefix or use <code className="font-mono">{'{state}'}</code> (max {CLUSTER_POPUP_MAX_TEXT_CODE_UNITS} characters before the icon).
             </span>
           </div>
         )}
@@ -1619,12 +1619,12 @@ const NumericActionRangeControl: React.FC<NumericActionRangeControlProps> = ({
         ) : (
           <div className="text-[10px] text-muted flex items-center gap-1">
             <Activity className="w-3 h-3 text-muted" />
-            <span>TX CAN frame on trigger</span>
+            <span>Sends a CAN message on trigger</span>
           </div>
         )}
 
         <div className="text-[10px] font-mono text-muted/80 ml-auto">
-          TX Frame {effectiveCanId || net?.action_can_id || '0x000'} · {actionByte} = {hexByte} ({rawVal})
+          Sends {effectiveCanId || net?.action_can_id || '0x000'} · {actionByte} = {hexByte} ({rawVal})
         </div>
       </div>
     </div>
@@ -1823,30 +1823,30 @@ export function ActionNodeEditor({
     act.type === 'cycle_entity'
       ? `Cycle ${catalogCmd?.ha_metadata?.name || catalogCmd?.name || act.entity_id || 'Entity'}`
       : act.type === 'hud_nav' || act.type === 'nav'
-      ? 'HUD & Cluster Turn-by-Turn'
+      ? 'HUD and cluster directions'
       : act.type === 'track_popup' || act.type === 'popup'
-      ? 'Cluster Popup'
+      ? 'Car popup message'
       : act.type === 'precondition'
       ? 'Battery Preconditioning'
       : act.type === 'climate_target' || act.type === 'remote_climate'
       ? 'Remote Climate Target'
       : act.type === 'webhook'
-      ? 'Legacy Webhook (Unsupported)'
+      ? 'Webhook (not supported)'
       : act.type === 'delay'
       ? `Delay ${act.delay_ms || act.ms || 0}ms`
       : act.type === 'if_then'
-      ? 'IF-THEN-ELSE'
+      ? 'If / then / else'
       : act.type === 'choose'
-      ? 'CHOOSE'
+      ? 'Choose'
       : act.type === 'wait_for'
-      ? 'Wait For'
+      ? 'Wait for condition'
       : act.type === 'repeat_until'
       ? 'Repeat Until'
       : catalogCmd?.ha_metadata?.name ||
         catalogCmd?.name ||
         act.source_command_name ||
         (act.can_id
-          ? `CAN Transmit ${formatCanId(act.can_id)}`
+          ? `Sends CAN ${formatCanId(act.can_id)}`
           : `Action ${index + 1}`);
 
   const actionButtons = (
@@ -2968,7 +2968,7 @@ export function ActionNodeEditor({
             <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5" />
             <span className="leading-snug">
               <strong className="font-semibold">Unavailable with current wiring ({actionAvailability.dimmedReason}):</strong>{' '}
-              Saved step is preserved, but TX will not transmit until bus wiring or MITM is configured.
+              The step is saved, but it cannot send until bus wiring or the in-line bridge is set up.
             </span>
           </div>
           {onNavigateToSettings && (
@@ -2977,7 +2977,7 @@ export function ActionNodeEditor({
               onClick={onNavigateToSettings}
               className="px-2 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-warning/45 text-[10px] font-semibold cursor-pointer transition shrink-0"
             >
-              Bus Settings
+              Bus wiring settings
             </button>
           )}
         </div>
@@ -2999,7 +2999,7 @@ export function ActionNodeEditor({
           <div className="space-y-1.5 pt-0.5">
             <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-accent">
               <Sparkles className="w-3 h-3 text-accent shrink-0" />
-              <span>Dynamic Animations (Offline Edge)</span>
+              <span>Quick animations</span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {catalogEffects.map((eff: CommandEffect, effIdx: number) => {
@@ -3110,7 +3110,7 @@ export function ActionNodeEditor({
             </span>
           </div>
           <div className="flex items-center gap-2 text-[10px] text-muted font-mono shrink-0">
-            {effectiveCanId && <span>TX {formatCanId(effectiveCanId)}</span>}
+            {effectiveCanId && <span>Sends {formatCanId(effectiveCanId)}</span>}
             {effectiveSteps && effectiveSteps.length > 1 && (
               <span>· {effectiveSteps.length} steps</span>
             )}
@@ -3127,7 +3127,7 @@ export function ActionNodeEditor({
         <div className={`space-y-3 ${hasCompactCatalogView ? 'pt-2.5 border-t border-separator' : ''}`}>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 font-mono text-[11px]">
             <div>
-              <label className="block text-[10px] font-sans text-muted">Action Type</label>
+              <label className="block text-[10px] font-sans text-muted">Action type</label>
               <select
                 value={
                   act.type === 'webhook'
@@ -3261,18 +3261,18 @@ export function ActionNodeEditor({
                 className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-foreground font-sans"
               >
                 {act.type === 'webhook' && (
-                  <option value="" disabled>Select Action Type...</option>
+                  <option value="" disabled>Select action type...</option>
                 )}
-                <option value="can_tx">CAN Transmit</option>
-                <option value="cycle_entity">Cyclic Stepper</option>
-                <option value="hud_nav">HUD Turn-by-Turn Guidance</option>
-                <option value="precondition">Battery Preconditioning (E-GMP)</option>
-                <option value="climate_target">Remote Climate Target</option>
-                <option value="track_popup">Cluster Popup</option>
-                <option value="delay">Wait / Delay</option>
-                <option value="if_then">Conditional Branch</option>
-                <option value="choose">Multiple Choices</option>
-                <option value="repeat_until">Repeat Until (Loop)</option>
+                <option value="can_tx">Send CAN message</option>
+                <option value="cycle_entity">Cycle through states</option>
+                <option value="hud_nav">HUD directions</option>
+                <option value="precondition">Battery preconditioning</option>
+                <option value="climate_target">Remote climate</option>
+                <option value="track_popup">Car popup message</option>
+                <option value="delay">Wait or delay</option>
+                <option value="if_then">Conditional branch</option>
+                <option value="choose">Multiple choices</option>
+                <option value="repeat_until">Repeat until (loop)</option>
               </select>
             </div>
 
@@ -3284,8 +3284,8 @@ export function ActionNodeEditor({
               <div className="col-span-full p-2.5 rounded-lg bg-warning-soft border border-warning/40 text-warning-soft-foreground font-sans text-xs flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-bold">Legacy Webhook Action Not Supported on ESP32 Firmware: </span>
-                  <span>The ESP32 CAN engine runs 100% offline and does not execute HTTP webhooks. Switch Action Type above to a CAN action or use Home Assistant triggers via MQTT.</span>
+                  <span className="font-bold">Webhooks are not supported on the device: </span>
+                  <span>The device runs offline and cannot send webhooks. Choose a CAN action above, or use Home Assistant triggers with MQTT.</span>
                 </div>
               </div>
             )}
@@ -3305,15 +3305,15 @@ export function ActionNodeEditor({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-sans text-muted">Operating Mode</label>
+                  <label className="block text-[10px] font-sans text-muted">Mode</label>
                   <select
                     value={act.precon_mode || 'persistent'}
                     onChange={e => onUpdate({ ...act, precon_mode: e.target.value as any })}
                     className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-warning font-medium font-sans"
                   >
                     <option value="persistent">Persistent (21°C / 70°F)</option>
-                    <option value="continuous">Continuous (High Demand)</option>
-                    <option value="once">Single Cycle (Once)</option>
+                    <option value="continuous">Continuous (high demand)</option>
+                    <option value="once">Single cycle (once)</option>
                   </select>
                 </div>
               </>
@@ -3330,7 +3330,7 @@ export function ActionNodeEditor({
               return (
                 <>
                   <div>
-                    <label className="block text-[10px] font-sans text-muted">Severity Level</label>
+                    <label className="block text-[10px] font-sans text-muted">Message level</label>
                     <select
                       value={act.level || 'info'}
                       onChange={e => onUpdate({ ...act, level: e.target.value as any })}
@@ -3343,7 +3343,7 @@ export function ActionNodeEditor({
                   </div>
                   <div className="sm:col-span-2">
                     <div className="flex items-center justify-between">
-                      <label className="block text-[10px] font-sans text-muted">Popup Text</label>
+                      <label className="block text-[10px] font-sans text-muted">Message text</label>
                       <span
                         className={`text-[9px] font-mono ${
                           isOverClusterLimit
@@ -3352,9 +3352,9 @@ export function ActionNodeEditor({
                             ? 'text-warning font-semibold'
                             : 'text-muted'
                         }`}
-                        title={`Includes 2-char severity icon prefix (max ${CLUSTER_POPUP_MAX_TEXT_CODE_UNITS} text chars = ${CLUSTER_POPUP_MAX_CODE_UNITS} total on cluster)`}
+                        title={`Includes a 2-character icon. Max ${CLUSTER_POPUP_MAX_TEXT_CODE_UNITS} text characters = ${CLUSTER_POPUP_MAX_CODE_UNITS} total on the cluster.`}
                       >
-                        {totalToastChars}/{CLUSTER_POPUP_MAX_CODE_UNITS} (incl. icon)
+                        {totalToastChars}/{CLUSTER_POPUP_MAX_CODE_UNITS} (with icon)
                       </span>
                     </div>
                     <input
@@ -3369,7 +3369,7 @@ export function ActionNodeEditor({
                     />
                     {isOverClusterLimit && (
                       <p className="text-[10px] font-sans text-danger mt-1">
-                        Toast is {totalToastChars}/{CLUSTER_POPUP_MAX_CODE_UNITS} characters (including 2-char severity icon). Firmware drops popups over {CLUSTER_POPUP_MAX_CODE_UNITS} characters — shorten to ≤{CLUSTER_POPUP_MAX_TEXT_CODE_UNITS}.
+                        Message is {totalToastChars}/{CLUSTER_POPUP_MAX_CODE_UNITS} characters (including the 2-character icon). The device drops messages over {CLUSTER_POPUP_MAX_CODE_UNITS} characters — shorten to {CLUSTER_POPUP_MAX_TEXT_CODE_UNITS} or less.
                       </p>
                     )}
                   </div>
@@ -3389,7 +3389,7 @@ export function ActionNodeEditor({
             {isCanTx && !hasMultipleSteps && (
               <>
                 <div>
-                  <label className="block text-[10px] font-sans text-muted">Target CAN ID</label>
+                  <label className="block text-[10px] font-sans text-muted">Send CAN ID</label>
                   <input
                     type="text"
                     value={effectiveCanId}
@@ -3442,7 +3442,7 @@ export function ActionNodeEditor({
           {isCanTx && !hasMultipleSteps && (
             <div className="space-y-2 font-mono text-[11px]">
               <div>
-                <label className="block text-[10px] font-sans text-muted">Payload (1-based D1..D8)</label>
+                <label className="block text-[10px] font-sans text-muted">Data bytes (D1–D8)</label>
                 <DraftPayloadInput
                   value={effectivePayload}
                   onCommit={(compiled, rawText) => {
@@ -3484,7 +3484,7 @@ export function ActionNodeEditor({
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-surface-tertiary hover:bg-default-hover text-foreground border border-border transition cursor-pointer"
                 >
                   <Plus className="w-3 h-3 text-success" />
-                  <span>Add Step (Convert to Sequence)</span>
+                  <span>Add step (use a sequence)</span>
                 </button>
               </div>
             </div>
@@ -3497,9 +3497,9 @@ export function ActionNodeEditor({
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                     <Layers className="w-3.5 h-3.5 text-success" />
-                    Sequence Steps ({effectiveSteps!.length})
+                    Message steps ({effectiveSteps!.length})
                   </span>
-                  <span className="text-[10px] text-muted font-sans">Frames will transmit sequentially in order</span>
+                  <span className="text-[10px] text-muted font-sans">Messages are sent in order</span>
                 </div>
                 <button
                   type="button"
@@ -3633,7 +3633,7 @@ export function ActionNodeEditor({
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-[11px]">
                         <div>
-                          <label className="block text-[10px] font-sans text-muted">Target CAN ID</label>
+                          <label className="block text-[10px] font-sans text-muted">Send CAN ID</label>
                           <input
                             type="text"
                             value={step.can_id || ''}

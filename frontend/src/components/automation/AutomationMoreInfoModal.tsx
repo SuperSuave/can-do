@@ -173,31 +173,31 @@ export const AutomationMoreInfoModal: React.FC<AutomationMoreInfoModalProps> = (
               {/* Execution Specs */}
               <div className="p-3 rounded-xl bg-surface-secondary border border-border space-y-2 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="text-muted">Trigger Mode</span>
+                  <span className="text-muted">Trigger mode</span>
                   <span className="font-semibold text-foreground uppercase">
                     {rule.trigger_mode === 'all'
-                      ? 'All Triggers (AND)'
+                      ? 'All triggers (AND)'
                       : rule.trigger_mode === 'sequence'
-                        ? 'Sequence (In Order)'
-                        : 'Any Trigger (OR)'}
+                        ? 'Sequence (in order)'
+                        : 'Any trigger (OR)'}
                   </span>
                 </div>
                 {rule.trigger_mode && rule.trigger_mode !== 'any' && (
                   <div className="flex items-center justify-between">
-                    <span className="text-muted">Trigger Window</span>
+                    <span className="text-muted">Trigger window</span>
                     <span className="font-mono text-accent">
                       {Math.round((rule.trigger_window_ms ?? rule.timeout_reset_ms ?? 8000) / 1000)}s
                     </span>
                   </div>
                 )}
                 <div className="flex items-center justify-between">
-                  <span className="text-muted">Cooldown</span>
+                  <span className="text-muted">Wait before repeat</span>
                   <span className="font-mono text-accent">
                     {rule.cooldown_ms || 0} ms
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-muted">Home Assistant Entity</span>
+                  <span className="text-muted">Home Assistant entity</span>
                   <span className="font-mono text-foreground truncate max-w-[220px]">
                     automation.cando_{rule.id.toLowerCase()}
                   </span>
@@ -219,7 +219,7 @@ export const AutomationMoreInfoModal: React.FC<AutomationMoreInfoModalProps> = (
                   className="flex items-center gap-1.5 text-xs text-muted hover:text-accent transition"
                 >
                   <FileCode className="w-3.5 h-3.5" />
-                  <span>{showJson ? 'Hide JSON representation' : 'View JSON representation'}</span>
+                  <span>{showJson ? 'Hide JSON' : 'View JSON'}</span>
                 </button>
                 {showJson && (
                   <div className="mt-2 relative">

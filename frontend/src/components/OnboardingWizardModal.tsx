@@ -244,7 +244,7 @@ export function OnboardingWizardModal({
       const base = resolveDeviceBaseUrl();
       const res = await fetch(`${base}/api/wifi/scan`, { cache: 'no-store' });
       if (!res.ok) {
-        setWifiScanNotice('Could not scan airwaves right now. You can type your 2.4 GHz SSID manually.');
+        setWifiScanNotice('Could not scan for Wi-Fi networks right now. Type your 2.4 GHz network name manually.');
         return;
       }
       const data = await res.json();
@@ -257,12 +257,12 @@ export function OnboardingWizardModal({
       if (list.length === 0) {
         setWifiScanNotice(
           data?.scanning
-            ? 'Scan started on ESP32 — click Scan again in a couple seconds to load results.'
-            : 'No 2.4 GHz networks returned yet. Try scanning again or enter your SSID manually.'
+            ? 'Scan started on the device. Click Scan again in a few seconds to load results.'
+            : 'No 2.4 GHz networks found yet. Try again or type your network name manually.'
         );
       }
     } catch {
-      setWifiScanNotice('Device scan unavailable in offline preview — enter your network name manually.');
+      setWifiScanNotice('Scan is not available in offline preview. Type your network name manually.');
     } finally {
       setWifiScanning(false);
     }
@@ -370,7 +370,7 @@ export function OnboardingWizardModal({
                         }`}
                     >
                       <Cable className={`w-3.5 h-3.5 shrink-0 ${step === 2 ? 'text-accent' : 'text-muted'}`} />
-                      <span className="truncate">2. Bus Wiring</span>
+                      <span className="truncate">2. CAN Wiring</span>
                       <Tabs.Indicator className="rounded-xl bg-segment border border-border shadow-sm" />
                     </Tabs.Tab>
 
@@ -400,7 +400,7 @@ export function OnboardingWizardModal({
                         }`}
                     >
                       <Home className={`w-3.5 h-3.5 shrink-0 ${step === 5 ? 'text-accent' : 'text-muted'}`} />
-                      <span className="truncate">5. HA Setup</span>
+                      <span className="truncate">5. Home Assistant</span>
                       <Tabs.Indicator className="rounded-xl bg-segment border border-border shadow-sm" />
                     </Tabs.Tab>
 
@@ -619,7 +619,7 @@ export function OnboardingWizardModal({
                       Local Timezone
                     </label>
                     <p className="text-[11px] text-muted">
-                      Used by the ESP32 coprocessor for scheduled automations, quiet hours, and daylight saving time.
+                      Used for scheduled automations, quiet hours, and daylight saving time.
                     </p>
                     <select
                       value={timezone}
@@ -647,7 +647,7 @@ export function OnboardingWizardModal({
                       CAN Bus Wiring
                     </h3>
                     <p className="text-xs text-muted mt-1">
-                      Tell CAN Do which E-GMP vehicle buses are wired to CAN 0 and CAN 1. Controls and automations will automatically route to the right port and warn when a required bus or MITM bridge is missing.
+                      Select the vehicle buses wired to CAN 0 and CAN 1. CAN Do sends each command to the correct port and warns you if a bus or in-line bridge (MITM) is missing.
                     </p>
                   </div>
 
@@ -692,7 +692,7 @@ export function OnboardingWizardModal({
                   <div className="p-4 rounded-2xl bg-surface-secondary border border-border space-y-4">
                     <div className="space-y-1.5">
                       <label htmlFor="onboarding-wifi-ssid" className="text-xs font-medium text-foreground block">
-                        Network Name (SSID)
+                        Network name
                       </label>
                       <input
                         id="onboarding-wifi-ssid"
@@ -715,7 +715,7 @@ export function OnboardingWizardModal({
                           type={showWifiPassword ? 'text' : 'password'}
                           value={wifiPassword}
                           onChange={(e) => setWifiPassword(e.target.value)}
-                          placeholder="WPA2/WPA3 password (leave blank for open network)"
+                          placeholder="Wi-Fi password (leave blank for an open network)"
                           autoComplete="new-password"
                           className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-surface-tertiary border border-border text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
                         />
@@ -745,7 +745,7 @@ export function OnboardingWizardModal({
                   {wifiScanResults.length > 0 && (
                     <div className="space-y-2">
                       <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                        Nearby 2.4 GHz Networks (click to fill)
+                        Nearby 2.4 GHz networks (click to fill in)
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto pr-1">
                         {wifiScanResults.map((net, idx) => (
@@ -776,7 +776,7 @@ export function OnboardingWizardModal({
                   <div className="p-3.5 rounded-xl bg-surface-secondary border border-border flex items-start gap-2.5 text-muted text-xs">
                     <Shield className="w-4 h-4 text-accent shrink-0 mt-0.5" />
                     <span>
-                      <b className="text-foreground">No network nearby right now?</b> Leave these fields blank to skip — CAN Do will continue operating in standalone mode (<code className="text-accent font-mono">192.168.4.1</code>).
+                      <b className="text-foreground">No network nearby right now?</b> Leave these fields blank to skip. CAN Do will keep working in built-in hotspot mode (<code className="text-accent font-mono">192.168.4.1</code>).
                     </span>
                   </div>
                 </div>
@@ -790,7 +790,7 @@ export function OnboardingWizardModal({
                   <div>
                     <h3 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
                       <RefreshCw className="w-4 h-4 text-accent" />
-                      Software Update Policy
+                      Update Policy
                     </h3>
                     <p className="text-xs text-muted mt-1">
                       CAN Do can update without a PC. Choose how you would like updates to be handled.
@@ -810,12 +810,12 @@ export function OnboardingWizardModal({
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2 font-bold text-xs text-foreground">
                           <Sparkles className="w-4 h-4 text-accent" />
-                          <span>Full Auto Updates (Hands-Free)</span>
+                          <span>Automatic updates</span>
                         </div>
                         {updatePolicy === 'auto' && <CheckCircle2 className="w-4 h-4 text-accent" />}
                       </div>
                       <p className="text-[11px] text-muted mt-1">
-                        Automatically checks for and installs verified updates during off-hours when connected to Wi-Fi.
+                        Checks for and installs updates at night when connected to Wi-Fi.
                       </p>
                     </div>
 
@@ -830,12 +830,12 @@ export function OnboardingWizardModal({
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2 font-bold text-xs text-foreground">
                           <Bell className="w-4 h-4 text-success" />
-                          <span>Prompt Me When Updates Are Available (Recommended)</span>
+                          <span>Tell me when updates are ready (Recommended)</span>
                         </div>
                         {updatePolicy === 'prompt' && <CheckCircle2 className="w-4 h-4 text-accent" />}
                       </div>
                       <p className="text-[11px] text-muted mt-1">
-                        Checks in the background and displays a notification banner in the dashboard. Never installs without your confirmation.
+                        Checks in the background and shows a banner on the dashboard. Installs only after you agree.
                       </p>
                     </div>
 
@@ -850,12 +850,12 @@ export function OnboardingWizardModal({
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2 font-bold text-xs text-foreground">
                           <Sliders className="w-4 h-4 text-muted" />
-                          <span>Do Not Check (Manual Only)</span>
+                          <span>Check manually only</span>
                         </div>
                         {updatePolicy === 'manual' && <CheckCircle2 className="w-4 h-4 text-accent" />}
                       </div>
                       <p className="text-[11px] text-muted mt-1">
-                        Completely disables automatic checks. You can check manually anytime from the System tab.
+                        Turns off automatic checks. You can check for updates yourself at any time from Settings.
                       </p>
                     </div>
                   </div>
@@ -871,14 +871,14 @@ export function OnboardingWizardModal({
                           isSelected={updateFrontend}
                           onChange={setUpdateFrontend}
                           size="sm"
-                          aria-label="Web Front-End"
+                          aria-label="Web dashboard"
                           className="p-2 rounded-lg bg-surface-tertiary border border-border text-xs text-foreground"
                         >
                           <Switch.Content>
                             <Switch.Control>
                               <Switch.Thumb />
                             </Switch.Control>
-                            <span>Web Front-End</span>
+                            <span>Web dashboard</span>
                           </Switch.Content>
                         </Switch>
 
@@ -886,14 +886,14 @@ export function OnboardingWizardModal({
                           isSelected={updateCatalog}
                           onChange={setUpdateCatalog}
                           size="sm"
-                          aria-label="Message Catalog"
+                          aria-label="Vehicle command list"
                           className="p-2 rounded-lg bg-surface-tertiary border border-border text-xs text-foreground"
                         >
                           <Switch.Content>
                             <Switch.Control>
                               <Switch.Thumb />
                             </Switch.Control>
-                            <span>Message Catalog</span>
+                            <span>Vehicle command list</span>
                           </Switch.Content>
                         </Switch>
 
@@ -901,14 +901,14 @@ export function OnboardingWizardModal({
                           isSelected={updateFirmware}
                           onChange={setUpdateFirmware}
                           size="sm"
-                          aria-label="Firmware Binary"
+                          aria-label="Firmware"
                           className="p-2 rounded-lg bg-surface-tertiary border border-border text-xs text-foreground"
                         >
                           <Switch.Content>
                             <Switch.Control>
                               <Switch.Thumb />
                             </Switch.Control>
-                            <span>Firmware Binary</span>
+                            <span>Firmware</span>
                           </Switch.Content>
                         </Switch>
                       </div>
@@ -922,17 +922,17 @@ export function OnboardingWizardModal({
                         <div className="space-y-0.5">
                           <div className="text-xs font-semibold text-foreground flex items-center gap-2">
                             <Clock className="w-3.5 h-3.5 text-accent" />
-                            Scheduled Off-Hours Install
+                            Scheduled overnight install
                           </div>
                           <div className="text-[11px] text-muted">
-                            Install when vehicle is typically parked overnight
+                            Install when the car is usually parked overnight
                           </div>
                         </div>
                         <Switch
                           isSelected={scheduleEnabled}
                           onChange={setScheduleEnabled}
                           size="sm"
-                          aria-label="Scheduled Off-Hours Install"
+                          aria-label="Scheduled overnight install"
                         >
                           <Switch.Content>
                             <Switch.Control>
@@ -954,7 +954,7 @@ export function OnboardingWizardModal({
                             onChange={(e) => setScheduleTime(e.target.value)}
                             className="px-3 py-1.5 rounded-xl bg-surface-tertiary border border-border text-xs text-foreground font-mono"
                           />
-                          <span className="text-[11px] text-muted italic">(Device local time)</span>
+                          <span className="text-[11px] text-muted italic">(Device time)</span>
                         </div>
                       )}
                     </div>
@@ -973,7 +973,7 @@ export function OnboardingWizardModal({
                       Home Assistant Integration
                     </h3>
                     <p className="text-xs text-muted mt-1">
-                      Connect CAN Do seamlessly into your smart home.
+                      Connect CAN Do to your smart home.
                     </p>
                   </div>
 
@@ -983,8 +983,8 @@ export function OnboardingWizardModal({
                         HA
                       </div>
                       <div>
-                        <h4 className="text-sm font-bold text-foreground">Native Integration via HACS</h4>
-                        <p className="text-xs text-muted">Automated vehicle telemetry & control services</p>
+                        <h4 className="text-sm font-bold text-foreground">CAN Do add-on for Home Assistant</h4>
+                        <p className="text-xs text-muted">Live car data and controls in Home Assistant</p>
                       </div>
                     </div>
 
@@ -999,11 +999,11 @@ export function OnboardingWizardModal({
                       </div>
                       <div className="p-2.5 rounded-xl bg-surface-tertiary border border-border flex items-center gap-2">
                         <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
-                        <span>Native notify.can_do service</span>
+                        <span>Car alerts with <code className="font-mono">notify.can_do</code></span>
                       </div>
                       <div className="p-2.5 rounded-xl bg-surface-tertiary border border-border flex items-center gap-2">
                         <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
-                        <span>MQTT & Webhook auto-discovery</span>
+                        <span>Automatic setup over MQTT or webhooks</span>
                       </div>
                     </div>
 
@@ -1026,7 +1026,7 @@ export function OnboardingWizardModal({
                         }}
                         className="px-4 py-2.5 rounded-xl bg-surface-tertiary hover:bg-default-hover text-foreground border border-border text-xs font-semibold transition text-center"
                       >
-                        Skip / Not Using HA
+                        Skip — I do not use Home Assistant
                       </button>
                     </div>
                   </div>
@@ -1043,9 +1043,9 @@ export function OnboardingWizardModal({
                   </div>
 
                   <div className="space-y-1">
-                    <h3 className="text-lg font-bold text-foreground">Setup Complete!</h3>
+                    <h3 className="text-lg font-bold text-foreground">Setup complete</h3>
                     <p className="text-xs text-muted max-w-sm mx-auto">
-                      Your preferences are configured. CAN Do will not bother you with this wizard again, but you can change your settings anytime.
+                      Your settings are saved. This setup guide will not open again. You can change your settings at any time.
                     </p>
                   </div>
 
@@ -1059,14 +1059,14 @@ export function OnboardingWizardModal({
                     </div>
                     {featureDiff.hasChanges && (
                       <div className="flex justify-between gap-2 border-b border-separator pb-2">
-                        <span className="text-muted">Feature Overrides:</span>
+                        <span className="text-muted">Feature changes:</span>
                         <span className="font-mono text-[11px] font-semibold text-accent text-right">
                           {featureDiff.summaryText}
                         </span>
                       </div>
                     )}
                     <div className="flex justify-between gap-2 border-b border-separator pb-2">
-                      <span className="text-muted">CAN Wiring:</span>
+                      <span className="text-muted">CAN wiring:</span>
                       <span className="font-mono font-semibold text-foreground text-right">
                         {wiringSummary.isMitmPair
                           ? wiringSummary.mitmBannerLabel
@@ -1087,14 +1087,14 @@ export function OnboardingWizardModal({
                         {pendingWifiConfig ? (
                           <span className="font-mono text-accent">{pendingWifiConfig.ssid}</span>
                         ) : (
-                          <span className="text-muted">SoftAP Standalone (192.168.4.1)</span>
+                          <span className="text-muted">Built-in hotspot (192.168.4.1)</span>
                         )}
                       </span>
                     </div>
                     <div className="flex justify-between gap-2 border-b border-separator pb-2">
                       <span className="text-muted">Update Policy:</span>
                       <span className="font-semibold text-foreground capitalize">
-                        {updatePolicy === 'auto' ? 'Full Auto' : updatePolicy === 'prompt' ? 'Prompt on Available' : 'Manual'}
+                        {updatePolicy === 'auto' ? 'Automatic' : updatePolicy === 'prompt' ? 'Tell me' : 'Manual'}
                       </span>
                     </div>
                     {updatePolicy !== 'manual' && scheduleEnabled && (
@@ -1109,8 +1109,8 @@ export function OnboardingWizardModal({
                     <div className="p-3.5 rounded-xl bg-accent-soft/40 border border-accent/30 text-left max-w-md mx-auto flex items-start gap-2.5 text-xs text-muted">
                       <Wifi className="w-4 h-4 text-accent shrink-0 mt-0.5" />
                       <span>
-                        Finishing setup will save your preferences and immediately connect CAN Do to{' '}
-                        <strong className="text-foreground font-mono">{pendingWifiConfig.ssid}</strong>. A network handoff popup will guide you to its new address.
+                        Finishing setup saves your settings and connects CAN Do to{' '}
+                        <strong className="text-foreground font-mono">{pendingWifiConfig.ssid}</strong> right away. A pop-up will show the new address.
                       </span>
                     </div>
                   )}

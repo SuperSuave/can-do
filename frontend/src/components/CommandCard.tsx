@@ -189,16 +189,16 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
           {isSplitBus ? (
             <span
               className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border bg-surface-secondary border-border shrink-0"
-              title={`Rx: ${rxLabel} (${availability.rxAvailable ? 'connected' : 'not connected'}) · Tx: ${txLabel} (${availability.txAvailable ? 'connected' : availability.txDimmedReason || 'not connected'})`}
+              title={`Reads: ${rxLabel} (${availability.rxAvailable ? 'connected' : 'not connected'}) · Sends: ${txLabel} (${availability.txAvailable ? 'connected' : availability.txDimmedReason || 'not connected'})`}
             >
               <span className={`inline-flex items-center gap-1 ${availability.rxAvailable ? 'text-foreground' : 'text-warning-soft-foreground'}`}>
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${availability.rxAvailable ? 'bg-success' : 'bg-warning'}`} />
-                <span>Rx: {rxLabel}</span>
+                <span>Reads: {rxLabel}</span>
               </span>
               <span className="text-muted">·</span>
               <span className={`inline-flex items-center gap-1 ${availability.txAvailable ? 'text-foreground' : 'text-warning-soft-foreground'}`}>
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${availability.txAvailable ? 'bg-success' : 'bg-warning'}`} />
-                <span>Tx: {txLabel}</span>
+                <span>Sends: {txLabel}</span>
               </span>
             </span>
           ) : (
@@ -229,7 +229,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
               title={availability.txDimmedReason || availability.dimmedReason}
             >
               <ShieldAlert className="w-2.5 h-2.5 shrink-0" />
-              <span>MITM Req</span>
+              <span>Bridge needed</span>
             </span>
           )}
 
@@ -238,7 +238,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-warning-soft/60 text-warning-soft-foreground border border-warning/35 shrink-0"
               title={availability.warningBadge}
             >
-              <span>MITM Rec</span>
+              <span>Bridge suggested</span>
             </span>
           )}
         </div>

@@ -113,13 +113,13 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <ModalHeading className="text-base font-bold text-foreground">Export Vector CAN DBC</ModalHeading>
+                    <ModalHeading className="text-base font-bold text-foreground">Export CAN DBC file</ModalHeading>
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-accent-soft text-accent-soft-foreground font-mono border border-accent/30">
-                      Industry Standard .dbc
+                      Standard .dbc format
                     </span>
                   </div>
                   <p className="text-xs text-muted">
-                    Compatible with SavvyCAN, comma.ai / opendbc, Wireshark, Vector CANoe, and BusMaster
+                    Works with SavvyCAN, comma.ai / opendbc, Wireshark, Vector CANoe, and BusMaster
                   </p>
                 </div>
               </div>
@@ -142,14 +142,14 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
           <div>
             <label className="block text-[11px] font-semibold text-muted mb-1 flex items-center gap-1">
               <Car className="w-3.5 h-3.5 text-accent" />
-              Target Vehicle Trim
+              Car model
             </label>
             <select
               value={vehicleFilter}
               onChange={e => setVehicleFilter(e.target.value)}
               className="w-full px-2.5 py-1.5 rounded-lg bg-surface-tertiary border border-border text-foreground focus:outline-none focus:border-focus"
             >
-              <option value="all">All Vehicles & Trims</option>
+              <option value="all">All cars</option>
               {catalog.vehicles.map(v => (
                 <option key={v.id} value={v.id}>
                   {v.name} ({v.model_years})
@@ -161,14 +161,14 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
           <div>
             <label className="block text-[11px] font-semibold text-muted mb-1 flex items-center gap-1">
               <Layers className="w-3.5 h-3.5 text-accent" />
-              Category Filter
+              Category
             </label>
             <select
               value={categoryFilter}
               onChange={e => setCategoryFilter(e.target.value)}
               className="w-full px-2.5 py-1.5 rounded-lg bg-surface-tertiary border border-border text-foreground focus:outline-none focus:border-focus"
             >
-              <option value="all">All Categories ({catalog.commands.length})</option>
+              <option value="all">All categories ({catalog.commands.length})</option>
               {categories.map(cat => (
                 <option key={cat} value={cat}>
                   {cat}
@@ -179,7 +179,7 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
 
           <div>
             <label className="block text-[11px] font-semibold text-muted mb-1">
-              ECU Transmitter Node
+              Sender name
             </label>
             <input
               type="text"
@@ -195,13 +195,13 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
               isSelected={includeComments}
               onChange={setIncludeComments}
               size="sm"
-              aria-label="Include Author & Notes (CM_)"
+              aria-label="Include author and notes"
             >
               <Switch.Content>
                 <Switch.Control>
                   <Switch.Thumb />
                 </Switch.Control>
-                <span className="text-[11px] text-foreground">Include Author & Notes (`CM_`)</span>
+                <span className="text-[11px] text-foreground">Include author and notes</span>
               </Switch.Content>
             </Switch>
           </div>
@@ -211,19 +211,19 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
         <div className="px-5 py-2.5 bg-surface border-b border-separator flex flex-wrap items-center justify-between gap-3 text-xs shrink-0">
           <div className="flex items-center gap-4 text-foreground">
             <div>
-              <span className="text-muted text-[11px]">CAN Messages (`BO_`): </span>
+              <span className="text-muted text-[11px]">CAN messages: </span>
               <strong className="text-foreground font-mono">{stats.boCount}</strong>
             </div>
             <div>
-              <span className="text-muted text-[11px]">Signals (`SG_`): </span>
+              <span className="text-muted text-[11px]">Signals: </span>
               <strong className="text-accent font-mono">{stats.sgCount}</strong>
             </div>
             <div>
-              <span className="text-muted text-[11px]">Value Tables (`VAL_`): </span>
+              <span className="text-muted text-[11px]">Value tables: </span>
               <strong className="text-success font-mono">{stats.valCount}</strong>
             </div>
             <div>
-              <span className="text-muted text-[11px]">Annotations (`CM_`): </span>
+              <span className="text-muted text-[11px]">Notes: </span>
               <strong className="text-warning font-mono">{stats.cmCount}</strong>
             </div>
           </div>
@@ -231,7 +231,7 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
           <Tabs
             selectedKey={activeTab}
             onSelectionChange={key => setActiveTab(key as 'preview' | 'help')}
-            aria-label="Export Views"
+            aria-label="Export view"
           >
             <Tabs.ListContainer className="p-0.5 rounded-lg bg-default border border-border text-[11px]">
               <Tabs.List className="gap-1">
@@ -243,7 +243,7 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
                       : 'text-muted hover:text-foreground'
                   }`}
                 >
-                  <span>DBC Preview</span>
+                  <span>Preview</span>
                   <Tabs.Indicator className="rounded-md bg-segment border border-border shadow-sm" />
                 </Tabs.Tab>
                 <Tabs.Tab
@@ -254,7 +254,7 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
                       : 'text-muted hover:text-foreground'
                   }`}
                 >
-                  <span>Tool Setup Guide</span>
+                  <span>How to use</span>
                   <Tabs.Indicator className="rounded-md bg-segment border border-border shadow-sm" />
                 </Tabs.Tab>
               </Tabs.List>
@@ -275,11 +275,10 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
               <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-2">
                 <h4 className="font-bold text-foreground text-sm flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-accent" />
-                  Using this DBC in Automotive Tools
+                  How to use this DBC file
                 </h4>
                 <p>
-                  Vector DBC is the cross-platform standard used by virtually all vehicle bus software.
-                  Here is how you can use this exported file:
+                  DBC is a common format for CAN bus tools. You can use this file like this:
                 </p>
               </div>
 
@@ -288,17 +287,16 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
                   <strong className="text-foreground block font-semibold">1. SavvyCAN & SocketCAN</strong>
                   <p className="text-muted">
                     Open SavvyCAN → Click <code className="text-accent">File</code> →{' '}
-                    <code className="text-accent">Load DBC File</code>. All CAN frames matching the
-                    IDs will immediately decode into named buttons and byte values.
+                    <code className="text-accent">Load DBC File</code>. CAN messages with these
+                    IDs will show their names and byte values.
                   </p>
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-surface-secondary border border-border space-y-1.5">
                   <strong className="text-foreground block font-semibold">2. comma.ai / opendbc</strong>
                   <p className="text-muted">
-                    Drop the downloaded <code className="text-accent">.dbc</code> file directly into{' '}
-                    <code className="text-foreground">opendbc/</code> repository or your custom fork for
-                    openpilot CAN message decoding.
+                    Put the downloaded <code className="text-accent">.dbc</code> file in the{' '}
+                    <code className="text-foreground">opendbc/</code> folder or your fork to decode CAN messages in openpilot.
                   </p>
                 </div>
 
@@ -307,8 +305,8 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
                   <p className="text-muted">
                     In Wireshark, navigate to <code className="text-accent">Analyze</code> →{' '}
                     <code className="text-accent">Enabled Protocols</code> →{' '}
-                    <code className="text-foreground">CANopen / CAN</code> and load the DBC database to
-                    view live signal names in packet captures.
+                    <code className="text-foreground">CANopen / CAN</code> and load the DBC file to
+                    see signal names in packet captures.
                   </p>
                 </div>
 
@@ -328,7 +326,7 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
         {/* Footer */}
         <ModalFooter className="flex items-center justify-between p-4 px-6 border-t border-separator bg-surface shrink-0">
           <div className="text-xs text-muted">
-            {stats.sgCount} Signals across {stats.boCount} CAN Messages
+            {stats.sgCount} signals across {stats.boCount} CAN messages
           </div>
 
           <div className="flex items-center gap-3">
@@ -340,12 +338,12 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
               {copied ? (
                 <>
                   <Check className="w-3.5 h-3.5 text-success" />
-                  <span className="text-success">Copied to Clipboard</span>
+                  <span className="text-success">Copied</span>
                 </>
               ) : (
                 <>
                   <Copy className="w-3.5 h-3.5" />
-                  <span>Copy DBC Text</span>
+                  <span>Copy DBC</span>
                 </>
               )}
             </button>
@@ -356,7 +354,7 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
               className="px-5 py-2 rounded-full text-xs bg-accent hover:bg-accent-hover text-accent-foreground font-bold shadow-md inline-flex items-center gap-2 transition"
             >
               <Download className="w-4 h-4" />
-              <span>Download .dbc File</span>
+              <span>Download .dbc file</span>
             </button>
           </div>
         </ModalFooter>

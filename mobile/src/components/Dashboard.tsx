@@ -188,7 +188,7 @@ export function Dashboard({
   const activeTransport = useMemo<DashboardExternalTransport>(
     () => ({
       connected: transportConnected,
-      label: transportMode === 'ble' ? 'BLE' : transportMode === 'mqtt' ? 'MQTT' : 'LAN / VPN',
+      label: transportMode === 'ble' ? 'Bluetooth' : transportMode === 'mqtt' ? 'MQTT' : 'LAN / VPN',
       sendCommand,
       subscribeStates,
       initialStates: entityStates,
@@ -251,7 +251,7 @@ export function Dashboard({
             <span
               className="px-1.5 py-0.25 rounded-full font-mono text-[10px]"
               style={{ backgroundColor: 'var(--surface-secondary)', color: 'var(--muted)' }}
-              title={catalogFromCache ? 'Catalog summary loaded from version-keyed cache' : 'Freshly synced from ESP32'}
+              title={catalogFromCache ? 'Vehicle command list loaded from saved copy' : 'Freshly synced from device'}
             >
               v{catalogVersion || deviceInfo.cat_ver}
               {catalogFromCache ? ' · cached' : ''}
@@ -301,8 +301,8 @@ export function Dashboard({
                 ? remoteStatus.error
                 : transportMode === 'mqtt'
                   ? remoteStatus?.deviceOnline
-                    ? 'ESP32 is online and receiving commands.'
-                    : 'Connected to broker — waiting for ESP32 online status.'
+                    ? 'The device is online and receiving commands.'
+                    : 'Connected to MQTT server. Waiting for the device to come online.'
                   : `Direct link to ${remoteSettings.lanBaseUrl}`}
             </p>
           </div>
@@ -312,7 +312,7 @@ export function Dashboard({
             className="px-3 py-2 rounded-xl text-xs font-semibold border shrink-0"
             style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
           >
-            Switch to BLE
+            Switch to Bluetooth
           </button>
         </div>
       )}
@@ -329,7 +329,7 @@ export function Dashboard({
         >
           <div className="text-xs">
             <p className="font-semibold" style={{ color: 'var(--danger)' }}>
-              BLE Connection Lost
+              Bluetooth connection lost
             </p>
             <p style={{ color: 'var(--muted)' }}>
               Reconnect when in Bluetooth range{remoteReady ? ', or switch to Remote Control.' : '.'}
@@ -373,7 +373,7 @@ export function Dashboard({
 
       {/* Phone-as-a-Key (PaaK) Quick Card */}
       <section
-        aria-label="Phone-as-a-Key"
+        aria-label="Phone auto lock and unlock"
         className="mt-4 rounded-2xl p-4 border"
         style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
       >
@@ -388,7 +388,7 @@ export function Dashboard({
                 className="w-4 h-4 shrink-0"
                 style={{ color: paakSettings.enabled ? 'var(--success)' : 'var(--muted)' }}
               />
-              Phone-as-a-Key (PaaK)
+              Phone auto lock and unlock
               <span
                 className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full"
                 style={{
@@ -425,7 +425,7 @@ export function Dashboard({
               type="button"
               disabled={disconnected || isRemoteMode}
               onClick={() => setCalibrationOpen(true)}
-              title={isRemoteMode ? 'Requires local Bluetooth connection' : 'Calibrate PaaK RSSI thresholds'}
+              title={isRemoteMode ? 'Needs a local Bluetooth connection' : 'Set near and far signal levels'}
               className="px-3 py-2 rounded-xl text-xs font-semibold border disabled:opacity-50 inline-flex items-center gap-1.5"
               style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
             >
@@ -493,9 +493,9 @@ export function Dashboard({
             <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
               {remoteReady
                 ? remoteSettings.autoFallback
-                  ? 'Auto-fallback active when out of BLE range'
+                  ? 'Switches automatically when Bluetooth is out of range'
                   : 'Configured for manual remote control'
-                : 'Optional Bring Your Own MQTT or Tailscale/LAN fallback'}
+                : 'Optional remote access over MQTT or Tailscale/LAN'}
             </p>
           </div>
           <button
@@ -533,7 +533,7 @@ export function Dashboard({
               )}
             </p>
             <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
-              HUD Nav &amp; Media · ABRP Relay{abrpStats.sentCount > 0 ? ` (${abrpStats.sentCount} sent)` : ''} · Android Auto
+              Head-up display &amp; media · ABRP{abrpStats.sentCount > 0 ? ` (${abrpStats.sentCount} sent)` : ''} · Android Auto
             </p>
           </div>
           <button
@@ -547,7 +547,7 @@ export function Dashboard({
         </div>
       </section>
 
-      {/* Open Full Web UI Bar */}
+      {/* Open web dashboard Bar */}
       <section
         aria-label="Full Web UI"
         className="mt-4 rounded-2xl p-4 border"
@@ -558,7 +558,7 @@ export function Dashboard({
             <div className="min-w-0">
               <p className="text-sm font-semibold flex items-center gap-1.5">
                 <Wifi className="w-4 h-4" style={{ color: 'var(--success)' }} />
-                Open Full Web UI
+                Open web dashboard
               </p>
               <p className="text-xs font-mono truncate mt-0.5" style={{ color: 'var(--muted)' }}>
                 {webUiUrl}
@@ -581,10 +581,10 @@ export function Dashboard({
             <div className="min-w-0">
               <p className="text-sm font-semibold flex items-center gap-1.5">
                 <WifiOff className="w-4 h-4" style={{ color: 'var(--muted)' }} />
-                BLE-Only Mode
+                Bluetooth-only mode
               </p>
               <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
-                Add home Wi-Fi to edit automations in the Full Web UI.
+                Add home Wi-Fi to edit automations in the web dashboard.
               </p>
             </div>
             <button
@@ -630,7 +630,7 @@ export function Dashboard({
             className="w-full text-left p-3 rounded-xl font-medium"
             style={{ backgroundColor: 'var(--surface-secondary)' }}
           >
-            Phone-as-a-Key (PaaK) &amp; Calibration
+            Phone auto lock and unlock settings
           </button>
           <button
             type="button"
@@ -641,7 +641,7 @@ export function Dashboard({
             className="w-full text-left p-3 rounded-xl font-medium"
             style={{ backgroundColor: 'var(--surface-secondary)' }}
           >
-            Away-from-Home Remote Access (MQTT / Tailscale)
+            Remote access when away (MQTT / Tailscale)
           </button>
           <button
             type="button"
@@ -652,7 +652,7 @@ export function Dashboard({
             className="w-full text-left p-3 rounded-xl font-medium"
             style={{ backgroundColor: 'var(--surface-secondary)' }}
           >
-            Driving Extras (HUD Nav, ABRP &amp; Android Auto)
+            Driving extras (head-up display, ABRP &amp; Android Auto)
           </button>
           <button
             type="button"
@@ -664,7 +664,7 @@ export function Dashboard({
             className="w-full text-left p-3 rounded-xl font-medium disabled:opacity-50"
             style={{ backgroundColor: 'var(--surface-secondary)' }}
           >
-            Configure Home Wi-Fi {isRemoteMode ? '(BLE only)' : ''}
+            Configure home Wi-Fi {isRemoteMode ? '(Bluetooth only)' : ''}
           </button>
           <button
             type="button"

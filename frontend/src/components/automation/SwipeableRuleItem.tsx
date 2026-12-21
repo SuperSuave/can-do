@@ -184,7 +184,7 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
               compatibility.status === 'ready' ? (
                 <span
                   className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-success-soft/80 text-success border border-success/30 font-sans text-[9px] font-semibold"
-                  title="All required buses, MITM settings, and vehicle features are ready"
+                  title="All needed buses, in-line bridge settings, and car features are ready"
                 >
                   <CheckCircle2 className="w-2.5 h-2.5 flex-shrink-0" />
                   <span>Ready</span>
@@ -248,7 +248,7 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
                   type="button"
                   onClick={() => setExpandedConds(true)}
                   className="px-1.5 py-0.5 rounded-md border border-border bg-surface-tertiary hover:bg-default-hover text-[9px] font-sans font-semibold text-muted hover:text-foreground leading-none cursor-pointer"
-                  title="Show all condition diagnostics"
+                  title="Show condition details"
                 >
                   +{hiddenChipCount} more
                 </button>

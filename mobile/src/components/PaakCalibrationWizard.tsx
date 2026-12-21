@@ -110,7 +110,7 @@ export function PaakCalibrationWizard({
         setSampleCount((n) => n + 1);
       } catch (err) {
         if (!cancelled) {
-          setPingError(err instanceof Error ? err.message : 'Unable to read RSSI');
+          setPingError(err instanceof Error ? err.message : 'Could not read the Bluetooth signal.');
         }
       } finally {
         inFlight = false;
@@ -196,7 +196,7 @@ export function PaakCalibrationWizard({
       void triggerCalibrationHaptic(initialSettings.hapticFeedback);
       onClose();
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Failed to save PaaK calibration');
+      setSaveError(err instanceof Error ? err.message : 'Could not save calibration.');
     } finally {
       setSaving(false);
     }
@@ -205,8 +205,8 @@ export function PaakCalibrationWizard({
   return (
     <ModalDialog
       open={open}
-      title="PaaK Calibration Wizard"
-      subtitle="Tune approach unlock & walk-away lock thresholds"
+      title="Phone auto lock and unlock calibration"
+      subtitle="Set the Bluetooth signal levels for unlock and lock"
       onClose={onClose}
     >
       <div className="space-y-4">
@@ -218,13 +218,13 @@ export function PaakCalibrationWizard({
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold flex items-center gap-1.5">
               <Radio className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              Live BLE Signal
+              Bluetooth signal
             </span>
             <span
               className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full"
               style={stateBadgeStyle}
             >
-              {paakState}
+              {paakState === 'near' ? 'Near' : paakState === 'far' ? 'Far' : paakState}
             </span>
           </div>
 
@@ -234,7 +234,7 @@ export function PaakCalibrationWizard({
               style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
             >
               <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                Raw RSSI
+                Signal (raw)
               </p>
               <p className="text-lg font-bold font-mono">
                 {rawRssi !== null ? `${rawRssi} dBm` : '—'}
@@ -245,7 +245,7 @@ export function PaakCalibrationWizard({
               style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
             >
               <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                Smoothed (EMA)
+                Signal (smoothed)
               </p>
               <p className="text-lg font-bold font-mono" style={{ color: 'var(--accent)' }}>
                 {smoothedRssi !== null ? `${smoothedRssi.toFixed(1)} dBm` : '—'}
@@ -313,7 +313,7 @@ export function PaakCalibrationWizard({
               style={{ borderColor: 'var(--border)' }}
             >
               <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--muted)' }}>
-                <span>Preview Distance Simulator</span>
+                <span>Preview distance slider</span>
                 <span className="font-mono">{mockSliderRssi} dBm</span>
               </div>
               <input
@@ -372,7 +372,7 @@ export function PaakCalibrationWizard({
               </h3>
               <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
                 Stand right beside the driver door with your phone where you normally carry it
-                (pocket or hand). Wait for 2–3 samples, then capture your Unlock threshold.
+                (pocket or hand). Wait for 2–3 readings, then set the unlock level.
               </p>
             </div>
 
@@ -385,8 +385,8 @@ export function PaakCalibrationWizard({
             >
               {capturedUnlock ? <Check className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
               {capturedUnlock
-                ? `Captured Unlock Threshold (${enterRssi} dBm)`
-                : 'Capture Unlock Threshold'}
+                ? `Unlock level saved (${enterRssi} dBm)`
+                : 'Set unlock level'}
             </button>
 
             <div
@@ -394,9 +394,9 @@ export function PaakCalibrationWizard({
               style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
             >
               <div>
-                <p className="text-xs font-semibold">Unlock Threshold (enter_rssi)</p>
+                <p className="text-xs font-semibold">Unlock level</p>
                 <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                  Unlocks when smoothed RSSI ≥ {enterRssi} dBm
+                  Unlocks when signal is at or above {enterRssi} dBm
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
@@ -429,7 +429,7 @@ export function PaakCalibrationWizard({
                 className="px-4 py-2 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5"
                 style={{ backgroundColor: 'var(--accent)' }}
               >
-                Next: Walk 15 ft Away
+                Next: walk 15 ft away
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -446,7 +446,7 @@ export function PaakCalibrationWizard({
               </h3>
               <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
                 Walk about 15 feet away from the car to the distance where you want the doors to
-                auto-lock, then capture your Lock threshold.
+                auto-lock, then set the lock level.
               </p>
             </div>
 
@@ -459,8 +459,8 @@ export function PaakCalibrationWizard({
             >
               {capturedLock ? <Check className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
               {capturedLock
-                ? `Captured Lock Threshold (${exitRssi} dBm)`
-                : 'Capture Lock Threshold'}
+                ? `Lock level saved (${exitRssi} dBm)`
+                : 'Set lock level'}
             </button>
 
             <div
@@ -469,9 +469,9 @@ export function PaakCalibrationWizard({
             >
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-semibold">Lock Threshold (exit_rssi)</p>
+                  <p className="text-xs font-semibold">Lock level</p>
                   <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                    Locks when RSSI ≤ {exitRssi} dBm
+                    Locks when signal is at or below {exitRssi} dBm
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -504,7 +504,7 @@ export function PaakCalibrationWizard({
                 <div>
                   <p className="text-xs font-semibold">Walk-Away Delay</p>
                   <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                    Sustained time below Lock threshold
+                    Time below the lock level before locking
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -542,8 +542,8 @@ export function PaakCalibrationWizard({
               >
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
-                  Unlock and Lock thresholds are only {hysteresisGap} dBm apart. Keep at least{' '}
-                  {MIN_HYSTERESIS_DBM} dBm separation to prevent lock/unlock bouncing.
+                  The unlock and lock levels are only {hysteresisGap} dBm apart. Keep at least{' '}
+                  {MIN_HYSTERESIS_DBM} dBm between them so the doors do not lock and unlock in a loop.
                 </span>
               </div>
             )}
@@ -577,11 +577,10 @@ export function PaakCalibrationWizard({
             <div className="space-y-1">
               <h3 className="text-sm font-bold flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4" style={{ color: 'var(--success)' }} />
-                Confirm PaaK Thresholds
+                Confirm unlock and lock levels
               </h3>
               <p className="text-xs" style={{ color: 'var(--muted)' }}>
-                These values are saved directly to your CAN Do module&apos;s NVS over BLE{' '}
-                <span className="font-mono">PROVISION (set_paak)</span>.
+                These values are saved to your CAN Do device over Bluetooth.
               </p>
             </div>
 
@@ -608,7 +607,7 @@ export function PaakCalibrationWizard({
                 className="rounded-xl p-3 border"
                 style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
               >
-                <p style={{ color: 'var(--muted)' }}>Hysteresis Gap</p>
+                <p style={{ color: 'var(--muted)' }}>Gap between levels</p>
                 <p className="text-sm font-bold font-mono mt-0.5">
                   {Math.max(MIN_HYSTERESIS_DBM, enterRssi - exitRssi)} dBm
                 </p>
@@ -647,7 +646,7 @@ export function PaakCalibrationWizard({
                 style={{ backgroundColor: 'var(--success)' }}
               >
                 <Check className="w-4 h-4" />
-                {saving ? 'Saving to ESP32…' : 'Save to CAN Do'}
+                {saving ? 'Saving...' : 'Save to CAN Do'}
               </button>
             </div>
           </div>

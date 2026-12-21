@@ -202,8 +202,8 @@ export const NetworkSwitchModal: React.FC<NetworkSwitchModalProps> = ({
   const targetUrls = buildSwitchTargetUrls(session);
   const primaryUrl = reachableUrl || targetUrls[0] || null;
   const fromLabel = session.wasOnSoftAp
-    ? 'CAN Do SoftAP'
-    : session.previousSsid || 'Current Network';
+    ? 'CAN Do hotspot'
+    : session.previousSsid || 'Current network';
 
   const progressPct =
     phase === 'connected'
@@ -238,14 +238,14 @@ export const NetworkSwitchModal: React.FC<NetworkSwitchModalProps> = ({
 
   const statusBadgeText =
     phase === 'saving'
-      ? 'Saving Credentials'
+      ? 'Saving Wi-Fi'
       : phase === 'switching'
         ? session.lostPreviousLink
-          ? 'Network Handoff'
-          : 'Switching Network'
+          ? 'Network change'
+          : 'Changing network'
         : phase === 'connected'
           ? 'Connected'
-          : 'Switch Failed';
+          : 'Network change failed';
 
   const statusBadgeClass =
     phase === 'connected'
@@ -288,7 +288,7 @@ export const NetworkSwitchModal: React.FC<NetworkSwitchModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Close network switch dialog"
+                aria-label="Close network change dialog"
                 title="Close"
                 className="absolute top-4 right-4 z-10 w-8 h-8 rounded-full bg-surface-secondary hover:bg-surface-tertiary text-muted hover:text-foreground flex items-center justify-center transition border border-border/50"
               >
@@ -377,14 +377,14 @@ export const NetworkSwitchModal: React.FC<NetworkSwitchModalProps> = ({
               <div className="flex items-center justify-between text-[11px] text-muted font-mono">
                 <span>
                   {phase === 'connected'
-                    ? 'Wi-Fi handshake complete'
+                    ? 'Connected to Wi-Fi'
                     : phase === 'failed'
-                      ? 'Fallback link preserved'
+                      ? 'Current connection kept'
                       : phase === 'saving'
-                        ? 'Writing to NVS...'
+                        ? 'Saving Wi-Fi details...'
                         : session.lostPreviousLink
-                          ? 'Waiting on new network...'
-                          : 'Joining access point...'}
+                          ? 'Waiting for the new network...'
+                          : 'Connecting to Wi-Fi...'}
                 </span>
                 <span>
                   {phase === 'connected'
@@ -437,7 +437,7 @@ export const NetworkSwitchModal: React.FC<NetworkSwitchModalProps> = ({
                     {session.mdnsHost && (
                       <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-surface-tertiary border border-border text-xs">
                         <div className="min-w-0">
-                          <div className="text-[10px] text-muted">mDNS Local Address</div>
+                          <div className="text-[10px] text-muted">Local network address</div>
                           <div className="font-mono font-bold text-accent truncate">
                             http://{session.mdnsHost}
                           </div>
@@ -528,7 +528,7 @@ export const NetworkSwitchModal: React.FC<NetworkSwitchModalProps> = ({
                       className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-foreground text-xs font-bold transition"
                     >
                       <Wifi className="w-3.5 h-3.5" />
-                      <span>Open Wi-Fi Settings</span>
+                      <span>Open Wi-Fi settings</span>
                     </button>
                   )}
                   <button
@@ -551,7 +551,7 @@ export const NetworkSwitchModal: React.FC<NetworkSwitchModalProps> = ({
                       className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-foreground text-xs font-bold transition disabled:opacity-60"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${isProbingNewHost ? 'animate-spin' : ''}`} />
-                      <span>{isProbingNewHost ? 'Checking New Address...' : 'Check New Address'}</span>
+                      <span>{isProbingNewHost ? 'Checking new address...' : 'Check new address'}</span>
                     </button>
                   )}
                   <button
@@ -568,7 +568,7 @@ export const NetworkSwitchModal: React.FC<NetworkSwitchModalProps> = ({
                 <div className="w-full flex items-center justify-between gap-2 text-xs text-muted pt-0.5">
                   <span className="flex items-center gap-2">
                     <span className="inline-block w-2 h-2 rounded-full bg-accent animate-ping" />
-                    <span>Waiting for ESP32 Wi-Fi response...</span>
+                    <span>Waiting for the device to reply...</span>
                   </span>
                   {secondsElapsed >= 4 && (
                     <button

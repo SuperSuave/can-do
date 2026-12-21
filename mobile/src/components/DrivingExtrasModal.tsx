@@ -100,7 +100,7 @@ export function DrivingExtrasModal({
     <ModalDialog
       open={open}
       title="Android Driving Extras"
-      subtitle="HUD turn-by-turn nav, cluster popups, ABRP live telemetry & Android Auto"
+      subtitle="Head-up display directions, dashboard popups, A Better Routeplanner data, and Android Auto"
       onClose={onClose}
     >
       <div className="space-y-4 text-sm">
@@ -124,7 +124,7 @@ export function DrivingExtrasModal({
           <div className="flex items-center justify-between gap-2">
             <p className="font-semibold flex items-center gap-1.5 text-xs uppercase tracking-wide">
               <Navigation className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              HUD Nav &amp; Cluster Popups (BLE)
+              Head-up display &amp; dashboard popups (Bluetooth)
             </p>
             {nativeStatus.platform === 'android' && (
               <span
@@ -149,7 +149,7 @@ export function DrivingExtrasModal({
               style={{ backgroundColor: 'var(--accent)' }}
             >
               <Bell className="w-3.5 h-3.5" />
-              Grant Notification Access
+              Allow notification access
             </button>
           )}
 
@@ -157,7 +157,7 @@ export function DrivingExtrasModal({
             <div className="min-w-0">
               <p className="text-xs font-semibold">Turn-by-Turn HUD Navigation</p>
               <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                Forward Google Maps, Waze &amp; ABRP turns to <code className="font-mono">hud_nav</code>.
+                Send turns from Google Maps, Waze, and ABRP to the head-up display.
               </p>
             </div>
             {renderToggle(draft.navForwardingEnabled, () =>
@@ -172,7 +172,7 @@ export function DrivingExtrasModal({
                 Media Track Popups
               </p>
               <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                Show now-playing track changes on cluster (<code className="font-mono">track_popup</code>).
+                Show the current music track on the dashboard.
               </p>
             </div>
             {renderToggle(draft.mediaPopupEnabled, () =>
@@ -187,7 +187,7 @@ export function DrivingExtrasModal({
                 Speed Camera &amp; Hazard Popups
               </p>
               <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                Forward Waze/Maps camera &amp; police alerts as warning popups.
+                Show speed camera and hazard alerts from Waze and Maps.
               </p>
             </div>
             {renderToggle(draft.alertPopupEnabled, () =>
@@ -201,7 +201,7 @@ export function DrivingExtrasModal({
               disabled={!bleConnected}
               onClick={() => {
                 void onTestHudNav().then((ok) =>
-                  setFeedback(ok ? 'Sent test HUD right-turn (250m Main St).' : 'BLE not connected.')
+                  setFeedback(ok ? 'Sent test HUD right-turn (250m Main St).' : 'Bluetooth is not connected.')
                 );
               }}
               className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border disabled:opacity-50"
@@ -214,7 +214,7 @@ export function DrivingExtrasModal({
               disabled={!bleConnected}
               onClick={() => {
                 void onClearHudNav().then((ok) =>
-                  setFeedback(ok ? 'Cleared HUD navigation.' : 'BLE not connected.')
+                  setFeedback(ok ? 'Cleared HUD navigation.' : 'Bluetooth is not connected.')
                 );
               }}
               className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border disabled:opacity-50"
@@ -227,7 +227,7 @@ export function DrivingExtrasModal({
               disabled={!bleConnected}
               onClick={() => {
                 void onTestClusterPopup().then((ok) =>
-                  setFeedback(ok ? 'Sent test cluster track popup.' : 'BLE not connected.')
+                  setFeedback(ok ? 'Sent test music popup.' : 'Bluetooth is not connected.')
                 );
               }}
               className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border disabled:opacity-50"
@@ -246,19 +246,19 @@ export function DrivingExtrasModal({
           <div className="flex items-center justify-between gap-2">
             <p className="font-semibold flex items-center gap-1.5 text-xs uppercase tracking-wide">
               <Compass className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              ABRP Live Telemetry Relay
+              A Better Routeplanner (ABRP) live data
             </p>
             {renderToggle(draft.abrpEnabled, () =>
               setDraft((p) => ({ ...p, abrpEnabled: !p.abrpEnabled }))
             )}
           </div>
           <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-            Streams live SoC, HV kW power, battery temp, speed &amp; GPS to A Better Routeplanner over cellular while driving.
+            Sends battery charge, power, temperature, speed, and GPS to A Better Routeplanner while you drive.
           </p>
 
           <div>
             <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--muted)' }}>
-              ABRP Generic OBD User Token
+              ABRP user token
             </label>
             <input
               type="password"
@@ -267,14 +267,14 @@ export function DrivingExtrasModal({
                 setTokenInput(e.target.value);
                 setClearToken(false);
               }}
-              placeholder={hasSavedAbrpToken && !clearToken ? '•••••••• (saved in Keystore)' : 'Paste token from ABRP → Live Data → Generic'}
+              placeholder={hasSavedAbrpToken && !clearToken ? '•••••••• (saved securely)' : 'Paste token from ABRP → Live Data → Generic'}
               className="w-full px-3 py-2 rounded-xl text-xs font-mono border"
               style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
             />
             <div className="flex items-center justify-between mt-1 text-[10px]" style={{ color: 'var(--muted)' }}>
               <span className="inline-flex items-center gap-1">
                 <Lock className="w-3 h-3" />
-                Stored in device Keystore
+                Stored in secure phone storage
               </span>
               {hasSavedAbrpToken && !clearToken && (
                 <button type="button" onClick={() => setClearToken(true)} className="underline">
@@ -286,7 +286,7 @@ export function DrivingExtrasModal({
 
           <div>
             <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--muted)' }}>
-              ABRP API Key (Optional)
+              ABRP API key (optional)
             </label>
             <input
               type="password"
@@ -299,7 +299,7 @@ export function DrivingExtrasModal({
           </div>
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium">Push Interval</span>
+            <span className="text-xs font-medium">Send every</span>
             <div className="flex gap-1">
               {([5, 10, 15] as const).map((sec) => (
                 <button
@@ -320,7 +320,7 @@ export function DrivingExtrasModal({
           </div>
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium">Include Phone GPS Coordinates</span>
+            <span className="text-xs font-medium">Include phone GPS location</span>
             {renderToggle(draft.abrpIncludeGps, () =>
               setDraft((p) => ({ ...p, abrpIncludeGps: !p.abrpIncludeGps }))
             )}
@@ -335,7 +335,7 @@ export function DrivingExtrasModal({
               type="button"
               onClick={() => {
                 void onSendAbrpNow().then((res) =>
-                  setFeedback(res.ok ? 'Uploaded live telemetry to ABRP.' : res.error || 'ABRP upload failed.')
+                  setFeedback(res.ok ? 'Sent live data to ABRP.' : res.error || 'Could not send to ABRP.')
                 );
               }}
               className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border inline-flex items-center gap-1"
@@ -354,11 +354,11 @@ export function DrivingExtrasModal({
         >
           <p className="font-semibold flex items-center gap-1.5 text-xs uppercase tracking-wide">
             <Car className="w-3.5 h-3.5" style={{ color: 'var(--success)' }} />
-            Android Auto In-Dash Screen
+            Android Auto screen
             <CheckCircle2 className="w-3.5 h-3.5 ml-auto" style={{ color: 'var(--success)' }} />
           </p>
           <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-            Built-in Car App Library screen (<code className="font-mono">CanDoCarAppService</code>) displays live HV Battery SoC, kW power &amp; pack temps plus one-tap toggles for Preconditioning, Climate, and Seat/Wheel Warmers.
+            Shows battery charge, power, and battery temperature on your car screen, with one-tap buttons for battery preconditioning, climate, seats, and heated wheel.
           </p>
         </div>
 

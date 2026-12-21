@@ -469,7 +469,7 @@ export function evaluateConditionState(
   // Phone-as-a-Key (PaaK) proximity condition
   if (cond.type === 'paak' || cond.type === 'ble_paak') {
     if (!liveBleMap) {
-      return { state: 'unknown', reason: 'Waiting for Bluetooth / PaaK telemetry' };
+      return { state: 'unknown', reason: 'Waiting for phone auto lock and unlock data' };
     }
     const targetKey = (cond.ble_device || cond.target_string || '').toLowerCase().trim();
     let matchedNear: LiveBleItem | undefined;
@@ -493,24 +493,24 @@ export function evaluateConditionState(
       cond.target_bool === false;
     if (checkAway) {
       return !isNear
-        ? { state: 'valid', reason: targetKey ? 'PaaK phone is Away' : 'All PaaK phones are Away' }
-        : { state: 'invalid', reason: `PaaK phone '${matchedNear?.name || matchedNear?.phone_id}' is currently Near` };
+        ? { state: 'valid', reason: targetKey ? 'Phone auto lock and unlock: phone is away' : 'Phone auto lock and unlock: all phones are away' }
+        : { state: 'invalid', reason: `Phone auto lock and unlock: '${matchedNear?.name || matchedNear?.phone_id}' is near (expected away)` };
     }
     if (!isNear) {
-      return { state: 'invalid', reason: targetKey ? 'PaaK phone is Away (expected Near)' : 'No PaaK phone is Near' };
+      return { state: 'invalid', reason: targetKey ? 'Phone auto lock and unlock: phone is away (expected near)' : 'Phone auto lock and unlock: no phone is near' };
     }
     if (cond.target_rssi !== undefined && cond.target_rssi !== 0) {
       const curRssi = matchedNear?.rssi;
       if (curRssi === undefined) {
-        return { state: 'unknown', reason: 'No live RSSI recorded for PaaK phone' };
+        return { state: 'unknown', reason: 'Phone auto lock and unlock: no live signal recorded' };
       }
       const op = cond.operator || 'greater_than_or_equal';
       const passed = op === 'less_than' ? curRssi < cond.target_rssi : curRssi >= cond.target_rssi;
       return passed
-        ? { state: 'valid', reason: `PaaK Near with RSSI ${curRssi} dBm ${op === 'less_than' ? '<' : '>='} ${cond.target_rssi} dBm` }
-        : { state: 'invalid', reason: `PaaK Near but RSSI (${curRssi} dBm) failed threshold (${cond.target_rssi} dBm)` };
+        ? { state: 'valid', reason: `Phone auto lock and unlock: near with signal ${curRssi} dBm ${op === 'less_than' ? '<' : '>='} ${cond.target_rssi} dBm` }
+        : { state: 'invalid', reason: `Phone auto lock and unlock: near, but signal ${curRssi} dBm does not meet ${cond.target_rssi} dBm` };
     }
-    return { state: 'valid', reason: `PaaK phone '${matchedNear?.name || matchedNear?.phone_id}' is Near` };
+    return { state: 'valid', reason: `Phone auto lock and unlock: '${matchedNear?.name || matchedNear?.phone_id}' is near` };
   }
 
   // Bluetooth Presence / Proximity condition

@@ -108,10 +108,10 @@ export function SetupWizard({
       const info = await client.readDeviceInfo();
       setIsPairingOpen(info.pairing);
       if (!info.pairing) {
-        setPairError('Pairing Mode is still closed on the CAN Do module.');
+        setPairError('Pairing is still closed on the CAN Do device.');
       }
     } catch (err) {
-      setPairError(err instanceof Error ? err.message : 'Failed to refresh device info');
+      setPairError(err instanceof Error ? err.message : 'Could not refresh device details');
     }
   }
 
@@ -195,7 +195,7 @@ export function SetupWizard({
       <div className="flex items-center justify-between py-2 mb-3">
         <div>
           <p className="text-xs font-medium" style={{ color: 'var(--accent)' }}>
-            First-Time Setup · {deviceInfo.id}
+            First-time setup · {deviceInfo.id}
           </p>
           <h1 className="text-xl font-bold tracking-tight">Configure CAN Do</h1>
         </div>
@@ -253,10 +253,10 @@ export function SetupWizard({
               <KeyRound className="w-6 h-6" />
             </div>
             <h2 className="text-lg font-semibold">
-              {deviceInfo.unprov ? 'New CAN Do Detected' : 'Pair This Phone'}
+              {deviceInfo.unprov ? 'New CAN Do found' : 'Pair this phone'}
             </h2>
             <p className="text-sm mt-1" style={{ color: 'var(--muted)' }}>
-              Enrolling saves a unique 256-bit HMAC key in your phone&apos;s hardware Keychain / Keystore so future connections authenticate automatically.
+              Pairing saves a secure key in your phone&apos;s protected storage, so future connections unlock automatically.
             </p>
 
             {!isPairingOpen ? (
@@ -267,9 +267,9 @@ export function SetupWizard({
                   borderColor: 'color-mix(in oklch, var(--warning) 35%, transparent)',
                 }}
               >
-                <p className="font-semibold">Pairing Mode is currently closed</p>
+                <p className="font-semibold">Pairing is closed</p>
                 <p className="text-xs mt-1" style={{ color: 'var(--muted)' }}>
-                  Open Pairing Mode from the CAN Do Web UI (Device Settings → BLE Companion) for 2 minutes, then tap Check Again.
+                  Open pairing in the CAN Do web dashboard (Settings → Bluetooth) for 2 minutes, then tap Check again.
                 </p>
                 <button
                   type="button"
@@ -278,17 +278,17 @@ export function SetupWizard({
                   style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
-                  Check Again
+                  Check again
                 </button>
               </div>
             ) : (
               <form id="pair-form" onSubmit={handlePairSubmit} className="mt-5 space-y-3" noValidate>
                 <div>
                   <label htmlFor="phone-name" className="block text-sm font-medium mb-1">
-                    Phone Label
+                    Phone name
                   </label>
                   <span id="phone-name-hint" className="block text-xs mb-1.5" style={{ color: 'var(--muted)' }}>
-                    Shown in CAN Do Device Settings (1–32 characters).
+                    Shown in CAN Do settings (1–32 characters).
                   </span>
                   <input
                     id="phone-name"
@@ -311,7 +311,7 @@ export function SetupWizard({
                     placeholder="e.g. Alex's iPhone"
                   />
                   <div id="phone-name-error" className="field-error-msg">
-                    Enter a short label for this phone.
+                    Enter a short name for this phone.
                   </div>
                 </div>
               </form>
@@ -340,7 +340,7 @@ export function SetupWizard({
             style={{ backgroundColor: 'var(--accent)' }}
           >
             <ShieldCheck className="w-4 h-4" />
-            {pairingBusy ? 'Enrolling Secure Key…' : 'Pair & Save Secure Key'}
+            {pairingBusy ? 'Saving key...' : 'Pair and save key'}
           </button>
         </div>
       )}
@@ -358,7 +358,7 @@ export function SetupWizard({
                 Connect Home Wi-Fi
               </h2>
               <p className="text-xs mt-1" style={{ color: 'var(--muted)' }}>
-                Optional — enables OTA updates, MQTT/Home Assistant, and opening the Full Web UI on your LAN.
+                Optional. Turns on Wi-Fi updates, Home Assistant over MQTT, and the web dashboard on your home network.
               </p>
             </div>
             <button
@@ -390,11 +390,11 @@ export function SetupWizard({
           <div className="flex-1 space-y-2 max-h-80 overflow-y-auto pr-0.5">
             {wifiScanning && wifiAps.length === 0 ? (
               <div className="py-10 text-center text-sm" style={{ color: 'var(--muted)' }}>
-                Scanning nearby 2.4 GHz Wi-Fi networks via ESP32…
+                Scanning nearby 2.4 GHz Wi-Fi networks...
               </div>
             ) : wifiAps.length === 0 ? (
               <div className="py-10 text-center text-sm" style={{ color: 'var(--muted)' }}>
-                No networks returned yet. Tap refresh or continue in BLE-only mode.
+                No networks found yet. Tap refresh, or continue in Bluetooth-only mode.
               </div>
             ) : (
               wifiAps.map((ap) => (
@@ -452,7 +452,7 @@ export function SetupWizard({
             }}
           >
             <WifiOff className="w-4 h-4" />
-            Skip — Use BLE-Only Mode
+            Skip — use Bluetooth only
           </button>
         </div>
       )}
@@ -463,7 +463,7 @@ export function SetupWizard({
         title={selectedAp?.ssid ?? 'Wi-Fi Password'}
         subtitle={
           selectedAp && selectedAp.auth > 0
-            ? 'Sent securely over encrypted BLE GATT to your ESP32-S3'
+            ? 'Sent securely over Bluetooth to your CAN Do device'
             : 'Open network — tap Connect to join'
         }
         onClose={() => {
@@ -477,7 +477,7 @@ export function SetupWizard({
                 Wi-Fi Password
               </label>
               <span id="wifi-pass-hint" className="block text-xs mb-1.5" style={{ color: 'var(--muted)' }}>
-                WPA/WPA2 requires at least 8 characters.
+                Wi-Fi passwords need at least 8 characters.
               </span>
               <div className="relative">
                 <input
@@ -556,7 +556,7 @@ export function SetupWizard({
               Pick Your Vehicle & Trim
             </h2>
             <p className="text-xs mt-1" style={{ color: 'var(--muted)' }}>
-              Tailors dashboard comfort controls (heated/ventilated seats, heated wheel, preconditioning) to your E-GMP trim.
+              Sets up dashboard comfort controls (seats, heated wheel, battery preconditioning) for your car.
             </p>
           </div>
 
@@ -661,7 +661,7 @@ export function SetupWizard({
             </div>
             <h2 className="text-xl font-bold">CAN Do Is Ready</h2>
             <p className="text-sm mt-1" style={{ color: 'var(--muted)' }}>
-              Your phone is securely paired and ready to control your vehicle offline over BLE.
+              Your phone is paired and can control the car without internet over Bluetooth.
             </p>
 
             <dl
@@ -669,19 +669,19 @@ export function SetupWizard({
               style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
             >
               <div className="flex justify-between gap-2">
-                <dt style={{ color: 'var(--muted)' }}>Paired Key ID</dt>
+                <dt style={{ color: 'var(--muted)' }}>Paired key ID</dt>
                 <dd className="font-mono font-semibold">{pairedPhoneId ?? 'Authenticated'}</dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt style={{ color: 'var(--muted)' }}>Network Mode</dt>
+                <dt style={{ color: 'var(--muted)' }}>Connection</dt>
                 <dd className="font-semibold">
                   {wifiStatus?.state === 'connected'
                     ? `${wifiStatus.ssid} (${wifiStatus.ip})`
                     : bleOnlyChosen
-                      ? 'BLE-Only (Offline)'
+                      ? 'Bluetooth only (offline)'
                       : deviceInfo.wifi
                         ? `Wi-Fi (${deviceInfo.ip || deviceInfo.mdns})`
-                        : 'BLE-Only (Offline)'}
+                        : 'Bluetooth only (offline)'}
                 </dd>
               </div>
               <div className="flex justify-between gap-2">
@@ -696,8 +696,8 @@ export function SetupWizard({
               </div>
               {lanSynced && (
                 <div className="flex justify-between gap-2">
-                  <dt style={{ color: 'var(--muted)' }}>ESP32 Web Sync</dt>
-                  <dd style={{ color: 'var(--success)' }}>Synced via LAN</dd>
+                  <dt style={{ color: 'var(--muted)' }}>Device web sync</dt>
+                  <dd style={{ color: 'var(--success)' }}>Synced on your network</dd>
                 </div>
               )}
             </dl>
@@ -709,7 +709,7 @@ export function SetupWizard({
             className="w-full py-3.5 rounded-xl font-semibold text-white"
             style={{ backgroundColor: 'var(--accent)' }}
           >
-            Open Remote Control Dashboard
+            Open remote control
           </button>
         </div>
       )}

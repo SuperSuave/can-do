@@ -95,7 +95,7 @@ export function RemoteAccessModal({
         await client.disconnect();
         setTestResult({
           ok: true,
-          message: `Connected to MQTT broker and subscribed to ${draft.mqttTopicPrefix || 'cando'}/${draft.deviceId.trim()}/state/+`,
+          message: `Connected to the MQTT server and listening to ${draft.mqttTopicPrefix || 'cando'}/${draft.deviceId.trim()}/state/+`,
         });
       } else {
         const client = new LanWsRemoteClient({
@@ -109,7 +109,7 @@ export function RemoteAccessModal({
         await client.disconnect();
         setTestResult({
           ok: true,
-          message: `Reached ${meta?.deviceId || draft.lanBaseUrl} (${count} live entities synced)`,
+          message: `Connected to ${meta?.deviceId || draft.lanBaseUrl} (${count} live controls and sensors synced)`,
         });
       }
     } catch (err) {
@@ -150,7 +150,7 @@ export function RemoteAccessModal({
     <ModalDialog
       open={open}
       title="Away-from-Home Remote Access"
-      subtitle="Control your car when out of Bluetooth range — no Home Assistant required"
+      subtitle="Control your car when away from Bluetooth. No Home Assistant needed."
       onClose={onClose}
     >
       <div className="space-y-3.5 text-sm">
@@ -162,10 +162,10 @@ export function RemoteAccessModal({
           <div className="min-w-0">
             <p className="font-semibold flex items-center gap-1.5">
               <Cloud className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-              Enable Remote Fallback
+              Enable remote access
             </p>
             <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
-              Reuse the same CAN Do dashboard when away from BLE range.
+              Use the same CAN Do controls when Bluetooth is out of range.
             </p>
           </div>
           <button
@@ -189,9 +189,9 @@ export function RemoteAccessModal({
           style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
         >
           <div className="min-w-0">
-            <p className="text-xs font-semibold">Auto-Switch When BLE Drops</p>
+            <p className="text-xs font-semibold">Switch automatically when Bluetooth drops</p>
             <p className="text-[11px] mt-0.5" style={{ color: 'var(--muted)' }}>
-              Automatically fail over from Bluetooth to your remote transport.
+              Use remote access automatically when Bluetooth disconnects.
             </p>
           </div>
           <button
@@ -224,7 +224,7 @@ export function RemoteAccessModal({
             }}
           >
             <Radio className="w-3.5 h-3.5" />
-            Bring Your Own MQTT
+            My MQTT server
           </button>
           <button
             type="button"
@@ -263,7 +263,7 @@ export function RemoteAccessModal({
 
             <div>
               <label className="block text-xs font-medium mb-1" style={{ color: 'var(--muted)' }}>
-                CAN Do Device ID
+                CAN Do device ID
               </label>
               <input
                 type="text"
@@ -277,7 +277,7 @@ export function RemoteAccessModal({
 
             <div>
               <label className="block text-xs font-medium mb-1" style={{ color: 'var(--muted)' }}>
-                Broker WebSocket URL (wss:// or ws://)
+                MQTT server URL (starts with wss:// or ws://)
               </label>
               <input
                 type="url"
@@ -333,7 +333,7 @@ export function RemoteAccessModal({
             <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--muted)' }}>
               <span className="inline-flex items-center gap-1">
                 <Lock className="w-3 h-3" />
-                Password stored in device Keychain / Keystore
+                Password stored in secure phone storage
               </span>
               {hasSavedPassword && !clearPassword && (
                 <button
@@ -355,8 +355,8 @@ export function RemoteAccessModal({
             >
               <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
               <span>
-                Point your ESP32 to the same broker (e.g. <code className="font-mono">mqtts://...:8883</code>).
-                The phone app connects over the broker&apos;s WebSocket port (<code className="font-mono">wss://...:8884/mqtt</code>).
+                Set your CAN Do device to use the same MQTT server (for example, <code className="font-mono">mqtts://...:8883</code>).
+                The phone app connects through the server&apos;s WebSocket port (<code className="font-mono">wss://...:8884/mqtt</code>).
               </span>
             </div>
           </div>
@@ -367,7 +367,7 @@ export function RemoteAccessModal({
           <div className="space-y-2.5">
             <div>
               <label className="block text-xs font-medium mb-1" style={{ color: 'var(--muted)' }}>
-                ESP32 LAN / Tailscale URL
+                Device URL on your home network or Tailscale
               </label>
               <input
                 type="url"
@@ -384,7 +384,7 @@ export function RemoteAccessModal({
               )}
               {lanValidation?.wsUrl && (
                 <p className="mt-1 text-[11px] font-mono" style={{ color: 'var(--muted)' }}>
-                  Live stream: {lanValidation.wsUrl}
+                  Live link: {lanValidation.wsUrl}
                 </p>
               )}
             </div>
@@ -395,7 +395,7 @@ export function RemoteAccessModal({
             >
               <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: 'var(--success)' }} />
               <span>
-                Connects directly to CAN Do&apos;s local HTTP + WebSocket API over your home Wi-Fi or Tailscale/WireGuard subnet router — zero cloud broker needed.
+                Connects directly to CAN Do on your home Wi-Fi or a Tailscale/WireGuard VPN. No cloud server needed.
               </span>
             </div>
           </div>

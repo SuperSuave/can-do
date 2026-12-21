@@ -89,7 +89,7 @@ export const PrePushValidationModal: React.FC<PrePushValidationModalProps> = ({
               size="sm"
               isIconOnly
               onPress={onClose}
-              aria-label="Close validation modal"
+              aria-label="Close validation dialog"
               className="absolute top-3.5 right-3.5 z-20 !rounded-full w-8 h-8 flex items-center justify-center p-0 !bg-surface-secondary hover:!bg-surface-tertiary text-muted hover:text-foreground border border-border/50 shadow-sm transition-colors"
             >
               <X className="w-4 h-4" />
@@ -99,7 +99,7 @@ export const PrePushValidationModal: React.FC<PrePushValidationModalProps> = ({
               {groupedEntries.length === 0 ? (
                 <div className="p-6 text-center text-muted flex flex-col items-center gap-2">
                   <CheckCircle2 className="w-8 h-8 text-success" />
-                  <span>All rules look valid and ready to push!</span>
+                  <span>All rules look valid and ready to save.</span>
                 </div>
               ) : (
                 groupedEntries.map(([ruleId, ruleIssues]) => {
@@ -183,8 +183,8 @@ export const PrePushValidationModal: React.FC<PrePushValidationModalProps> = ({
             <ModalFooter className="px-5 py-3.5 border-t border-separator bg-surface flex flex-wrap items-center justify-between gap-2">
               <p className="text-[11px] text-muted">
                 {hasErrors
-                  ? 'Errors may prevent affected rules or steps from executing on the ESP32.'
-                  : 'Warnings are advisory only and will still run on the ESP32.'}
+                  ? 'Errors can stop some rules or steps from running on the device.'
+                  : 'Warnings are for information only. The rules will still run on the device.'}
               </p>
               <div className="flex items-center gap-2 ml-auto">
                 <Button
@@ -206,7 +206,7 @@ export const PrePushValidationModal: React.FC<PrePushValidationModalProps> = ({
                   }`}
                 >
                   <ArrowUp className="w-3.5 h-3.5" />
-                  <span>Push Anyway</span>
+                  <span>Save anyway</span>
                 </Button>
               </div>
             </ModalFooter>

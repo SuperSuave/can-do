@@ -276,21 +276,21 @@ export const DeviceRebootModal: React.FC<DeviceRebootModalProps> = ({
                   : 'bg-accent-soft text-accent-soft-foreground border-accent/40 animate-pulse'
               }`}
             >
-              {isReconnected ? 'System Online' : 'Device Rebooting'}
+              {isReconnected ? 'Device online' : 'Restarting device'}
             </span>
           </div>
 
           <h3 className="text-lg sm:text-xl font-bold text-foreground tracking-tight">
             {isReconnected
-              ? 'Hardware Back Online!'
-              : (customTitle || 'Restarting CAN Do Hardware...')}
+              ? 'Device is back online'
+              : (customTitle || 'Restarting CAN Do...')}
           </h3>
 
           <p className="text-xs text-muted leading-relaxed max-w-sm mx-auto">
             {isReconnected
-              ? 'Reconnection verified successfully! The new firmware and LittleFS assets are active on your ESP32.'
+              ? 'The device is back online. The new firmware and web files are active.'
               : (customMessage ||
-                  'The update was written to flash. The processor is currently resetting, mounting LittleFS partitions, and reconnecting to your Wi-Fi network.')}
+                  'The update is saved. The device is restarting and will reconnect to Wi-Fi.')}
           </p>
         </div>
 
@@ -299,10 +299,10 @@ export const DeviceRebootModal: React.FC<DeviceRebootModalProps> = ({
           <div className="flex items-center justify-between text-xs font-mono">
             <span className="text-muted flex items-center gap-1.5">
               <Cpu className="w-3.5 h-3.5 text-accent" />
-              <span>CAN Do ESP32</span>
+              <span>CAN Do device</span>
             </span>
             <span className={isReconnected ? 'text-success font-bold' : 'text-accent'}>
-              {isReconnected ? 'Reboot Verified' : `${secondsElapsed}s elapsed`}
+              {isReconnected ? 'Restart complete' : `${secondsElapsed}s`}
             </span>
           </div>
 
@@ -326,26 +326,26 @@ export const DeviceRebootModal: React.FC<DeviceRebootModalProps> = ({
             </span>
             <span className="font-mono text-[10px] text-muted">
               {isReconnected ? (
-                <span className="text-success font-semibold">HTTP 200 OK</span>
+                <span className="text-success font-semibold">Responding</span>
               ) : pingCount > 0 ? (
-                `Ping probe #${pingCount}`
+                `Status check #${pingCount}`
               ) : (
-                'Initializing bus...'
+                'Starting...'
               )}
             </span>
           </div>
 
           {version && (
             <div className="text-[10px] text-muted border-t border-separator pt-3 flex items-center justify-between">
-              <span>Target Version:</span>
+              <span>Firmware version:</span>
               <span className="font-mono text-accent font-bold">{version}</span>
             </div>
           )}
 
           {reconnectedUptime !== null && (
             <div className="text-[10px] text-muted border-t border-separator pt-3 flex items-center justify-between">
-              <span>Device Uptime:</span>
-              <span className="font-mono text-success font-bold">{reconnectedUptime}s (Fresh Boot)</span>
+              <span>Time since restart:</span>
+              <span className="font-mono text-success font-bold">{reconnectedUptime}s</span>
             </div>
           )}
         </div>
@@ -358,7 +358,7 @@ export const DeviceRebootModal: React.FC<DeviceRebootModalProps> = ({
               onClick={handleManualReload}
               className="w-full py-2.5 px-4 rounded-xl bg-success hover:bg-success-hover text-success-foreground font-bold text-xs shadow-lg transition flex items-center justify-center gap-2"
             >
-              <span>{isRunningOnDevice() ? 'Reload Dashboard Now' : 'Back to Device Console'}</span>
+              <span>{isRunningOnDevice() ? 'Reload dashboard' : 'Back to dashboard'}</span>
               <ArrowRight className="w-4 h-4" />
               {autoCloseCountdown !== null && (
                 <span className="text-[10px] bg-black/15 text-success-foreground px-1.5 py-0.5 rounded-full font-mono font-normal">
@@ -373,7 +373,7 @@ export const DeviceRebootModal: React.FC<DeviceRebootModalProps> = ({
                   <div className="p-2.5 rounded-lg bg-warning-soft border border-warning/40 text-[11px] text-warning-soft-foreground flex items-start gap-2">
                     <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5" />
                     <p className="leading-relaxed">
-                      Reconnection is taking a bit longer than usual. If the device was assigned a different DHCP IP or restarted in SoftAP mode, connect to <strong className="text-foreground font-mono">192.168.4.1</strong> or reload.
+                      This is taking longer than usual. If the device got a new network address or started in hotspot mode, connect to <strong className="text-foreground font-mono">192.168.4.1</strong> or reload.
                     </p>
                   </div>
                   <div className="flex gap-2">
@@ -384,7 +384,7 @@ export const DeviceRebootModal: React.FC<DeviceRebootModalProps> = ({
                       className="flex-1 py-2 px-3 rounded-xl bg-surface-secondary hover:bg-default-hover text-accent border border-accent/40 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
                     >
                       <RotateCcw className={`w-3.5 h-3.5 ${isChecking ? 'animate-spin' : ''}`} />
-                      <span>Ping Again</span>
+                      <span>Check again</span>
                     </button>
                     <button
                       type="button"
@@ -398,7 +398,7 @@ export const DeviceRebootModal: React.FC<DeviceRebootModalProps> = ({
               ) : (
                 <div className="flex items-center justify-center gap-2 text-xs text-muted">
                   <span className="inline-block w-1.5 h-1.5 rounded-full bg-accent animate-ping" />
-                  <span>Waiting for ESP32 Wi-Fi handshake...</span>
+                  <span>Waiting for the device to reconnect to Wi-Fi...</span>
                 </div>
               )}
             </>

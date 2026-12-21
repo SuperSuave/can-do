@@ -78,13 +78,13 @@ export function validateWifiCredentials(
   const ssid = rawSsid.trim();
   if (!ssid) {
     if (rawPassword.length > 0) {
-      return 'Enter a Network Name (SSID) or clear the password to skip Wi-Fi setup.';
+      return 'Enter a network name, or clear the password to skip Wi-Fi setup.';
     }
     return null;
   }
 
   if (utf8ByteLength(ssid) > 32) {
-    return 'Network Name (SSID) must be 32 bytes or fewer.';
+    return 'The network name must be 32 bytes or fewer.';
   }
 
   const pwdBytes = utf8ByteLength(rawPassword);
@@ -92,7 +92,7 @@ export function validateWifiCredentials(
     return 'Wi-Fi password must be 64 characters or fewer.';
   }
   if (pwdBytes > 0 && pwdBytes < 8) {
-    return 'WPA2/WPA3 passwords must be at least 8 characters (or leave blank for an open network).';
+    return 'Wi-Fi passwords must be at least 8 characters (or leave blank for an open network).';
   }
 
   return null;
@@ -339,12 +339,12 @@ export function reconcileWsWifiSwitchEvent(
 export function formatSwitchGuidance(session: NetworkSwitchSession): NetworkSwitchGuidance {
   const mdnsUrl = session.mdnsHost ? `http://${session.mdnsHost}` : null;
   const ipUrl = isValidStationIp(session.newIp) ? `http://${session.newIp}` : null;
-  const bestAddress = ipUrl || mdnsUrl || 'your router’s DHCP address for CAN Do';
+  const bestAddress = ipUrl || mdnsUrl || 'the address your router gave CAN Do';
 
   if (session.phase === 'saving') {
     return {
       headline: `Saving "${session.targetSsid}"...`,
-      summary: 'Storing your Wi-Fi credentials securely on CAN Do before switching networks.',
+      summary: 'Saving your Wi-Fi details on CAN Do before it changes networks.',
       nextSteps: [],
     };
   }
@@ -352,29 +352,29 @@ export function formatSwitchGuidance(session: NetworkSwitchSession): NetworkSwit
   if (session.phase === 'switching') {
     if (session.lostPreviousLink) {
       return {
-        headline: `Handing Off to "${session.targetSsid}"`,
+        headline: `Changing to "${session.targetSsid}"`,
         summary: session.wasOnSoftAp
-          ? `CAN Do's setup hotspot has disconnected because the device is joining "${session.targetSsid}". This is expected.`
-          : `The previous Wi-Fi link dropped while CAN Do switches to "${session.targetSsid}". This is expected.`,
+          ? `The CAN Do setup hotspot closed because the device is joining "${session.targetSsid}". This is expected.`
+          : `The old Wi-Fi connection closed while CAN Do changes to "${session.targetSsid}". This is expected.`,
         nextSteps: [
           `Switch your phone or computer to "${session.targetSsid}".`,
           mdnsUrl
-            ? `Open CAN Do at ${mdnsUrl} (or check your router for its new IP).`
-            : 'Open CAN Do at its new local IP address.',
+            ? `Open CAN Do at ${mdnsUrl} (or check your router for its new address).`
+            : 'Open CAN Do at its new local network address.',
         ],
       };
     }
 
     return {
-      headline: `Switching to "${session.targetSsid}"`,
+      headline: `Connecting to "${session.targetSsid}"`,
       summary: session.wasOnSoftAp
-        ? `CAN Do is connecting to "${session.targetSsid}". Once connected, the CAN Do setup hotspot (192.168.4.1) will turn off automatically and your browser will disconnect from it.`
+        ? `CAN Do is connecting to "${session.targetSsid}". When it connects, the CAN Do setup hotspot (192.168.4.1) will turn off and your browser will disconnect from it.`
         : session.previousSsid && session.previousSsid !== session.targetSsid
-          ? `CAN Do is switching from "${session.previousSsid}" to "${session.targetSsid}". Your connection will briefly interrupt while it joins the new network.`
-          : `CAN Do is connecting to "${session.targetSsid}". Your connection may briefly interrupt while it acquires an IP address.`,
+          ? `CAN Do is changing from "${session.previousSsid}" to "${session.targetSsid}". Your connection will drop for a moment while it joins the new network.`
+          : `CAN Do is connecting to "${session.targetSsid}". Your connection may drop for a moment while it gets a network address.`,
       nextSteps: [
-        'Keep this window open while CAN Do completes the handshake.',
-        'If the connection fails, CAN Do will stay on its setup hotspot so you won’t lose access.',
+        'Keep this window open while CAN Do connects.',
+        'If the connection fails, CAN Do will stay on its setup hotspot so you do not lose access.',
       ],
     };
   }
@@ -384,11 +384,11 @@ export function formatSwitchGuidance(session: NetworkSwitchSession): NetworkSwit
     return {
       headline: `Connected to "${session.targetSsid}"`,
       summary: softApTurningOff
-        ? `CAN Do is now online on "${session.targetSsid}" and its setup hotspot is shutting down.`
+        ? `CAN Do is now online on "${session.targetSsid}" and its setup hotspot is turning off.`
         : `CAN Do is now connected to "${session.targetSsid}" and ready to use at its new network address.`,
       nextSteps: softApTurningOff
         ? [
-            `Reconnect your phone or computer to "${session.targetSsid}".`,
+            `Connect your phone or computer to "${session.targetSsid}".`,
             `Open CAN Do at ${bestAddress}${ipUrl && mdnsUrl ? ` (or ${mdnsUrl})` : ''}.`,
           ]
         : [
@@ -400,15 +400,15 @@ export function formatSwitchGuidance(session: NetworkSwitchSession): NetworkSwit
 
   // failed
   return {
-    headline: `Couldn't Connect to "${session.targetSsid}"`,
+    headline: `Could not connect to "${session.targetSsid}"`,
     summary:
       session.errorMessage ||
-      `CAN Do could not join "${session.targetSsid}". Remember that ESP32 hardware connects to 2.4 GHz Wi-Fi networks only.`,
+      `CAN Do could not join "${session.targetSsid}". The device only connects to 2.4 GHz Wi-Fi networks.`,
     nextSteps: [
       session.wasOnSoftAp
         ? 'CAN Do kept its setup hotspot (192.168.4.1) active so you stay connected.'
-        : 'Double-check the network name, password, and 2.4 GHz band availability.',
-      'Open Wi-Fi Settings to edit credentials or pick a nearby scanned network.',
+        : 'Check the network name, password, and that the network uses 2.4 GHz.',
+      'Open Wi-Fi settings to change the details or pick a nearby network.',
     ],
   };
 }

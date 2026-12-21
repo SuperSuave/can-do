@@ -47,7 +47,7 @@ const TILE_ITEMS: Array<{
   {
     id: 'precondition',
     title: 'Preconditioning',
-    desc: 'Toggle persistent HV battery preconditioning over BLE',
+    desc: 'Turn high-voltage battery preconditioning on or off over Bluetooth',
     icon: 'precon',
   },
 ];
@@ -115,7 +115,7 @@ export function QuickAccessModal({
     <ModalDialog
       open={open}
       title="Quick Access"
-      subtitle={`One-tap offline BLE controls for ${vehicleTitle}`}
+      subtitle={`One-tap offline Bluetooth controls for ${vehicleTitle}`}
       onClose={onClose}
     >
       <div className="space-y-3.5 text-sm">
@@ -161,7 +161,7 @@ export function QuickAccessModal({
                     Home Screen Widget (4×2)
                   </p>
                   <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
-                    Live SoC, Lock, Unlock, Climate &amp; Preconditioning right on your home screen.
+                    Live battery level, lock, unlock, climate, and preconditioning right on your home screen.
                   </p>
                 </div>
               </div>

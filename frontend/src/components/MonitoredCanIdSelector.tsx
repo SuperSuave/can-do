@@ -493,7 +493,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
         <div>
           <div className="flex items-center gap-2">
             <span className="text-sm font-bold text-foreground">
-              Monitored CAN IDs & Subscriptions
+              Monitored signals
             </span>
             {isCustomized && (
               <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-accent/15 text-accent font-semibold border border-accent/25">
@@ -502,7 +502,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
             )}
           </div>
           <span className="text-xs text-muted block mt-0.5">
-            Select vehicle categories or individual signals to filter and stream over MQTT.
+            Pick the vehicle signals to monitor. CAN Do sends them over MQTT.
           </span>
         </div>
 
@@ -513,7 +513,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
             onPress={onRefresh}
             isDisabled={loading}
             className="p-1.5 text-xs rounded-lg border border-border"
-            aria-label="Refresh Monitored IDs"
+            aria-label="Refresh monitored signals"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-accent' : ''}`} />
           </Button>
@@ -524,7 +524,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
               onPress={handleReset}
               className="px-2.5 py-1 text-xs text-muted hover:text-danger rounded-lg border border-border font-semibold transition"
             >
-              Reset Defaults
+              Reset to defaults
             </Button>
           )}
         </div>
@@ -536,7 +536,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
             <span className="text-muted">
-              <span className="font-semibold text-success">{activeBusIds.length} IDs</span> actively transmitting on the physical bus.
+              <span className="font-semibold text-success">{activeBusIds.length} CAN IDs</span> are active on the CAN bus.
             </span>
           </div>
           <button
@@ -545,7 +545,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
             className="inline-flex items-center gap-1 text-accent hover:underline font-bold transition text-xs"
           >
             <Zap className="w-3.5 h-3.5" />
-            <span>Sync to Bus</span>
+            <span>Select active IDs</span>
           </button>
         </div>
       )}
@@ -802,13 +802,13 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
           className="flex items-center gap-1.5 text-xs text-muted hover:text-foreground font-semibold transition"
         >
           {isAdvancedOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-          <span>Advanced: Custom Hex IDs ({customCanIds.length})</span>
+          <span>Advanced: custom CAN IDs ({customCanIds.length})</span>
         </button>
 
         {isAdvancedOpen && (
           <div className="mt-3 p-3 rounded-xl bg-surface-secondary border border-border space-y-3">
             <span className="text-[11px] text-muted block">
-              Add arbitrary hex CAN IDs for sniffing, debugging, or reverse engineering signals not yet present in the catalog.
+              Add any CAN ID to watch or debug a signal that is not in the catalog yet.
             </span>
 
             <div className="flex gap-2">
@@ -889,10 +889,10 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                 variant="secondary"
                 onPress={handleRevert}
                 className="ha-save-fab !bg-surface-secondary !text-muted hover:!text-foreground !border !border-border text-xs font-semibold"
-                aria-label="Discard changes and revert"
+                aria-label="Discard changes and go back"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Revert</span>
+                <span className="hidden sm:inline">Discard</span>
               </Button>
 
               <Button
@@ -901,7 +901,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                 onPress={handleSave}
                 isDisabled={isSaving}
                 className="ha-save-fab dirty"
-                aria-label="Save choices to ESP32 flash"
+                aria-label="Save choices to the device"
               >
                 {isSaving ? (
                   <>
@@ -911,13 +911,13 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                 ) : (
                   <>
                     <Save className="w-4 h-4" />
-                    <span>Save Choices ({computedCanIds.length} IDs)</span>
+                    <span>Save choices ({computedCanIds.length} IDs)</span>
                   </>
                 )}
               </Button>
 
               <CloseButton
-                aria-label="Dismiss save choices FAB"
+                aria-label="Dismiss save choices button"
                 onPress={() => setIsSaveFabDismissed(true)}
                 className="size-8 rounded-full bg-surface-secondary/90 hover:bg-surface-tertiary border border-border text-muted hover:text-foreground shadow-overlay backdrop-blur transition flex items-center justify-center shrink-0 cursor-pointer pointer-events-auto"
               />
@@ -932,10 +932,10 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                 variant="secondary"
                 onPress={handleRevert}
                 className="ha-save-fab !bg-surface-secondary !text-muted hover:!text-foreground !border !border-border text-xs font-semibold"
-                aria-label="Discard changes and revert"
+                aria-label="Discard changes and go back"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Revert</span>
+                <span className="hidden sm:inline">Discard</span>
               </Button>
 
               <Button
@@ -944,7 +944,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                 onPress={handleSave}
                 isDisabled={isSaving}
                 className="ha-save-fab dirty"
-                aria-label="Save choices to ESP32 flash"
+                aria-label="Save choices to the device"
               >
                 {isSaving ? (
                   <>
@@ -954,13 +954,13 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                 ) : (
                   <>
                     <Save className="w-4 h-4" />
-                    <span>Save Choices ({computedCanIds.length} IDs)</span>
+                    <span>Save choices ({computedCanIds.length} IDs)</span>
                   </>
                 )}
               </Button>
 
               <CloseButton
-                aria-label="Dismiss save choices FAB"
+                aria-label="Dismiss save choices button"
                 onPress={() => setIsSaveFabDismissed(true)}
                 className="size-8 rounded-full bg-surface-secondary/90 hover:bg-surface-tertiary border border-border text-muted hover:text-foreground shadow-overlay backdrop-blur transition flex items-center justify-center shrink-0 cursor-pointer pointer-events-auto"
               />

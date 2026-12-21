@@ -1078,7 +1078,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   // Bench preview helper for telemetry-only cockpit items that have no CAN TX actuator
   const runPreviewOrReadOnly = (label: string, previewFn: () => void) => {
     if (connectedDevice || externalTransportRef.current?.connected) {
-      triggerNotice(`${label}: Read-only CAN telemetry (no TX actuator)`);
+      triggerNotice(`${label}: Read-only data (no control command)`);
       return;
     }
     previewFn();
@@ -1303,7 +1303,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const dispatchCommand = (entity: string, cmd: string, fallbackDesc: string, debounceMs = 150, holdKey?: string) => {
     const avail = getEntityAvailability(entity);
     if (!avail.available) {
-      triggerNotice(avail.dimmedReason || 'Required CAN bus is not connected', 'error');
+      triggerNotice(avail.dimmedReason || 'A needed CAN bus is not connected', 'error');
       return;
     }
 
@@ -1340,7 +1340,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
           triggerNotice(fallbackDesc, 'success');
         } catch (err: any) {
           optimisticHoldRef.current.clearHold(activeHoldKey);
-          const lbl = ext.label || 'BLE';
+          const lbl = ext.label || 'Bluetooth';
           triggerNotice(`${lbl} failed (${err?.message || 'error'}): ${fallbackDesc}`, 'error');
         }
         return;
@@ -1349,10 +1349,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       if (!deviceWs.getConnected() && remoteMqtt.isBrokerConnected()) {
         try {
           await remoteMqtt.publishEntityCommand(requestPayload.entity, requestPayload.command);
-          triggerNotice(`${fallbackDesc} (via Remote MQTT)`, 'success');
+          triggerNotice(`${fallbackDesc} (via remote access)`, 'success');
         } catch (err: any) {
           optimisticHoldRef.current.clearHold(activeHoldKey);
-          triggerNotice(`Remote MQTT failed (${err?.message || 'error'}): ${fallbackDesc}`, 'error');
+          triggerNotice(`Remote access failed (${err?.message || 'error'}): ${fallbackDesc}`, 'error');
         }
         return;
       }
@@ -1861,7 +1861,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     const unsubscribeConn = deviceWs.onConnectionChange((conn) => {
       setConnectedDevice(conn);
       if (conn) {
-        triggerNotice('Connected to live CAN Do vehicle telemetry stream');
+        triggerNotice('Connected to live vehicle data');
         fetchCurrentStatesRef.current();
       }
     });
@@ -1894,7 +1894,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     const unsubStatus = remoteMqtt.onStatusChange((snap) => {
       setRemoteMqttStatus(snap);
       if (snap.brokerConnected && !prevConnected) {
-        triggerNotice(`Connected via Remote MQTT (${snap.deviceId})`);
+        triggerNotice(`Connected via remote access (${snap.deviceId})`);
       }
       prevConnected = snap.brokerConnected;
     });
@@ -1936,7 +1936,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
   const cycleSeatHeat = (_current: SeatLevel | null, isDriver: boolean) => {
     if (!equippedFeatures.has('heated_seats')) {
-      triggerNotice('Seat heating is not equipped on this trim');
+      triggerNotice('This car does not have seat heating');
       return;
     }
 
@@ -1970,7 +1970,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
   const cycleSeatCool = (_current: SeatLevel | null, isDriver: boolean) => {
     if (!equippedFeatures.has('ventilated_seats')) {
-      triggerNotice('Seat ventilation is not equipped on this trim');
+      triggerNotice('This car does not have seat ventilation');
       return;
     }
 
@@ -2004,7 +2004,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
   const cycleSteeringHeat = () => {
     if (!equippedFeatures.has('heated_wheel')) {
-      triggerNotice('Heated steering wheel is not equipped on this trim');
+      triggerNotice('This car does not have a heated steering wheel');
       return;
     }
     const cur = steeringWheelHeatRef.current;
@@ -2226,14 +2226,14 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     )}
                     <span>
                       {remoteMqttStatus.connecting
-                        ? 'Connecting MQTT...'
+                        ? 'Connecting to remote access...'
                         : remoteMqttActive
                           ? remoteMqttStatus.deviceOnline === true
-                            ? `Remote MQTT · ${remoteMqttStatus.deviceId}`
+                            ? `Remote access · ${remoteMqttStatus.deviceId}`
                             : remoteMqttStatus.deviceOnline === false
-                              ? `MQTT · ${remoteMqttStatus.deviceId} offline`
-                              : `Remote MQTT · ${remoteMqttStatus.deviceId}`
-                          : 'Connect Remote MQTT'}
+                              ? `Remote offline · ${remoteMqttStatus.deviceId}`
+                              : `Remote access · ${remoteMqttStatus.deviceId}`
+                          : 'Connect remote access'}
                     </span>
                   </button>
                 </div>
@@ -2279,7 +2279,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 <div className="w-full max-w-sm pt-1.5">
                   <ProgressBar
                     value={soc ?? 0}
-                    aria-label="HV Traction Battery State of Charge"
+                    aria-label="Battery charge level"
                     className="w-full"
                   >
                     <ProgressBar.Track className="w-full bg-surface-secondary rounded-full h-1.5 overflow-hidden border border-border/50">
@@ -2331,8 +2331,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         {isCharging
                           ? chargeRateKw > 0
                             ? `+${chargeRateKw} kW${chargeType === 'dc' ? ' DC' : chargeType === 'ac' ? ' AC' : ''}`
-                            : 'Charging Active'
-                          : 'Charge Port Open'}
+                            : 'Charging on'
+                          : 'Charge port open'}
                       </span>
                       {activeRemainingChargeMin && (
                         <>
@@ -2509,7 +2509,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           ? 'cursor-pointer active:scale-95 bg-foreground text-background border-foreground shadow-sm hover:opacity-90'
                           : 'cursor-pointer active:scale-95 bg-warning-soft text-warning-soft-foreground border-warning/50 hover:bg-warning/20'
                       }`}
-                      title={!doorLocksAvail.available ? doorLocksAvail.dimmedReason : (locked ? 'Tap to Unlock Vehicle' : 'Tap to Lock Vehicle')}
+                      title={!doorLocksAvail.available ? doorLocksAvail.dimmedReason : (locked ? 'Tap to unlock the car' : 'Tap to lock the car')}
                     >
                       {locked ? <Lock className="w-5 h-5" /> : <Unlock className="w-5 h-5" />}
                     </button>
@@ -2939,7 +2939,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           ? 'cursor-pointer active:scale-95 bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm'
                           : 'cursor-pointer active:scale-95 bg-surface text-foreground border-border hover:bg-surface-tertiary'
                       }`}
-                      title={!trunkAvail.available ? trunkAvail.dimmedReason : 'Toggle Power Liftgate / Trunk'}
+                      title={!trunkAvail.available ? trunkAvail.dimmedReason : 'Open or close the liftgate'}
                     >
                       <ChevronUp className={`w-5 h-5 transition-transform ${trunkOpen ? 'rotate-180' : ''}`} />
                     </button>
@@ -2966,7 +2966,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               ? 'cursor-pointer active:scale-95 bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm'
                               : 'cursor-pointer active:scale-95 bg-surface text-foreground border-border hover:bg-surface-tertiary'
                         }`}
-                        title={!chargePortAvail.available ? chargePortAvail.dimmedReason : 'Toggle Charge Port Door'}
+                        title={!chargePortAvail.available ? chargePortAvail.dimmedReason : 'Open or close the charge port door'}
                       >
                         <PlugZap className="w-5 h-5" />
                       </button>
@@ -3141,7 +3141,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   <span className="text-muted font-mono tabular-nums truncate">
                     {batteryMinTempC !== null && batteryMaxTempC !== null
                       ? `${batteryMinTempC}–${batteryMaxTempC}°C`
-                      : 'HV Pack'}
+                      : 'Battery pack'}
                   </span>
                   <button
                     type="button"
@@ -3177,7 +3177,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-foreground">Ambient Lighting</div>
+                  <div className="text-sm font-bold text-foreground">Ambient lighting</div>
                   <div className="text-xs text-muted truncate">
                     {ambientColor ? ambientColor.replace(/^Color \d+:\s*/i, '') : 'Default'} ·{' '}
                     {ambientBrightness === null ? '--' : ambientBrightness === 0 ? 'Off' : `${ambientBrightness * 10}%`}
@@ -3209,10 +3209,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
             {/* Closures & Tire Pressure Summary Row */}
             <div className="w-full flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 text-left">
               <div className="min-w-0">
-                <div className="text-sm font-bold text-foreground">Closures & Chassis</div>
+                <div className="text-sm font-bold text-foreground">Doors, trunk and tires</div>
                 <div className="text-xs text-muted truncate font-mono tabular-nums">
-                  {openClosureCount > 0 ? `${openClosureLabels.join(' · ')} open` : 'All doors & latches closed'}
-                  {tpms.fl !== null ? ` · TPMS ${tpms.fl}/${tpms.fr}/${tpms.rl}/${tpms.rr} PSI` : ''}
+                  {openClosureCount > 0 ? `${openClosureLabels.join(' · ')} open` : 'All doors and flaps closed'}
+                  {tpms.fl !== null ? ` · Tire pressure ${tpms.fl}/${tpms.fr}/${tpms.rl}/${tpms.rr} PSI` : ''}
                 </div>
               </div>
               <span className={`text-xs font-semibold whitespace-nowrap shrink-0 ${openClosureCount > 0 ? 'text-warning' : 'text-muted'}`}>
@@ -3281,21 +3281,21 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               ? 'Front Windows'
                               : activeOverlay === 'sunroof'
                                 ? 'Sunroof'
-                                : 'Ambient Mood Lighting'}
+                                : 'Ambient lighting'}
                     </ModalHeading>
                     <p className="text-xs text-muted truncate">
                       {activeOverlay === 'charging'
                         ? isCharging
-                          ? `${chargeType === 'dc' ? 'DC Fast Charge' : chargeType === 'ac' ? 'AC Level 2 Charge' : 'Active HV Charge'}${chargeRateKw > 0 ? ` · +${chargeRateKw} kW` : ''}${activeRemainingChargeMin ? ` · ${formatChargeDuration(activeRemainingChargeMin)} left` : ''}`
+                          ? `${chargeType === 'dc' ? 'DC fast charge' : chargeType === 'ac' ? 'AC charge' : 'Charging'}${chargeRateKw > 0 ? ` · +${chargeRateKw} kW` : ''}${activeRemainingChargeMin ? ` · ${formatChargeDuration(activeRemainingChargeMin)} left` : ''}`
                           : formattedDte
-                            ? `Est. Range ${formattedDte} · HV Pack & 12V Aux`
-                            : 'HV Pack & 12V Aux'
+                            ? `Est. range ${formattedDte} · Traction battery and 12V battery`
+                            : 'Traction battery and 12V battery'
                         : activeOverlay === 'remote_climate'
                           ? hvacPower === true
-                            ? 'Active Session · Settings locked until next start'
-                            : 'Tap Start now, or hold EV button anytime'
+                            ? 'Running · Settings locked until you start again'
+                            : 'Tap Start now, or hold the EV button anytime'
                           : activeOverlay === 'climate'
-                            ? `Outside ${displayAmbient} · ${hvacPower === true ? 'Climate Running' : 'Standby'}`
+                            ? `Outside ${displayAmbient} · ${hvacPower === true ? 'Climate on' : 'Standby'}`
                             : activeOverlay === 'windows'
                               ? anyWindowOpen
                                 ? 'Hold button to close both front windows'
@@ -3306,7 +3306,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                   : `Hold button to ${getSunroofModeLabel(sunroofDefaultMode).toLowerCase()}`
                                 : ambientColor
                                   ? ambientColor.replace(/^Color \d+:\s*/i, '')
-                                  : 'OEM Cabin Illumination'}
+                                  : 'Cabin lighting'}
                     </p>
                   </div>
                 </div>
@@ -3345,7 +3345,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         <div className="p-3 rounded-xl bg-warning-soft/50 border border-warning/40 flex flex-wrap items-center justify-between gap-2 text-xs text-warning-soft-foreground">
                           <span className="flex items-center gap-2 font-medium">
                             <AlertTriangle className="w-4 h-4 text-warning shrink-0" />
-                            <span>Remote Climate unavailable ({remoteClimateAvail.dimmedReason || 'Requires M-CAN + I-CAN'}).</span>
+                            <span>Remote climate is not available ({remoteClimateAvail.dimmedReason || 'Needs M-CAN + I-CAN'}).</span>
                           </span>
                           {onNavigateToSettings && (
                             <button
@@ -3356,7 +3356,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               }}
                               className="px-2.5 py-1 rounded-lg bg-warning/20 hover:bg-warning/30 border border-warning/40 font-semibold text-[11px] cursor-pointer transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                             >
-                              Bus Wiring Settings
+                              Bus wiring settings
                             </button>
                           )}
                         </div>
@@ -3388,7 +3388,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                             <div className="flex items-baseline justify-between gap-3 pt-1">
                               <div>
                                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted block">
-                                  Latched Target
+                                  Set temperature
                                 </span>
                                 <span className="text-3xl font-bold font-mono tabular-nums text-foreground">
                                   {activeLatchedTemp}
@@ -3414,14 +3414,14 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                             </div>
 
                             <p className="text-xs text-muted border-t border-separator pt-2.5">
-                              Target temperature and defrost are locked in at start on E-GMP.
+                              Temperature and defrost are fixed when the session starts.
                             </p>
                           </div>
 
                           {hasHeatedWheel && (
                             <div className="space-y-2">
                               <span className="text-[11px] font-semibold uppercase tracking-wider text-muted block">
-                                Live Mid-Session Control
+                                Change while running
                               </span>
                               <button
                                 type="button"
@@ -3881,7 +3881,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       <div className="mx-5 mt-4 p-3 rounded-xl bg-warning-soft/50 border border-warning/40 flex flex-wrap items-center justify-between gap-2 text-xs text-warning-soft-foreground">
                         <span className="flex items-center gap-2 font-medium">
                           <AlertTriangle className="w-4 h-4 text-warning shrink-0" />
-                          <span>Climate TX controls are unavailable ({driverTempAvail.dimmedReason}).</span>
+                          <span>Climate controls are unavailable ({driverTempAvail.dimmedReason}).</span>
                         </span>
                         {onNavigateToSettings && (
                           <button
@@ -4462,7 +4462,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         <span className="flex items-center gap-2 font-medium">
                           <AlertTriangle className="w-4 h-4 text-warning shrink-0" />
                           <span>
-                            Ambient Lighting TX unavailable ({ambientBrightnessAvail.dimmedReason || ambientColorAvail.dimmedReason}).
+                            Ambient lighting controls are unavailable ({ambientBrightnessAvail.dimmedReason || ambientColorAvail.dimmedReason}).
                           </span>
                         </span>
                         {onNavigateToSettings && (

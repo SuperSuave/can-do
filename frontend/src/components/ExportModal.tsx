@@ -224,7 +224,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <Tabs
               selectedKey={activeFormat}
               onSelectionChange={key => setActiveFormat(key as ExportFormat)}
-              aria-label="Export Format"
+              aria-label="Export format"
             >
               <Tabs.ListContainer className="p-0.5 rounded-lg bg-default border border-border text-xs">
                 <Tabs.List className="gap-1">
@@ -237,7 +237,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     }`}
                   >
                     <FileCode className="w-3.5 h-3.5 text-accent" />
-                    <span>Vector CAN DBC (.dbc)</span>
+                    <span>DBC file (.dbc)</span>
                     <span className="text-[9px] px-1.5 py-0.2 rounded bg-accent-soft text-accent-soft-foreground border border-accent/30">
                       SavvyCAN / comma
                     </span>
@@ -253,9 +253,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     }`}
                   >
                     <FileJson className="w-3.5 h-3.5 text-success" />
-                    <span>CAN Do JSON (.json)</span>
+                    <span>CAN Do catalog (.json)</span>
                     <span className="text-[9px] px-1.5 py-0.2 rounded bg-success-soft text-success-soft-foreground border border-success/30">
-                      Hub Schema
+                      Full catalog
                     </span>
                     <Tabs.Indicator className="rounded-lg bg-success-soft border border-success/50 shadow-sm" />
                   </Tabs.Tab>
@@ -267,7 +267,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <Tabs
             selectedKey={activeTab}
             onSelectionChange={key => setActiveTab(key as 'preview' | 'help')}
-            aria-label="Export Views"
+            aria-label="Export view"
           >
             <Tabs.ListContainer className="p-0.5 rounded-lg bg-default border border-border text-[11px]">
               <Tabs.List className="gap-1">
@@ -279,7 +279,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       : 'text-muted hover:text-foreground'
                   }`}
                 >
-                  <span>File Preview</span>
+                  <span>Preview</span>
                   <Tabs.Indicator className="rounded-md bg-segment border border-border shadow-sm" />
                 </Tabs.Tab>
                 <Tabs.Tab
@@ -290,7 +290,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       : 'text-muted hover:text-foreground'
                   }`}
                 >
-                  <span>Tool Setup Guide</span>
+                  <span>How to use</span>
                   <Tabs.Indicator className="rounded-md bg-segment border border-border shadow-sm" />
                 </Tabs.Tab>
               </Tabs.List>
@@ -303,14 +303,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div>
             <label className="block text-[11px] font-semibold text-muted mb-1 flex items-center gap-1">
               <Car className="w-3.5 h-3.5 text-accent" />
-              Target Vehicle Trim
+              Car model
             </label>
             <select
               value={vehicleFilter}
               onChange={e => setVehicleFilter(e.target.value)}
               className="w-full px-2.5 py-1.5 rounded-lg bg-surface-tertiary border border-border text-foreground focus:outline-none focus:border-focus"
             >
-              <option value="all">All Vehicles & Trims</option>
+              <option value="all">All cars</option>
               {catalog.vehicles.map(v => (
                 <option key={v.id} value={v.id}>
                   {v.name} ({v.model_years})
@@ -322,14 +322,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div>
             <label className="block text-[11px] font-semibold text-muted mb-1 flex items-center gap-1">
               <Layers className="w-3.5 h-3.5 text-accent" />
-              Category Filter
+              Category
             </label>
             <select
               value={categoryFilter}
               onChange={e => setCategoryFilter(e.target.value)}
               className="w-full px-2.5 py-1.5 rounded-lg bg-surface-tertiary border border-border text-foreground focus:outline-none focus:border-focus"
             >
-              <option value="all">All Categories ({catalog.commands.length})</option>
+              <option value="all">All categories ({catalog.commands.length})</option>
               {categories.map(cat => (
                 <option key={cat} value={cat}>
                   {cat}
@@ -342,7 +342,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <>
               <div>
                 <label className="block text-[11px] font-semibold text-muted mb-1">
-                  ECU Transmitter Node
+                  Sender name
                 </label>
                 <input
                   type="text"
@@ -358,13 +358,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   isSelected={includeComments}
                   onChange={setIncludeComments}
                   size="sm"
-                  aria-label="Include Author & Notes (CM_)"
+                  aria-label="Include author and notes"
                 >
                   <Switch.Content>
                     <Switch.Control>
                       <Switch.Thumb />
                     </Switch.Control>
-                    <span className="text-[11px] text-foreground">Include Author & Notes (`CM_`)</span>
+                    <span className="text-[11px] text-foreground">Include author and notes</span>
                   </Switch.Content>
                 </Switch>
               </div>
@@ -376,13 +376,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   isSelected={filterJsonToScope}
                   onChange={setFilterJsonToScope}
                   size="sm"
-                  aria-label="Filter JSON to selected scope"
+                  aria-label="Only include the selected cars and categories"
                 >
                   <Switch.Content>
                     <Switch.Control>
                       <Switch.Thumb />
                     </Switch.Control>
-                    <span className="text-[11px] text-foreground">Filter JSON to selected scope</span>
+                    <span className="text-[11px] text-foreground">Only include the selected cars and categories</span>
                   </Switch.Content>
                 </Switch>
               </div>
@@ -392,13 +392,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   isSelected={jsonMinified}
                   onChange={setJsonMinified}
                   size="sm"
-                  aria-label="Compact (Minified) JSON"
+                  aria-label="Compact JSON"
                 >
                   <Switch.Content>
                     <Switch.Control>
                       <Switch.Thumb />
                     </Switch.Control>
-                    <span className="text-[11px] text-foreground">Compact (Minified) JSON</span>
+                    <span className="text-[11px] text-foreground">Compact JSON</span>
                   </Switch.Content>
                 </Switch>
               </div>
@@ -411,19 +411,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {activeFormat === 'dbc' ? (
             <div className="flex items-center gap-4 text-foreground">
               <div>
-                <span className="text-muted text-[11px]">CAN Messages (`BO_`): </span>
+                <span className="text-muted text-[11px]">CAN messages: </span>
                 <strong className="text-foreground font-mono">{dbcStats.boCount}</strong>
               </div>
               <div>
-                <span className="text-muted text-[11px]">Signals (`SG_`): </span>
+                <span className="text-muted text-[11px]">Signals: </span>
                 <strong className="text-accent font-mono">{dbcStats.sgCount}</strong>
               </div>
               <div>
-                <span className="text-muted text-[11px]">Value Tables (`VAL_`): </span>
+                <span className="text-muted text-[11px]">Value tables: </span>
                 <strong className="text-success font-mono">{dbcStats.valCount}</strong>
               </div>
               <div>
-                <span className="text-muted text-[11px]">Annotations (`CM_`): </span>
+                <span className="text-muted text-[11px]">Notes: </span>
                 <strong className="text-warning font-mono">{dbcStats.cmCount}</strong>
               </div>
             </div>
@@ -448,7 +448,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             {vehicleFilter !== 'all' ? (
               <span>Filtered to: <strong className="text-foreground">{vehicleFilter}</strong></span>
             ) : (
-              <span>Scope: <strong className="text-foreground">Entire Catalog</strong></span>
+              <span>Scope: <strong className="text-foreground">whole catalog</strong></span>
             )}
           </div>
         </div>
@@ -466,10 +466,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-2">
                 <h4 className="font-bold text-foreground text-sm flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-accent" />
-                  Automotive Integration Guide
+                  How to use these files
                 </h4>
                 <p>
-                  Vector DBC is the automotive industry standard for CAN packet decoding, supported by open-source and commercial tooling. CAN Do JSON provides full catalog schema fidelity.
+                  DBC is a common file format for CAN bus tools. The CAN Do JSON file keeps all catalog data.
                 </p>
               </div>
 
@@ -481,8 +481,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   </strong>
                   <p className="text-muted">
                     Open SavvyCAN → Click <code className="text-accent">File</code> →{' '}
-                    <code className="text-accent">Load DBC File</code>. Live CAN frames matching the
-                    IDs will immediately decode into named buttons and byte values.
+                    <code className="text-accent">Load DBC File</code>. CAN messages with these
+                    IDs will show their names and byte values.
                   </p>
                 </div>
 
@@ -492,9 +492,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     2. comma.ai / opendbc (.dbc)
                   </strong>
                   <p className="text-muted">
-                    Drop the downloaded <code className="text-accent">.dbc</code> file directly into the{' '}
-                    <code className="text-foreground">opendbc/</code> repository or custom fork for
-                    openpilot CAN message decoding.
+                    Put the downloaded <code className="text-accent">.dbc</code> file in the{' '}
+                    <code className="text-foreground">opendbc/</code> folder or your fork to decode CAN messages in openpilot.
                   </p>
                 </div>
 
@@ -506,8 +505,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <p className="text-muted">
                     In Wireshark, navigate to <code className="text-accent">Analyze</code> →{' '}
                     <code className="text-accent">Enabled Protocols</code> →{' '}
-                    <code className="text-foreground">CANopen / CAN</code> and load the DBC database to
-                    view live signal names in packet captures.
+                    <code className="text-foreground">CANopen / CAN</code> and load the DBC file to
+                    see signal names in packet captures.
                   </p>
                 </div>
 

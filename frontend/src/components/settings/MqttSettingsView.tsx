@@ -53,7 +53,7 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
             Home Assistant & MQTT
           </h2>
           <p className="text-xs text-muted mt-0.5">
-            Publish states to Home Assistant / MQTT and control which CAN IDs are monitored.
+            Send car data to Home Assistant over MQTT and choose which CAN messages to watch.
           </p>
         </div>
 
@@ -78,9 +78,9 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
             />
             <span>
               {mqttConfig.connected
-                ? 'Connected to Broker'
+                ? 'Connected to MQTT server'
                 : mqttConfig.enabled
-                ? 'Connecting / Disconnected'
+                ? 'Connecting or disconnected'
                 : 'Disabled'}
             </span>
           </span>
@@ -92,7 +92,7 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
             onPress={onRefreshMqtt}
             isDisabled={mqttLoading}
             className="p-1.5 rounded-lg bg-surface-secondary hover:bg-default-hover text-muted hover:text-foreground border border-border transition"
-            aria-label="Refresh MQTT Status"
+            aria-label="Refresh MQTT status"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${mqttLoading ? 'animate-spin text-accent' : ''}`} />
           </Button>
@@ -118,10 +118,10 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
           <section className="rounded-xl bg-surface border border-border p-4 sm:p-5 space-y-5">
             <div className="pb-3 border-b border-separator">
               <h3 className="text-sm font-semibold text-foreground">
-                MQTT Broker Settings
+                MQTT server settings
               </h3>
               <p className="text-xs text-muted mt-0.5">
-                Connection settings for Home Assistant / MQTT
+                Connection details for Home Assistant and MQTT
               </p>
             </div>
 
@@ -131,10 +131,10 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
                 <div className="flex items-center justify-between gap-3 p-3 bg-surface-secondary/40">
                   <div className="min-w-0">
                     <span className="text-xs font-semibold text-foreground block">
-                      Enable MQTT Client
+                      Enable MQTT
                     </span>
                     <span className="text-[11px] text-muted">
-                      Connect to broker and publish real-time vehicle states
+                      Connect to the MQTT server and share live car data
                     </span>
                   </div>
                   <Switch
@@ -142,7 +142,7 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
                     isSelected={mqttConfig.enabled}
                     onChange={isSelected => onChangeMqttConfig(prev => ({ ...prev, enabled: isSelected }))}
                     size="sm"
-                    aria-label="Enable MQTT Client"
+                    aria-label="Enable MQTT"
                   >
                     <Switch.Content>
                       <Switch.Control>
@@ -155,10 +155,10 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
                 <div className="flex items-center justify-between gap-3 p-3 bg-surface-secondary/40">
                   <div className="min-w-0">
                     <span className="text-xs font-semibold text-foreground block">
-                      Broadcast Generic Discovery
+                      Auto-discovery for Home Assistant
                     </span>
                     <span className="text-[11px] text-muted">
-                      Legacy <code className="text-accent font-mono">homeassistant/.../config</code> topics. Leave off when using the native CAN Do HA integration.
+                      Uses older Home Assistant discovery topics. Leave this off if you use the CAN Do Home Assistant add-on.
                     </span>
                   </div>
                   <Switch
@@ -166,7 +166,7 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
                     isSelected={!!mqttConfig.ha_discovery}
                     onChange={isSelected => onChangeMqttConfig(prev => ({ ...prev, ha_discovery: isSelected }))}
                     size="sm"
-                    aria-label="Broadcast Generic MQTT Auto-Discovery"
+                    aria-label="Auto-discovery for Home Assistant"
                   >
                     <Switch.Content>
                       <Switch.Control>
@@ -181,7 +181,7 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
               <div className="space-y-3.5">
                 <div>
                   <label className="block text-xs font-semibold text-foreground mb-1">
-                    Broker URL (URI)
+                    Server address (URL)
                   </label>
                   <input
                     type="text"
@@ -221,7 +221,7 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
                       type="password"
                       value={mqttPasswordInput}
                       onChange={e => onChangeMqttPasswordInput(e.target.value)}
-                      placeholder={mqttConfig.has_password ? '•••••••• (keep existing)' : 'Enter broker password'}
+                      placeholder={mqttConfig.has_password ? '•••••••• (keep existing)' : 'Enter MQTT password'}
                       className="w-full px-3 py-2 text-xs rounded-lg bg-surface-secondary border border-border text-foreground focus:outline-none focus:border-focus font-mono"
                     />
                   </div>
@@ -232,10 +232,10 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
               <div className="p-3 rounded-lg bg-surface-secondary/50 border border-border text-[11px] text-muted space-y-1">
                 <div className="flex items-center gap-1.5 font-semibold text-foreground">
                   <Info className="w-3.5 h-3.5 text-accent" />
-                  <span>MQTT Topic Layout</span>
+                  <span>MQTT topic names</span>
                 </div>
                 <p className="leading-relaxed">
-                  Publishes states to <code className="text-accent font-mono">cando/&lt;device_id&gt;/state/&lt;entity_id&gt;</code> (raw frames to <code className="text-accent font-mono">.../state/0x&lt;ID&gt;</code>) and listens for commands on <code className="text-accent font-mono">cando/&lt;device_id&gt;/set/&lt;entity_id&gt;</code>.
+                  Car data goes to <code className="text-accent font-mono">cando/&lt;device_id&gt;/state/&lt;entity_id&gt;</code> (raw frames to <code className="text-accent font-mono">.../state/0x&lt;ID&gt;</code>). Commands go to <code className="text-accent font-mono">cando/&lt;device_id&gt;/set/&lt;entity_id&gt;</code>.
                 </p>
               </div>
 

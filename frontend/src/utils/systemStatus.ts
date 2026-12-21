@@ -141,14 +141,14 @@ export function evaluatePowerGateStatus(
   let shortBadgeText: string | null = null;
 
   if (is12vGated && vbatVolts !== null) {
-    badgeText = `Paused — 12V at ${vbatVolts.toFixed(1)}V, below ${gateCutoff.toFixed(1)}V cutoff`;
-    shortBadgeText = `12V Gate (${vbatVolts.toFixed(1)}V < ${gateCutoff.toFixed(1)}V)`;
+    badgeText = `Paused — 12V battery at ${vbatVolts.toFixed(1)}V, below the ${gateCutoff.toFixed(1)}V cut-off`;
+    shortBadgeText = `12V cut-off (${vbatVolts.toFixed(1)}V < ${gateCutoff.toFixed(1)}V)`;
   } else if (isLowPowerTier) {
     badgeText =
       powerTier === 'deep_sleep'
-        ? 'Deep Sleep — UDS & Remote Climate paused'
-        : 'Low-Power Standby — UDS & Remote Climate paused';
-    shortBadgeText = `${powerTierLabel} — TX/UDS Paused`;
+        ? 'Deep sleep — battery checks and remote climate paused'
+        : 'Low-power standby — battery checks and remote climate paused';
+    shortBadgeText = `${powerTierLabel} — sending and battery checks paused`;
   }
 
   return {
@@ -233,10 +233,10 @@ export function deriveGlobalBlockingStates(
   if (status.sniffer_mode || status.hardware_listen_only) {
     const label =
       status.hardware_listen_only && status.sniffer_mode
-        ? 'Listen-Only & Sniffer mode active — outgoing CAN transmit is silenced'
+        ? 'Listen-only and sniffer mode on — CAN Do is not sending messages'
         : status.hardware_listen_only
-        ? 'Hardware Listen-Only mode active — outgoing CAN transmit is silenced'
-        : 'Passive Sniffer mode active — outgoing CAN transmit is silenced';
+        ? 'Hardware listen-only mode on — CAN Do is not sending messages'
+        : 'Sniffer mode on — CAN Do is not sending messages';
     items.push({
       kind: 'listen_only',
       severity: 'warning',
@@ -251,7 +251,7 @@ export function deriveGlobalBlockingStates(
     items.push({
       kind: 'gvret',
       severity: 'warning',
-      message: `SavvyCAN (GVRET) connected (${gvretCount}) — automations paused`,
+      message: `SavvyCAN connected (${gvretCount}) — automations paused`,
       actionLabel: 'Disconnect',
     });
   }
@@ -261,7 +261,7 @@ export function deriveGlobalBlockingStates(
     items.push({
       kind: 'automations_paused',
       severity: 'warning',
-      message: 'Automations engine is paused — rules will not trigger',
+      message: 'Automations are paused — rules will not run',
       actionLabel: 'Resume',
     });
   }
@@ -282,7 +282,7 @@ export function deriveGlobalBlockingStates(
     items.push({
       kind: 'bus_asleep',
       severity: 'info',
-      message: 'Vehicle bus asleep — wake car to send commands',
+      message: 'Vehicle is asleep — wake the car to send commands',
     });
   }
 

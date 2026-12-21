@@ -3851,11 +3851,11 @@ test('compileActionList and decompileActionList preserve nested if_then multi-st
   assert.strictEqual((decompiledLegacy[0] as any).if, undefined);
 });
 
-test('Phone-as-a-Key (paak) triggers and conditions compile, decompile, and convert cleanly', () => {
+test('Phone auto lock and unlock (paak) triggers and conditions compile, decompile, and convert cleanly', () => {
   const catalog: Catalog = { can_do_version: '1.0.0', vehicles: [], commands: [] };
   const uiRule: AutomationRule = {
     id: 'rule_paak_welcome',
-    name: 'PaaK Welcome',
+    name: 'Phone auto lock and unlock welcome',
     enabled: true,
     ha_expose: false,
     ha_icon: 'mdi:key-wireless',

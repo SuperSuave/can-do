@@ -71,7 +71,7 @@ async function ensureAndroidChannel(): Promise<void> {
   try {
     await LocalNotifications.createChannel({
       id: PAAK_NOTIFY_CHANNEL_ID,
-      name: 'Phone-as-a-Key Events',
+      name: 'Phone auto lock and unlock',
       description: 'Lock and unlock confirmations from your CAN Do vehicle module',
       importance: 4,
       vibration: true,

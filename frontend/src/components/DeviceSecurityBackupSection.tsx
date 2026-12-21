@@ -122,11 +122,11 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
       setNvsModalOpen(false);
       setNvsConfirmChecked(false);
       onTriggerReboot(
-        'Hardware NVS Encryption Enabled',
-        '1 HMAC eFuse key slot was provisioned, your NVS credentials were migrated and encrypted at rest, and the ESP32-S3 is rebooting cleanly.'
+        'Hardware encryption enabled',
+        '1 chip fuse key slot was set up. Saved passwords were moved and encrypted, and the device is restarting.'
       );
     } catch (err: any) {
-      setNvsError(err?.message || 'Failed to enable Hardware NVS Encryption.');
+      setNvsError(err?.message || 'Could not turn on hardware encryption.');
     } finally {
       setNvsEncrypting(false);
     }
@@ -146,7 +146,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
         return;
       }
       if (!connected) {
-        setExportError('Connect to the ESP32 device to export an encrypted credentials vault.');
+        setExportError('Connect to the device to export encrypted passwords.');
         return;
       }
     }
@@ -236,7 +236,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
           });
           const vaultData = await vaultRes.json().catch(() => ({}));
           if (!vaultRes.ok || !vaultData?.vault) {
-            throw new Error(vaultData?.message || `Failed to encrypt credentials vault (HTTP ${vaultRes.status})`);
+            throw new Error(vaultData?.message || `Could not encrypt saved passwords (HTTP ${vaultRes.status}).`);
           }
           encryptedVault = vaultData.vault as EncryptedCredentialsVault;
         }
@@ -270,8 +270,8 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
       setExportPassphraseConfirm('');
       showNotice(
         encryptedVault
-          ? `Exported ${filename} with AES-256-GCM encrypted credentials vault.`
-          : `Exported ${filename} (all passwords stripped).`,
+          ? `Exported ${filename} with encrypted passwords.`
+          : `Exported ${filename} (no passwords included).`,
         'success'
       );
     } catch (err: any) {
@@ -324,7 +324,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
     const { bundle } = pendingRestore;
 
     if (!connected) {
-      setRestoreError('Device is offline. Connect to your ESP32 before restoring.');
+      setRestoreError('Device is offline. Connect to your CAN Do device before restoring.');
       return;
     }
 
@@ -335,7 +335,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
       bundle.credentials_vault !== null;
 
     if (willUseVault && !vaultPassphrase) {
-      setRestoreError('Enter the backup vault passphrase, or switch to manual password entry.');
+      setRestoreError('Enter the backup passphrase, or enter the passwords yourself.');
       return;
     }
 
@@ -345,7 +345,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
       manualApPassword.length > 0 &&
       (manualApPassword.length < 8 || manualApPassword.length > 64)
     ) {
-      setRestoreError('SoftAP password must be empty (keep existing) or 8–64 characters.');
+      setRestoreError('Hotspot password must be empty (keep existing) or 8–64 characters.');
       return;
     }
 
@@ -363,7 +363,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
           body: JSON.stringify(bundle.preferences),
         });
         if (!res.ok) {
-          throw new Error(`Failed to restore preferences (HTTP ${res.status})`);
+          throw new Error(`Could not restore settings (HTTP ${res.status}).`);
         }
         if (onUpdatePreferences) {
           onUpdatePreferences(bundle.preferences);
@@ -403,7 +403,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.status === 'error') {
-          throw new Error(data?.message || 'Failed to unlock encrypted vault (check passphrase).');
+          throw new Error(data?.message || 'Could not unlock the encrypted passwords. Check the passphrase.');
         }
         if (restoreWifi && bundle.wifi) restoredParts.push('Wi-Fi + vault credentials');
         if (restoreMqtt && bundle.mqtt) restoredParts.push('MQTT + vault credentials');
@@ -421,7 +421,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
             }),
           });
           if (!apRes.ok) {
-            throw new Error(`Failed to restore SoftAP settings (HTTP ${apRes.status})`);
+            throw new Error(`Could not restore hotspot settings (HTTP ${apRes.status}).`);
           }
 
           // Restore each roaming Wi-Fi network
@@ -438,7 +438,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
               }),
             });
             if (!netRes.ok) {
-              throw new Error(`Failed to restore Wi-Fi network "${net.ssid}" (HTTP ${netRes.status})`);
+              throw new Error(`Could not restore Wi-Fi network "${net.ssid}" (HTTP ${netRes.status}).`);
             }
           }
           restoredParts.push(`${bundle.wifi.known_networks.length} Wi-Fi profile(s)`);
@@ -458,7 +458,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
             }),
           });
           if (!mqttRes.ok) {
-            throw new Error(`Failed to restore MQTT settings (HTTP ${mqttRes.status})`);
+            throw new Error(`Could not restore MQTT settings (HTTP ${mqttRes.status}).`);
           }
           restoredParts.push('MQTT config');
         }
@@ -497,12 +497,10 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
               ) : (
                 <KeyRound className="w-4 h-4 text-accent" />
               )}
-              <span>Credential Storage &amp; Hardware NVS Encryption</span>
+              <span>Password storage &amp; hardware encryption</span>
             </h4>
             <p className="text-xs text-muted leading-relaxed">
-              Wi-Fi (STA/AP) and MQTT passwords are stored exclusively in ESP-IDF NVS (
-              <span className="font-mono text-foreground">cando_creds</span>) and scrubbed from LittleFS JSON files.
-              HTTP status endpoints only expose boolean flags (<span className="font-mono">has_password</span>).
+              Wi-Fi and MQTT passwords are kept only in protected device memory (NVS) and removed from plain configuration files. Status pages show only whether a password is set.
             </p>
           </div>
 
@@ -510,12 +508,12 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
             {isEncrypted ? (
               <Chip color="success" variant="soft" size="sm" className="font-semibold">
                 <Lock className="w-3 h-3 mr-1" />
-                NVS Encrypted{hmacKeySlot !== null ? ` (Slot #${hmacKeySlot})` : ''}
+                Encrypted{hmacKeySlot !== null ? ` (key #${hmacKeySlot})` : ''}
               </Chip>
             ) : (
               <Chip color="default" variant="soft" size="sm" className="font-semibold">
                 <Unlock className="w-3 h-3 mr-1" />
-                Standard NVS
+                Not encrypted
               </Chip>
             )}
           </div>
@@ -527,31 +525,27 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
               <div className="flex items-start gap-2 text-success-soft-foreground">
                 <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />
                 <span>
-                  Hardware HMAC NVS encryption is active on this ESP32-S3
-                  {hmacKeySlot !== null ? ` using eFuse key block #${hmacKeySlot}` : ''}. Flash dumps cannot read your
-                  stored Wi-Fi or MQTT credentials.
+                  Hardware encryption is on for saved passwords
+                  {hmacKeySlot !== null ? ` (one-time chip key #${hmacKeySlot})` : ''}. A copy of the device flash cannot read your Wi-Fi or MQTT passwords.
                 </span>
               </div>
             ) : hwSupported ? (
               <div className="space-y-1">
                 <div className="font-semibold text-foreground">
-                  Opt-In At-Rest Encryption (ESP32-S3 HMAC eFuse)
+                  Optional encryption for stored passwords
                 </div>
                 <p className="text-[11px] text-muted leading-relaxed">
-                  Default firmware burns <strong>zero eFuses</strong>. Enabling Hardware NVS Encryption permanently
-                  provisions 1 chip-unique HMAC eFuse slot so flash dumps cannot extract stored credentials while
-                  preserving full USB and OTA re-flashing.
+                  By default, the firmware uses <strong>no one-time chip fuses</strong>. Turning on hardware encryption uses one eFuse key slot to protect stored passwords. USB and Wi-Fi updates still work.
                   {freeKeySlots !== null && (
                     <span className="ml-1 font-mono text-foreground">
-                      ({freeKeySlots} of 6 eFuse key slots free)
+                      ({freeKeySlots} of 6 key slots free)
                     </span>
                   )}
                 </p>
               </div>
             ) : (
               <div className="text-[11px] text-muted">
-                Hardware HMAC eFuse NVS encryption requires an ESP32-S3 target. Credentials remain isolated in NVS (
-                <span className="font-mono">cando_creds</span>).
+                Hardware encryption for stored passwords needs an ESP32-S3 device. Passwords stay in protected device memory (NVS).
               </div>
             )}
           </div>
@@ -569,7 +563,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
               className="shrink-0 border-warning/50 bg-warning-soft text-warning-soft-foreground hover:opacity-90 font-semibold text-xs px-3 py-2"
             >
               <ShieldAlert className="w-3.5 h-3.5 mr-1.5 text-warning" />
-              Enable Hardware NVS Encryption (burns 1 eFuse slot)
+              Turn on hardware encryption (uses 1 chip fuse)
             </Button>
           )}
         </div>
@@ -580,12 +574,10 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
         <div className="space-y-1">
           <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
             <FileJson className="w-4 h-4 text-accent" />
-            <span>One-Click Setup Backup &amp; Restore</span>
+            <span>Setup backup &amp; restore</span>
           </h4>
           <p className="text-xs text-muted leading-relaxed">
-            Back up or transfer your complete device configuration (preferences, automation rules, Wi-Fi roaming
-            profiles, and MQTT settings) as a single <span className="font-mono">.json</span> bundle. All passwords are
-            stripped by default unless you opt into passphrase-encrypted vault protection.
+            Save or move your full device setup (settings, automation rules, Wi-Fi networks, and MQTT settings) in one <span className="font-mono">.json</span> file. Passwords are removed by default. You can add them with passphrase encryption if you choose.
           </p>
         </div>
 
@@ -599,7 +591,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                   Export Device Setup
                 </span>
                 <span className="text-[10px] font-mono text-muted">
-                  {includeSecrets ? 'AES-256-GCM Vault' : 'Passwords Stripped'}
+                  {includeSecrets ? 'Encrypted passwords' : 'No passwords'}
                 </span>
               </div>
 
@@ -616,10 +608,10 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                 </Checkbox.Control>
                 <Checkbox.Content>
                   <span className="text-xs font-medium text-foreground">
-                    Include Wi-Fi &amp; MQTT passwords (passphrase-encrypted)
+                    Include Wi-Fi &amp; MQTT passwords (encrypted)
                   </span>
                   <span className="block text-[11px] text-muted">
-                    Encrypted directly on the ESP32 with PBKDF2-SHA256 + AES-256-GCM before download.
+                    Passwords are encrypted on the device before download.
                   </span>
                 </Checkbox.Content>
               </Checkbox>
@@ -628,7 +620,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                 <div className="space-y-2.5 pt-1">
                   <div>
                     <label className="block text-[11px] font-semibold text-muted mb-1">
-                      Vault Passphrase (min {VAULT_MIN_PASSPHRASE_LENGTH} chars)
+                      Backup passphrase (at least {VAULT_MIN_PASSPHRASE_LENGTH} characters)
                     </label>
                     <div className="relative">
                       <input
@@ -683,7 +675,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
               <span>
                 {isExporting
                   ? includeSecrets
-                    ? 'Encrypting Vault & Exporting...'
+                    ? 'Encrypting and exporting...'
                     : 'Exporting Setup...'
                   : 'Export Setup Backup (.json)'}
               </span>
@@ -698,12 +690,10 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                   <Upload className="w-3.5 h-3.5 text-accent" />
                   Restore Device Setup
                 </span>
-                <span className="text-[10px] font-mono text-muted">Schema v1</span>
+                <span className="text-[10px] font-mono text-muted">Format v1</span>
               </div>
               <p className="text-[11px] text-muted leading-relaxed">
-                Select a previously exported <span className="font-mono">can-do-backup-*.json</span> file to preview
-                its contents, unlock its encrypted vault (if included), or re-enter passwords for password-stripped
-                Wi-Fi networks and MQTT brokers.
+                Select a <span className="font-mono">can-do-backup-*.json</span> file to see what it contains. If it has encrypted passwords, enter your passphrase. If not, enter the Wi-Fi and MQTT passwords yourself.
               </p>
               <input
                 ref={fileInputRef}
@@ -722,7 +712,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
               className="w-full py-2 rounded-xl border-border bg-surface hover:bg-default-hover text-foreground font-bold text-xs flex items-center justify-center gap-1.5"
             >
               <Upload className="w-3.5 h-3.5 text-accent" />
-              <span>Select Backup File to Restore...</span>
+              <span>Select a backup file...</span>
             </Button>
           </div>
         </div>
@@ -741,7 +731,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
               <ModalHeader className="p-5 pb-3 border-b border-separator">
                 <ModalHeading className="text-base font-bold text-foreground flex items-center gap-2">
                   <ShieldAlert className="w-5 h-5 text-warning" />
-                  <span>Enable Hardware NVS Encryption?</span>
+                  <span>Turn on hardware encryption?</span>
                 </ModalHeading>
               </ModalHeader>
 
@@ -749,28 +739,19 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                 <div className="p-3 rounded-xl bg-warning-soft border border-warning/40 text-warning-soft-foreground flex items-start gap-2.5">
                   <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
                   <div>
-                    <strong className="text-foreground">Permanent one-time eFuse action:</strong> This burns{' '}
-                    <strong>1 of {freeKeySlots ?? 6}</strong> remaining HMAC eFuse key blocks on this ESP32-S3 chip.
-                    Once burned, that eFuse slot cannot be reversed.
+                    <strong className="text-foreground">One-time action:</strong> this uses <strong>1 of {freeKeySlots ?? 6}</strong> remaining chip fuse (eFuse) key slots. This cannot be undone.
                   </div>
                 </div>
 
                 <ul className="space-y-2 list-disc pl-4 text-foreground/90">
                   <li>
-                    <strong>Automatic migration:</strong> Existing Wi-Fi/MQTT credentials (
-                    <span className="font-mono">cando_creds</span>), settings (
-                    <span className="font-mono">cando_cfg</span>), and BLE bonds (
-                    <span className="font-mono">ble_cfg</span>) are snapshotted in RAM, the NVS partition is reformatted
-                    encrypted, and your entries are restored before an automatic reboot.
+                    <strong>Automatic move:</strong> saved Wi-Fi and MQTT passwords, settings, and Bluetooth pairings are copied to memory. Protected storage is then reset with encryption, and your data is put back before the device restarts.
                   </li>
                   <li>
-                    <strong>Full re-flashing preserved:</strong> Flash Encryption and Secure Boot remain{' '}
-                    <em>disabled</em>, so OTA updates and USB <span className="font-mono">esptool</span> re-flashing
-                    continue working normally.
+                    <strong>Updates still work:</strong> full flash encryption and Secure Boot stay <em>off</em>, so Wi-Fi and USB updates keep working.
                   </li>
                   <li>
-                    <strong>Recommended first:</strong> Export a Setup Backup above before proceeding in case power is
-                    interrupted mid-migration.
+                    <strong>Before you start:</strong> export a setup backup above, in case power is lost during the change.
                   </li>
                 </ul>
 
@@ -781,7 +762,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                     </Checkbox.Control>
                     <Checkbox.Content>
                       <span className="text-xs font-semibold text-foreground">
-                        I understand this permanently burns 1 HMAC eFuse key slot on this ESP32-S3.
+                        I understand this permanently uses 1 chip fuse (eFuse) key slot.
                       </span>
                     </Checkbox.Content>
                   </Checkbox>
@@ -810,7 +791,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                   onPress={handleEnableHwEncryption}
                   className="font-bold"
                 >
-                  {nvsEncrypting ? 'Provisioning eFuse & Migrating...' : 'Burn 1 eFuse Slot & Encrypt NVS'}
+                  {nvsEncrypting ? 'Setting up and moving data...' : 'Use 1 chip fuse & turn on encryption'}
                 </Button>
               </ModalFooter>
             </ModalDialog>
@@ -855,11 +836,11 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                     >
                       {pendingRestore.hasEncryptedVault ? (
                         <>
-                          <Lock className="w-3 h-3 mr-1" /> Encrypted Vault Included
+                          <Lock className="w-3 h-3 mr-1" /> Encrypted passwords included
                         </>
                       ) : (
                         <>
-                          <Unlock className="w-3 h-3 mr-1" /> Passwords Stripped
+                          <Unlock className="w-3 h-3 mr-1" /> No passwords
                         </>
                       )}
                     </Chip>
@@ -880,7 +861,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                             <Checkbox.Content>
                               <span className="font-semibold text-foreground inline-flex items-center gap-1.5">
                                 <Sliders className="w-3.5 h-3.5 text-accent" />
-                                Preferences
+                                Settings
                               </span>
                             </Checkbox.Content>
                           </Checkbox>
@@ -910,7 +891,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                             <Checkbox.Content>
                               <span className="font-semibold text-foreground inline-flex items-center gap-1.5">
                                 <Wifi className="w-3.5 h-3.5 text-accent" />
-                                Wi-Fi ({pendingRestore.wifiNetworkCount} profiles)
+                                Wi-Fi ({pendingRestore.wifiNetworkCount} networks)
                               </span>
                             </Checkbox.Content>
                           </Checkbox>
@@ -925,7 +906,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                             <Checkbox.Content>
                               <span className="font-semibold text-foreground inline-flex items-center gap-1.5">
                                 <Server className="w-3.5 h-3.5 text-accent" />
-                                MQTT Broker
+                                MQTT
                               </span>
                             </Checkbox.Content>
                           </Checkbox>
@@ -942,29 +923,28 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-bold text-foreground flex items-center gap-1.5">
                               <Lock className="w-3.5 h-3.5 text-success" />
-                              Unlock Encrypted Credentials Vault
+                              Unlock encrypted passwords
                             </span>
                             <button
                               type="button"
                               onClick={() => setUseEncryptedVault((v) => !v)}
                               className="text-[11px] font-semibold text-accent hover:underline"
                             >
-                              {useEncryptedVault ? 'Skip vault & enter manually' : 'Use encrypted vault'}
+                              {useEncryptedVault ? 'Enter passwords myself' : 'Use encrypted passwords'}
                             </button>
                           </div>
 
                           {useEncryptedVault && (
                             <div className="space-y-1.5">
                               <p className="text-[11px] text-muted">
-                                The passphrase is sent directly to the ESP32 to decrypt the AES-256-GCM vault into NVS (
-                                <span className="font-mono">cando_creds</span>).
+                                The passphrase goes to the device. It decrypts the saved passwords and stores them in protected memory (NVS).
                               </p>
                               <div className="relative">
                                 <input
                                   type={showVaultPassphrase ? 'text' : 'password'}
                                   value={vaultPassphrase}
                                   onChange={(e) => setVaultPassphrase(e.target.value)}
-                                  placeholder="Enter vault passphrase"
+                                  placeholder="Enter backup passphrase"
                                   autoComplete="current-password"
                                   className="w-full px-3 py-2 pr-9 rounded-lg bg-surface border border-border text-xs text-foreground focus:outline-none focus:border-accent"
                                 />
@@ -994,11 +974,10 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                             <div className="space-y-0.5">
                               <div className="font-bold text-foreground flex items-center gap-1.5">
                                 <KeyRound className="w-3.5 h-3.5 text-warning" />
-                                Re-enter Stripped Credentials
+                                Enter the missing passwords
                               </div>
                               <p className="text-[11px] text-muted">
-                                Passwords were stripped from this backup for safety. Enter them below, or leave any
-                                field blank to keep the device&apos;s existing stored password.
+                                This backup has no passwords. Enter them below, or leave a field blank to keep the password already on the device.
                               </p>
                             </div>
 
@@ -1024,7 +1003,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                             {restoreWifi && pendingRestore.needsApPassword && pendingRestore.bundle.wifi && (
                               <div>
                                 <label className="block text-[11px] font-semibold text-foreground mb-1">
-                                  SoftAP Password for{' '}
+                                  Hotspot password for{' '}
                                   <span className="font-mono">{pendingRestore.bundle.wifi.ap_ssid}</span> (optional,
                                   8–64 chars)
                                 </label>
@@ -1032,7 +1011,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                                   type="password"
                                   value={manualApPassword}
                                   onChange={(e) => setManualApPassword(e.target.value)}
-                                  placeholder="Leave blank to keep existing SoftAP password"
+                                  placeholder="Leave blank to keep the existing hotspot password"
                                   autoComplete="off"
                                   className="w-full px-3 py-1.5 rounded-lg bg-surface border border-border text-xs text-foreground focus:outline-none focus:border-accent"
                                 />
@@ -1042,7 +1021,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                             {restoreMqtt && pendingRestore.needsMqttPassword && pendingRestore.bundle.mqtt && (
                               <div>
                                 <label className="block text-[11px] font-semibold text-foreground mb-1">
-                                  MQTT Broker Password ({pendingRestore.bundle.mqtt.broker_url})
+                                  MQTT password ({pendingRestore.bundle.mqtt.broker_url})
                                 </label>
                                 <input
                                   type="password"
@@ -1083,7 +1062,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                   onPress={handleConfirmRestore}
                   className="bg-accent hover:bg-accent-hover text-accent-foreground font-bold"
                 >
-                  {isRestoring ? 'Restoring Setup...' : 'Restore Selected Setup'}
+                  {isRestoring ? 'Restoring...' : 'Restore selected setup'}
                 </Button>
               </ModalFooter>
             </ModalDialog>

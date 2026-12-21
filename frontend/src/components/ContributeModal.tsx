@@ -353,7 +353,7 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
                       : 'text-muted hover:text-foreground'
                   }`}
                 >
-                  <span>3. Download / Export JSON</span>
+                  <span>3. Download or export the catalog</span>
                   <Tabs.Indicator className="h-0.5 bg-accent bottom-0 rounded-full" />
                 </Tabs.Tab>
               </Tabs.List>
@@ -451,7 +451,7 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
                 </div>
                 <ol className="list-decimal pl-5 space-y-1.5 text-muted">
                   <li>
-                    Click <strong className="text-foreground">"Copy Full Updated Catalog JSON"</strong> below.
+                    Click <strong className="text-foreground">"Copy full catalog JSON"</strong> below.
                   </li>
                   <li>
                     Click <strong className="text-foreground">"Open catalog.json in GitHub Web Editor"</strong>.
@@ -470,7 +470,7 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-accent hover:opacity-90 text-accent-foreground font-semibold transition"
                 >
                   {copiedCatalog ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                  {copiedCatalog ? 'Catalog JSON Copied!' : '1. Copy Full Catalog JSON'}
+                  {copiedCatalog ? 'Catalog JSON copied!' : '1. Copy full catalog JSON'}
                 </Button>
 
                 <a

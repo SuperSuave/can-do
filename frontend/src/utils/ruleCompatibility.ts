@@ -426,8 +426,8 @@ export function evaluateRuleCompatibility(
     const primaryBus = group[0];
     const alsoNeedsMitm = group.length === 1 && missingMitmRequiredBuses.includes(primaryBus);
     const label = alsoNeedsMitm
-      ? `Requires ${getBusLabel(primaryBus, true)} MITM`
-      : `Requires ${formatBusListLabel(group, ' or ')}`;
+      ? `Needs ${getBusLabel(primaryBus, true)} in-line bridge`
+      : `Needs ${formatBusListLabel(group, ' or ')}`;
     if (emittedGroupLabels.has(label)) continue;
     emittedGroupLabels.add(label);
     reasons.push({
@@ -443,7 +443,7 @@ export function evaluateRuleCompatibility(
     reasons.push({
       kind: 'mitm_required',
       severity: 'blocked',
-      label: `Requires ${getBusLabel(bus, true)} MITM`,
+      label: `Needs ${getBusLabel(bus, true)} in-line bridge`,
       bus,
     });
   }
@@ -452,7 +452,7 @@ export function evaluateRuleCompatibility(
     reasons.push({
       kind: 'feature',
       severity: 'blocked',
-      label: `Requires ${formatFeatureLabel(feat)}`,
+      label: `Needs ${formatFeatureLabel(feat)}`,
       feature: feat,
     });
   }
@@ -462,7 +462,7 @@ export function evaluateRuleCompatibility(
     reasons.push({
       kind: 'mitm_recommended',
       severity: 'warning',
-      label: `${getBusLabel(bus, true)} MITM recommended`,
+      label: `${getBusLabel(bus, true)} in-line bridge recommended`,
       bus,
     });
   }

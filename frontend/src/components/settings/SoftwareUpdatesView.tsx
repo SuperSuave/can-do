@@ -101,7 +101,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
             Software Updates
           </h2>
           <p className="text-xs text-muted mt-0.5">
-            Manage OTA firmware upgrades, message catalog sync, and web dashboard updates over Wi-Fi
+            Install firmware, vehicle command list, and web dashboard updates over Wi-Fi
           </p>
         </div>
 
@@ -124,7 +124,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
               <Cpu className="w-3.5 h-3.5 text-accent" />
-              <span>ESP32 Firmware</span>
+              <span>Device firmware</span>
             </span>
             <span className="text-xs font-mono font-bold tabular-nums text-accent">
               {status?.can_do_version || (status ? 'unknown' : 'Loading...')}
@@ -137,7 +137,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                 ? channelSummary.mitmBannerLabel
                 : `${channelSummary.can0Label} / ${channelSummary.can1Label}`
             ) : (
-              status?.twai_state || 'TWAI Active'
+              status?.twai_state || 'CAN active'
             )}
           </div>
         </div>
@@ -147,7 +147,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
               <HardDrive className="w-3.5 h-3.5 text-success" />
-              <span>Message Catalog</span>
+              <span>Vehicle command list</span>
             </span>
             <span className="text-xs font-mono font-bold tabular-nums text-success">
               {catalog?.can_do_version || 'Loading...'}
@@ -163,14 +163,14 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
               <Globe className="w-3.5 h-3.5 text-accent" />
-              <span>Web Front-End</span>
+              <span>Web dashboard</span>
             </span>
             <span className="text-xs font-mono font-bold tabular-nums text-foreground">
               {typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '—'}
             </span>
           </div>
           <div className="text-[11px] text-muted font-mono">
-            {isRunningOnDevice() ? 'Embedded LittleFS' : 'Cloud / Dev'} · Optimized
+            {isRunningOnDevice() ? 'Stored on device' : 'Cloud / Dev'} · Optimized
           </div>
         </div>
       </section>
@@ -197,9 +197,9 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
             </ProgressBar.Track>
           </ProgressBar>
           <div className="flex justify-between text-[11px] text-muted font-mono">
-            <span>1. Front-End</span>
-            <span>2. Message Catalog</span>
-            <span>3. Firmware Binary</span>
+            <span>1. Web dashboard</span>
+            <span>2. Vehicle command list</span>
+            <span>3. Firmware</span>
           </div>
         </section>
       )}
@@ -219,14 +219,14 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                   </h3>
                   {updateResult.is_rebuild && (
                     <span className="text-[11px] font-semibold text-warning">
-                      · Rebuilt release available
+                      · Updated build available
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-muted mt-0.5">
                   {updateResult.is_rebuild
-                    ? 'A newer build was published under the current release tag.'
-                    : (updateResult.notes || 'Verified stability and vehicle definition enhancements.')}
+                    ? 'A newer build of this version is available.'
+                    : (updateResult.notes || 'Stability fixes and vehicle data updates.')}
                 </p>
               </div>
             </div>
@@ -250,13 +250,13 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-accent-foreground text-xs font-semibold whitespace-nowrap"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>{updateResult.is_rebuild ? 'Re-sync & Update' : 'Install Updates'}</span>
+                <span>{updateResult.is_rebuild ? 'Sync and update' : 'Install updates'}</span>
               </Button>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-2 border-t border-accent/20 text-[11px] text-muted">
-            <span className="font-mono">Order: Front-End → Catalog → Firmware</span>
+            <span className="font-mono">Order: Web dashboard → Vehicle command list → Firmware</span>
             {updateResult.components.frontend && (
               <>
                 <span aria-hidden="true">·</span>
@@ -266,13 +266,13 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
             {updateResult.components.catalog && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-foreground font-medium">Message Catalog</span>
+                <span className="text-foreground font-medium">Vehicle command list</span>
               </>
             )}
             {updateResult.components.firmware && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-foreground font-medium">Firmware Binary</span>
+                <span className="text-foreground font-medium">Firmware</span>
               </>
             )}
           </div>
@@ -294,7 +294,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
             onClick={onForceResyncCurrent}
             className="text-xs font-medium text-accent hover:underline underline-offset-2 shrink-0 cursor-pointer"
           >
-            Force re-sync current version
+            Sync this version again
           </button>
         </div>
       )}
@@ -304,18 +304,18 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
         <div>
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
             <Sliders className="w-4 h-4 text-accent" />
-            <span>Autonomous Update Policy & Off-Hours Schedule</span>
+            <span>Automatic update policy and overnight schedule</span>
           </h3>
           <p className="text-xs text-muted mt-0.5">
-            Runs directly on the ESP32-S3 over Wi-Fi — only auto-installs while parked, ignition OFF, and 12V battery healthy.
+            Updates run on the device over Wi-Fi. Automatic installs happen only while the car is parked, the engine is off, and the 12V battery is healthy.
           </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {(
             [
-              { id: 'auto', title: 'Full Auto', desc: 'ESP32 installs automatically when parked' },
-              { id: 'prompt', title: 'Prompt Me', desc: 'ESP32 checks & notifies in dashboard' },
+              { id: 'auto', title: 'Full Auto', desc: 'The device installs updates when parked' },
+              { id: 'prompt', title: 'Prompt Me', desc: 'The device checks and shows a notice on the dashboard' },
               { id: 'manual', title: 'Manual Only', desc: 'Never check automatically' },
             ] as const
           ).map(option => {
@@ -354,13 +354,13 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                     })
                   }
                   size="sm"
-                  aria-label="Web Front-End"
+                  aria-label="Web dashboard"
                 >
                   <Switch.Content>
                     <Switch.Control>
                       <Switch.Thumb />
                     </Switch.Control>
-                    <span className="text-foreground">Web Front-End</span>
+                    <span className="text-foreground">Web dashboard</span>
                   </Switch.Content>
                 </Switch>
 
@@ -372,13 +372,13 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                     })
                   }
                   size="sm"
-                  aria-label="Message Catalog"
+                  aria-label="Vehicle command list"
                 >
                   <Switch.Content>
                     <Switch.Control>
                       <Switch.Thumb />
                     </Switch.Control>
-                    <span className="text-foreground">Message Catalog</span>
+                    <span className="text-foreground">Vehicle command list</span>
                   </Switch.Content>
                 </Switch>
 
@@ -390,7 +390,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                     })
                   }
                   size="sm"
-                  aria-label="Firmware Binary"
+                  aria-label="Firmware"
                 >
                   <Switch.Content>
                     <Switch.Control>
@@ -406,7 +406,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-foreground inline-flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-accent" />
-                  <span>Off-Hours Window</span>
+                  <span>Overnight window</span>
                 </span>
                 <Switch
                   isSelected={localPrefs.update_schedule.enabled}
@@ -440,7 +440,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                     }
                     className="px-2.5 py-1 rounded-lg bg-surface-secondary border border-border text-xs text-foreground font-mono tabular-nums"
                   />
-                  <span className="text-[11px] text-muted">2-hr window (device local time)</span>
+                  <span className="text-[11px] text-muted">2-hour window (device time)</span>
                 </div>
               )}
             </div>
@@ -462,13 +462,13 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
               />
               <span className="truncate">
                 {localPrefs.update_policy === 'manual'
-                  ? 'Autonomous background checks disabled'
+                  ? 'Automatic checks are off'
                   : localPrefs.update_policy === 'prompt'
-                  ? 'ESP32 checks GitHub every 15 minutes and flags updates here'
+                  ? 'The device checks GitHub every 15 minutes and shows updates here'
                   : blockReasonText ||
                     (deviceUpdateStatus.available?.has_update
-                      ? 'Ready — installing on next parked cycle'
-                      : 'Autonomous updates active — watching for new releases')}
+                      ? 'Ready. It will install at the next parked window.'
+                      : 'Automatic updates are on. Looking for new releases.')}
               </span>
             </div>
             {lastCheckLabel && (
@@ -492,10 +492,10 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
             <Upload className="w-4 h-4 text-muted shrink-0" />
             <div className="min-w-0">
               <div className="text-xs font-semibold text-foreground">
-                Advanced: Manual Firmware Binary Flash
+                Advanced: Manual firmware upload
               </div>
               <div className="text-[11px] text-muted truncate">
-                Upload a custom or release .bin file directly over Wi-Fi without a USB cable
+                Upload a firmware .bin file over Wi-Fi without a USB cable
               </div>
             </div>
           </div>
@@ -510,7 +510,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
           <div className="px-4 sm:px-5 pb-5 pt-4 border-t border-separator space-y-4">
             {updateResult?.assets.firmware_url && (
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-muted">Need the official compiled image?</span>
+                <span className="text-muted">Need the official firmware file?</span>
                 <a
                   href={updateResult.assets.firmware_url}
                   target="_blank"
@@ -527,7 +527,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
               <div className="p-4 rounded-xl border border-dashed border-border hover:border-accent transition-colors text-center bg-surface-secondary/50">
                 <Upload className="w-5 h-5 text-accent mx-auto mb-1.5" />
                 <div className="text-xs font-semibold text-foreground">
-                  {otaFile ? otaFile.name : 'Select firmware binary (.bin)'}
+                  {otaFile ? otaFile.name : 'Select firmware file (.bin)'}
                 </div>
                 {otaFile && (
                   <div className="text-[11px] text-muted font-mono tabular-nums mt-0.5">
@@ -545,7 +545,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
               {otaUploading && (
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs font-mono tabular-nums text-muted">
-                    <span>Uploading Image...</span>
+                    <span>Uploading firmware...</span>
                     <span>{otaProgress}%</span>
                   </div>
                   <div className="w-full bg-surface-tertiary rounded-full h-2 overflow-hidden">
@@ -570,7 +570,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                 isDisabled={!otaFile || otaUploading}
                 className="px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-foreground font-semibold text-xs"
               >
-                {otaUploading ? 'Flashing Firmware...' : 'Flash Firmware Binary'}
+                {otaUploading ? 'Installing firmware...' : 'Install firmware'}
               </Button>
             </form>
           </div>

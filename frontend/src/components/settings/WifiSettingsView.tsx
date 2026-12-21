@@ -62,22 +62,22 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
       {/* Page Header */}
       <div className="pb-4 border-b border-separator">
         <h2 className="text-lg font-semibold text-foreground tracking-tight">
-          Wi-Fi & Access Point
+          Wi-Fi & hotspot
         </h2>
         <p className="text-xs text-muted mt-0.5">
-          Manage saved Wi-Fi networks, Standalone hotspot, and nearby Wi-Fi networks
+          Manage saved Wi-Fi networks and the built-in hotspot.
         </p>
       </div>
 
       {/* Unified Active Network Interfaces Strip */}
       <section className="rounded-xl bg-surface border border-border grid grid-cols-2 lg:grid-cols-4 overflow-hidden text-xs">
         <div className="p-3.5 sm:p-4 space-y-1 border-b border-r lg:border-b-0 border-separator min-w-0">
-          <div className="text-[11px] text-muted">Network Status</div>
+          <div className="text-[11px] text-muted">Connection</div>
           <div className="text-sm font-bold text-foreground font-mono truncate">
-            {wifi?.sta_connected ? 'Connected' : 'Standalone'}
+            {wifi?.sta_connected ? 'Connected' : 'Hotspot only'}
           </div>
           <div className="text-[11px] text-muted font-mono truncate">
-            {wifi?.sta_ssid || 'No SSID'}
+            {wifi?.sta_ssid || 'No network name'}
           </div>
         </div>
 
@@ -87,12 +87,12 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
             {wifi?.sta_ip || '--'}
           </div>
           <div className="text-[11px] text-muted font-mono tabular-nums truncate">
-            GW: {wifi?.sta_gw || '--'}
+            Gateway: {wifi?.sta_gw || '--'}
           </div>
         </div>
 
         <div className="p-3.5 sm:p-4 space-y-1 border-r border-separator min-w-0">
-          <div className="text-[11px] text-muted">Standalone Hotspot</div>
+          <div className="text-[11px] text-muted">Built-in hotspot</div>
           <div className="text-sm font-bold text-foreground font-mono truncate">
             {wifi?.ap_ssid || 'CAN Do'}
           </div>
@@ -102,7 +102,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
         </div>
 
         <div className="p-3.5 sm:p-4 space-y-1 min-w-0">
-          <div className="text-[11px] text-muted">Signal & Clients</div>
+          <div className="text-[11px] text-muted">Signal & devices</div>
           <div className="text-sm font-bold text-foreground font-mono tabular-nums flex items-center gap-1.5">
             {wifi?.sta_rssi ? (
               <>
@@ -114,7 +114,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
             )}
           </div>
           <div className="text-[11px] text-muted font-mono tabular-nums">
-            {wifi?.ap_clients ?? 0} AP client{(wifi?.ap_clients ?? 0) === 1 ? '' : 's'}
+            {wifi?.ap_clients ?? 0} hotspot device{(wifi?.ap_clients ?? 0) === 1 ? '' : 's'}
           </div>
         </div>
       </section>
@@ -135,7 +135,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
             type="text"
             value={newSsid}
             onChange={e => onChangeNewSsid(e.target.value)}
-            placeholder="Network SSID"
+            placeholder="Network name"
             required
             className="w-full min-w-0 px-3 py-2 rounded-lg bg-surface-secondary border border-border text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus transition"
           />
@@ -219,12 +219,12 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
                         <span aria-hidden="true" className="text-border">·</span>
                         <span
                           className="inline-flex items-center gap-1 text-muted"
-                          title={net.has_password ? 'Password stored in NVS (cando_creds)' : 'Open Wi-Fi network'}
+                          title={net.has_password ? 'Password stored in protected device memory' : 'Open Wi-Fi network'}
                         >
                           {net.has_password ? (
                             <>
                               <Lock className="w-3 h-3 text-success" />
-                              <span>NVS Protected</span>
+                              <span>Stored securely</span>
                             </>
                           ) : (
                             <>
@@ -272,7 +272,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
           <div>
             <h3 className="text-sm font-semibold text-foreground">Nearby Wi-Fi Networks</h3>
             <p className="text-xs text-muted mt-0.5">
-              Click any detected network to pre-fill the SSID field above.
+              Click a network to fill in the name field above.
             </p>
           </div>
           <Button
@@ -313,7 +313,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
                 </div>
                 <div className="text-[11px] text-muted flex items-center justify-between">
                   <span>{res.authmode === 0 ? 'Open' : 'WPA2 / WPA3'}</span>
-                  <span className="text-accent font-medium">Use SSID</span>
+                  <span className="text-accent font-medium">Use name</span>
                 </div>
               </button>
             ))

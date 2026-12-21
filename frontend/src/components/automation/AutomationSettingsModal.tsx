@@ -131,16 +131,16 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
               <div className="space-y-3">
                 <div>
                   <label className="block text-xs font-semibold text-muted mb-1">
-                    Trigger Mode
+                    Trigger mode
                   </label>
                   <select
                     value={triggerMode}
                     onChange={(e) => setTriggerMode(e.target.value as TriggerCombineMode)}
                     className="w-full px-2.5 py-1.5 rounded-xl bg-surface-secondary border border-border text-foreground text-xs focus:outline-none focus:border-accent"
                   >
-                    <option value="any">Any Trigger (OR — Fires whenever any trigger hits)</option>
-                    <option value="all">All Triggers (AND — Requires every trigger within window)</option>
-                    <option value="sequence">Sequence (In Order — Trigger 1 → Trigger 2 → ...)</option>
+                    <option value="any">Any trigger (OR: runs when any trigger matches)</option>
+                    <option value="all">All triggers (AND: every trigger must match in the window)</option>
+                    <option value="sequence">Sequence (in order: trigger 1 → trigger 2 → ...)</option>
                   </select>
                 </div>
 
@@ -148,7 +148,7 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                   <div className="p-3 rounded-xl bg-surface-secondary border border-border space-y-2">
                     <div className="flex items-center justify-between">
                       <label className="text-xs font-semibold text-foreground">
-                        {triggerMode === 'sequence' ? 'Sequence Step Window' : 'Combined Trigger Window'}
+                        {triggerMode === 'sequence' ? 'Step window' : 'Combined trigger window'}
                       </label>
                       <span className="text-xs font-mono text-accent">
                         {triggerWindowSec} s
@@ -195,7 +195,7 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
               <div className="p-3 rounded-xl bg-surface-secondary border border-border space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-foreground">
-                    Cooldown (Debounce)
+                    Wait before repeat
                   </label>
                   <span className="text-xs font-mono text-accent">
                     {cooldownMs} ms
@@ -211,7 +211,7 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                       const num = typeof val === 'number' ? val : val[0];
                       setCooldownMs(num);
                     }}
-                    aria-label="Cooldown in milliseconds"
+                    aria-label="Wait before repeat in milliseconds"
                     className="flex-1"
                   >
                     <Slider.Track className="h-1.5 bg-surface-tertiary rounded-full cursor-pointer relative">
@@ -235,24 +235,24 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-xs font-semibold text-foreground">
-                      Expose to Home Assistant
+                      Show in Home Assistant
                     </div>
                     <div className="text-[11px] text-muted">
-                      Publishes MQTT discovery entity for dashboard switch & triggers
+                      Adds a switch and triggers to Home Assistant using MQTT discovery.
                     </div>
                   </div>
                   <HaToggleSwitch
                     checked={haExpose}
                     onChange={setHaExpose}
                     size="sm"
-                    ariaLabel="Toggle Home Assistant exposure"
+                    ariaLabel="Show or hide in Home Assistant"
                   />
                 </div>
 
                 {haExpose && (
                   <div className="pt-2.5 border-t border-separator">
                     <label className="block text-[11px] font-medium text-muted mb-1">
-                      Material Design Icon
+                      Icon
                     </label>
                     <input
                       type="text"
@@ -269,17 +269,17 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                 <div className="p-3 rounded-xl bg-surface-secondary border border-border flex items-center justify-between">
                   <div>
                     <div className="text-xs font-semibold text-foreground">
-                      Bluetooth Hold Beep (1/sec)
+                      Beep while holding a Bluetooth button
                     </div>
                     <div className="text-[11px] text-muted">
-                      Play a car head-unit beep every second while holding this button
+                      Play a car beep every second while you hold this button.
                     </div>
                   </div>
                   <HaToggleSwitch
                     checked={holdBeep}
                     onChange={setHoldBeep}
                     size="sm"
-                    ariaLabel="Toggle Bluetooth hold beep"
+                    ariaLabel="Beep each second while a Bluetooth button is held"
                   />
                 </div>
               )}
@@ -287,13 +287,13 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
               {/* Description */}
               <div>
                 <label className="block text-xs font-semibold text-muted mb-1">
-                  Description / Documentation
+                  Notes
                 </label>
                 <textarea
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   rows={2}
-                  placeholder="Optional notes or operational context for this automation..."
+                  placeholder="Optional notes about this automation..."
                   className="w-full px-3 py-1.5 rounded-xl bg-surface-secondary border border-border text-foreground text-xs focus:outline-none focus:border-accent resize-none"
                 />
               </div>
@@ -314,7 +314,7 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                 onPress={handleSave}
                 className="px-4 py-1.5 rounded-xl text-xs font-bold bg-accent hover:bg-accent-hover text-accent-foreground transition"
               >
-                Save Settings
+                Save settings
               </Button>
             </ModalFooter>
           </ModalDialog>

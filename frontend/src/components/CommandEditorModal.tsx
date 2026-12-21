@@ -746,17 +746,17 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                   {isNew ? (
                     <>
                       <Sparkles className="w-5 h-5 text-success shrink-0" />
-                      <span>Add New CAN Command</span>
+                      <span>Add CAN command</span>
                     </>
                   ) : (
                     <>
                       <Layers className="w-5 h-5 text-warning shrink-0" />
-                      <span>Edit Command: <span className="font-mono text-accent">{formData.id}</span></span>
+                      <span>Edit command: <span className="font-mono text-accent">{formData.id}</span></span>
                     </>
                   )}
                 </ModalHeading>
                 <p className="text-xs text-muted mt-0.5">
-                  Specify the command details, CAN identifiers, and payload patterns.
+                  Enter the command details, CAN IDs, and data bytes.
                 </p>
               </div>
             </ModalHeader>
@@ -778,7 +778,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                 <div className="px-5 py-3 flex items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-2 text-foreground">
                     <FileText className="w-4 h-4 text-accent shrink-0" />
-                    <span>Have a raw capture note (<code className="font-mono text-warning">!cancapture</code> D1-D8 notation)?</span>
+                    <span>Have a CAN capture note (D1–D8 bytes)?</span>
                   </div>
                   <Button
                     variant="outline"
@@ -786,7 +786,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                     onPress={() => setShowCaptureBox(!showCaptureBox)}
                     className="px-3 py-1.5 rounded-lg bg-surface hover:bg-default-hover border border-accent/40 text-accent font-semibold transition shadow-sm flex items-center gap-1.5 whitespace-nowrap"
                   >
-                    <span>{showCaptureBox ? 'Hide Importer' : 'Paste & Parse Capture Note'}</span>
+                    <span>{showCaptureBox ? 'Hide importer' : 'Paste and read capture note'}</span>
                     {showCaptureBox ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                   </Button>
                 </div>
@@ -797,7 +797,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                       rows={5}
                       value={captureNoteText}
                       onChange={e => setCaptureNoteText(e.target.value)}
-                      placeholder="Paste !cancapture note here..."
+                      placeholder="Paste a CAN capture note here..."
                       className="w-full font-mono text-xs p-3 rounded-xl bg-surface-secondary border border-border text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
                     />
 
@@ -806,20 +806,20 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         <div className="flex items-center justify-between text-accent font-semibold">
                           <span>Parsed: {captureParseResult.inferredName}</span>
                           <span className="font-mono text-[10px] bg-accent-soft px-2 py-0.5 rounded text-accent-soft-foreground border border-accent/30">
-                            {captureParseResult.command.options?.length || 0} Options / States
+                            {captureParseResult.command.options?.length || 0} states
                           </span>
                         </div>
                         <div className="text-[11px] text-muted flex flex-wrap gap-x-4 gap-y-1">
                           <span><strong className="text-foreground">Category:</strong> {captureParseResult.category}</span>
-                          <span><strong className="text-foreground">Command CAN ID:</strong> {captureParseResult.commandCanId || 'N/A'}</span>
-                          <span><strong className="text-foreground">State CAN ID:</strong> {captureParseResult.stateCanId || 'N/A'}</span>
+                          <span><strong className="text-foreground">Send CAN ID:</strong> {captureParseResult.commandCanId || 'N/A'}</span>
+                          <span><strong className="text-foreground">Status CAN ID:</strong> {captureParseResult.stateCanId || 'N/A'}</span>
                         </div>
 
                         {/* D1-D8 Byte Boxes Preview */}
                         {captureParseResult.command.options && captureParseResult.command.options.length > 0 && (
                           <div className="space-y-2 pt-3 border-t border-separator">
                             <span className="text-[10px] font-semibold text-accent uppercase tracking-wider">
-                              Decoded Byte Payload Preview:
+                              Decoded data bytes:
                             </span>
                             <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
                               {captureParseResult.command.options.map((opt, idx) => (
@@ -830,7 +830,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                   </span>
                                   {opt.steps && opt.steps.map((st, sIdx) => (
                                     <div key={sIdx} className="space-y-1">
-                                      <span className="text-[10px] font-mono text-success">Tx Step:</span>
+                                      <span className="text-[10px] font-mono text-success">Send step:</span>
                                       <PayloadByteVisualizer payload={st.payload} compact={true} />
                                       {st.repeat && st.repeat > 1 && (
                                         <span className="text-[10px] text-warning font-mono">x{st.repeat}</span>
@@ -839,7 +839,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                   ))}
                                   {opt.match_payload && (
                                     <div className="space-y-1 pt-1">
-                                      <span className="text-[10px] font-mono text-accent">State Match:</span>
+                                      <span className="text-[10px] font-mono text-accent">Status match:</span>
                                       <PayloadByteVisualizer matchPayload={opt.match_payload} compact={true} />
                                     </div>
                                   )}
@@ -867,7 +867,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         onPress={handleApplyCaptureNote}
                         className="px-4 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-accent-foreground text-xs font-bold transition shadow-md disabled:opacity-50"
                       >
-                        Apply Note to Form & Tweak
+                        Apply note to form
                       </Button>
                     </div>
                   </div>
@@ -882,7 +882,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">
-                      Command Name <span className="text-danger">*</span>
+                      Command name <span className="text-danger">*</span>
                     </label>
                     <input
                       type="text"
@@ -897,7 +897,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                        Command ID (Slug) <span className="text-danger">*</span>
+                        Command ID <span className="text-danger">*</span>
                       </label>
                       <span className="text-[10px] text-muted font-mono tracking-tight">
                         lowercase_with_underscores
@@ -958,7 +958,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
 
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">
-                      Subsystem / Group <span className="text-muted font-normal text-[11px]">(Optional)</span>
+                      Group <span className="text-muted font-normal text-[11px]">(optional)</span>
                     </label>
                     <div className="relative">
                       <input
@@ -1011,7 +1011,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-semibold text-foreground mb-1">
-                        {formData.action_can_id ? 'State / Rx CAN ID' : 'CAN ID (Hex)'}
+                        {formData.action_can_id ? 'Status / read CAN ID' : 'CAN ID (hex)'}
                       </label>
                       <input
                         type="text"
@@ -1021,7 +1021,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border font-mono text-sm text-accent focus:outline-none focus:border-focus"
                       />
                       <div className="flex items-center justify-between text-[10px] text-muted mt-1">
-                        <span>11-bit (&le;0x7FF) or 29-bit</span>
+                        <span>11-bit or 29-bit ID</span>
                         {formData.options && formData.options.length > 0 && (
                           <span className="text-accent font-medium">
                             {formData.options.length} states mapped
@@ -1032,7 +1032,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
 
                     <div>
                       <label className="block text-xs font-semibold text-foreground mb-1">
-                        Command Type
+                        Command type
                       </label>
                       <select
                         value={formData.type || 'can_tx'}
@@ -1064,7 +1064,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         ))}
                       </select>
                       <span className="text-[10px] text-muted mt-1 block">
-                        Handler protocol type
+                        How CAN Do handles the command
                       </span>
                     </div>
                   </div>
@@ -1073,10 +1073,10 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                   <div className="pt-2 border-t border-separator space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label className="block text-xs font-semibold text-foreground">
-                        Rx Buses (Readable On)
+                        Reads from CAN buses
                       </label>
                       <span className="text-[10px] text-muted">
-                        Select every E-GMP bus where this state/trigger frame can be observed
+                        Select each bus where this status or trigger can be seen.
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
@@ -1118,8 +1118,8 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                     <div className="pt-3 border-t border-separator space-y-3">
                       <div>
                         <label className="block text-xs font-semibold text-success mb-1 flex items-center justify-between">
-                          <span>Action / Tx CAN ID (Hex)</span>
-                          <span className="text-[10px] font-normal text-muted">Optional separate Tx ID</span>
+                          <span>Send CAN ID (hex)</span>
+                          <span className="text-[10px] font-normal text-muted">Optional separate send ID</span>
                         </label>
                         <input
                           type="text"
@@ -1129,17 +1129,17 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                           className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-success/40 font-mono text-sm text-success focus:outline-none focus:border-success"
                         />
                         <span className="text-[10px] text-muted mt-1 block">
-                          Use when sending commands (Tx) on a different CAN ID than the state sensor (Rx, e.g. 0x4A2 vs 0x438).
+                          Use this when the send ID is different from the status ID (for example, 0x4A2 vs 0x438).
                         </span>
                       </div>
 
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <label className="block text-xs font-semibold text-success">
-                            Tx Buses (Transmittable On)
+                            Sends to CAN buses
                           </label>
                           <span className="text-[10px] text-muted">
-                            First selected bus is preferred; click a fallback chip below to promote it
+                            The first bus is tried first. Click another to move it first.
                           </span>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
@@ -1182,7 +1182,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         </div>
                         {(formData.network?.tx_buses?.length ?? 0) > 1 && (
                           <div className="flex items-center gap-1.5 flex-wrap text-[10px] text-muted pt-0.5">
-                            <span>TX priority order:</span>
+                            <span>Bus order:</span>
                             {(formData.network?.tx_buses ?? []).map((busId, idx) => (
                               <button
                                 key={busId}
@@ -1196,7 +1196,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                     network: { ...(prev.network || {}), tx_buses: reordered },
                                   }));
                                 }}
-                                title={idx === 0 ? 'Preferred TX bus' : 'Click to make preferred TX bus'}
+                                title={idx === 0 ? 'First bus to try' : 'Click to try this bus first'}
                                 className={`px-1.5 py-0.5 rounded font-mono border ${
                                   idx === 0
                                     ? 'bg-success-soft text-success-soft-foreground border-success/40 cursor-default'
@@ -1217,10 +1217,10 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                       <div>
                         <label className="block text-xs font-semibold text-foreground">
-                          Dual-CAN MITM Bridge Blocking
+                          In-line bridge blocking
                         </label>
                         <span className="text-[10px] text-muted block">
-                          Suppresses stock ECU/Head-Unit frames across the inline MITM bridge when active.
+                          Blocks the car's own messages across the in-line bridge while this command runs.
                         </span>
                       </div>
                       <select
@@ -1253,9 +1253,9 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         }}
                         className="px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border text-xs font-medium text-foreground focus:outline-none focus:border-focus"
                       >
-                        <option value="none">Disabled (Pass-Through)</option>
-                        <option value="on_demand">On-Demand (While Command Active)</option>
-                        <option value="always">Always Block on Bridge</option>
+                        <option value="none">Off (let messages pass)</option>
+                        <option value="on_demand">While the command runs</option>
+                        <option value="always">Always block</option>
                       </select>
                     </div>
 
@@ -1264,7 +1264,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                           <div>
                             <label className="block text-[11px] font-semibold text-foreground mb-1">
-                              MITM Bus
+                              Bridge bus
                             </label>
                             <select
                               value={formData.network.mitm.bus || getCommandMitmBus(formData as Command)}
@@ -1290,13 +1290,13 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                               ))}
                             </select>
                             <span className="text-[10px] text-muted mt-0.5 block">
-                              Logical bus bridged inline
+                              CAN bus connected through the bridge
                             </span>
                           </div>
 
                           <div>
                             <label className="block text-[11px] font-semibold text-foreground mb-1">
-                              Blocked Direction
+                              Block direction
                             </label>
                             <select
                               value={formData.network.mitm.direction || 'module_to_vehicle'}
@@ -1315,17 +1315,17 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                               }}
                               className="w-full px-2.5 py-1.5 rounded-[8px] bg-surface border border-border text-xs text-foreground focus:outline-none focus:border-focus"
                             >
-                              <option value="module_to_vehicle">Module -&gt; Vehicle</option>
-                              <option value="vehicle_to_module">Vehicle -&gt; Module</option>
+                              <option value="module_to_vehicle">Module -&gt; car</option>
+                              <option value="vehicle_to_module">Car -&gt; module</option>
                             </select>
                             <span className="text-[10px] text-muted mt-0.5 block">
-                              Mapped via Vehicle/Module side
+                              Choose which side to block
                             </span>
                           </div>
 
                           <div>
                             <label className="block text-[11px] font-semibold text-foreground mb-1">
-                              MITM Requirement
+                              Bridge need
                             </label>
                             <select
                               value={formData.network.mitm.requirement || 'none'}
@@ -1344,18 +1344,18 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                               }}
                               className="w-full px-2.5 py-1.5 rounded-[8px] bg-surface border border-border text-xs text-foreground focus:outline-none focus:border-focus"
                             >
-                              <option value="none">None (Optional)</option>
+                              <option value="none">Not needed</option>
                               <option value="recommended">Recommended</option>
                               <option value="required">Required</option>
                             </select>
                             <span className="text-[10px] text-muted mt-0.5 block">
-                              Controls UI gating badge
+                              Sets the warning shown on this command
                             </span>
                           </div>
 
                           <div>
                             <label className="block text-[11px] font-semibold text-foreground mb-1">
-                              Hold Window (ms)
+                              Block time (ms)
                             </label>
                             <input
                               type="number"
@@ -1381,7 +1381,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                               className="w-full px-2.5 py-1.5 rounded-[8px] bg-surface border border-border font-mono text-xs text-foreground focus:outline-none focus:border-focus disabled:opacity-50"
                             />
                             <span className="text-[10px] text-muted mt-0.5 block">
-                              {formData.network.mitm.mode === 'always' ? 'Active whenever bridge is enabled' : 'Duration after trigger (e.g. 5000)'}
+                              {formData.network.mitm.mode === 'always' ? 'Blocks while the bridge is on' : 'How long to block after the trigger (for example 5000)'}
                             </span>
                           </div>
                         </div>
@@ -1389,7 +1389,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-[11px] font-semibold text-foreground mb-1">
-                              Forward Block CAN IDs (Source -&gt; Target)
+                              Block CAN IDs forward (source -&gt; target)
                             </label>
                             <input
                               type="text"
@@ -1413,13 +1413,13 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                               className="w-full px-2.5 py-1.5 rounded-[8px] bg-surface border border-border font-mono text-xs text-accent focus:outline-none focus:border-focus"
                             />
                             <span className="text-[10px] text-muted mt-0.5 block">
-                              Comma-separated hex IDs blocked from Source Bus to Target Bus.
+                              Comma-separated CAN IDs to block from the source bus to the target bus.
                             </span>
                           </div>
 
                           <div>
                             <label className="block text-[11px] font-semibold text-foreground mb-1">
-                              Reverse Block CAN IDs (Target -&gt; Source, Optional)
+                              Block CAN IDs in reverse (target -&gt; source, optional)
                             </label>
                             <input
                               type="text"
@@ -1443,7 +1443,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                               className="w-full px-2.5 py-1.5 rounded-[8px] bg-surface border border-border font-mono text-xs text-foreground focus:outline-none focus:border-focus"
                             />
                             <span className="text-[10px] text-muted mt-0.5 block">
-                              Optional return-path IDs blocked (e.g. 0x6BE / 0x6C0 FC frames).
+                              Optional CAN IDs to block on the return path (for example 0x6BE / 0x6C0 flow control).
                             </span>
                           </div>
                         </div>
@@ -1451,11 +1451,11 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <div className="sm:col-span-2">
                             <label className="block text-[11px] font-semibold text-foreground mb-1">
-                              Optional Payload Match Filter (1-Based D1..D8)
+                              Match data bytes (optional, D1–D8)
                             </label>
                             <input
                               type="text"
-                              placeholder="e.g. D1:0x10 D2:0x02 (leave empty to match any payload)"
+                              placeholder="e.g. D1:0x10 D2:0x02 (leave empty to match any bytes)"
                               value={mitmMatchInput}
                               onChange={e => {
                                 const val = e.target.value;
@@ -1478,7 +1478,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
 
                           <div>
                             <label className="block text-[11px] font-semibold text-foreground mb-1">
-                              Match Mask (Optional)
+                              Byte mask (optional)
                             </label>
                             <input
                               type="text"
@@ -1511,7 +1511,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <label className="text-xs font-bold uppercase tracking-wider text-muted flex items-center gap-1.5">
-                        <span>Payload Pattern Configuration</span>
+                        <span>Data bytes</span>
                         {formData.state_can_id && (
                           <span className="text-[10px] text-accent font-mono font-semibold">
                             ({formData.state_can_id})
@@ -1530,7 +1530,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                             }`}
                         >
                           <Layers className="w-3.5 h-3.5 shrink-0" />
-                          <span>State Definitions</span>
+                          <span>States</span>
                           {formData.options && formData.options.length > 0 && (
                             <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold shrink-0 ${activePayloadMode === 'options'
                               ? 'bg-accent-foreground/20 text-accent-foreground'
@@ -1550,7 +1550,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                             }`}
                         >
                           <Sliders className="w-3.5 h-3.5 shrink-0" />
-                          <span>Numeric Range</span>
+                          <span>Numeric range</span>
                         </button>
 
                         <button
@@ -1561,7 +1561,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                             : 'text-muted hover:text-foreground hover:bg-surface-tertiary'
                             }`}
                         >
-                          <span>From / To Transition</span>
+                          <span>Change from / to</span>
                         </button>
 
                         <button
@@ -1572,7 +1572,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                             : 'text-muted hover:text-foreground hover:bg-surface-tertiary'
                             }`}
                         >
-                          <span>Single Match</span>
+                          <span>Single match</span>
                         </button>
 
                         <button
@@ -1583,7 +1583,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                             : 'text-muted hover:text-foreground hover:bg-surface-tertiary'
                             }`}
                         >
-                          <span>Burst Steps</span>
+                          <span>Burst steps</span>
                           {formData.steps && formData.steps.length > 0 && (
                             <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold shrink-0 ${activePayloadMode === 'steps'
                               ? 'bg-accent-foreground/20 text-accent-foreground'
@@ -1602,19 +1602,19 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                     <div className="p-4 rounded-[12px] bg-surface-secondary border border-border space-y-4">
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <PayloadByteEditor
-                          label="From Payload (Idle / Released)"
+                          label="From bytes (idle / released)"
                           value={formData.from_payload || '* * * * * * * *'}
                           onChange={val => setFormData({ ...formData, from_payload: val })}
                         />
                         <PayloadByteEditor
-                          label="To Payload (Triggered / Pressed)"
+                          label="To bytes (triggered / pressed)"
                           value={formData.to_payload || '* * * * * * * *'}
                           onChange={val => setFormData({ ...formData, to_payload: val })}
                         />
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted pt-1">
-                        <span className="text-muted">Syntax Quick Paste:</span>
+                        <span className="text-muted">Quick paste:</span>
                         <button
                           type="button"
                           onClick={() =>
@@ -1670,7 +1670,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                   {activePayloadMode === 'match' && (
                     <div className="p-4 rounded-[12px] bg-surface-secondary border border-border space-y-3">
                       <PayloadByteEditor
-                        label="Match Payload (Sensor / State Condition)"
+                        label="Match bytes (status check)"
                         value={formData.match_payload !== undefined ? formData.match_payload : (formData.match || '* * * * * * * *')}
                         onChange={val => setFormData({ ...formData, match_payload: val, match: compileToByteMap(val, true) })}
                       />
@@ -1698,7 +1698,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                     <div className="p-4 rounded-[12px] bg-surface-secondary border border-border space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-medium text-muted">
-                          Sequential Frame Steps ({formData.steps?.length || 0})
+                          Message steps ({formData.steps?.length || 0})
                         </span>
                         <button
                           type="button"
@@ -1720,7 +1720,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                 <span className="w-5 h-5 rounded-full bg-surface border border-border flex items-center justify-center font-mono text-muted text-[10px]">
                                   {idx + 1}
                                 </span>
-                                Step Payload
+                                Step bytes
                               </span>
                               <div className="flex items-center gap-2">
                                 <span className="text-muted">Repeat:</span>
@@ -1991,7 +1991,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                               </label>
                               <input
                                 type="text"
-                                placeholder="e.g. 00 00 00 00 00 00 00 00 (leave blank for single-byte payload)"
+                                placeholder="e.g. 00 00 00 00 00 00 00 00 (leave blank for one-byte data)"
                                 value={basePayloadInput}
                                 onChange={e => setBasePayloadInput(e.target.value)}
                                 className="w-full px-3 py-1.5 rounded-[8px] bg-surface border border-border font-mono text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
@@ -2004,7 +2004,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                             <div className="pt-2 border-t border-separator space-y-2">
                               <div className="flex items-center justify-between">
                                 <label className="text-[11px] font-semibold text-muted">
-                                  Tx Burst Steps <span className="font-normal">(optional — steps without <code className="font-mono text-accent">{'{value}'}</code> are sent as follow-up latch frames after the base frame above; or put <code className="font-mono text-accent">{'{value}'}</code> in a step to define the command frame yourself)</span>
+                                  Send steps <span className="font-normal">(optional — steps without <code className="font-mono text-accent">{'{value}'}</code> are sent after the base message; put <code className="font-mono text-accent">{'{value}'}</code> in a step to set the command message yourself)</span>
                                 </label>
                                 <button
                                   type="button"
@@ -2018,7 +2018,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                   }}
                                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-accent hover:bg-accent-hover text-accent-foreground text-[11px] font-medium transition"
                                 >
-                                  <Plus className="w-3 h-3" /> {formData.steps && formData.steps.length > 0 ? 'Add Latch / Next Step' : 'Add Burst Step'}
+                                  <Plus className="w-3 h-3" /> {formData.steps && formData.steps.length > 0 ? 'Add next step' : 'Add send step'}
                                 </button>
                               </div>
                               {formData.steps?.map((step, idx) => (

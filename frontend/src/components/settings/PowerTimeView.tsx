@@ -39,7 +39,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
             Power & Time
           </h2>
           <p className="text-xs text-muted mt-0.5">
-            Set 12v cutoff level, sleep timers, and set device clock.
+            Set the 12V cut-off level, sleep timers, and device clock.
           </p>
         </div>
 
@@ -58,7 +58,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
             <span aria-hidden="true" className="text-border">·</span>
           )}
           <span className={`font-sans text-xs font-medium ${powerGate.isLowPowerTier ? 'text-warning' : 'text-muted'}`}>
-            Tier: {powerGate.powerTierLabel}
+            Mode: {powerGate.powerTierLabel}
           </span>
         </div>
       </div>
@@ -75,7 +75,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
               <span>12V Battery Protection & Sleep Timers</span>
             </h3>
             <p className="text-xs text-muted mt-0.5">
-              Halts active UDS queries when 12V voltage drops or the vehicle enters sleep.
+              Stops battery checks when the 12V battery is low or the car goes to sleep.
             </p>
           </div>
 
@@ -112,7 +112,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
                           is12vGateEnabled ? 'text-warning' : 'text-danger'
                         }`}
                       />
-                      <span className="text-xs font-semibold text-foreground">12V Cutoff Gate</span>
+                      <span className="text-xs font-semibold text-foreground">12V battery cut-off</span>
                     </div>
                     <Switch
                       isSelected={is12vGateEnabled}
@@ -123,7 +123,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
                         })
                       }
                       size="sm"
-                      aria-label="Enable 12V Cutoff Gate"
+                      aria-label="Enable 12V battery cut-off"
                     >
                       <Switch.Content>
                         <Switch.Control>
@@ -141,13 +141,13 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
                   </div>
                   <p className="text-[11px] text-muted leading-relaxed">
                     {is12vGateEnabled
-                      ? `Halts active UDS requests below the gate threshold and triggers emergency deep sleep below ${hwCutoff.toFixed(1)}V.`
-                      : 'Completely disabled — the hardware will never shut off into low-12V deep sleep and UDS polling will not pause on low voltage.'}
+                      ? `Stops battery checks below the set voltage and enters deep sleep below ${hwCutoff.toFixed(1)}V.`
+                      : 'Turned off. CAN Do will never enter deep sleep to protect the 12V battery, and battery checks will not pause when voltage is low.'}
                   </p>
                   {is12vGateEnabled ? (
                     <div className="pt-1 space-y-2">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-muted font-medium">UDS Cutoff Threshold</span>
+                        <span className="text-muted font-medium">Battery check cut-off</span>
                         <span className="text-xs font-mono font-bold tabular-nums text-warning">
                           {(localPrefs.min_12v_gate_voltage ?? 12.2).toFixed(1)} V
                         </span>
@@ -161,7 +161,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
                           const num = typeof val === 'number' ? val : val[0];
                           onSavePreferences({ min_12v_gate_voltage: num });
                         }}
-                        aria-label="12V Cutoff Gate Voltage"
+                        aria-label="12V battery cut-off voltage"
                         className="w-full"
                       >
                         <Slider.Track className="h-1.5 bg-surface-tertiary rounded-full cursor-pointer relative">
@@ -172,7 +172,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
                     </div>
                   ) : (
                     <div className="rounded-lg border border-danger/35 bg-danger-soft/80 px-3 py-2 text-[11px] text-danger-soft-foreground leading-relaxed">
-                      Always-on override active. Extended parking without charging may drain the 12V auxiliary battery.
+                      Always-on mode is on. Parking for a long time without charging can drain the 12V battery.
                     </div>
                   )}
                 </>
@@ -206,7 +206,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
               </Switch>
             </div>
             <p className="text-[11px] text-muted leading-relaxed">
-              Suspends active vehicle polling overnight and engages low-power modem sleep.
+              Stops car data checks overnight and uses low-power sleep.
             </p>
             {localPrefs.quiet_hours_enabled && (
               <div className="flex flex-wrap items-center gap-2 pt-1 font-mono tabular-nums">
@@ -227,16 +227,16 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
             )}
           </div>
 
-          {/* Car-Off Sleep Timeout */}
+          {/* Sleep delay after car turns off */}
           <div className="p-4 sm:p-5 space-y-2.5 sm:border-r border-separator">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-foreground">Car-Off Sleep Timeout</span>
+              <span className="text-xs font-semibold text-foreground">Sleep delay after car turns off</span>
               <span className="text-xs font-mono font-bold tabular-nums text-accent">
                 {localPrefs.uds_sleep_delay_sec ?? 10}s
               </span>
             </div>
             <p className="text-[11px] text-muted leading-relaxed">
-              Delay after CAN traffic stops before halting UDS queries and entering modem sleep.
+              Wait time after the CAN bus goes quiet before battery checks stop and low-power sleep starts.
             </p>
             <div className="pt-1">
               <input
@@ -253,16 +253,16 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
             </div>
           </div>
 
-          {/* Awake Polling Interval */}
+          {/* Battery check interval */}
           <div className="p-4 sm:p-5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-foreground">Awake Polling Interval</span>
+              <span className="text-xs font-semibold text-foreground">Battery check interval</span>
               <span className="text-xs font-mono font-bold tabular-nums text-accent">
                 {localPrefs.uds_awake_interval_sec ?? 15}s
               </span>
             </div>
             <p className="text-[11px] text-muted leading-relaxed">
-              Frequency of HV BMS UDS queries while parked (<code className="font-mono">0 km/h</code>) or charging; suppressed while driving.
+              How often CAN Do reads high-voltage battery data while parked or charging. It pauses while driving.
             </p>
             <div className="pt-1">
               <input
@@ -290,7 +290,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
               <span>System Timezone & Clock</span>
             </h3>
             <p className="text-xs text-muted mt-0.5">
-              Drives scheduled automations, quiet hours evaluation, and live device timestamps.
+              Used for scheduled automations, quiet hours, and device timestamps.
             </p>
           </div>
           <Button
@@ -298,10 +298,10 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
             size="sm"
             onPress={onSyncTime}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-secondary hover:bg-default-hover text-foreground border border-border whitespace-nowrap w-fit"
-            aria-label="Synchronize time and timezone from your browser"
+            aria-label="Set time and timezone from your browser"
           >
             <Clock className="w-3.5 h-3.5 text-accent" />
-            <span>Sync from Browser</span>
+            <span>Use browser time</span>
           </Button>
         </div>
 
@@ -337,14 +337,14 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
                   status?.time_synced ? 'text-success' : 'text-warning'
                 }`}
               >
-                {status?.time_synced ? 'Synchronized' : 'Pending NTP'}
+                {status?.time_synced ? 'Synchronized' : 'Waiting for time sync'}
               </span>
             </div>
             <div className="font-mono tabular-nums text-base font-bold text-foreground">
-              {status?.system_time || 'Unsynchronized'}
+              {status?.system_time || 'Not set'}
             </div>
             <div className="text-[11px] text-muted">
-              Active zone: <span className="text-foreground font-medium">{getTimezoneLabel(status?.timezone || localPrefs.timezone)}</span>
+              Time zone: <span className="text-foreground font-medium">{getTimezoneLabel(status?.timezone || localPrefs.timezone)}</span>
             </div>
           </div>
         </div>

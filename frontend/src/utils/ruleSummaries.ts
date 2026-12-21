@@ -177,12 +177,12 @@ export function formatTriggerSummary(trig: AutomationTrigger, catalog?: Catalog)
       near: 'Approach (Near)',
       away: 'Walk-Away',
       exit: 'Walk-Away',
-      proximity: 'Proximity RSSI'
+      proximity: 'Distance signal'
     };
     const ev = evMap[trig.ble_event || 'present'] || trig.ble_event || 'Approach (Near)';
-    const filter = trig.ble_device || 'Any Phone';
+    const filter = trig.ble_device || 'Any phone';
     const rssi = trig.target_rssi !== undefined && trig.target_rssi !== 0 ? ` (>= ${trig.target_rssi} dBm)` : '';
-    return `PaaK ${ev} · ${filter}${rssi}`;
+    return `Phone auto lock and unlock: ${ev} · ${filter}${rssi}`;
   }
 
   if (
@@ -291,10 +291,10 @@ export function formatConditionSummary(cond: AutomationCondition, catalog?: Cata
       cond.device_property === 'away' ||
       cond.device_property === 'paak_away' ||
       cond.target_bool === false;
-    const filter = cond.ble_device || (isAway ? 'All Phones' : 'Any Phone');
+    const filter = cond.ble_device || (isAway ? 'All phones' : 'Any phone');
     const state = isAway ? 'Away' : 'Near';
     const rssi = !isAway && cond.target_rssi !== undefined && cond.target_rssi !== 0 ? ` (>= ${cond.target_rssi} dBm)` : '';
-    return `PaaK ${filter}: ${state}${rssi}`;
+    return `Phone auto lock and unlock ${filter}: ${state}${rssi}`;
   }
 
   if (cond.type === 'ble_presence' || cond.type === 'ble_beacon' || cond.type === 'beacon' || cond.type === 'ble_device') {
@@ -388,26 +388,26 @@ export function formatActionSummary(act: AutomationAction, catalog?: Catalog): s
 
   if (aType === 'track_popup' || aType === 'popup') {
     const text = (act.text || act.popup_message || '').trim();
-    return `Popup (${(act.level || 'info').toUpperCase()}): "${text || '...'}"`;
+    return `Message (${(act.level || 'info').toLowerCase()}): "${text || '...'}"`;
   }
 
   if (aType === 'hud_nav' || aType === 'nav') {
     if ((act.nav_action || act.action || 'update') === 'clear') {
-      return 'HUD Navigation: Clear display';
+      return 'HUD directions: clear';
     }
     const iconHex = `0x${(act.icon ?? 1).toString(16).toUpperCase().padStart(2, '0')}`;
     const dist = act.distance_meters ?? act.distance ?? 200;
     const street = act.street ? ` · ${act.street}` : '';
-    return `HUD Nav ${iconHex} · ${dist}m${street}`;
+    return `HUD directions ${iconHex} · ${dist}m${street}`;
   }
 
   if (aType === 'climate_target' || aType === 'remote_climate') {
     const temp = act.target_temp_c ?? act.target_c ?? 22;
-    return `Remote Climate ${temp}°C · ${act.duration_minutes || 15}m${act.defrost ? ' · Defrost' : ''}`;
+    return `Climate ${temp}°C · ${act.duration_minutes || 15}m${act.defrost ? ' · Defrost' : ''}`;
   }
 
   if (aType === 'precondition') {
-    return `Battery Preconditioning: ${(act.precon_action || 'start').toUpperCase()} (${act.precon_mode || 'persistent'})`;
+    return `Battery preconditioning: ${act.precon_action || 'start'} (${act.precon_mode || 'persistent'})`;
   }
 
   // CAN TX / Transmit / Entity command
@@ -416,13 +416,13 @@ export function formatActionSummary(act: AutomationAction, catalog?: Catalog): s
   const opt = resolved.matchedOption;
   const eff = cmd ? findMatchingEffectForAction(cmd, act) : undefined;
   if (eff) {
-    return `Ambient Effect · ${eff.label}`;
+    return `Light animation · ${eff.label}`;
   }
   const cid = formatCanId(act.can_id || cmd?.action_can_id || cmd?.state_can_id || '0x000');
 
   if (act.steps && act.steps.length > 1) {
     const optLbl = act.option_label || act.command || opt?.label;
-    return `CAN ${cid} · ${act.steps.length}-step burst${optLbl ? ` (${optLbl})` : ''}`;
+    return `CAN ${cid} · ${act.steps.length} steps${optLbl ? ` (${optLbl})` : ''}`;
   }
 
   const label = opt?.label || act.option_label || act.command;

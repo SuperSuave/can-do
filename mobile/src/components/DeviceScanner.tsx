@@ -64,7 +64,7 @@ export function DeviceScanner({
         >
           <span className="font-medium flex items-center gap-1.5">
             <Cpu className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-            Browser Preview (Mock ESP32-S3)
+            Browser preview (demo device)
           </span>
           <div className="flex gap-1.5">
             <button
@@ -76,7 +76,7 @@ export function DeviceScanner({
                 color: mockScenario === 'unprovisioned' ? '#fff' : 'var(--foreground)',
               }}
             >
-              Unprovisioned
+              New device
             </button>
             <button
               type="button"
@@ -109,7 +109,7 @@ export function DeviceScanner({
         </div>
         <h1 className="text-2xl font-bold tracking-tight">CAN Do Companion</h1>
         <p className="text-sm mt-1.5 max-w-xs mx-auto" style={{ color: 'var(--muted)' }}>
-          Connect directly to your E-GMP vehicle over Bluetooth LE — no Home Assistant required.
+          Connect directly to your car over Bluetooth. No Home Assistant needed.
         </p>
       </header>
 
@@ -129,7 +129,7 @@ export function DeviceScanner({
 
       <div className="flex items-center justify-between mb-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--muted)' }}>
-          Nearby CAN Do Modules ({devices.length})
+          Nearby CAN Do devices ({devices.length})
         </h2>
         <button
           type="button"
@@ -156,10 +156,10 @@ export function DeviceScanner({
             }}
           >
             <p className="text-sm font-medium">
-              {scanning ? 'Searching for CAN Do GATT service…' : 'No CAN Do modules found nearby'}
+              {scanning ? 'Searching for CAN Do devices...' : 'No CAN Do devices found nearby'}
             </p>
             <p className="text-xs mt-1.5" style={{ color: 'var(--muted)' }}>
-              Make sure your ESP32-S3 CAN Do module is powered and within Bluetooth range.
+              Make sure your CAN Do device is on and within Bluetooth range.
             </p>
           </div>
         ) : (
@@ -274,7 +274,7 @@ export function DeviceScanner({
           })
         )}
 
-        {/* Away-from-Home Remote Control Card */}
+        {/* Remote control when away Card */}
         <div
           className="rounded-2xl p-4 border mt-4"
           style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
@@ -287,14 +287,14 @@ export function DeviceScanner({
                 ) : (
                   <Radio className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
                 )}
-                Away-from-Home Remote Control
+                Remote control when away
               </p>
-              <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
+              <p className="text-xs mt-0.5 leading-snug" style={{ color: 'var(--muted)' }}>
                 {remoteReady
                   ? remoteSettings.mode === 'mqtt'
                     ? `MQTT · ${remoteSettings.deviceId}`
                     : `LAN / VPN · ${remoteSettings.lanBaseUrl}`
-                  : 'Connect via Bring Your Own MQTT or Tailscale/LAN when out of BLE range.'}
+                  : 'Use your own MQTT server or Tailscale/LAN when Bluetooth is out of range.'}
               </p>
             </div>
             <button
@@ -334,7 +334,7 @@ export function DeviceScanner({
       </div>
 
       <footer className="pt-6 pb-2 text-center text-xs" style={{ color: 'var(--muted)' }}>
-        BLE GATT Service · CA11D000-0001-4E47-4D50-43414E444F00
+        Bluetooth service ID · CA11D000-0001-4E47-4D50-43414E444F00
       </footer>
     </div>
   );

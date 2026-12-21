@@ -936,7 +936,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
           <SearchField.Group className="relative w-full flex items-center rounded-xl bg-field border border-border focus-within:border-accent focus-within:ring-1 focus-within:ring-focus shadow-sm transition px-3 py-2 text-xs">
             <SearchField.SearchIcon className="w-4 h-4 text-muted mr-2 shrink-0" />
             <SearchField.Input
-              placeholder="Search commands by name, ID, CAN ID, contributor (@handle), or byte..."
+              placeholder="Search by name, ID, CAN ID, contributor (@handle), or data byte..."
               className="w-full bg-transparent text-xs text-field-foreground placeholder:text-field-placeholder focus:outline-none"
             />
             {search && (

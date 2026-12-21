@@ -51,7 +51,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
           Backup & Security
         </h2>
         <p className="text-xs text-muted mt-0.5">
-          Export or restore your full setup, enable hardware NVS credential encryption, and access bench utilities
+          Back up or restore your setup, turn on hardware encryption for saved passwords, and use bench tools.
         </p>
       </div>
 
@@ -74,10 +74,10 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
         <div className="px-4 sm:px-5 py-3.5 border-b border-separator">
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
             <Wrench className="w-4 h-4 text-accent" />
-            <span>Device Utilities & Bench Mode</span>
+            <span>Device tools & bench mode</span>
           </h3>
           <p className="text-xs text-muted mt-0.5">
-            Offline bench preview, initial onboarding wizard, diagnostic log export, and hardware restart
+            Offline preview, setup guide, log download, and device restart
           </p>
         </div>
 
@@ -90,7 +90,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
                 <span>Dashboard Preview & Bench Simulation</span>
               </div>
               <p className="text-[11px] text-muted mt-0.5">
-                Load sample EV6 telemetry on the Dashboard when offline (automatically paused if live CAN frames arrive).
+                Show sample EV6 data on the dashboard when offline. This stops when live CAN data arrives.
               </p>
             </div>
             <Switch
@@ -124,10 +124,10 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-muted shrink-0" />
-                  <span>Initial Setup Wizard</span>
+                  <span>Setup guide</span>
                 </div>
                 <p className="text-[11px] text-muted mt-0.5">
-                  Re-run guided onboarding for vehicle trim, units, CAN wiring, and Wi-Fi connection.
+                  Open the setup guide again for vehicle, units, CAN wiring, and Wi-Fi.
                 </p>
               </div>
               <Button
@@ -137,7 +137,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-secondary hover:bg-default-hover text-foreground text-xs font-medium border border-border whitespace-nowrap shrink-0 w-fit"
               >
                 <Sparkles className="w-3.5 h-3.5 text-accent" />
-                <span>Launch Setup Wizard</span>
+                <span>Open setup guide</span>
               </Button>
             </div>
           )}
@@ -147,10 +147,10 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
             <div className="min-w-0">
               <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                 <Download className="w-3.5 h-3.5 text-muted shrink-0" />
-                <span>Device Session Logs</span>
+                <span>Session logs</span>
               </div>
               <p className="text-[11px] text-muted mt-0.5">
-                Download captured WebSocket and system log lines from the current browser session as a plain text file.
+                Download the WebSocket and system log messages from this browser session as a text file.
               </p>
             </div>
             <Button
@@ -169,10 +169,10 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
             <div className="min-w-0">
               <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                 <RotateCcw className="w-3.5 h-3.5 text-warning shrink-0" />
-                <span>Restart Hardware Processor</span>
+                <span>Restart device</span>
               </div>
               <p className="text-[11px] text-muted mt-0.5">
-                Cleanly reboots the ESP32 and reconnects Wi-Fi, MQTT, and CAN controllers.
+                Restarts the device and reconnects Wi-Fi, MQTT, and CAN.
               </p>
             </div>
             <Button

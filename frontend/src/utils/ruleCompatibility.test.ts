@@ -152,8 +152,8 @@ describe('ruleCompatibility dynamic catalog derivation', () => {
     assert.equal(blockedRes.ready, false);
     assert.deepEqual(blockedRes.missingMitmRequiredBuses, ['m_can']);
     assert.deepEqual(blockedRes.missingFeatures, ['hud']);
-    assert.ok(blockedRes.reasons.some(r => r.label === 'Requires M-CAN MITM'));
-    assert.ok(blockedRes.reasons.some(r => r.label === 'Requires Head-Up Display (HUD)'));
+    assert.ok(blockedRes.reasons.some(r => r.label === 'Needs M-CAN in-line bridge'));
+    assert.ok(blockedRes.reasons.some(r => r.label === 'Needs Head-Up Display (HUD)'));
 
     // With M-CAN MITM active + HUD feature equipped -> ready
     const readyRes = evaluateRuleCompatibility(
@@ -174,7 +174,7 @@ describe('ruleCompatibility dynamic catalog derivation', () => {
     const warnRes = evaluateRuleCompatibility(popupRule, SYNTHETIC_CATALOG, TOPO_M_ONLY, false);
     assert.equal(warnRes.status, 'warning');
     assert.equal(warnRes.ready, false);
-    assert.ok(warnRes.reasons.some(r => r.label === 'M-CAN MITM recommended'));
+    assert.ok(warnRes.reasons.some(r => r.label === 'M-CAN in-line bridge recommended'));
 
     // Missing B-CAN wiring -> blocked
     const bCanRule = makeBaseRule({
@@ -183,7 +183,7 @@ describe('ruleCompatibility dynamic catalog derivation', () => {
     const missingBusRes = evaluateRuleCompatibility(bCanRule, SYNTHETIC_CATALOG, TOPO_M_ONLY, false);
     assert.equal(missingBusRes.status, 'blocked');
     assert.deepEqual(missingBusRes.missingBuses, ['b_can']);
-    assert.ok(missingBusRes.reasons.some(r => r.label === 'Requires B-CAN'));
+    assert.ok(missingBusRes.reasons.some(r => r.label === 'Needs B-CAN'));
 
     // Wired M-CAN + B-CAN -> ready
     const wiredRes = evaluateRuleCompatibility(bCanRule, SYNTHETIC_CATALOG, TOPO_M_AND_B, false);

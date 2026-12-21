@@ -57,13 +57,13 @@ export const VehicleWiringView: React.FC<VehicleWiringViewProps> = ({
             Vehicle & CAN Wiring
           </h2>
           <p className="text-xs text-muted mt-0.5">
-            Match your E-GMP vehicle trim and assign each physical CAN port to its harness bus
+            Select your car model and assign each CAN port to its vehicle bus
           </p>
         </div>
         {wiringSaving && (
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-accent shrink-0">
             <Spinner size="sm" />
-            <span>Syncing to ESP32...</span>
+            <span>Syncing to device...</span>
           </span>
         )}
       </div>
@@ -80,7 +80,7 @@ export const VehicleWiringView: React.FC<VehicleWiringViewProps> = ({
               <span>Vehicle Trim & Equipped Features</span>
             </h3>
             <p className="text-xs text-muted mt-0.5">
-              Select your trim and override any factory equipment that differs from the catalog baseline.
+              Select your trim and change any factory features that differ from the default list.
             </p>
           </div>
 
@@ -167,10 +167,10 @@ export const VehicleWiringView: React.FC<VehicleWiringViewProps> = ({
         <div>
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
             <Cable className="w-4 h-4 text-accent" />
-            <span>CAN Bus Wiring & MITM Topology</span>
+            <span>CAN bus wiring & in-line bridge (MITM)</span>
           </h3>
           <p className="text-xs text-muted mt-0.5">
-            Assign each hardware port to its connected bus. Gates unavailable TX controls across the app.
+            Assign each port to its vehicle bus. Controls that cannot send on a missing bus are turned off across the app.
           </p>
         </div>
 

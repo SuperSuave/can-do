@@ -153,21 +153,21 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
       });
       if (!res.ok) {
         if (res.status === 404) {
-          throw new Error('Bus probe endpoint not available on this firmware version.');
+          throw new Error('This firmware does not support the wiring check.');
         }
-        throw new Error(`Device responded with HTTP ${res.status}`);
+        throw new Error(`The device returned an error (HTTP ${res.status}).`);
       }
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('application/json')) {
-        throw new Error('Device not reachable (offline preview mode).');
+        throw new Error('Device not reachable (offline preview).');
       }
       const data = (await res.json()) as BusProbeResponse;
       setLastProbeData(data);
     } catch (err: any) {
       const msg =
         err?.name === 'AbortError'
-          ? 'Timed out waiting for CAN Do device — ensure you are connected to the device.'
-          : err?.message || 'Unable to reach device to probe CAN buses.';
+          ? 'The device did not answer. Check that you are connected to it.'
+          : err?.message || 'Could not reach the device to check the CAN buses.';
       setProbeError(msg);
       setLastProbeData(null);
     } finally {
@@ -296,7 +296,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
         </div>
 
         <Select
-          aria-label={`CAN ${port} Logical Vehicle Bus`}
+          aria-label={`CAN ${port} vehicle bus`}
           selectedKey={selectedBus}
           isDisabled={saving}
           onSelectionChange={key => {
@@ -374,8 +374,8 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
             <div className="flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
               <div className="leading-relaxed">
-                <strong className="font-semibold text-danger">CAN FD Conflict on CAN {port}:</strong>{' '}
-                This TWAI port only supports Classic 500k. Firmware forces Listen-Only mode to protect{' '}
+                <strong className="font-semibold text-danger">CAN FD conflict on CAN {port}:</strong>{' '}
+                This port only supports Classic 500k speeds. CAN Do will switch to listen-only mode to protect{' '}
                 <strong>{getBusLabel(selectedBus, true)}</strong>. Move this bus to CAN 1.
               </div>
             </div>
@@ -392,24 +392,24 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
           </div>
         ) : isTwaiClassicOnly ? (
           <p className="text-[10px] text-muted leading-relaxed">
-            TWAI hardware supports Classic 500k buses (<span className="font-mono">M/B/I/D-CAN</span>). Use CAN 1 for CAN FD buses.
+            This port supports Classic 500k buses only (<span className="font-mono">M/B/I/D-CAN</span>). Use CAN 1 for CAN FD buses.
           </p>
         ) : isOfflinePreview && isFdBus(selectedBus) ? (
           <p className="text-[10px] text-accent/90 leading-relaxed flex items-start gap-1.5">
             <Zap className="w-3 h-3 shrink-0 mt-0.5" />
             <span>
-              <strong>FD</strong> bus selected in offline preview — ensure CAN {port} has a CAN FD transceiver (e.g., MCP2518FD on CAN 1).
+              You selected a <strong>CAN FD</strong> bus in offline preview. Make sure CAN {port} has a CAN FD transceiver (for example, MCP2518FD on CAN 1).
             </span>
           </p>
         ) : isOfflinePreview ? (
           <p className="text-[10px] text-muted leading-relaxed">
-            Offline preview: all 8 E-GMP buses selectable. Buses marked <span className="font-semibold text-accent">FD</span> require a CAN FD capable port.
+            Offline preview: you can select all 8 E-GMP buses. Buses marked <span className="font-semibold text-accent">FD</span> need a port that supports CAN FD.
           </p>
         ) : (
           <p className="text-[10px] text-muted leading-relaxed">
             {selectedDef
-              ? `Auto-PHY: ${selectedDef.defaultPhyLabel} (${selectedDef.notes}).`
-              : 'Port disabled — assign a bus when wired.'}
+              ? `Automatic speed: ${selectedDef.defaultPhyLabel} (${selectedDef.notes}).`
+              : 'Port not connected. Select a bus when it is wired.'}
           </p>
         )}
       </div>
@@ -433,19 +433,19 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
                 <ShieldCheck className="w-4 h-4 text-accent shrink-0" />
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-foreground flex items-center gap-1.5 flex-wrap">
-                    <span>Inline MITM Bridge Active</span>
+                    <span>In-line bridge (MITM) active</span>
                     <Chip size="sm" variant="soft" color="accent" className="text-[10px] h-5 px-2 font-mono">
                       {getBusLabel(topology.can0, true)}
                     </Chip>
                   </div>
                   <p className="text-[11px] text-muted">
-                    Forwarding and filtering frames inline between CAN 0 and CAN 1.
+                    CAN Do forwards and filters messages between CAN 0 and CAN 1.
                   </p>
                 </div>
               </div>
 
               <Switch
-                aria-label="Toggle MITM Bridge"
+                aria-label="Toggle in-line bridge (MITM)"
                 isSelected={true}
                 isDisabled={saving || mitmLockedBySniffer}
                 onChange={checked => onChangeMitmEnabled(checked)}
@@ -492,10 +492,10 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
                 <Cable className="w-4 h-4 text-warning shrink-0 mt-0.5" />
                 <div className="space-y-1 min-w-0">
                   <div className="text-xs font-bold text-foreground">
-                    Both ports are wired to {getBusLabel(topology.can0, true)} — Enable MITM Bridge?
+                    Both ports are on {getBusLabel(topology.can0, true)}. Turn on the in-line bridge (MITM)?
                   </div>
                   <p className="text-[11px] text-muted leading-relaxed">
-                    Enabling MITM Bridge intercepts and filters frames inline (unlocking MITM-required actions like HUD Turn-by-Turn and reducing message collisions).
+                    The in-line bridge reads and filters messages between the two ports. It turns on actions that need it, such as HUD turn-by-turn, and reduces message collisions.
                   </p>
                 </div>
               </div>
@@ -506,13 +506,13 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
                 onPress={() => onChangeMitmEnabled(true)}
                 className="h-8 px-3 text-xs font-semibold shrink-0"
               >
-                Enable MITM Bridge
+                Turn on bridge
               </Button>
             </div>
 
             {mitmLockedBySniffer && (
               <p className="text-[11px] text-warning font-medium">
-                Disable Live Sniffer before enabling MITM Bridge.
+                Turn off the live sniffer before you turn on the bridge.
               </p>
             )}
 
@@ -527,12 +527,12 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <Lock className="w-4 h-4 text-muted shrink-0" />
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-foreground/80">MITM Bridge</div>
+              <div className="text-xs font-semibold text-foreground/80">In-line bridge (MITM)</div>
               <div className="text-[11px] text-muted">{MITM_MISMATCH_LOCK_REASON}</div>
             </div>
           </div>
           <Switch
-            aria-label="MITM Bridge unavailable"
+            aria-label="In-line bridge unavailable"
             isSelected={false}
             isDisabled={true}
           >
@@ -549,9 +549,9 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
           <div className="flex items-start gap-2.5 min-w-0 flex-1">
             <Activity className="w-4 h-4 text-accent shrink-0 mt-0.5" />
             <div className="min-w-0">
-              <div className="text-xs font-bold text-foreground">Verify Bus Wiring</div>
+              <div className="text-xs font-bold text-foreground">Check bus wiring</div>
               <p className="text-[11px] text-muted leading-relaxed">
-                Passively compares live CAN IDs heard on CAN 0 &amp; CAN 1 (last 5s) against catalog bus signatures.
+                Reads live CAN messages on CAN 0 and CAN 1 for 5 seconds and compares them with known bus data. It sends nothing.
               </p>
             </div>
           </div>
@@ -565,12 +565,12 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
             {verifyingWiring ? (
               <>
                 <Spinner size="sm" />
-                <span>Probing…</span>
+                <span>Checking…</span>
               </>
             ) : (
               <>
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>{verificationReport ? 'Re-verify Wiring' : 'Verify Wiring'}</span>
+                <span>{verificationReport ? 'Check wiring again' : 'Check wiring'}</span>
               </>
             )}
           </Button>

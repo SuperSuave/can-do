@@ -104,7 +104,7 @@ describe('busTopology registry and availability resolver', () => {
     };
     const resB = getCommandAvailability(bCanCmd, topoMOnly, false);
     assert.equal(resB.available, false);
-    assert.equal(resB.dimmedReason, 'Requires B-CAN');
+    assert.equal(resB.dimmedReason, 'Needs B-CAN');
 
     const hudCmd: Command = {
       id: 'hud_turn_by_turn_maneuver',
@@ -120,7 +120,7 @@ describe('busTopology registry and availability resolver', () => {
     };
     const resHudNoMitm = getCommandAvailability(hudCmd, topoMOnly, false);
     assert.equal(resHudNoMitm.available, false);
-    assert.equal(resHudNoMitm.dimmedReason, 'Requires M-CAN MITM');
+    assert.equal(resHudNoMitm.dimmedReason, 'Needs M-CAN in-line bridge');
 
     // MITM active on B-CAN must NOT satisfy an M-CAN MITM requirement
     const resHudWrongMitmBus = getCommandAvailability(hudCmd, topoMitmB, true);
@@ -141,7 +141,7 @@ describe('busTopology registry and availability resolver', () => {
     };
     const resPopup = getCommandAvailability(popupCmd, topoMOnly, false);
     assert.equal(resPopup.available, true);
-    assert.equal(resPopup.warningBadge, 'M-CAN MITM recommended');
+    assert.equal(resPopup.warningBadge, 'M-CAN in-line bridge recommended');
 
     // requirement: 'none' should not dim or warn
     const optMitmCmd: Command = {
@@ -167,7 +167,7 @@ describe('busTopology registry and availability resolver', () => {
     };
     const resNoFeat = getCommandAvailability(featureCmd, topoMOnly, false, new Set(['heat_pump']));
     assert.equal(resNoFeat.available, false);
-    assert.equal(resNoFeat.dimmedReason, 'Requires HUD');
+    assert.equal(resNoFeat.dimmedReason, 'Needs HUD');
   });
 
   it('handles asymmetric rx_buses/tx_buses, RX-only tx_buses: [], and first-wired-match resolution', () => {
@@ -200,9 +200,9 @@ describe('busTopology registry and availability resolver', () => {
     assert.equal(mOnlyAvail.rxAvailable, true);
     assert.equal(mOnlyAvail.matchedRxBus, 'm_can');
     assert.equal(mOnlyAvail.txAvailable, false);
-    assert.equal(mOnlyAvail.txDimmedReason, 'TX requires B-CAN');
+    assert.equal(mOnlyAvail.txDimmedReason, 'Needs B-CAN to send');
     assert.equal(mOnlyAvail.available, false);
-    assert.equal(mOnlyAvail.dimmedReason, 'TX requires B-CAN');
+    assert.equal(mOnlyAvail.dimmedReason, 'Needs B-CAN to send');
 
     // On M-CAN + B-CAN: both RX and TX available
     const bothAvail = getCommandAvailability(hybridCmd, topoBoth, false);
@@ -327,7 +327,7 @@ describe('busTopology registry and availability resolver', () => {
 
     const hudRes = getAutomationActionAvailability({ type: 'hud_nav' }, catalog, topoMOnly, false);
     assert.equal(hudRes?.available, false);
-    assert.equal(hudRes?.dimmedReason, 'Requires M-CAN MITM');
+    assert.equal(hudRes?.dimmedReason, 'Needs M-CAN in-line bridge');
 
     const bmsRes = getAutomationActionAvailability(
       { type: 'can_tx', source_command_id: 'bms_poll' },
@@ -336,7 +336,7 @@ describe('busTopology registry and availability resolver', () => {
       false
     );
     assert.equal(bmsRes?.available, false);
-    assert.equal(bmsRes?.dimmedReason, 'Requires D-CAN');
+    assert.equal(bmsRes?.dimmedReason, 'Needs D-CAN');
 
     // Read availability for non-CAN triggers returns null
     const bleRead = getAutomationReadAvailability({ type: 'ble_button' }, catalog, topoMOnly);
@@ -349,7 +349,7 @@ describe('busTopology registry and availability resolver', () => {
       topoMOnly
     );
     assert.equal(bReadBlocked?.available, false);
-    assert.equal(bReadBlocked?.dimmedReason, 'Requires B-CAN');
+    assert.equal(bReadBlocked?.dimmedReason, 'Needs B-CAN');
 
     const bReadWired = getAutomationReadAvailability(
       { source: 'can', source_command_id: 'b_can_sensor' },
@@ -361,11 +361,11 @@ describe('busTopology registry and availability resolver', () => {
     // Remote climate start/stop requires both M-CAN and I-CAN (in either port order)
     const climateBlocked = getAutomationActionAvailability({ type: 'climate_target' }, catalog, topoMOnly, false);
     assert.equal(climateBlocked?.available, false);
-    assert.equal(climateBlocked?.dimmedReason, 'Requires I-CAN');
+    assert.equal(climateBlocked?.dimmedReason, 'Needs I-CAN');
 
     const climateMissingM = getAutomationActionAvailability({ type: 'climate_target' }, catalog, topoIOnly, false);
     assert.equal(climateMissingM?.available, false);
-    assert.equal(climateMissingM?.dimmedReason, 'TX requires M-CAN');
+    assert.equal(climateMissingM?.dimmedReason, 'Needs M-CAN to send');
 
     const climateWired = getAutomationActionAvailability({ type: 'climate_target' }, catalog, topoMAndI, false);
     assert.equal(climateWired?.available, true);

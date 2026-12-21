@@ -255,7 +255,7 @@ export class CanDoBleClient {
             pairingOpen: Boolean(challenge.pairing),
             needsPairing: true,
             interactive: this.interactiveSubscribed,
-            authError: 'Stored phone key was rejected or revoked. Please re-pair.',
+            authError: 'Stored phone pairing was rejected or removed. Pair the phone again.',
           };
         }
         return {
@@ -705,7 +705,7 @@ export class CanDoBleClient {
     return new Promise<PaakConfigResult>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.provListeners.delete(id);
-        reject(new Error('PaaK configuration timed out'));
+        reject(new Error('Phone auto lock and unlock setup timed out'));
       }, 6_000);
 
       this.provListeners.set(id, (msg) => {
@@ -725,7 +725,7 @@ export class CanDoBleClient {
         } else if (msg.t === 'paak_err' || msg.t === 'prov_err') {
           clearTimeout(timer);
           this.provListeners.delete(id);
-          reject(new Error(`PaaK configuration failed: ${msg.reason}`));
+          reject(new Error(`Phone auto lock and unlock setup failed: ${msg.reason}`));
         }
       });
 

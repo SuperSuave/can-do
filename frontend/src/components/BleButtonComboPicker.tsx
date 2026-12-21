@@ -98,7 +98,7 @@ export function formatBleButtonFriendlyName(value?: string): string {
 export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
   value,
   onChange,
-  label = 'Button or Multi-Button Combo Chord',
+  label = 'Button or button combo',
 }) => {
   const [showPicker, setShowPicker] = useState(false);
   const [draftValue, setDraftValue] = useState<string>(value || 'any');
@@ -192,8 +192,8 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
             onClick={() => setIsListening((prev) => !prev)}
             title={
               isListening
-                ? 'Cancel learning (pauses BLE button automations while active)'
-                : 'Learn a physical Bluetooth button or combo press'
+                ? 'Cancel learning (Bluetooth button rules pause while learning)'
+                : 'Press a button on your remote to learn it'
             }
             className={`inline-flex items-center gap-1 text-[9px] px-2 py-0.5 rounded transition font-medium border ${
               isListening
@@ -209,7 +209,7 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
 
       {isListening && !showPicker && (
         <div className="text-[10px] text-warning bg-warning-soft border border-warning/30 rounded px-2 py-1">
-          Press any Bluetooth button or combo on your remote... (BLE button automations paused)
+          Press a button or combo on your remote... (Bluetooth button rules are paused)
         </div>
       )}
 
@@ -227,8 +227,8 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
                 setShowPicker(true);
               }
             }}
-            title="Click to select a button or build a multi-button combo"
-            placeholder="Any Button"
+            title="Click to pick a button or a combo"
+            placeholder="Any button"
             className="w-full bg-surface-secondary border border-border rounded px-2.5 pr-7 text-xs text-accent font-sans font-medium h-8 cursor-pointer hover:border-accent/60 focus:border-focus focus:outline-none box-border truncate"
           />
           {activeTokens.length > 0 && (
@@ -239,7 +239,7 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
                 clearSelection();
               }}
               className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted hover:text-foreground p-0.5"
-              title="Reset to Any Button"
+              title="Reset to Any button"
             >
               <X className="w-3 h-3" />
             </button>
@@ -258,10 +258,10 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
                     <Keyboard className="w-4 h-4 text-accent shrink-0" />
                     <div>
                       <ModalHeading className="text-base font-bold text-foreground">
-                        Select Button or Combo Chord
+                        Pick a button or combo
                       </ModalHeading>
                       <p className="text-xs text-muted mt-0.5">
-                        Pick a single button, combine 2+ keys for a simultaneous chord, or learn directly from your remote.
+                        Pick one button, combine two or more keys to press together, or press a button on your remote to learn it.
                       </p>
                     </div>
                   </div>
@@ -283,7 +283,7 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
                   <div className="p-3 rounded-xl bg-surface-secondary border border-border space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                        Selected Input
+                        Selected button
                       </span>
                       <div className="flex items-center gap-1.5">
                         <button
@@ -296,15 +296,15 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
                           }`}
                         >
                           <Sparkles className="w-3 h-3" />
-                          <span>Any Button</span>
+                          <span>Any button</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setIsListening((prev) => !prev)}
                           title={
                             isListening
-                              ? 'Cancel learning (pauses BLE button automations while active)'
-                              : 'Learn a physical Bluetooth button or combo press'
+                              ? 'Cancel learning (Bluetooth button rules pause while learning)'
+                              : 'Press a button on your remote to learn it'
                           }
                           className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-lg border font-medium transition ${
                             isListening
@@ -321,7 +321,7 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
                     <div className="flex flex-wrap items-center gap-1.5 min-h-[28px]">
                       {isDraftAny ? (
                         <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-accent-soft border border-accent/40 text-accent-soft-foreground text-xs font-semibold">
-                          Any Button
+                          Any button
                         </span>
                       ) : (
                         draftActiveTokens.map((token, idx) => (
@@ -341,14 +341,14 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
                       )}
                       {draftActiveTokens.length > 1 && (
                         <span className="ml-auto px-2 py-0.5 rounded-md bg-surface border border-border text-[10px] font-mono text-muted">
-                          {`${draftActiveTokens.length}-Key Chord`}
+                          {`${draftActiveTokens.length}-button combo`}
                         </span>
                       )}
                     </div>
 
                     {isListening && (
                       <div className="text-xs text-warning bg-warning-soft border border-warning/30 rounded-lg px-3 py-2">
-                        Press any Bluetooth button or combo on your remote... (BLE button automations paused)
+                        Press a button or combo on your remote... (Bluetooth button rules are paused)
                       </div>
                     )}
                   </div>
@@ -387,7 +387,7 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
                   {/* Advanced Custom Raw ID Input */}
                   <div className="pt-3 border-t border-separator space-y-1.5">
                     <label className="block text-xs font-semibold text-muted">
-                      Custom Button ID / Raw Combo (Advanced)
+                      Custom button ID or combo (advanced)
                     </label>
                     <input
                       type="text"
@@ -412,7 +412,7 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
                     isDisabled={isDraftAny}
                     className="px-3 py-1.5 rounded-xl text-xs font-medium text-muted hover:text-foreground transition"
                   >
-                    Reset to Any
+                    Reset to any button
                   </Button>
                   <div className="flex items-center gap-2">
                     <Button

@@ -63,7 +63,7 @@ export const ExportDropdown: React.FC<ExportDropdownProps> = ({
         className={buttonClasses}
         aria-expanded={isOpen}
         aria-haspopup="true"
-        aria-label="Export catalog as JSON or Vector CAN DBC"
+        aria-label="Export catalog as JSON or DBC"
       >
         <Download className="w-3.5 h-3.5 text-muted" />
         <span>Export</span>
@@ -97,7 +97,7 @@ export const ExportDropdown: React.FC<ExportDropdownProps> = ({
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-foreground group-hover:text-success transition flex items-center gap-1.5">
-                  <span>Download JSON (.json)</span>
+                  <span>Download catalog (.json)</span>
                   <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-surface-tertiary text-muted">
                     Instant
                   </span>
@@ -122,7 +122,7 @@ export const ExportDropdown: React.FC<ExportDropdownProps> = ({
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-foreground group-hover:text-accent transition flex items-center gap-1.5">
-                  <span>Vector CAN DBC (.dbc)</span>
+                  <span>DBC file (.dbc)</span>
                   <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-accent-soft text-accent-soft-foreground border border-accent/30">
                     Standard
                   </span>

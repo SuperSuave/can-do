@@ -342,7 +342,7 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
         ) : (
           <div className="text-[10px] text-muted flex items-center gap-1">
             <Activity className="w-3 h-3 text-muted" />
-            <span>Awaiting CAN telemetry for {stateCanId}</span>
+            <span>Waiting for CAN data for {stateCanId}</span>
           </div>
         )}
 

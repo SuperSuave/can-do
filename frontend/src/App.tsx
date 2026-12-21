@@ -1261,7 +1261,7 @@ export default function App() {
         const kb = (payloadBytes / 1024).toFixed(1);
         const maxKb = Math.round(MAX_AUTOMATIONS_PAYLOAD_BYTES / 1024);
         throw new Error(
-          `Automations payload is ${kb} KB (${payloadBytes.toLocaleString()} bytes), exceeding the ${maxKb} KB (${MAX_AUTOMATIONS_PAYLOAD_BYTES.toLocaleString()} byte) ESP32 limit.`
+          `Automations file is ${kb} KB (${payloadBytes.toLocaleString()} bytes). This is more than the ${maxKb} KB (${MAX_AUTOMATIONS_PAYLOAD_BYTES.toLocaleString()} byte) device limit.`
         );
       }
 
@@ -1275,19 +1275,19 @@ export default function App() {
       if (!res.ok) {
         const msg = (await res.text().catch(() => '')).trim();
         if (res.status === 413) {
-          throw new Error(`Payload too large (HTTP 413): ${msg || 'Exceeds 256 KB ESP32 limit.'}`);
+          throw new Error(`File too large (HTTP 413): ${msg || 'The limit is 256 KB.'}`);
         }
         if (res.status === 408) {
-          throw new Error(`Upload timed out (HTTP 408): ${msg || 'ESP32 timed out receiving payload.'}`);
+          throw new Error(`Upload timed out (HTTP 408): ${msg || 'The device did not finish receiving the file.'}`);
         }
         throw new Error(`HTTP ${res.status}: ${msg || res.statusText || 'Request failed'}`);
       }
     } catch (err: any) {
       const displayMsg =
         err?.name === 'TimeoutError' || err?.name === 'AbortError'
-          ? 'Request timed out after 10s (ESP32 did not respond).'
+          ? 'The device did not respond in 10 seconds.'
           : err?.message || String(err);
-      alert(`Failed to deploy automations to device: ${displayMsg}`);
+      alert(`Could not save automations to the device: ${displayMsg}`);
       throw err;
     }
   };
@@ -1708,7 +1708,7 @@ export default function App() {
                   size="sm"
                   onPress={() => setIsImportOpen(true)}
                   className="dash-outline-btn inline-flex items-center gap-1.5 text-xs py-1.5 px-3.5"
-                  aria-label="Import JSON catalog or Vector DBC"
+                  aria-label="Import catalog or DBC"
                 >
                   <Upload className="w-3.5 h-3.5 text-accent" />
                   <span>Import</span>

@@ -117,10 +117,10 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
             }`}
             title={
               wsConnected
-                ? `WebSocket active (${currentWsUrl})`
+                ? `Live connection active (${currentWsUrl})`
                 : connected
-                ? 'HTTP connected, WebSocket pending'
-                : 'Device unreachable'
+                ? 'Connected over HTTP. Live connection pending.'
+                : 'Device not reachable'
             }
           >
             <span className={`status-dot ${connected ? 'green' : 'red'}`} />
@@ -228,7 +228,7 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
           {status?.gvret_clients !== undefined && status.gvret_clients > 0 && (
             <>
               <span aria-hidden="true" className="text-border">·</span>
-              <span className="text-warning font-semibold">GVRET: {status.gvret_clients}</span>
+              <span className="text-warning font-semibold">SavvyCAN: {status.gvret_clients}</span>
             </>
           )}
 
@@ -255,7 +255,7 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
               {status?.time_synced
                 ? status?.system_time || 'Synced'
                 : status?.time_synced === false
-                ? 'NTP Pending'
+                ? 'Time sync pending'
                 : 'Sync Clock'}
             </span>
           </button>
@@ -271,7 +271,7 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
         >
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-separator">
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-foreground">Device Endpoint</div>
+              <div className="text-xs font-semibold text-foreground">Device connection</div>
               <div className="text-[11px] text-muted font-mono truncate">
                 {status?.device_id || 'esp32-node'}
               </div>
@@ -281,13 +281,13 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
                 wsConnected ? 'text-success' : 'text-warning'
               }`}
             >
-              {wsConnected ? 'WS Active' : connected ? 'HTTP Only' : 'Disconnected'}
+              {wsConnected ? 'Live' : connected ? 'HTTP only' : 'Disconnected'}
             </span>
           </div>
 
           <div className="space-y-2.5">
             <div className="space-y-1">
-              <label className="block text-[11px] font-medium text-muted">Host Preset</label>
+              <label className="block text-[11px] font-medium text-muted">Saved address</label>
               <select
                 value={selectValue}
                 onChange={e => {
@@ -304,16 +304,16 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
                   Auto (Current Host)
                 </option>
                 <option value="http://192.168.4.1" className="bg-surface text-foreground">
-                  CAN Do SoftAP (192.168.4.1)
+                  CAN Do hotspot (192.168.4.1)
                 </option>
                 <option value="custom" className="bg-surface text-foreground">
-                  Custom IP / URL...
+                  Custom address...
                 </option>
               </select>
             </div>
 
             <div className="space-y-1">
-              <label className="block text-[11px] font-medium text-muted">Target URL / IP</label>
+              <label className="block text-[11px] font-medium text-muted">Device address or IP</label>
               <input
                 type="text"
                 value={
@@ -354,7 +354,7 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
               className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-surface-secondary hover:bg-default-hover border border-border text-foreground text-xs font-medium"
             >
               <Download className="w-3.5 h-3.5 text-muted" />
-              <span>Logs .txt</span>
+              <span>Logs (.txt)</span>
             </Button>
           </div>
         </div>

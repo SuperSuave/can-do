@@ -534,14 +534,14 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       if (res.ok) {
         setMqttPasswordInput('');
         setMqttSaveStatus('Saved successfully');
-        showNotice('MQTT / Home Assistant settings saved', 'success');
+        showNotice('MQTT and Home Assistant settings saved', 'success');
         window.setTimeout(() => {
           fetchMqtt();
           setMqttSaveStatus('');
         }, 1500);
       } else {
         setMqttSaveStatus('Failed to save');
-        showNotice('Failed to save MQTT settings', 'error');
+        showNotice('Could not save MQTT settings', 'error');
       }
     } catch (err: any) {
       setMqttSaveStatus(`Error: ${err.message}`);
@@ -586,7 +586,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
         showNotice(`Persisted ${idsToSave.length} monitored CAN IDs`);
         fetchMonitoredIds();
       } else {
-        showNotice('Failed to persist monitored CAN IDs', 'error');
+        showNotice('Could not save monitored CAN IDs', 'error');
       }
     } catch (e: any) {
       showNotice(`Error: ${e.message}`, 'error');
@@ -597,7 +597,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
     try {
       const res = await fetch(getApiUrl('/api/can/monitored_ids/reset'), { method: 'POST' });
       if (res.ok) {
-        showNotice('Reset monitored CAN IDs to catalog defaults');
+        showNotice('Monitored CAN IDs reset to catalog defaults');
         fetchMonitoredIds();
       }
     } catch (e: any) {
@@ -613,7 +613,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
     if (devSt.state === 'updating' || devSt.state === 'rebooting') {
       setIsExecutingUpdate(true);
       setUpdateProgressPct(devSt.progress || 0);
-      setUpdateMessage(devSt.message || 'ESP32 is applying updates...');
+      setUpdateMessage(devSt.message || 'The device is applying updates...');
     }
     if (devSt.last_check_ok && devSt.available?.version) {
       setUpdateResult(prev =>
@@ -676,7 +676,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       } else if (browserRes) {
         finalRes = browserRes;
       } else {
-        throw new Error(devSt?.last_check_error || 'Unable to reach GitHub from device or browser');
+        throw new Error(devSt?.last_check_error || 'Could not reach GitHub from the device or browser');
       }
 
       setUpdateResult(finalRes);
@@ -704,13 +704,13 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
 
   const handleInstallCloudUpdates = async () => {
     if (!updateResult) {
-      showNotice('No update metadata loaded. Please click "Check for Updates" first.', 'info');
+      showNotice('No update details loaded. Click "Check for Updates" first.', 'info');
       return;
     }
     setIsExecutingUpdate(true);
     setUpdateProgressPct(5);
     setUpdateStage('checking');
-    setUpdateMessage('Initiating update sequence...');
+    setUpdateMessage('Starting the update...');
 
     try {
       const effectiveComponents = {
@@ -733,9 +733,9 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
           setUpdateMessage(msg);
           if (stage === 'rebooting') {
             setRebootModalInfo({
-              title: 'Updates Applied! Device Rebooting',
+              title: 'Updates applied. Device restarting',
               message:
-                'Web front-end, catalog, and firmware updates have been installed directly by the ESP32-S3. Hardware is rebooting into the new image...',
+                'The device installed the web files, catalog, and firmware. It is restarting now...',
             });
             setIsRebootModalOpen(true);
           }
@@ -754,9 +754,9 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
             setUpdateMessage(msg);
             if (stage === 'rebooting') {
               setRebootModalInfo({
-                title: 'Updates Applied! Device Rebooting',
+                title: 'Updates applied. Device restarting',
                 message:
-                  'Web front-end, catalog, and firmware updates have been installed to flash memory. Hardware is rebooting into the new image...',
+                  'The web files, catalog, and firmware updates are saved. The device is restarting now...',
               });
               setIsRebootModalOpen(true);
             }
@@ -770,17 +770,17 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       setUpdateProgressPct(100);
 
       if (deviceOutcome === 'completed') {
-        setUpdateMessage('Web front-end / catalog updated on device!');
-        showNotice('Updates applied on device! Refreshing dashboard...', 'success');
+        setUpdateMessage('Web files and catalog updated on the device.');
+        showNotice('Updates applied. Refreshing the dashboard...', 'success');
         await refreshDeviceUpdateStatus();
         fetchStatus();
       } else {
-        setUpdateMessage('Updates completed successfully! Rebooting device...');
-        showNotice('Updates applied successfully! Device is restarting...', 'success');
+        setUpdateMessage('Updates completed. Restarting the device...');
+        showNotice('Updates applied. The device is restarting...', 'success');
         setRebootModalInfo({
-          title: 'Updates Applied! Device Rebooting',
+          title: 'Updates applied. Device restarting',
           message:
-            'All selected updates have been committed to flash memory. Hardware is restarting and reconnecting...',
+            'All selected updates are saved. The device is restarting and reconnecting...',
         });
         setIsRebootModalOpen(true);
         fetchStatus();
@@ -799,9 +799,9 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
   const executeManualReboot = async () => {
     setIsRebootConfirmOpen(false);
     setRebootModalInfo({
-      title: 'Manual Reboot Initiated',
+      title: 'Restart started',
       message:
-        'Reboot command sent to processor. Waiting for system re-initialization and Wi-Fi handshake...',
+        'Restart request sent. Waiting for the device to start and reconnect to Wi-Fi...',
     });
     setIsRebootModalOpen(true);
     try {
@@ -882,7 +882,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
         if (devSt.state === 'updating' || devSt.state === 'rebooting') {
           setIsExecutingUpdate(true);
           setUpdateProgressPct(devSt.progress || 0);
-          setUpdateMessage(devSt.message || 'ESP32 is applying updates...');
+          setUpdateMessage(devSt.message || 'The device is applying updates...');
         } else if (devSt.state === 'complete' || devSt.state === 'idle' || devSt.state === 'error') {
           setIsExecutingUpdate(false);
         }
@@ -964,7 +964,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       if (res.ok) {
         fetchStatus();
         window.dispatchEvent(new CustomEvent('cando:status-changed'));
-        showNotice(`Passive Sniffer ${target ? 'ACTIVATED (All Tx Blocked)' : 'DEACTIVATED (Tx Enabled)'}`);
+        showNotice(`Listen-only mode ${target ? 'on (all sending blocked)' : 'off (sending allowed)'}`);
       }
     } catch (e: any) {
       showNotice(`Failed to toggle sniffer: ${e.message}`, 'error');
@@ -986,7 +986,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       if (res.ok) {
         fetchStatus();
         window.dispatchEvent(new CustomEvent('cando:status-changed'));
-        showNotice(`Hardware Listen-Only Mode ${target ? 'ENABLED (Zero PHY ACKs)' : 'DISABLED'}`);
+        showNotice(`Listen-only mode ${target ? 'on' : 'off'}`);
       }
     } catch (e: any) {
       showNotice(`Failed to toggle listen-only: ${e.message}`, 'error');
@@ -1031,10 +1031,10 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
         }
         fetchStatus();
         showNotice(
-          `Dual-CAN MITM Bridge ${target ? 'ENABLED (CAN0 <-> CAN1 Filtering)' : 'DISABLED (Transparent)'}`
+          `In-line bridge ${target ? 'on (filters CAN0 <-> CAN1)' : 'off (messages pass)'}`
         );
       } else {
-        let errText = 'Failed to update MITM bridge state';
+        let errText = 'Could not update the in-line bridge';
         try {
           const errJson = await res.json();
           if (errJson?.error) errText = errJson.error;
@@ -1060,7 +1060,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
     onUpdatePreferences?.(patch);
 
     if (!connected) {
-      showNotice('CAN bus wiring updated (offline preview)');
+      showNotice('CAN bus wiring updated (preview only)');
       return;
     }
 
@@ -1073,9 +1073,9 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       });
       if (res.ok) {
         fetchStatus();
-        showNotice('CAN bus wiring saved to ESP32');
+        showNotice('CAN bus wiring saved to the device');
       } else {
-        showNotice('Saved locally; ESP32 rejected topology update', 'error');
+        showNotice('Saved in this browser, but the device rejected the wiring', 'error');
       }
     } catch (e: any) {
       showNotice(`Saved locally; device sync failed: ${e.message}`, 'error');
@@ -1098,7 +1098,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
         showNotice(`Device clock & timezone (${getTimezoneLabel(tz)}) synced`, 'success');
         fetchStatus();
       } else {
-        showNotice('NTP is managed on device (update firmware for browser sync push)', 'info');
+        showNotice('Time sync is handled by the device. Update the firmware to send time from this browser.', 'info');
       }
     } catch (e: any) {
       showNotice(`Sync request failed: ${e.message}`, 'error');
@@ -1241,7 +1241,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
 
     setOtaUploading(true);
     setOtaProgress(0);
-    setOtaStatus('Uploading firmware binary...');
+    setOtaStatus('Uploading firmware file...');
 
     const xhr = new XMLHttpRequest();
     xhr.open('POST', getApiUrl('/api/ota'));
@@ -1262,31 +1262,31 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
           respText.toLowerCase().includes('<html')
         ) {
           setOtaStatus(
-            'Update failed: Device served web page instead of OTA handler. Flash firmware via USB to enable OTA.'
+            'Update failed. The device sent a web page instead of an update. Use a USB cable to load the firmware.'
           );
-          showNotice('OTA upload failed: Device returned web page', 'error');
+          showNotice('Update upload failed. The device sent a web page.', 'error');
           setOtaUploading(false);
           return;
         }
         setOtaProgress(100);
-        setOtaStatus('Firmware flashed successfully! Device is rebooting into the new image...');
-        showNotice('Firmware flashed! Device rebooting in 5 seconds.', 'success');
+        setOtaStatus('Firmware saved. The device is restarting...');
+        showNotice('Firmware saved. The device restarts in 5 seconds.', 'success');
         setOtaFile(null);
         setRebootModalInfo({
-          title: 'Firmware Uploaded Successfully',
+          title: 'Firmware uploaded',
           message:
-            'The binary image was written to the OTA partition. Hardware is restarting into the new image...',
+            'The update file is saved. The device is restarting now...',
         });
         setIsRebootModalOpen(true);
       } else {
         setOtaStatus(`Update failed: ${xhr.responseText || xhr.statusText}`);
-        showNotice('OTA upload failed', 'error');
+        showNotice('Update upload failed', 'error');
       }
       setOtaUploading(false);
     };
 
     xhr.onerror = () => {
-      setOtaStatus('Network error during OTA upload');
+      setOtaStatus('Network error during upload');
       setOtaUploading(false);
       showNotice('Network error during OTA upload', 'error');
     };
@@ -1300,7 +1300,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
     setIsDeployingRules(true);
     try {
       await onSyncAutomationsToDevice();
-      showNotice('Successfully deployed active automations to device storage');
+      showNotice('Automations saved to the device.');
       fetchAutomationsDiag();
     } catch {
       // Alert handled upstream
@@ -1314,7 +1314,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
     setIsPullingRules(true);
     try {
       await onPullAutomationsFromDevice();
-      showNotice('Successfully loaded device automations into editor');
+      showNotice('Automations loaded from the device into the editor.');
     } catch {
       // Alert handled upstream
     } finally {
@@ -1503,7 +1503,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
                   Bluetooth
                 </h2>
                 <p className="text-xs text-muted mt-0.5">
-                  Pair companion phones (BLE GATT &amp; Phone-as-a-Key), BLE HID media remotes, and proximity beacons
+                  Set up phone auto lock and unlock, Bluetooth media remotes, and proximity beacons
                 </p>
               </div>
 
@@ -1596,11 +1596,11 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
               <ModalHeader className="p-5 pb-3 border-b border-separator">
                 <ModalHeading className="text-base font-bold text-foreground flex items-center gap-2">
                   <RotateCcw className="w-4 h-4 text-warning" />
-                  <span>Restart CAN Do Hardware?</span>
+                  <span>Restart CAN Do?</span>
                 </ModalHeading>
               </ModalHeader>
               <ModalBody className="p-5 text-xs text-muted leading-relaxed">
-                This will restart the ESP32 processor and briefly disconnect Wi-Fi, MQTT, and WebSocket telemetry while it reboots.
+                This restarts the device. Wi-Fi, remote access, and live data will pause for a moment.
               </ModalBody>
               <ModalFooter className="p-4 pt-3 border-t border-separator flex items-center justify-end gap-2">
                 <Button
@@ -1616,7 +1616,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
                   onPress={executeManualReboot}
                   className="bg-warning text-warning-foreground font-semibold"
                 >
-                  Reboot Now
+                  Restart now
                 </Button>
               </ModalFooter>
             </ModalDialog>

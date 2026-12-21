@@ -168,8 +168,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
         },
         {
           id: 'paak_trigger',
-          title: 'Phone-as-a-Key (PaaK) Proximity',
-          desc: 'Trigger when an enrolled companion phone approaches (Near) or walks away (Away)',
+          title: 'Phone auto lock and unlock',
+          desc: 'Start when a paired phone comes near the car or moves away',
           icon: Bluetooth,
           color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
           create: (): AutomationTrigger => ({
@@ -184,7 +184,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
         {
           id: 'ble_presence',
           title: 'Bluetooth Presence / Proximity',
-          desc: 'Trigger when your phone, BLE key fob, or paired device enters or exits range',
+          desc: 'Trigger when your phone, Bluetooth key fob, or paired device enters or exits range',
           icon: Bluetooth,
           color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
           create: (): AutomationTrigger => ({
@@ -277,7 +277,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
         {
           id: 'device_state',
           title: 'ESP32 Wi-Fi / AP Mode Condition',
-          desc: 'Check connected Wi-Fi network (SSID), whether in AP mode, or connected device presence & signal strength (RSSI proximity)',
+          desc: 'Check the Wi-Fi network (SSID), hotspot mode, or connected device signal strength',
           icon: Wifi,
           color: 'text-accent bg-accent-soft border-accent/30',
           create: (): AutomationCondition => ({
@@ -293,7 +293,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
         {
           id: 'ble_button_cond',
           title: 'Bluetooth Button',
-          desc: 'Evaluate if a specific Bluetooth button/combo was pressed',
+          desc: 'Check if a specific Bluetooth button or combo was pressed',
           icon: Bluetooth,
           color: 'text-accent bg-accent-soft border-accent/30',
           create: (): AutomationCondition => ({
@@ -305,8 +305,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
         },
         {
           id: 'paak_cond',
-          title: 'Phone-as-a-Key (PaaK) Presence',
-          desc: 'Check whether an enrolled companion phone (or any PaaK phone) is Near or Away',
+          title: 'Phone auto lock and unlock state',
+          desc: 'Check whether a paired phone is near the car or away',
           icon: Bluetooth,
           color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
           create: (): AutomationCondition => ({
@@ -320,8 +320,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
         },
         {
           id: 'ble_presence_cond',
-          title: 'Bluetooth Presence / Proximity Condition',
-          desc: 'Check whether phone beacon, key fob, or paired device is present or in specified range',
+          title: 'Bluetooth presence or distance',
+          desc: 'Check whether a phone beacon, key fob, or paired device is present or in range',
           icon: Bluetooth,
           color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
           create: (): AutomationCondition => ({
@@ -336,8 +336,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
         },
         {
           id: 'logic_and',
-          title: 'AND Logic Block',
-          desc: 'Group multiple conditions; ALL must evaluate to true',
+          title: 'AND block (all must match)',
+          desc: 'Group conditions. All of them must be true.',
           icon: Code,
           color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
           create: (): AutomationCondition => ({
@@ -348,8 +348,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
         },
         {
           id: 'logic_or',
-          title: 'OR Logic Block',
-          desc: 'Group multiple conditions; AT LEAST ONE must evaluate to true',
+          title: 'OR block (any can match)',
+          desc: 'Group conditions. At least one must be true.',
           icon: Code,
           color: 'text-accent bg-accent-soft border-accent/30',
           create: (): AutomationCondition => ({
@@ -360,8 +360,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
         },
         {
           id: 'logic_not',
-          title: 'NOT Logic Block',
-          desc: 'Invert condition outcome; condition must evaluate to false',
+          title: 'NOT block (must not match)',
+          desc: 'Reverse the result. The condition must be false.',
           icon: Code,
           color: 'text-danger bg-danger-soft border-danger/30',
           create: (): AutomationCondition => ({
@@ -378,7 +378,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
       {
         id: 'flow_ifthen',
         title: 'If - Then - Else',
-        desc: 'Perform actions conditionally based on nested condition evaluation',
+        desc: 'Run different actions based on a condition.',
         icon: GitFork,
         color: 'text-accent bg-accent-soft border-accent/30',
         create: (): AutomationAction => ({
@@ -391,8 +391,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
       },
       {
         id: 'flow_choose',
-        title: 'Choose (Sequential Branching)',
-        desc: 'Multi-branch sequence executing the first matching condition',
+        title: 'Choose (first match)',
+        desc: 'Run the first branch whose condition matches.',
         icon: Split,
         color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
         create: (): AutomationAction => ({
@@ -404,8 +404,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
       },
       {
         id: 'flow_waitfor',
-        title: 'Wait (Condition or Delay)',
-        desc: 'Pause until a button or condition is met, or pause for a specified delay duration',
+        title: 'Wait (condition or delay)',
+        desc: 'Pause until a button or condition is met, or wait for a set time.',
         icon: Clock,
         color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
         create: (): AutomationAction => ({
@@ -424,8 +424,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
       },
       {
         id: 'flow_repeat_until',
-        title: 'Repeat Until (Loop)',
-        desc: 'Repeat a sequence of actions on an interval until a stop condition or timeout is met',
+        title: 'Repeat until (loop)',
+        desc: 'Repeat actions at a set interval until a stop condition or timeout is met.',
         icon: Repeat,
         color: 'text-warning bg-warning-soft border-warning/30',
         create: (): AutomationAction => ({
@@ -439,8 +439,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
       },
       {
         id: 'act_can_tx',
-        title: 'Custom CAN Transmit',
-        desc: 'Specify custom CAN frames with repeat and delay timing',
+        title: 'Send custom CAN message',
+        desc: 'Send a CAN message with repeat and delay settings.',
         icon: Radio,
         color: 'text-success bg-success-soft border-success/30',
         create: (): AutomationAction => ({
@@ -455,8 +455,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
       },
       {
         id: 'act_popup',
-        title: 'Cluster Popup (OSD)',
-        desc: 'Show notification vehicle cluster or CAN Do UI',
+        title: 'Dashboard popup',
+        desc: 'Show a message on the car cluster or CAN Do screen.',
         icon: MessageSquare,
         color: 'text-accent bg-accent-soft border-accent/30',
         create: (): AutomationAction => ({
@@ -468,8 +468,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
       },
       {
         id: 'hud_nav',
-        title: 'HUD / Cluster Navigation Guidance',
-        desc: 'Project turn-by-turn maneuver icon, distance (ft/mi or m/km), street name, and lane guidance on the HUD & Cluster',
+        title: 'HUD and cluster directions',
+        desc: 'Show turn-by-turn arrow, distance, street name, and lane guidance on the HUD and cluster.',
         icon: Navigation,
         color: 'text-accent bg-accent-soft border-accent/30',
         create: (): AutomationAction => ({
@@ -487,8 +487,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
       },
       {
         id: 'climate_target',
-        title: 'Remote Climate Target',
-        desc: 'Start remote cabin climate conditioning with target temperature (°C/°F), front defrost, and duration',
+        title: 'Remote climate start',
+        desc: 'Start remote cabin climate with a target temperature, front defrost, and run time.',
         icon: Thermometer,
         color: 'text-danger bg-danger-soft border-danger/30',
         create: (): AutomationAction => ({
@@ -501,8 +501,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
       },
       {
         id: 'cycle_entity',
-        title: 'Cycle Entity State (Stepper)',
-        desc: 'Cycle through levels/states (e.g. Off -> Low -> Med -> High) with optional Notification',
+        title: 'Cycle through states',
+        desc: 'Step through levels or states (for example Off -> Low -> Medium -> High) with an optional message.',
         icon: RotateCw,
         color: 'text-warning bg-warning-soft border-warning/30',
         create: (): AutomationAction => ({
@@ -518,8 +518,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
       },
       {
         id: 'precondition',
-        title: 'Battery Preconditioning',
-        desc: 'Trigger battery preconditioning',
+        title: 'Battery preconditioning',
+        desc: 'Start battery preconditioning.',
         icon: Zap,
         color: 'text-warning bg-warning-soft border-warning/30',
         create: (): AutomationAction => ({
@@ -634,9 +634,9 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
   };
 
   const defaultTitle = {
-    trigger: 'Add Trigger',
-    condition: 'Add Condition',
-    action: 'Add Action'
+    trigger: 'Add trigger',
+    condition: 'Add condition',
+    action: 'Add action'
   }[target.type];
 
   return (
@@ -657,7 +657,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
               {target.title || defaultTitle}
             </h3>
             <p className="text-[11px] text-muted">
-              {target.contextHint || 'Select a building block or vehicle catalog command'}
+              {target.contextHint || 'Pick a block or a vehicle command.'}
             </p>
           </div>
         </div>
@@ -680,7 +680,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
               type="text"
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder={`Search ${target.type} elements or catalog commands...`}
+              placeholder={`Search ${target.type} options or vehicle commands...`}
               autoFocus
               className="w-full h-9 bg-surface-secondary border border-border rounded-xl pl-8 pr-8 text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus transition"
             />
@@ -702,7 +702,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
               className="w-fit max-w-full min-w-0"
             >
               <Tabs.ListContainer className="rounded-xl bg-surface-secondary border border-border">
-                <Tabs.List aria-label="Filter Elements" className="gap-1 p-1">
+                <Tabs.List aria-label="Filter options" className="gap-1 p-1">
                   <Tabs.Tab
                     id="all"
                     className="relative w-auto h-7 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 text-muted hover:text-foreground data-[selected=true]:text-accent-foreground data-[selected=true]:hover:text-accent-foreground"
@@ -737,7 +737,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                 aria-label="Filter by category"
                 className="h-9 max-w-full sm:max-w-[200px] bg-surface-secondary border border-border rounded-xl px-2.5 text-xs text-foreground focus:outline-none focus:border-focus"
               >
-                <option value="all">All Categories</option>
+                <option value="all">All categories</option>
                 {categories.map(c => (
                   <option key={c} value={c}>
                     {c}
@@ -754,7 +754,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
           {(activeTab === 'all' || activeTab === 'blocks') && filteredBlocks.length > 0 && (
             <div className="space-y-2">
               <div className="text-[11px] font-bold uppercase tracking-wider text-muted flex items-center gap-1.5">
-                <span>Building Blocks &amp; Flow Control</span>
+                <span>Blocks and flow control</span>
                 <span className="text-muted font-mono">({filteredBlocks.length})</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -808,7 +808,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                                 onClick={handleGoToBusSettings}
                                 className="text-[10px] font-semibold text-accent hover:underline cursor-pointer"
                               >
-                                Bus Settings
+                                Bus wiring settings
                               </button>
                             )}
                           </div>
@@ -832,13 +832,13 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
           {(activeTab === 'all' || activeTab === 'catalog') && (
             <div className="space-y-2">
               <div className="text-[11px] font-bold uppercase tracking-wider text-muted flex items-center gap-1.5">
-                <span>Vehicle Catalog Commands</span>
+                <span>Vehicle commands</span>
                 <span className="text-muted font-mono">({filteredCatalog.length})</span>
               </div>
 
               {filteredCatalog.length === 0 ? (
                 <div className="p-6 rounded-xl bg-surface-secondary border border-dashed border-border text-center text-xs text-muted">
-                  No catalog commands match your search query.
+                  No vehicle commands match your search.
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -900,10 +900,10 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                             </div>
                             <div className="flex items-center gap-2 text-[10px] text-muted font-mono mt-0.5">
                               {(cmd.state_can_id || cmd.network?.state_can_id) && (
-                                <span>RX: {cmd.state_can_id || cmd.network?.state_can_id}</span>
+                                <span>Reads: {cmd.state_can_id || cmd.network?.state_can_id}</span>
                               )}
                               {(cmd.action_can_id || cmd.network?.action_can_id) && (
-                                <span>TX: {cmd.action_can_id || cmd.network?.action_can_id}</span>
+                                <span>Sends: {cmd.action_can_id || cmd.network?.action_can_id}</span>
                               )}
                             </div>
                           </div>
@@ -915,7 +915,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                                 onClick={handleGoToBusSettings}
                                 className="px-2 py-1 rounded-lg text-[11px] font-semibold text-accent hover:underline cursor-pointer"
                               >
-                                Bus Settings
+                                Bus wiring settings
                               </button>
                             )}
                             <button
@@ -928,7 +928,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                                   : 'bg-accent text-accent-foreground hover:bg-accent-hover cursor-pointer'
                               }`}
                             >
-                              Select Command
+                              Select
                             </button>
                           </div>
                         </div>
@@ -936,7 +936,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                         {/* Direct Option/State selection */}
                         {hasOptions && (
                           <div className={`pt-2 border-t border-separator flex items-center gap-1.5 flex-wrap ${isRoleBlocked ? 'pointer-events-none' : ''}`}>
-                            <span className="text-[10px] text-muted font-medium">Or pick state:</span>
+                            <span className="text-[10px] text-muted font-medium">Or pick a state:</span>
                             {cmd.options!.map((opt, optIdx) => (
                               <button
                                 key={optIdx}

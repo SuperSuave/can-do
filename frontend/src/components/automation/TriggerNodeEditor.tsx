@@ -154,13 +154,13 @@ export function TriggerNodeEditor({
       return `Bluetooth Remote Button${clickSuffix}`;
     }
     if (trig.type === 'paak' || trig.type === 'ble_paak') {
-      return 'Phone-as-a-Key (PaaK)';
+      return 'Phone auto lock and unlock';
     }
     if (trig.type === 'ble_presence' || trig.type === 'ble_beacon' || trig.type === 'beacon') {
       return 'Presence / Proximity';
     }
     if (trig.type === 'wifi' || trig.type === 'wifi_event' || trig.source === 'wifi') {
-      return 'Wi-Fi / AP Connection Event';
+      return 'Wi-Fi connection change';
     }
     if (trig.command_name) {
       return `${trig.command_name}${clickSuffix}`;
@@ -381,8 +381,8 @@ export function TriggerNodeEditor({
                 }`}
                 title={
                   isLearning
-                    ? 'Cancel live BLE button detection'
-                    : 'Listen for 10 seconds and auto-populate from the next Bluetooth button press'
+                    ? 'Cancel live Bluetooth button detection'
+                    : 'Listen for 10 seconds and fill in the next Bluetooth button press'
                 }
               >
                 <Radio className="w-3 h-3 shrink-0" />
@@ -441,7 +441,7 @@ export function TriggerNodeEditor({
                 <BleButtonComboPicker
                   value={trig.ble_button ?? 'any'}
                   onChange={val => onUpdate({ ...trig, ble_button: val })}
-                  label="Button or Multi-Button Combo Chord"
+                  label="Button or button combo"
                 />
               </div>
 
@@ -463,7 +463,7 @@ export function TriggerNodeEditor({
                 <BleDeviceSelect
                   value={trig.ble_device || ''}
                   onChange={val => onUpdate({ ...trig, ble_device: val })}
-                  label="Device Filter (Optional)"
+                  label="Device filter (optional)"
                 />
               </div>
             </div>
@@ -508,7 +508,7 @@ export function TriggerNodeEditor({
             <div className="flex items-center gap-1.5 text-purple-600 dark:text-purple-400 font-semibold min-w-0">
               <Bluetooth className="w-3.5 h-3.5 shrink-0" />
               <span className="text-foreground truncate">
-                {trig.name || (isPaakMode ? 'Phone-as-a-Key (PaaK)' : 'Presence / Proximity')}
+                {trig.name || (isPaakMode ? 'Phone auto lock and unlock' : 'Presence / distance')}
               </span>
             </div>
           </div>
@@ -530,13 +530,13 @@ export function TriggerNodeEditor({
                   type="text"
                   value={trig.name || ''}
                   onChange={e => onUpdate({ ...trig, name: e.target.value })}
-                  placeholder={isPaakMode ? 'Phone-as-a-Key (PaaK)' : 'Presence / Proximity'}
+                  placeholder={isPaakMode ? 'Phone auto lock and unlock' : 'Presence / distance'}
                   className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-foreground font-sans text-[11px] box-border focus:outline-none focus:border-purple-500"
                 />
               </div>
 
               <div className="flex flex-col justify-end">
-                <label className="block text-[10px] font-sans text-muted mb-1">Tracking Target</label>
+                <label className="block text-[10px] font-sans text-muted mb-1">Tracking target</label>
                 <select
                   value={currentMode}
                   onChange={e => {
@@ -570,14 +570,14 @@ export function TriggerNodeEditor({
                   }}
                   className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-purple-600 dark:text-purple-400 font-sans box-border"
                 >
-                  <option value="paak_phone">Phone-as-a-Key (PaaK)</option>
-                  <option value="phone_beacon">BLE Beacon</option>
-                  <option value="paired_device">Paired Device</option>
+                  <option value="paak_phone">Phone auto lock and unlock</option>
+                  <option value="phone_beacon">Bluetooth beacon</option>
+                  <option value="paired_device">Paired device</option>
                 </select>
               </div>
 
               <div className="flex flex-col justify-end">
-                <label className="block text-[10px] font-sans text-muted mb-1">Trigger Event</label>
+                <label className="block text-[10px] font-sans text-muted mb-1">Trigger event</label>
                 {currentMode === 'paak_phone' ? (
                   <select
                     value={trig.ble_event || 'present'}
@@ -586,7 +586,7 @@ export function TriggerNodeEditor({
                   >
                     <option value="present">Approach (Near)</option>
                     <option value="away">Walk-Away (Away)</option>
-                    <option value="proximity">Proximity Signal (Continuous RSSI)</option>
+                    <option value="proximity">Distance signal (continuous)</option>
                   </select>
                 ) : currentMode === 'phone_beacon' ? (
                   <select
@@ -598,7 +598,7 @@ export function TriggerNodeEditor({
                     <option value="away">Away</option>
                     <option value="enter">Walk-Up</option>
                     <option value="exit">Walk-Away</option>
-                    <option value="proximity">Proximity Signal (Continuous RSSI)</option>
+                    <option value="proximity">Distance signal (continuous)</option>
                   </select>
                 ) : (
                   <select
@@ -610,7 +610,7 @@ export function TriggerNodeEditor({
                     <option value="away">Away</option>
                     <option value="connected">Device Connected</option>
                     <option value="disconnected">Device Disconnected</option>
-                    <option value="proximity">Proximity Signal</option>
+                    <option value="proximity">Distance signal</option>
                   </select>
                 )}
               </div>
@@ -620,19 +620,19 @@ export function TriggerNodeEditor({
                   <PaakPhoneSelect
                     value={trig.ble_device || ''}
                     onChange={val => onUpdate({ ...trig, ble_device: val })}
-                    label="PaaK Phone Filter"
+                    label="Phone filter"
                   />
                 ) : currentMode === 'phone_beacon' ? (
                   <BleBeaconSelect
                     value={trig.beacon_uuid || trig.ble_device || ''}
                     onChange={val => onUpdate({ ...trig, beacon_uuid: val, ble_device: val })}
-                    label="Beacon UUID / MAC Filter"
+                    label="Beacon ID (UUID or MAC) filter"
                   />
                 ) : (
                   <BleDeviceSelect
                     value={trig.ble_device || ''}
                     onChange={val => onUpdate({ ...trig, ble_device: val })}
-                    label="Device MAC / Name Filter"
+                    label="Device address or name filter"
                   />
                 )}
               </div>
@@ -673,7 +673,7 @@ export function TriggerNodeEditor({
                 <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-surface-tertiary border border-border">
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-sans text-muted">
-                      {isPaakMode ? 'Min RSSI Override:' : 'Proximity Threshold:'}
+                      {isPaakMode ? 'Signal override:' : 'Distance threshold:'}
                     </span>
                     <DraftNumberInput
                       integer
@@ -688,7 +688,7 @@ export function TriggerNodeEditor({
                     <span className="text-[10px] font-mono text-muted">dBm</span>
                     {isPaakMode && (trig.target_rssi ?? 0) === 0 && (
                       <span className="text-[10px] font-sans text-muted hidden sm:inline">
-                        (0 = use phone&apos;s calibrated PaaK threshold)
+                        (0 = use the phone&apos;s saved distance level)
                       </span>
                     )}
                     {liveRssi !== undefined && liveRssi !== 0 && (
@@ -704,9 +704,9 @@ export function TriggerNodeEditor({
                         type="button"
                         onClick={() => onUpdate({ ...trig, target_rssi: liveRssi })}
                         className="px-2 py-0.5 text-[10px] font-sans rounded bg-purple-500/15 hover:bg-purple-500/25 text-purple-600 dark:text-purple-400 border border-purple-500/30 font-bold transition flex items-center gap-1 cursor-pointer"
-                        title="Auto-populate trigger threshold with current live signal"
+                        title="Use the current signal as the threshold"
                       >
-                        📍 Set to Current ({liveRssi} dBm)
+                        📍 Use current ({liveRssi} dBm)
                       </button>
                     )}
                     <span className="text-[10px] font-sans text-muted">Presets:</span>
@@ -842,7 +842,7 @@ export function TriggerNodeEditor({
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-sans text-muted mb-1">Min Station RSSI Threshold (dBm)</label>
+                  <label className="block text-[10px] font-sans text-muted mb-1">Minimum Wi-Fi signal (dBm)</label>
                   <div className="flex items-center gap-1.5">
                     <DraftNumberInput
                       integer
@@ -859,10 +859,10 @@ export function TriggerNodeEditor({
                         type="button"
                         onClick={() => onUpdate({ ...trig, target_rssi: liveWifiStatus.sta_rssi })}
                         className="shrink-0 px-2 py-1 bg-accent-soft hover:bg-accent/20 text-accent-soft-foreground border border-accent/30 rounded text-[10px] font-sans font-bold transition flex items-center gap-1 cursor-pointer"
-                        title="Auto-populate with current station RSSI"
+                        title="Use the current Wi-Fi signal"
                       >
                         <Signal className="w-3 h-3 text-accent" />
-                        <span>Set Current ({liveWifiStatus.sta_rssi} dBm)</span>
+                        <span>Use current ({liveWifiStatus.sta_rssi} dBm)</span>
                       </button>
                     )}
                   </div>
@@ -871,7 +871,7 @@ export function TriggerNodeEditor({
               </>
             ) : trig.wifi_event === 'wifi_disconnected' ? (
               <div className="sm:col-span-2">
-                <label className="block text-[10px] font-sans text-muted mb-1">Network SSID Filter (Optional)</label>
+                <label className="block text-[10px] font-sans text-muted mb-1">Network name filter (optional)</label>
                 <input
                   type="text"
                   value={trig.ssid || ''}
@@ -883,7 +883,7 @@ export function TriggerNodeEditor({
             ) : (
               <>
                 <div>
-                  <label className="block text-[10px] font-sans text-muted mb-1">Client MAC Filter (Optional)</label>
+                  <label className="block text-[10px] font-sans text-muted mb-1">Client address filter (optional)</label>
                   <input
                     type="text"
                     value={trig.client_mac || ''}
@@ -893,7 +893,7 @@ export function TriggerNodeEditor({
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-sans text-muted mb-1">Proximity RSSI Threshold (dBm)</label>
+                  <label className="block text-[10px] font-sans text-muted mb-1">Distance signal threshold (dBm)</label>
                   <DraftNumberInput
                     integer
                     min={-120}
@@ -1032,7 +1032,7 @@ export function TriggerNodeEditor({
             <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5" />
             <span className="leading-snug">
               <strong className="font-semibold">Unavailable with current wiring ({readAvailability.dimmedReason}):</strong>{' '}
-              Saved trigger is preserved, but it will not fire until bus wiring is configured.
+              The trigger is saved, but it will not run until bus wiring is set up.
             </span>
           </div>
           {onNavigateToSettings && (
@@ -1041,7 +1041,7 @@ export function TriggerNodeEditor({
               onClick={onNavigateToSettings}
               className="px-2 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-warning/45 text-[10px] font-semibold cursor-pointer transition shrink-0"
             >
-              Bus Settings
+              Bus wiring settings
             </button>
           )}
         </div>

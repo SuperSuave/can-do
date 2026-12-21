@@ -220,7 +220,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               onClick={onOpenImport}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-foreground bg-surface-secondary hover:bg-surface-tertiary border border-border transition"
-              title="Import or merge JSON catalog"
+              title="Import or merge a catalog file"
             >
               <Upload className="w-3.5 h-3.5 text-accent" />
               <span className="hidden sm:inline">Import</span>

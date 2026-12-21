@@ -347,7 +347,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                     {command.subcategory && (
                       <>
                         <span>•</span>
-                        <span>Subsystem: <span className="text-accent-soft-foreground font-sans font-semibold bg-accent-soft px-1.5 py-0.5 rounded border border-accent/30">{command.subcategory}</span></span>
+                        <span>Group: <span className="text-accent-soft-foreground font-sans font-semibold bg-accent-soft px-1.5 py-0.5 rounded border border-accent/30">{command.subcategory}</span></span>
                       </>
                     )}
                   </p>
@@ -356,7 +356,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                     if (contributors.length === 0) return null;
                     return (
                       <p className="text-xs text-muted mt-1.5 flex items-center gap-1.5 flex-wrap">
-                        <span>Contributed By:</span>
+                        <span>Added by:</span>
                         {contributors.map((contrib, idx) => {
                           const handle = contrib.github ? contrib.github.replace(/^@/, '') : '';
                           const displayName = contrib.name || (handle ? `@${handle}` : 'Contributor');
@@ -388,13 +388,13 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                     {(command.state_can_id || command.network?.state_can_id || command.can_id) && (
                       <Chip size="sm" color="accent" variant="soft" className="font-mono text-xs px-2.5 py-0.5 rounded-[6px] bg-surface-secondary text-accent border border-border">
                         {(command.action_can_id || command.network?.action_can_id)
-                          ? `Rx: ${command.state_can_id || command.network?.state_can_id || command.can_id}`
+                          ? `Read: ${command.state_can_id || command.network?.state_can_id || command.can_id}`
                           : (command.state_can_id || command.network?.state_can_id || command.can_id)}
                       </Chip>
                     )}
                     {(command.action_can_id || command.network?.action_can_id) && (
                       <Chip size="sm" color="success" variant="soft" className="font-mono text-xs px-2.5 py-0.5 rounded-[6px] bg-success-soft text-success-soft-foreground border border-success/40">
-                        Tx: {command.action_can_id || command.network?.action_can_id}
+                        Send: {command.action_can_id || command.network?.action_can_id}
                       </Chip>
                     )}
                     {command.type && (
@@ -445,7 +445,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                 variant="secondary"
                 selectedKey={activeTab}
                 onSelectionChange={key => setActiveTab(key as typeof activeTab)}
-                aria-label="Command Details Tabs"
+                                    aria-label="Command details tabs"
               >
                 <Tabs.ListContainer className="overflow-x-auto no-scrollbar border-b-0">
                   <Tabs.List className="gap-1 sm:gap-2">
@@ -538,7 +538,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <div className="font-semibold">
-                      {hasErrors ? 'Validation Errors' : 'Validation Warnings'}
+                      {hasErrors ? 'Errors' : 'Warnings'}
                     </div>
                     {issues.map((iss, i) => (
                       <div key={i}>
@@ -574,7 +574,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                         {testedVehicles.length > 0 && (
                           <div className="text-xs text-success-soft-foreground bg-success-soft px-3 py-2 rounded-lg border border-success/40 flex items-center gap-2 flex-wrap">
                             <Car className="w-3.5 h-3.5 text-success shrink-0" />
-                            <span className="text-[10px] uppercase font-bold tracking-wider text-success shrink-0">Tested Vehicle:</span>
+                            <span className="text-[10px] uppercase font-bold tracking-wider text-success shrink-0">Tested on:</span>
                             <span className="font-medium">{testedVehicles.join(' • ')}</span>
                           </div>
                         )}
@@ -592,7 +592,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                   <div className="p-3.5 rounded-xl bg-surface-secondary border border-border space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <h4 className="text-[11px] font-bold uppercase tracking-wider text-muted">
-                        CAN Bus &amp; Wiring Compatibility
+                        CAN bus and wiring
                       </h4>
                       {availability.warningBadge && (
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-warning-soft text-warning-soft-foreground border border-warning/35">
@@ -604,7 +604,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                       <div className="space-y-1">
                         <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-                          Rx Buses (Readable On)
+                          Reads from CAN buses
                         </div>
                         {availability.rxBuses.length > 0 ? (
                           <div className="flex flex-wrap gap-1.5">
@@ -630,13 +630,13 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                             })}
                           </div>
                         ) : (
-                          <span className="text-[11px] text-muted italic">Transmit-only (no RX state frame)</span>
+                          <span className="text-[11px] text-muted italic">Sends only (no status message)</span>
                         )}
                       </div>
 
                       <div className="space-y-1">
                         <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-                          Tx Buses (Transmittable On)
+                          Sends to CAN buses
                         </div>
                         {availability.txBuses.length > 0 ? (
                           <div className="flex flex-wrap gap-1.5">
@@ -665,7 +665,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                             })}
                           </div>
                         ) : (
-                          <span className="text-[11px] text-muted italic">Read-only (no TX frames)</span>
+                          <span className="text-[11px] text-muted italic">Reads only (no control messages)</span>
                         )}
                       </div>
                     </div>
@@ -673,14 +673,14 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                     {command.network?.mitm && command.network.mitm.mode !== 'none' && (
                       <div className="pt-2 border-t border-separator flex flex-wrap items-center justify-between gap-2 text-[11px]">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold text-foreground">MITM Bridge:</span>
+                          <span className="font-semibold text-foreground">In-line bridge:</span>
                           <span className="font-mono px-1.5 py-0.5 rounded bg-surface border border-border text-foreground">
                             {getBusLabel(getCommandMitmBus(command), true)}
                           </span>
                           <span className="text-muted">
                             {command.network.mitm.direction === 'vehicle_to_module'
-                              ? 'Vehicle -> Module'
-                              : 'Module -> Vehicle'}
+                              ? 'Car -> module'
+                              : 'Module -> car'}
                           </span>
                           <span className="text-muted">•</span>
                           <span className="text-muted">
@@ -699,12 +699,12 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                           }`}
                         >
                           {availability.mitmSatisfied
-                            ? 'MITM active'
+                            ? 'In-line bridge active'
                             : availability.mitmRequirement === 'required'
-                              ? 'MITM required'
+                              ? 'In-line bridge required'
                               : availability.mitmRequirement === 'recommended'
-                                ? 'MITM recommended'
-                                : 'MITM optional'}
+                                ? 'In-line bridge suggested'
+                                : 'In-line bridge optional'}
                         </span>
                       </div>
                     )}
@@ -713,7 +713,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                   {/* Payloads section */}
                   <div>
                     <h4 className="text-xs font-bold uppercase tracking-wider text-muted mb-2">
-                      CAN Payload & Byte Transition
+                      CAN data bytes
                     </h4>
                     {(() => {
                       const defaultOpt = command.options?.find(o => o.default) || command.options?.[0];
@@ -737,19 +737,19 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                       <div className="flex items-center justify-between mb-2">
                         <h4 className="text-xs font-bold uppercase tracking-wider text-muted flex items-center gap-1.5">
                           <Layers className="w-3.5 h-3.5 text-accent" />
-                          State Definitions & Rx CAN ID Decode Map ({command.options.length} Defined States)
+                          States ({command.options.length})
                         </h4>
                         {onEdit && (
                           <button
                             onClick={() => onEdit(command)}
                             className="text-xs text-accent hover:opacity-80 font-semibold flex items-center gap-1 underline"
                           >
-                            Edit State Mappings
+                            Edit states
                           </button>
                         )}
                       </div>
                       <Table className="w-full text-left text-xs overflow-hidden rounded-lg border border-border bg-surface-secondary">
-                        <Table.Content aria-label="Defined Discrete States Table">
+                        <Table.Content aria-label="States table">
                           <Table.Header className="bg-surface-tertiary text-muted border-b border-border">
                             <Table.Column id="label" isRowHeader className="p-3 !text-center">State Name</Table.Column>
                             <Table.Column id="rx" className="p-3 font-mono !text-center">Status</Table.Column>
@@ -766,7 +766,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                                     <span className="font-semibold">{opt.label}</span>
                                     {opt.requires_feature && (
                                       <span className="px-1.5 py-0.5 rounded text-[10px] bg-accent-soft border border-accent/30 text-accent-soft-foreground font-mono">
-                                        req: {opt.requires_feature}
+                                        needs: {opt.requires_feature}
                                       </span>
                                     )}
                                   </div>
@@ -924,7 +924,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                   {command.steps && command.steps.length > 0 && (
                     <div>
                       <h4 className="text-xs font-bold uppercase tracking-wider text-muted mb-2">
-                        Sequence Steps ({command.steps.length} Frames, Delay: {command.delay_ms ?? 0}ms)
+                        Steps ({command.steps.length} messages, delay: {command.delay_ms ?? 0} ms)
                       </h4>
                       <div className="space-y-2">
                         {command.steps.map((step, idx) => (
@@ -950,7 +950,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                   {/* Metadata Grid */}
                   <div>
                     <h4 className="text-xs font-bold uppercase tracking-wider text-muted mb-2">
-                      Parameters & Properties
+                      Details
                     </h4>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                       <div className="p-3 rounded-lg bg-surface-secondary border border-border">
@@ -961,51 +961,51 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                       </div>
                       {(command.state_can_id || command.network?.state_can_id || command.can_id || command.action_can_id || command.network?.action_can_id) && (
                         <div className="p-3 rounded-lg bg-surface-secondary border border-border">
-                          <div className="text-muted mb-1">Frame Length (DLC)</div>
+                          <div className="text-muted mb-1">Data length</div>
                           <div className="font-mono text-foreground font-semibold">
-                            {(command.network as any)?.dlc || (command as any).dlc || 8} Bytes
+                            {(command.network as any)?.dlc || (command as any).dlc || 8} bytes
                           </div>
                         </div>
                       )}
                       <div className="p-3 rounded-lg bg-surface-secondary border border-border">
-                        <div className="text-muted mb-1">Required Feature</div>
+                        <div className="text-muted mb-1">Needs feature</div>
                         <div className="font-semibold text-success">
-                          {command.requires_feature || 'None (Universal)'}
+                          {command.requires_feature || 'None (all cars)'}
                         </div>
                       </div>
                       {command.popup_message && (
                         <div className="p-3 col-span-2 rounded-lg bg-surface-secondary border border-border">
-                          <div className="text-muted mb-1">Popup OSD Message</div>
+                          <div className="text-muted mb-1">Screen popup message</div>
                           <div className="font-mono text-warning">{command.popup_message}</div>
                         </div>
                       )}
                       {command.expression && (
                         <div className="p-3 col-span-2 rounded-lg bg-surface-secondary border border-border">
-                          <div className="text-muted mb-1">Logical Expression</div>
+                          <div className="text-muted mb-1">Logic expression</div>
                           <div className="font-mono text-accent">{command.expression}</div>
                         </div>
                       )}
                       {command.network?.mitm && command.network.mitm.mode !== 'none' && (
                         <div className="p-3 col-span-2 sm:col-span-3 rounded-lg bg-surface-secondary border border-border space-y-1.5">
                           <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <span className="text-muted">Dual-CAN MITM Blocking</span>
+                            <span className="text-muted">In-line bridge blocking</span>
                             <span className="font-mono text-[11px] font-semibold text-warning">
                               {command.network.mitm.mode === 'always'
                                 ? 'ALWAYS BLOCK'
-                                : `ON-DEMAND (${command.network.mitm.hold_ms ?? 5000} ms)`}
+                                : `ON DEMAND (${command.network.mitm.hold_ms ?? 5000} ms)`}
                               {' • '}
                               Bus {command.network.mitm.source_bus ?? 1} &rarr; Bus {command.network.mitm.target_bus ?? 0}
                             </span>
                           </div>
                           {command.network.mitm.block_can_ids && command.network.mitm.block_can_ids.length > 0 && (
                             <div className="font-mono text-[11px] text-foreground">
-                              <span className="text-muted">Forward Block: </span>
+                              <span className="text-muted">Block forward: </span>
                               {command.network.mitm.block_can_ids.join(', ')}
                             </div>
                           )}
                           {command.network.mitm.reverse_block_can_ids && command.network.mitm.reverse_block_can_ids.length > 0 && (
                             <div className="font-mono text-[11px] text-foreground">
-                              <span className="text-muted">Reverse Block: </span>
+                              <span className="text-muted">Block reverse: </span>
                               {command.network.mitm.reverse_block_can_ids.join(', ')}
                             </div>
                           )}
@@ -1018,7 +1018,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                   {command.tags && command.tags.length > 0 && (
                     <div>
                       <h4 className="text-xs font-bold uppercase tracking-wider text-muted mb-2">
-                        Platform & Compatibility Tags
+                        Tags
                       </h4>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {command.tags.map(tag => (
@@ -1041,9 +1041,9 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                 <div className="space-y-4">
                   <div className="p-3 rounded-lg bg-surface-secondary border border-border text-xs text-foreground flex items-center justify-between">
                     <div>
-                      Required Feature:{' '}
+                      Needs feature:{' '}
                       <strong className="text-success">
-                        {command.requires_feature || 'None (Works on all Gen5W models)'}
+                        {command.requires_feature || 'None (all models)'}
                       </strong>
                     </div>
                     <div>
@@ -1081,7 +1081,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                               </span>
                             ) : (
                               <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-surface-tertiary text-muted border border-border">
-                                Missing Feature
+                                Not supported
                               </span>
                             )}
                           </div>
@@ -1098,7 +1098,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                     <div className="text-xs text-muted flex items-center gap-1.5">
                       <FileText className="w-4 h-4 text-accent" />
                       <span>
-                        Community <strong className="text-foreground font-mono">!cancapture</strong> note format (D1–D8 notation)
+                        CAN capture note with <strong className="text-foreground font-mono">D1–D8</strong> byte labels
                       </span>
                     </div>
                     <button
@@ -1130,9 +1130,9 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                   </pre>
 
                   <div className="p-3 rounded-lg bg-surface-secondary border border-border text-[11px] text-muted space-y-1">
-                    <div className="text-foreground font-semibold">Discord & Forum Sharing:</div>
+                    <div className="text-foreground font-semibold">Share in Discord or forums:</div>
                     <p>
-                      • Formatted with D1–D8 byte references, multi-packet steps, and CAN IDs ready to paste directly into community notes.
+                      • Uses D1–D8 byte labels, step lists, and CAN IDs. Paste it into a community note.
                     </p>
                   </div>
                 </div>
@@ -1152,7 +1152,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                     <div className="text-xs text-muted flex items-center gap-1.5">
                       <FileCode className="w-4 h-4 text-accent" />
                       <span>
-                        Standard Vector CAN DBC syntax for CAN ID{' '}
+                        DBC data for CAN ID{' '}
                         <strong className="text-foreground font-mono">{command.state_can_id || command.can_id}</strong>
                       </span>
                     </div>
@@ -1184,16 +1184,16 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                   </pre>
 
                   <div className="p-3 rounded-lg bg-surface-secondary border border-border text-[11px] text-muted space-y-1">
-                    <div className="text-foreground font-semibold">DBC Signal Mapping:</div>
+                    <div className="text-foreground font-semibold">How the DBC maps this command:</div>
                     <p>
                       • CAN message defined as <code className="text-accent font-mono">BO_ {parseInt(command.state_can_id || command.can_id || '0', 16)}</code>
                     </p>
                     <p>
-                      • Bit position & length calculated from payload mask <code className="text-accent font-mono">{command.payload_mask}</code>
+                      • Bit position and length come from the byte mask <code className="text-accent font-mono">{command.payload_mask}</code>
                     </p>
                     {command.options && command.options.length > 0 && (
                       <p>
-                        • Discrete states exported as DBC Value Table <code className="text-accent font-mono">VAL_</code>
+                        • States are added as a DBC value table <code className="text-accent font-mono">VAL_</code>
                       </p>
                     )}
                   </div>
@@ -1208,7 +1208,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                         <Home className="w-3.5 h-3.5" />
                       </div>
                       <span>
-                        Home Assistant YAML configuration for <strong className="text-foreground font-mono">{commandName}</strong>
+                        Home Assistant YAML for <strong className="text-foreground font-mono">{commandName}</strong>
                       </span>
                     </div>
                     <button
@@ -1228,7 +1228,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                       ) : (
                         <>
                           <Copy className="w-3.5 h-3.5" />
-                          <span>Copy HA YAML</span>
+                          <span>Copy YAML</span>
                         </>
                       )}
                     </button>
@@ -1237,13 +1237,13 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                   {/* Entity Overview Pills */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                     <div className="p-2.5 rounded-lg bg-surface-secondary border border-border">
-                      <div className="text-muted text-[10.5px] mb-0.5">HA Domain</div>
+                      <div className="text-muted text-[10.5px] mb-0.5">Domain</div>
                       <div className="font-mono font-bold text-accent truncate">
                         {command.ha_domain || 'sensor'}
                       </div>
                     </div>
                     <div className="p-2.5 rounded-lg bg-surface-secondary border border-border">
-                      <div className="text-muted text-[10.5px] mb-0.5">MDI Icon</div>
+                      <div className="text-muted text-[10.5px] mb-0.5">Icon</div>
                       <div className="flex items-center gap-1.5 font-mono text-accent truncate">
                         <MdiIcon icon={command.ha_metadata?.icon || command.icon || command.mdi} className="w-3.5 h-3.5 text-accent shrink-0" />
                         <span className="truncate">{command.ha_metadata?.icon || command.icon || command.mdi || 'mdi:car-info'}</span>
@@ -1256,7 +1256,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                       </div>
                     </div>
                     <div className="p-2.5 rounded-lg bg-surface-secondary border border-border">
-                      <div className="text-muted text-[10.5px] mb-0.5">Device Class</div>
+                      <div className="text-muted text-[10.5px] mb-0.5">Device type</div>
                       <div className="font-mono text-success truncate">
                         {command.device_class || 'None'}
                       </div>
@@ -1270,17 +1270,17 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                   <div className="p-3.5 rounded-lg bg-surface-secondary border border-border text-[11px] text-muted space-y-1.5">
                     <div className="text-foreground font-semibold flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-warning" />
-                      Home Assistant Metadata Integration Guide
+                      How these fields work
                     </div>
                     <p>
-                      • <strong className="text-foreground">ha_domain</strong>: Maps this CAN message to the appropriate Home Assistant component architecture (<code className="text-warning font-mono">notify</code> for cluster OSD popups and toasts, <code className="text-purple-600 dark:text-purple-400 font-mono">event</code> for button/click triggers, <code className="text-accent font-mono">binary_sensor</code> for two-state latches, <code className="text-success font-mono">switch</code> for controllable outputs).
+                      • <strong className="text-foreground">ha_domain</strong>: Picks the Home Assistant type. Use <code className="text-warning font-mono">notify</code> for screen popups and toasts, <code className="text-purple-600 dark:text-purple-400 font-mono">event</code> for button presses, <code className="text-accent font-mono">binary_sensor</code> for two-state status, and <code className="text-success font-mono">switch</code> for controls.
                     </p>
                     <p>
-                      • <strong className="text-foreground">icon / mdi</strong>: Specifies the standard Material Design Icon (e.g. <code className="text-accent font-mono">{command.icon || command.mdi || 'mdi:steering'}</code>) natively rendered across Home Assistant Lovelace dashboards, mobile apps, and Apple CarPlay/Android Auto.
+                      • <strong className="text-foreground">icon / mdi</strong>: Sets the icon (for example, <code className="text-accent font-mono">{command.icon || command.mdi || 'mdi:steering'}</code>) shown in Home Assistant dashboards and mobile apps.
                     </p>
                     {command.device_class && (
                       <p>
-                        • <strong className="text-foreground">device_class</strong>: Configures native Home Assistant state representation and telemetry units (<code className="text-warning font-mono">{command.device_class}</code>).
+                        • <strong className="text-foreground">device_class</strong>: Sets how Home Assistant shows the state and units (<code className="text-warning font-mono">{command.device_class}</code>).
                       </p>
                     )}
                   </div>

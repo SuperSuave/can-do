@@ -73,29 +73,29 @@ export interface DeviceUpdateStatus {
 export function formatAutoUpdateBlockReason(reason?: string, scheduleTime = '03:00'): string | null {
   switch (reason) {
     case 'wifi_disconnected':
-      return 'Device is not connected to a Wi-Fi network with internet access';
+      return 'The device is not connected to Wi-Fi with internet access';
     case 'vehicle_driving':
-      return 'Paused while vehicle is in motion or in gear';
+      return 'Paused while the car is moving or in gear';
     case 'ignition_on':
-      return 'Waiting for ignition OFF before auto-installing';
+      return 'Waiting for the car to turn off before installing';
     case 'vehicle_awake':
-      return 'Waiting for vehicle CAN bus to sleep (parked)';
+      return 'Waiting for the car to go to sleep (parked)';
     case 'low_vbat':
-      return 'Paused — 12V battery voltage is below safe flash threshold';
+      return 'Paused — 12V battery voltage is too low for a safe update';
     case 'time_unsynced':
-      return 'Waiting for SNTP clock sync before checking off-hours window';
+      return 'Waiting for the clock to sync before checking the overnight window';
     case 'outside_schedule_window':
       return `Armed — waiting for 2-hour off-hours window starting at ${scheduleTime}`;
     case 'gvret_active':
-      return 'Paused while SavvyCAN (GVRET) client is connected';
+      return 'Paused while SavvyCAN is connected';
     case 'low_heap':
-      return 'Deferred — waiting for sufficient internal DRAM';
+      return 'Delayed — waiting for enough free memory';
     case 'backoff_active':
-      return 'Previous auto-install attempt failed — waiting before retry';
+      return 'The last automatic install failed. Waiting before retry.';
     case 'max_retries_reached':
-      return 'Auto-install paused after repeated failures for this release';
+      return 'Automatic install paused after repeated failures for this version';
     case 'ota_busy':
-      return 'Update or restart already in progress';
+      return 'An update or restart is already in progress';
     default:
       return null;
   }

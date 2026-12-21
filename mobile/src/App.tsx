@@ -929,7 +929,7 @@ export function App() {
           nextPaak.exitRssi = res.exitRssi;
           nextPaak.exitTimeoutS = res.exitTimeoutS;
         } catch (err) {
-          setPaakError(err instanceof Error ? err.message : 'Failed to update PaaK settings');
+          setPaakError(err instanceof Error ? err.message : 'Could not update phone auto lock and unlock settings');
           setPaakBusy(false);
           return;
         } finally {

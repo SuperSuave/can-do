@@ -210,22 +210,22 @@ const PushFab: React.FC<PushFabProps> = ({ syncing, ruleCount, onPush, onDismiss
       isDisabled={syncing}
       onPress={onPush}
       className="ha-save-fab dirty !bg-warning !text-warning-foreground shadow-lg shadow-warning/25"
-      aria-label="Push unsaved automation changes to device"
+      aria-label="Save unsaved automation changes to the device"
     >
       {syncing ? (
         <>
           <RefreshCw className="w-4 h-4 animate-spin" />
-          <span>Pushing Changes...</span>
+          <span>Saving changes...</span>
         </>
       ) : (
         <>
           <ArrowUp className="w-4 h-4" />
-          <span>Push Changes ({ruleCount} Rule{ruleCount !== 1 ? 's' : ''})</span>
+          <span>Save changes ({ruleCount} rule{ruleCount !== 1 ? 's' : ''})</span>
         </>
       )}
     </Button>
     <CloseButton
-      aria-label="Dismiss push changes FAB"
+      aria-label="Dismiss save changes button"
       onPress={onDismiss}
       className="size-8 rounded-full bg-surface-secondary/90 hover:bg-surface-tertiary border border-border text-muted hover:text-foreground shadow-overlay backdrop-blur transition flex items-center justify-center shrink-0 cursor-pointer pointer-events-auto"
     />
@@ -745,7 +745,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       return null;
     }
 
-    showClipboardToast('Clipboard does not contain a valid CAN Do block JSON.', 'info');
+    showClipboardToast('The clipboard does not contain a valid CAN Do block.', 'info');
     return null;
   }, [clipboard, persistClipboardStorage, showClipboardToast]);
 
@@ -999,10 +999,10 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
             completed = true;
             showToast(
               mode === 'ble'
-                ? 'No Bluetooth button press detected within 10s.'
+                ? 'No Bluetooth button press found in 10 seconds.'
                 : mode === 'can'
-                ? 'No vehicle button or CAN trigger detected within 10s.'
-                : 'No CAN or BLE button press detected within 10s.',
+                ? 'No vehicle button or CAN trigger found in 10 seconds.'
+                : 'No CAN or Bluetooth button press found in 10 seconds.',
               'info',
               3800
             );
@@ -1324,14 +1324,14 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       if (act.type === 'wait_for') {
         const condList = act.conditions && act.conditions.length > 0 ? act.conditions : (act.condition ? [act.condition] : []);
         if (condList.length === 0) {
-          showToast('Wait-for action has no target condition (will proceed immediately)', 'info', 4000);
+          showToast('Wait-for has no target condition, so it will continue at once', 'info', 4000);
           return { ok: true };
         }
         const results = condList.map(c => evaluateConditionState(c, undefined, entityStates, undefined, catalog, liveWifiStatus, liveBleMap));
         const matchedResult = results.find(r => r.state === 'valid') || results[0];
         const isMatched = matchedResult.state === 'valid';
         showToast(
-          `Wait-for condition: ${isMatched ? 'MATCHED' : matchedResult.state === 'invalid' ? 'NOT MET' : 'Awaiting telemetry'} (${matchedResult.reason || 'live state'})`,
+          `Wait-for condition: ${isMatched ? 'MET' : matchedResult.state === 'invalid' ? 'NOT MET' : 'Waiting for live data'} (${matchedResult.reason || 'live state'})`,
           isMatched ? 'success' : 'info',
           4500
         );
@@ -1347,7 +1347,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
           const met = results.some(r => r.state === 'valid');
           if (met) {
             showToast(
-              'Repeat-Until stop condition is ALREADY MET; loop skipped.',
+              'Repeat-Until stop condition is already met. The loop was skipped.',
               'success',
               4000
             );
@@ -1355,7 +1355,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
           }
         }
         if (seq.length === 0) {
-          showToast('Repeat-Until has no loop body actions to execute.', 'info', 3500);
+          showToast('Repeat-Until has no actions to run.', 'info', 3500);
           return { ok: true };
         }
         showToast(
@@ -1399,7 +1399,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
             signal
           });
           if (res.ok) {
-            showToast('IF-THEN-ELSE block evaluated & queued on ESP32.', 'success', 4000);
+            showToast('IF-THEN-ELSE block checked and queued on the device.', 'success', 4000);
             return { ok: true };
           }
           if (res.status !== 404) {
@@ -1418,7 +1418,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
         if (!hasInvalid && hasUnknown) {
           showToast(
-            'IF-THEN condition telemetry is unavailable offline — connect to ESP32 or use Dry Run to simulate TRUE/FALSE branches.',
+            'Live condition data is not available offline. Connect to the device or use Test run to try the TRUE/FALSE branches.',
             'info',
             5000
           );
@@ -1474,7 +1474,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
       // Flow 5: Legacy Webhook (not supported on offline ESP32 firmware)
       if (act.type === 'webhook') {
-        const errMsg = 'Webhook actions are not supported on offline ESP32 firmware.';
+        const errMsg = 'Webhook actions are not supported when offline.';
         showToast(errMsg, 'error', 4500);
         return { ok: false, error: errMsg };
       }
@@ -1539,8 +1539,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         } catch {
           showToast(
             navMode === 'clear'
-              ? 'Simulated HUD navigation clear (device unreachable)'
-              : `Simulated HUD guidance (device unreachable)${act.street ? `: "${act.street}"` : ''} (${Math.round(distMeters * 3.28084)} ft / ${distMeters}m)`,
+              ? 'Could not reach the device. Simulated screen navigation clear.'
+              : `Could not reach the device. Simulated screen guidance${act.street ? `: "${act.street}"` : ''} (${Math.round(distMeters * 3.28084)} ft / ${distMeters}m)`,
             'info',
             4000
           );
@@ -1557,7 +1557,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
           return { ok: true };
         }
         const errBody = (await res.text().catch(() => '')).trim();
-        const errMsg = `HUD navigation failed (HTTP ${res.status}): ${errBody || res.statusText || 'Request rejected'}`;
+        const errMsg = `Screen navigation clear failed (HTTP ${res.status}): ${errBody || res.statusText || 'Request rejected'}`;
         showToast(errMsg, 'error', 5000);
         return { ok: false, error: errMsg };
       }
@@ -1716,7 +1716,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
             const s = preconSteps[sIdx];
             const sStr = formatPayloadForApi(s.payload);
             if (!sStr) {
-              throw new Error(`Preconditioning step #${sIdx + 1} has no valid CAN payload`);
+              throw new Error(`Preconditioning step #${sIdx + 1} has no valid CAN data`);
             }
             const stepRes = await fetch(`${base}/api/command`, {
               method: 'POST',
@@ -1861,7 +1861,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
           const sCid = stepItem.can_id || targetCanId;
           const sBus = stepItem.bus ?? normBus;
           if (!sCid || !sStr) {
-            throw new Error(`Step #${sIdx + 1} is missing a valid CAN ID or payload`);
+            throw new Error(`Step #${sIdx + 1} needs a valid CAN ID and data bytes`);
           }
           const stepRes = await fetch(`${base}/api/command`, {
             method: 'POST',
@@ -1911,7 +1911,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
         const labelText = targetCommand ? ` (${targetCommand})` : '';
         showToast(
-          `Action tested: Transmitted CAN ${targetCanId} [${cleanPayloadStr}]${labelText}`,
+          `Action tested: Sent CAN ${targetCanId} [${cleanPayloadStr}]${labelText}`,
           'success',
           4000
         );
@@ -1922,7 +1922,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       if (act.type === 'can_tx' || act.type === 'entity_command') {
         const errMsg = !targetCanId
           ? `Cannot test action "${targetEntityId || act.type}": no TX CAN ID or firmware entity command available.`
-          : `Cannot test CAN action ${targetCanId}: payload is empty or unresolved.`;
+          : `Cannot test CAN action ${targetCanId}: data bytes are empty or not set.`;
         showToast(errMsg, 'error', 5000);
         return { ok: false, error: errMsg };
       }
@@ -2012,7 +2012,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
       if (deviceError) {
         showToast(
-          `Failed to execute "${targetRule.name}" on ESP32: ${deviceError}`,
+          `Could not run "${targetRule.name}" on the device: ${deviceError}`,
           'error',
           5000
         );
@@ -2036,7 +2036,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       recordRuleFired(targetRule.id);
       showToast(
         handledByDevice
-          ? `ESP32 executed "${targetRule.name}" actions!`
+          ? `The device ran the actions for "${targetRule.name}".`
           : `Executed actions for "${targetRule.name}" locally!`,
         'success',
         4000
@@ -2059,19 +2059,19 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         const data = await res.json();
         return {
           passed: Boolean(data.passed),
-          message: data.message || (data.passed ? 'PASSED (Rule armed on ESP32)' : 'FAILED / INACTIVE on ESP32')
+          message: data.message || (data.passed ? 'PASSED (rule active on the device)' : 'FAILED / INACTIVE on the device')
         };
       }
       if (res.status === 404) {
         return {
           passed: false,
-          message: 'Rule not found on ESP32 (not pushed yet — push automations first).'
+          message: 'Rule not found on the device. Save automations to the device first.'
         };
       }
       const errBody = (await res.text().catch(() => '')).trim();
       return {
         passed: false,
-        message: `ESP32 returned HTTP ${res.status}: ${errBody || res.statusText || 'Dry-run check failed'}`
+        message: `The device returned HTTP ${res.status}: ${errBody || res.statusText || 'Test run failed'}`
       };
     } catch {
       // Offline / unreachable
@@ -2241,7 +2241,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     }
 
     if (!rawRules) {
-      showSyncStatus('No rules array found in device response.', 6000);
+      showSyncStatus('The device reply did not include any rules.', 6000);
       return;
     }
 
@@ -2260,8 +2260,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       });
       showSyncStatus(
         isEmptyDeviceOverwrite
-          ? 'Pull paused: device returned 0 rules — confirm overwrite.'
-          : 'Pull paused: unpushed local edits — confirm overwrite.'
+          ? 'Load paused: the device has 0 rules. Confirm to overwrite.'
+          : 'Load paused: you have unsaved changes. Confirm to overwrite.'
       );
       return;
     }
@@ -2277,7 +2277,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     showSyncStatus(options.connectingMessage);
     try {
       const { wsUrl, deviceId, user, pass } = cfg;
-      if (!wsUrl || !deviceId) throw new Error('Broker URL and Device ID required');
+      if (!wsUrl || !deviceId) throw new Error('Enter the broker address and device ID.');
 
       const client = mqtt.connect(wsUrl, {
         username: user || undefined,
@@ -2338,8 +2338,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       withMqttClient(
         mqttRemoteConfig,
         {
-          connectingMessage: 'Connecting to MQTT Broker...',
-          timeoutMessage: 'MQTT push timed out waiting for ESP32 acknowledgment.'
+          connectingMessage: 'Connecting to remote access...',
+          timeoutMessage: 'Remote save timed out waiting for the device to reply.'
         },
         ({ client, deviceId, isSettled, finish }) => {
           const statusTopic = `cando/${deviceId}/config/automations/status`;
@@ -2347,21 +2347,21 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
           client.once('connect', () => {
             if (isSettled()) return;
-            showSyncStatus('Subscribing to ESP32 push status...');
+            showSyncStatus('Waiting for save status...');
             client.subscribe(statusTopic, (subErr) => {
               if (isSettled()) return;
               if (subErr) {
                 finish(`MQTT subscribe failed: ${subErr.message}`);
                 return;
               }
-              showSyncStatus('Publishing automations to device topic...');
+              showSyncStatus('Sending automations to the device...');
               client.publish(setTopic, payload, { qos: 1 }, (pubErr) => {
                 if (isSettled()) return;
                 if (pubErr) {
                   finish(`Publish failed: ${pubErr.message}`);
                   return;
                 }
-                showSyncStatus('Waiting for ESP32 confirmation...');
+                showSyncStatus('Waiting for the device to confirm...');
               });
             });
           });
@@ -2374,16 +2374,16 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
               const ack = JSON.parse(rawText);
               if (ack?.status === 'ok' || ack?.status === 'success') {
                 markRulesAsSynced(rulesSnapshotJson);
-                finish(`Success: ${ack.message || 'Automations saved and hot-reloaded via MQTT!'}`, 6000);
+                finish(`${ack.message || 'Saved. The device loaded the new automations.'}`, 6000);
               } else {
-                finish(`MQTT push rejected by ESP32: ${ack?.message || rawText || 'Unknown error'}`);
+                finish(`The device rejected the save: ${ack?.message || rawText || 'Unknown error'}`);
               }
             } catch {
               if (rawText.toLowerCase() === 'ok') {
                 markRulesAsSynced(rulesSnapshotJson);
-                finish('Success: Automations saved and hot-reloaded via MQTT!', 6000);
+                finish('Saved. The device loaded the new automations.', 6000);
               } else {
-                finish(`MQTT push error from ESP32: ${rawText || 'Malformed status reply'}`);
+                finish(`Save error from the device: ${rawText || 'Malformed status reply'}`);
               }
             }
           });
@@ -2393,7 +2393,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     }
 
     const activeHost = commitEspIp();
-    showSyncStatus('Pushing automations.json to ESP32...');
+    showSyncStatus('Sending automations to the device...');
 
     try {
       const base = resolveDeviceBaseUrl(activeHost);
@@ -2407,20 +2407,20 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       if (!res.ok) {
         const msg = (await res.text().catch(() => '')).trim();
         if (res.status === 413) {
-          throw new Error(`Payload too large (HTTP 413): ${msg || 'Exceeds 256 KB ESP32 limit.'}`);
+          throw new Error(`File too large (HTTP 413): ${msg || 'The limit is 256 KB.'}`);
         }
         if (res.status === 408) {
-          throw new Error(`Upload timed out (HTTP 408): ${msg || 'ESP32 timed out receiving payload.'}`);
+          throw new Error(`Upload timed out (HTTP 408): ${msg || 'The device did not finish receiving the file.'}`);
         }
         throw new Error(`HTTP ${res.status}: ${msg || res.statusText || 'Request failed'}`);
       }
       const data = await res.json().catch(() => ({}));
       markRulesAsSynced(rulesSnapshotJson);
-      showSyncStatus(`Success: ${data?.message || 'Automations saved and hot-reloaded.'}`, 6000);
+      showSyncStatus(`${data?.message || 'Saved. The new automations are active.'}`, 6000);
     } catch (err: any) {
       const displayMsg =
         err?.name === 'TimeoutError' || err?.name === 'AbortError'
-          ? 'Request timed out after 10s (ESP32 did not respond).'
+          ? 'The device did not respond in 10 seconds.'
           : err?.message || String(err);
       showSyncStatus(`Push failed: ${displayMsg}`);
     } finally {
@@ -2447,8 +2447,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       withMqttClient(
         mqttRemoteConfig,
         {
-          connectingMessage: 'Connecting to MQTT broker for pull...',
-          timeoutMessage: 'MQTT pull timed out (no live response from device).'
+          connectingMessage: 'Connecting to remote access...',
+          timeoutMessage: 'Load timed out. The device did not reply.'
         },
         ({ client, deviceId, isSettled, finish }) => {
           const stateTopic = `cando/${deviceId}/config/automations/state`;
@@ -2456,7 +2456,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
           client.once('connect', () => {
             if (isSettled()) return;
-            showSyncStatus('Requesting automations from device...');
+            showSyncStatus('Asking the device for automations...');
             client.subscribe(stateTopic, (err) => {
               if (isSettled()) return;
               if (!err) {
@@ -2486,7 +2486,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     }
 
     const activeHost = commitEspIp();
-    showSyncStatus('Pulling automations.json from ESP32...');
+    showSyncStatus('Reading automations from the device...');
 
     try {
       const base = resolveDeviceBaseUrl(activeHost);
@@ -2505,7 +2505,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     } catch (err: any) {
       const displayMsg =
         err?.name === 'TimeoutError' || err?.name === 'AbortError'
-          ? 'Request timed out after 10s (ESP32 did not respond).'
+          ? 'The device did not respond in 10 seconds.'
           : err?.message || String(err);
       showSyncStatus(`Pull failed: ${displayMsg}`);
     } finally {
@@ -2530,8 +2530,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   const openAddTriggerDialog = (onAdd: (t: AutomationTrigger) => void) => {
     setAddElementTarget({
       type: 'trigger',
-      title: 'Add Trigger (When...)',
-      contextHint: 'Select an event, gesture, sensor transition, or schedule to trigger this automation.',
+      title: 'Add trigger',
+      contextHint: 'Pick what starts this automation. Choose an event, button press, sensor change, or time.',
       onAdd: (item) => onAdd(item as AutomationTrigger)
     });
   };
@@ -2539,8 +2539,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   const openAddConditionDialog = (onAdd: (c: AutomationCondition) => void) => {
     setAddElementTarget({
       type: 'condition',
-      title: 'Add Condition (And If...)',
-      contextHint: 'Select states, logical gates (AND/OR/NOT), or time windows required for the rule to proceed.',
+      title: 'Add condition',
+      contextHint: 'Pick what must be true before the actions run. You can combine checks with AND/OR/NOT, or use a time window.',
       onAdd: (item) => onAdd(item as AutomationCondition)
     });
   };
@@ -2548,8 +2548,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   const openAddActionDialog = (onAdd: (a: AutomationAction) => void) => {
     setAddElementTarget({
       type: 'action',
-      title: 'Add Action (Then Do...)',
-      contextHint: 'Select vehicle actuators, cluster popups, delays, or branching logic (IF/CHOOSE) to execute.',
+      title: 'Add action',
+      contextHint: 'Pick what happens next. Choose a vehicle control, screen message, delay, or IF/CHOOSE branch.',
       onAdd: (item) => onAdd(item as AutomationAction)
     });
   };
@@ -2575,7 +2575,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     type="text"
                     value={activeRule.name}
                     onChange={e => handleUpdateActiveRule({ name: e.target.value })}
-                    placeholder="Automation Name"
+                    placeholder="Automation name"
                     className="bg-transparent text-sm font-bold text-foreground focus:outline-none focus:ring-1 focus:ring-focus rounded px-1.5 py-0.5 w-full min-w-0 truncate"
                   />
                   {activeRule.category ? (
@@ -2606,7 +2606,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                   <HaToggleSwitch
                     checked={activeRule.enabled}
                     onChange={(enabled) => handleUpdateActiveRule({ enabled })}
-                    ariaLabel="Toggle automation enabled state"
+                    ariaLabel="Turn automation on or off"
                   />
 
                   <AutomationActionMenu
@@ -2631,7 +2631,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                   {activeRuleCompatibility.status === 'ready' ? (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-success-soft text-success border border-success/35">
                       <CheckCircle2 className="w-3 h-3 shrink-0" />
-                      <span>Ready for current bus wiring & vehicle trim</span>
+                      <span>Ready for this car and wiring</span>
                     </span>
                   ) : (
                     <>
@@ -2653,7 +2653,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                               type="button"
                               onClick={onNavigateToSettings}
                               className={pillCls}
-                              title={`${reason.label} — click to configure Bus Wiring`}
+                              title={`${reason.label}. Click to open bus wiring settings.`}
                             >
                               <AlertTriangle className="w-3 h-3 shrink-0 text-warning" />
                               <span>{reason.label}</span>
@@ -2677,7 +2677,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[10px] font-medium text-muted">Cooldown</label>
+                    <label className="block text-[10px] font-medium text-muted">Wait before repeat</label>
                     <span className="text-[10px] text-accent font-mono">
                       {activeRule.cooldown_ms || 0}ms
                     </span>
@@ -2692,7 +2692,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                         const num = typeof val === 'number' ? val : val[0];
                         handleUpdateActiveRule({ cooldown_ms: num });
                       }}
-                      aria-label="Cooldown in milliseconds"
+                      aria-label="Wait before repeat in milliseconds"
                       className="flex-1"
                     >
                       <Slider.Track className="h-1.5 bg-surface-tertiary rounded-full cursor-pointer relative">
@@ -2713,7 +2713,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-medium text-muted mb-1">Home Assistant Icon</label>
+                  <label className="block text-[10px] font-medium text-muted mb-1">Home Assistant icon</label>
                   <input
                     type="text"
                     value={activeRule.ha_icon || ''}
@@ -2735,7 +2735,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       <Switch.Control>
                         <Switch.Thumb />
                       </Switch.Control>
-                      <span className="text-[11px] font-medium text-foreground">Expose to HA</span>
+                      <span className="text-[11px] font-medium text-foreground">Show in Home Assistant</span>
                     </Switch.Content>
                   </Switch>
                   {(activeRule.hold_beep || activeRule.triggers?.some(t => t.type === 'ble_button' || t.type === 'ble_key' || (t.source === 'ble' && t.ble_button))) && (
@@ -2743,14 +2743,14 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       isSelected={activeRule.hold_beep ?? false}
                       onChange={(isSelected) => handleUpdateActiveRule({ hold_beep: isSelected })}
                       size="sm"
-                      aria-label="Beep on 1-second Bluetooth hold ticks"
+                      aria-label="Beep each second while a Bluetooth button is held"
                       className="p-1.5 rounded-lg bg-surface-secondary border border-border hover:border-border-secondary transition"
                     >
                       <Switch.Content>
                         <Switch.Control>
                           <Switch.Thumb />
                         </Switch.Control>
-                        <span className="text-[11px] font-medium text-foreground">Hold Beep (1/s)</span>
+                        <span className="text-[11px] font-medium text-foreground">Beep while held (1/s)</span>
                       </Switch.Content>
                     </Switch>
                   )}
@@ -2784,7 +2784,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                 <>
                   {activeRule.triggers.length === 0 ? (
                     <div className="p-3 rounded-xl bg-surface-secondary border border-dashed border-border text-center text-xs text-muted italic">
-                      No triggers defined. Automation will never fire.
+                      No triggers yet. This automation will not run.
                     </div>
                   ) : (
                     <div className="space-y-2.5">
@@ -2940,14 +2940,14 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                           ? 'bg-warning text-warning-foreground border-warning shadow-sm animate-pulse'
                           : 'bg-warning-soft/75 hover:bg-warning-soft text-warning-soft-foreground border-warning/40'
                       }`}
-                      title="Listen for 10 seconds to detect a vehicle CAN button or Bluetooth remote press"
+                      title="Listen for 10 seconds to catch a vehicle button or Bluetooth remote press"
                     >
                       <Radio className="w-3.5 h-3.5" />
                       <span>
                         {triggerLearnSession?.ruleId === activeRule.id &&
                         triggerLearnSession?.targetKey === '__new__'
                           ? `Listening… ${triggerLearnSession.secondsLeft}s (Cancel)`
-                          : 'Press button to detect…'}
+                          : 'Press a button to detect…'}
                       </span>
                     </button>
 
@@ -3052,7 +3052,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       return (
                         <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-success-soft text-success-soft-foreground border border-success/30">
                           <Check className="w-3 h-3 text-success" />
-                          <span>Gate Open (Unconditional)</span>
+                          <span>Always open (no conditions)</span>
                         </span>
                       );
                     }
@@ -3069,11 +3069,11 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       return (
                         <span
                           className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-success-soft text-success-soft-foreground border border-success/40 shadow-sm"
-                          title="All conditions currently evaluate as TRUE based on live CAN bus/entity state"
+                          title="All conditions are true with the current live data"
                         >
                           <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
                           <Check className="w-3 h-3 text-success" />
-                          <span>Gate Open: Valid</span>
+                          <span>Conditions met</span>
                         </span>
                       );
                     }
@@ -3081,21 +3081,21 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       return (
                         <span
                           className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-danger-soft text-danger-soft-foreground border border-danger/40 shadow-sm"
-                          title={gateEval.reason || "Conditions currently block execution"}
+                          title={gateEval.reason || "One or more conditions are false"}
                         >
                           <span className="w-1.5 h-1.5 rounded-full bg-danger" />
                           <X className="w-3 h-3 text-danger" />
-                          <span>Gate Closed: Blocked</span>
+                          <span>Conditions not met</span>
                         </span>
                       );
                     }
                     return (
                       <span
                         className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-surface-secondary text-muted border border-border"
-                        title={gateEval.reason || "Waiting for live frame or state telemetry"}
+                        title={gateEval.reason || "Waiting for live data"}
                       >
                         <HelpCircle className="w-3 h-3 text-muted" />
-                        <span>Gate State: Unknown</span>
+                        <span>Waiting for data</span>
                       </span>
                     );
                   })()}
@@ -3111,7 +3111,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                   entityStates={entityStates}
                   liveWifiStatus={liveWifiStatus}
                   liveBleMap={liveBleMap}
-                  emptyText="No conditions set. Rule will always execute when triggers match."
+                  emptyText="No conditions. The actions run every time a trigger matches."
                   onUpdate={conds => handleUpdateActiveRule({ conditions: conds })}
                   onOpenAddConditionDialog={openAddConditionDialog}
                   canTopology={canTopology}
@@ -3150,7 +3150,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                   entityStates={entityStates}
                   liveWifiStatus={liveWifiStatus}
                   liveBleMap={liveBleMap}
-                  emptyText="No actions defined."
+                  emptyText="No actions yet."
                   onUpdate={acts => handleUpdateActiveRule({ actions: acts })}
                   onOpenAddConditionDialog={openAddConditionDialog}
                   onOpenAddActionDialog={openAddActionDialog}
@@ -3187,7 +3187,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-accent-soft text-accent-soft-foreground hover:bg-accent hover:text-accent-foreground border border-accent/40 transition shadow-sm shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>New Rule</span>
+                    <span>New automation</span>
                   </Button>
                 </div>
 
@@ -3207,11 +3207,11 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     variant="outline"
                     size="sm"
                     onPress={() => handleSimulateRule()}
-                    aria-label="Dry run active rule simulation"
+                    aria-label="Test run this automation"
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-surface-secondary hover:bg-default-hover text-accent border border-border transition"
                   >
                     <Play className="w-3 h-3 fill-current" />
-                    <span>Dry Run</span>
+                    <span>Test run</span>
                   </Button>
                   <Button
                     variant="outline"
@@ -3328,7 +3328,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       type="button"
                       onClick={handleBatchExportSelected}
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-surface-tertiary text-foreground border border-border hover:bg-default-hover transition cursor-pointer"
-                      title="Export selected rules to JSON"
+                      title="Export selected rules"
                     >
                       <Download className="w-3 h-3 text-accent" />
                       <span>Export</span>
@@ -3377,10 +3377,10 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     value={useMqttSync ? 'mqtt' : 'rest'}
                     onChange={e => setUseMqttSync(e.target.value === 'mqtt')}
                     className="px-1.5 py-1 text-[10px] font-mono rounded-lg bg-surface-tertiary border border-border text-accent focus:outline-none focus:border-focus"
-                    title="Sync Method"
+                    title="Sync method"
                   >
-                    <option value="rest">Local (REST)</option>
-                    <option value="mqtt">MQTT (Cloud)</option>
+                    <option value="rest">Local network</option>
+                    <option value="mqtt">Remote (MQTT)</option>
                   </select>
 
                   {!useMqttSync ? (
@@ -3401,7 +3401,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                         }
                       }}
                       placeholder={getDefaultEspIp()}
-                      title="Device IP address or hostname (press Enter or leave field to apply)"
+                      title="Device address or name (press Enter or leave the field to apply)"
                       className="min-w-0 flex-1 px-2 py-0.5 text-xs font-mono rounded-lg bg-surface-tertiary border border-border text-accent placeholder:text-field-placeholder focus:outline-none focus:border-focus"
                     />
                   ) : (
@@ -3417,18 +3417,18 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     size="sm"
                     isDisabled={syncing}
                     onPress={handlePullFromEsp}
-                    aria-label="Pull automations from vehicle device"
+                    aria-label="Load automations from the device"
                     className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-surface-tertiary hover:bg-default-hover text-foreground border border-border transition disabled:opacity-50"
                   >
                     <ArrowDown className="w-3 h-3 text-accent" />
-                    <span>Pull</span>
+                    <span>Load</span>
                   </Button>
                   <Button
                     variant={hasUnpushedChanges ? 'primary' : 'secondary'}
                     size="sm"
                     isDisabled={syncing}
                     onPress={handlePushToEsp}
-                    aria-label={hasUnpushedChanges ? "Unpushed changes - click to push to vehicle" : "Automations in sync with vehicle"}
+                    aria-label={hasUnpushedChanges ? "Unsaved changes. Click to save to the device." : "Automations match the device"}
                     className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-50 shadow-sm ${
                       hasUnpushedChanges
                         ? 'bg-warning hover:bg-warning-hover text-warning-foreground ring-2 ring-warning/40'
@@ -3436,7 +3436,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     }`}
                   >
                     <ArrowUp className="w-3 h-3" />
-                    <span>{hasUnpushedChanges ? 'Push *' : 'Push'}</span>
+                    <span>{hasUnpushedChanges ? 'Save *' : 'Save'}</span>
                   </Button>
                 </ButtonGroup>
               </div>
@@ -3450,7 +3450,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     onChange={e => updateMqttConfig({ wsUrl: e.target.value })}
                     placeholder="wss://broker:port"
                     className="px-2 py-0.5 text-[11px] font-mono rounded bg-surface-tertiary border border-border text-accent focus:outline-none focus:border-focus"
-                    title="Broker WS URL (Must be wss:// if on HTTPS domain)"
+                    title="Broker WebSocket address. Use wss:// when this page uses HTTPS."
                   />
                   <input
                     type="text"
@@ -3491,7 +3491,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                 type="text"
                 value={ruleSearchQuery}
                 onChange={(e) => setRuleSearchQuery(e.target.value)}
-                placeholder="Search rules, CAN IDs, entities..."
+                placeholder="Search rules, CAN IDs, signals..."
                 aria-label="Filter automations"
                 className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-surface-secondary border border-border text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-accent"
               />

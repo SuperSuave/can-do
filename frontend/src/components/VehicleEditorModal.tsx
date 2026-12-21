@@ -404,7 +404,7 @@ export const VehicleEditorModal: React.FC<VehicleEditorModalProps> = ({
                 className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border text-accent font-mono focus:outline-none focus:border-focus"
               />
               <p className="text-[10px] text-muted mt-0.5">
-                Internal reference used in CAN Do catalog JSON
+                Internal name used in the catalog file
               </p>
             </div>
 

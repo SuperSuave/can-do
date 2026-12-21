@@ -66,7 +66,7 @@ describe('ActionNodeEditor card mode preservation', () => {
       })
     );
 
-    assert.ok(html.includes('Cyclic Stepper Configuration'), 'Must render Cyclic Stepper Configuration directly');
+    assert.ok(html.includes('Change states in a cycle'), 'Must render Change states in a cycle directly');
     assert.ok(!html.includes('Target CAN ID'), 'Must not render raw Custom CAN Transmit fields on cycle_entity');
     assert.ok(!html.includes('Low Heat</button>'), 'Must not hijack cycle_entity with static option pills');
   });
@@ -102,7 +102,7 @@ describe('ActionNodeEditor card mode preservation', () => {
     const textHtml = html.replace(/<!-- -->/g, '');
     assert.ok(textHtml.includes('360 Surround View Camera'), 'Must display catalog command name');
     assert.ok(textHtml.includes('Details'), 'Must show Details toggle button');
-    assert.ok(textHtml.includes('TX 0x476'), 'Must show compact TX summary');
+    assert.ok(textHtml.includes('Sends 0x476'), 'Must show compact send summary');
     assert.ok(!textHtml.includes('Sequence Steps (2)'), 'Must not render expanded Custom CAN Sequence Steps by default');
   });
 
@@ -173,7 +173,7 @@ describe('ActionNodeEditor card mode preservation', () => {
       })
     ).replace(/<!-- -->/g, '');
 
-    assert.ok(webhookHtml.includes('Legacy Webhook Action Not Supported on ESP32 Firmware'), 'Must show offline firmware warning for legacy webhook');
+    assert.ok(webhookHtml.includes('Webhooks are not supported on the device:'), 'Must show offline firmware warning for legacy webhook');
     assert.ok(!webhookHtml.includes('<option value="webhook"'), 'Action type selector must not include a webhook option even for legacy webhook actions');
 
     const canTxAction: AutomationAction = {
@@ -247,7 +247,7 @@ describe('ActionNodeEditor card mode preservation', () => {
       })
     ).replace(/<!-- -->/g, '');
 
-    assert.ok(html.includes('Cyclic Stepper Configuration'), 'Must render Cyclic Stepper Configuration header');
+    assert.ok(html.includes('Change states in a cycle'), 'Must render Change states in a cycle header');
     assert.ok(html.includes('Driver Seat Comfort (4 states)'), 'Must render catalog entity option in selector');
     assert.ok(html.includes('Ping-Pong ⇄ (Bounce)'), 'Must render Ping-Pong bounce badge');
     assert.ok(html.includes('Live: Low Heat'), 'Must render live current state badge');
@@ -286,15 +286,15 @@ describe('ActionNodeEditor card mode preservation', () => {
       })
     ).replace(/<!-- -->/g, '');
 
-    assert.ok(html.includes('HUD &amp; Cluster Turn-by-Turn Navigation') || html.includes('HUD & Cluster Turn-by-Turn Navigation'), 'Must render HUD navigation header');
+    assert.ok(html.includes('HUD and cluster directions'), 'Must render HUD navigation header');
     assert.ok(html.includes('Turn Right (0x03)'), 'Must render maneuver icon options');
     assert.ok(html.includes('Pacific Coast Hwy'), 'Must render street name');
     assert.ok(html.includes('1001 ft (305m)'), 'Must render both imperial ft and metric m distance');
-    assert.ok(html.includes('Turn Angle (°)'), 'Must render Turn Angle input');
+    assert.ok(html.includes('Turn angle (°)'), 'Must render Turn angle input');
     assert.ok(!html.includes('Speed Limit Badge'), 'Must not render unencoded Speed Limit Badge input');
     assert.ok(!html.includes('Speed Camera Alert'), 'Must not render unencoded Speed Camera Alert switch');
     assert.ok(!html.includes('Limit 65 mph'), 'Must not render speed limit summary badge');
-    assert.ok(html.includes('Multi-Lane Guidance'), 'Must render Multi-Lane Guidance switch');
+    assert.ok(html.includes('Lane guidance (up to 8 lanes)'), 'Must render Lane guidance switch');
     assert.ok(html.includes('Lane 1') && html.includes('Lane 2') && html.includes('Lane 3'), 'Must render 3 lane columns');
   });
 
@@ -354,10 +354,10 @@ describe('ActionNodeEditor card mode preservation', () => {
       })
     ).replace(/<!-- -->/g, '');
 
-    assert.ok(canTxHtml.includes('>CAN Transmit<'), 'Must show friendly CAN Transmit option');
-    assert.ok(canTxHtml.includes('>Cyclic Stepper<'), 'Must show friendly Cyclic Stepper option');
-    assert.ok(canTxHtml.includes('>Cluster Popup<'), 'Must show friendly Cluster Popup option');
-    assert.ok(canTxHtml.includes('>Wait / Delay<'), 'Must show friendly Wait / Delay option');
+    assert.ok(canTxHtml.includes('>Send CAN message<'), 'Must show friendly Send CAN message option');
+    assert.ok(canTxHtml.includes('>Cycle through states<'), 'Must show friendly Cycle through states option');
+    assert.ok(canTxHtml.includes('>Car popup message<'), 'Must show friendly Car popup message option');
+    assert.ok(canTxHtml.includes('>Wait or delay<'), 'Must show friendly Wait or delay option');
     assert.ok(!canTxHtml.includes('can_tx ('), 'Must not show raw can_tx identifier in action type dropdown');
     assert.ok(!canTxHtml.includes('track_popup ('), 'Must not show raw track_popup identifier in action type dropdown');
     assert.ok(!canTxHtml.includes('cycle_entity ('), 'Must not show raw cycle_entity identifier in action type dropdown');
@@ -381,9 +381,9 @@ describe('ActionNodeEditor card mode preservation', () => {
       })
     ).replace(/<!-- -->/g, '');
 
-    assert.ok(popupHtml.includes('51/50 (incl. icon)'), 'Must display total character count including 2-char severity icon');
+    assert.ok(popupHtml.includes('51/50 (with icon)'), 'Must display total character count including 2-character severity icon');
     assert.ok(popupHtml.includes('maxLength="48"'), 'Must cap track_popup text input at 48 characters (50 with icon)');
-    assert.ok(popupHtml.includes('Firmware drops popups over 50 characters'), 'Must warn when existing popup text exceeds 50 total chars');
+    assert.ok(popupHtml.includes('The device drops messages over 50 characters'), 'Must warn when existing popup text exceeds 50 total chars');
 
     const longCycleAction: AutomationAction = {
       id: 'act_cycle_long',
@@ -406,7 +406,7 @@ describe('ActionNodeEditor card mode preservation', () => {
       })
     ).replace(/<!-- -->/g, '');
 
-    assert.ok(cycleHtml.includes('Toast exceeds the 50-character cluster limit'), 'Must warn when cycle_entity resolved toast exceeds 50 characters');
+    assert.ok(cycleHtml.includes('Message is longer than 50 characters'), 'Must warn when cycle_entity resolved message exceeds 50 characters');
     assert.ok(cycleHtml.includes('draggable="true"'), 'Must render cycle_entity sequence chips as draggable');
   });
 
@@ -462,10 +462,10 @@ describe('ActionNodeEditor card mode preservation', () => {
     ).replace(/<!-- -->/g, '');
 
     assert.ok(
-      html.includes('HUD &amp; Cluster Turn-by-Turn') || html.includes('HUD & Cluster Turn-by-Turn'),
-      'Card header must show HUD & Cluster Turn-by-Turn'
+      html.includes('HUD and cluster directions'),
+      'Card header must show HUD and cluster directions'
     );
-    assert.ok(html.includes('HUD &amp; Cluster Turn-by-Turn Navigation') || html.includes('HUD & Cluster Turn-by-Turn Navigation'), 'Must render HudNavActionConfig directly without collapsing behind Details');
+    assert.ok(html.includes('Turn angle (°)'), 'Must render HudNavActionConfig directly without collapsing behind Details');
     assert.ok(!html.includes('Infotainment Sound Stage Focus'), 'Must never render Infotainment Sound Stage Focus for hud_nav');
     assert.ok(!html.includes('Front Driver</button>'), 'Must not render Sound Stage option pills on hud_nav');
     assert.ok(!html.includes('Target CAN ID'), 'Must not render raw CAN Transmit fields on hud_nav');
@@ -618,7 +618,7 @@ describe('ActionNodeEditor card mode preservation', () => {
       })
     ).replace(/<!-- -->/g, '');
 
-    assert.ok(html.includes('Dynamic Animations (Offline Edge)'), 'Must show Dynamic Animations section');
+    assert.ok(html.includes('Quick animations'), 'Must show Quick animations section');
     assert.ok(html.includes('Rainbow Spectrum Wave'), 'Must list Rainbow Spectrum Wave pill');
     assert.ok(html.includes('Sunset Glow'), 'Must list Sunset Glow pill');
     assert.ok(html.includes('Dreamy Purple'), 'Must still list static factory themes and palette options');

@@ -248,13 +248,13 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-foreground flex items-center gap-2 flex-wrap">
-                <span>State Definitions</span>
+                <span>States</span>
                 <span className="text-accent font-mono text-xs font-semibold">
-                  ({stateCanId || 'RX CAN ID'}{bus !== undefined ? ` • Bus ${bus}` : ''})
+                  ({stateCanId || 'CAN ID'}{bus !== undefined ? ` • Bus ${bus}` : ''})
                 </span>
               </h3>
               <p className="text-xs text-muted mt-0.5">
-                Map states (e.g. Park, Drive, Open, Closed) to CAN byte patterns.
+                Map states (for example Park, Drive, Open, Closed) to CAN data bytes.
               </p>
             </div>
           </div>
@@ -267,7 +267,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
             className="px-3 py-1.5 rounded-[8px] bg-accent hover:bg-accent-hover text-accent-foreground text-xs font-semibold transition flex items-center gap-1.5 shadow-sm"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add State</span>
+            <span>Add state</span>
           </button>
         </div>
       </div>
@@ -278,10 +278,10 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
           <Layers className="w-8 h-8 text-muted mx-auto" />
           <div>
             <p className="text-sm font-semibold text-foreground">
-              No states defined yet for this CAN ID
+              No states yet for this CAN ID
             </p>
             <p className="text-xs text-muted mt-1 max-w-md mx-auto">
-              Define discrete states so CAN-Do can decode live messages or trigger automations when specific states occur.
+              Add states so CAN Do can read live messages or start automations for each state.
             </p>
           </div>
           <div className="flex items-center justify-center pt-2">
@@ -291,7 +291,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
               className="px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-accent-foreground text-xs font-semibold flex items-center gap-1.5 transition"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Add First State</span>
+              <span>Add first state</span>
             </button>
           </div>
         </div>
@@ -333,7 +333,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                       ? 'bg-accent-soft text-accent-soft-foreground border-accent/40 font-semibold'
                       : 'bg-surface-tertiary text-muted border-border hover:text-foreground'
                       }`}
-                    title="Set this state as default/initial"
+                    title="Make this the default state"
                   >
                     <input
                       type="radio"
@@ -391,7 +391,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-5">
                   <label className="block text-[11px] font-semibold text-muted mb-1">
-                    State Name<span className="text-danger">*</span>
+                    State name<span className="text-danger">*</span>
                   </label>
                   <input
                     type="text"
@@ -404,7 +404,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
 
                 <div className="sm:col-span-3">
                   <label className="block text-[11px] font-semibold text-muted mb-1 flex items-center justify-between">
-                    <span>Value / Code</span>
+                    <span>Value or code</span>
                     <span className="text-[10px] font-normal text-muted">Hex or Number</span>
                   </label>
                   <input
@@ -418,14 +418,14 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
 
                 <div className="sm:col-span-4">
                   <label className="block text-[11px] font-semibold text-muted mb-1">
-                    Requires Feature (Optional)
+                    Needs feature (optional)
                   </label>
                   <select
                     value={opt.requires_feature || ''}
                     onChange={e => handleUpdateState(idx, { requires_feature: e.target.value || undefined })}
                     className="w-full px-2.5 py-1.5 rounded-[8px] bg-surface-tertiary border border-border text-xs text-foreground focus:outline-none focus:border-focus"
                   >
-                    <option value="">None (Always available)</option>
+                    <option value="">None (always available)</option>
                     {knownFeatures.map(feat => (
                       <option key={feat} value={feat}>
                         {feat}
@@ -439,7 +439,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-muted mb-1">
-                    State Description (Optional)
+                    State description (optional)
                   </label>
                   <input
                     type="text"
@@ -452,7 +452,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
 
                 <div>
                   <label className="block text-[11px] font-semibold text-muted mb-1">
-                    Cluster OSD Notification (Optional)
+                    Car screen message (optional)
                   </label>
                   <input
                     type="text"
@@ -469,10 +469,10 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                 <div className="flex items-center justify-between mb-1.5">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-accent">
-                      RX CAN Match Pattern for this State:
+                      Read bytes for this state:
                     </span>
                     <span className="text-[10px] text-muted">
-                      (Bytes received on {stateCanId || 'Rx CAN ID'} when in this state)
+                      (Bytes seen on {stateCanId || 'the CAN ID'} when in this state)
                     </span>
                   </div>
                 </div>
@@ -499,8 +499,8 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                     <Sliders className="w-3 h-3 text-success" />
                     <span>
                       {opt.to_payload || opt.payload || (opt.steps && opt.steps.length > 0)
-                        ? 'Action Frame (TX) Configured'
-                        : '+ Optional Action Transmission (TX) / Trigger Transition'}
+                        ? 'Send bytes set'
+                        : '+ Optional send bytes or trigger change'}
                     </span>
                     {(opt.to_payload || opt.payload || (opt.steps && opt.steps.length > 0)) && (
                       <span className="text-[10px] font-mono text-success-soft-foreground bg-success-soft px-1.5 py-0.2 rounded border border-success/40">
@@ -523,10 +523,10 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                         <div>
                           <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                             <Sliders className="w-3.5 h-3.5 text-success" />
-                            Action Transmission (TX) / Transition Configuration
+                            Send bytes and trigger change
                           </span>
                           <p className="text-[10px] text-muted mt-0.5">
-                            Configure CAN frame(s) transmitted to trigger or simulate this button / state.
+                            Set the CAN messages to send when this button or state changes.
                           </p>
                         </div>
 
@@ -542,7 +542,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                               : 'text-muted hover:text-foreground border border-transparent'
                               }`}
                           >
-                            Single Frame
+                            Single message
                           </button>
                           <button
                             type="button"
@@ -561,7 +561,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                               }`}
                           >
                             <ListOrdered className="w-3.5 h-3.5 text-success shrink-0" />
-                            <span>Multi-Step Sequence</span>
+                            <span>Multi-step sequence</span>
                             {opt.steps && opt.steps.length > 0 && (
                               <span className="text-[10px] font-mono px-1 rounded bg-success text-success-foreground font-bold shrink-0">
                                 {opt.steps.length}
@@ -577,7 +577,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                               <PayloadByteEditor
-                                label="Action Payload (To Payload / TX)"
+                                label="Send bytes (to bytes)"
                                 value={opt.to_payload !== undefined ? opt.to_payload : (opt.payload || '* * * * * * * *')}
                                 onChange={val => handleUpdateState(idx, { to_payload: val, payload: compileToByteMap(val) })}
                               />
@@ -585,13 +585,13 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
 
                             <div className="space-y-2">
                               <PayloadByteEditor
-                                label="Trigger Condition (From Payload, optional)"
+                                label="Trigger change bytes (from bytes, optional)"
                                 value={opt.from_payload || '* * * * * * * *'}
                                 onChange={val => handleUpdateState(idx, { from_payload: val })}
                               />
 
                               <div className="flex items-center justify-between gap-2 p-2 rounded bg-surface-secondary border border-border text-xs">
-                                <span className="text-foreground font-medium text-[11px]">Action Repeat Count:</span>
+                                <span className="text-foreground font-medium text-[11px]">Repeat count:</span>
                                 <div className="flex items-center gap-1">
                                   <DraftNumberInput
                                     min={1}
@@ -600,7 +600,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                     fallback={1}
                                     value={opt.repeat || 1}
                                     onCommit={repeat => handleUpdateState(idx, { repeat })}
-                                    aria-label="Action Repeat Count"
+                                    aria-label="Repeat count"
                                     className="w-16 px-2 py-0.5 rounded bg-surface-tertiary border border-border font-mono text-xs text-warning text-center font-bold focus:outline-none focus:border-focus"
                                   />
                                   <span className="text-[11px] text-muted">times</span>
@@ -611,7 +611,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
 
                           <div className="flex items-center justify-between pt-1">
                             <span className="text-[10px] text-muted">
-                              For buttons requiring multi-frame pulses or setup sequences (e.g. EV6 setup), switch to Multi-Step Sequence.
+                              For buttons that need several messages in a row, switch to Multi-step sequence.
                             </span>
                             <button
                               type="button"
@@ -624,7 +624,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                               }}
                               className="text-[11px] text-success hover:opacity-80 flex items-center gap-1 font-medium transition"
                             >
-                              <ListOrdered className="w-3.5 h-3.5" /> Convert to Multi-Step Sequence →
+                              <ListOrdered className="w-3.5 h-3.5" /> Use multi-step sequence →
                             </button>
                           </div>
                         </div>
@@ -636,7 +636,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                           <div className="flex flex-wrap items-center justify-between gap-2 bg-surface-secondary p-2 rounded-lg border border-border text-xs">
                             <span className="text-[11px] text-foreground flex items-center gap-1.5">
                               <span className="w-2 h-2 rounded-full bg-success animate-pulse"></span>
-                              <span>Frames will be transmitted sequentially:</span>
+                              <span>Messages are sent in order:</span>
                             </span>
                             <div className="flex items-center gap-2">
                               <button
@@ -648,15 +648,14 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface-tertiary hover:bg-default-hover text-accent text-[11px] font-medium transition border border-border"
                               >
                                 <FileText className="w-3 h-3" />
-                                {pastingOptIdx === idx ? 'Close Paste' : 'Paste Step Sequence'}
+                                {pastingOptIdx === idx ? 'Close paste' : 'Paste message steps'}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleAddOptionStep(idx, false)}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-success hover:bg-success-hover text-success-foreground text-[11px] font-semibold transition shadow-sm"
                               >
-                                <Plus className="w-3 h-3" />
-                                Add Frame Step
+                                                                  <Plus className="w-3 h-3" /> Add message step
                               </button>
                               <button
                                 type="button"
@@ -674,7 +673,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                             <div className="p-3 rounded-lg bg-surface-secondary border border-accent/40 space-y-2">
                               <div className="flex items-center justify-between text-xs">
                                 <span className="font-semibold text-accent flex items-center gap-1.5">
-                                  <FileText className="w-3.5 h-3.5" /> Paste Raw Step Sequence (Hex, Repeats & Delays)
+                                  <FileText className="w-3.5 h-3.5" /> Paste raw message steps (CAN ID, bytes, repeats, delays)
                                 </span>
                                 <span className="text-[10px] text-muted">e.g. 0x4F1: 00 C0 ... × 5 (500 ms dwell) or Delay 500ms</span>
                               </div>
@@ -687,7 +686,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                               />
                               <div className="flex items-center justify-between text-xs">
                                 <span className="text-[10px] text-muted">
-                                  Auto-detects CAN IDs (0x4F1), repeats (x 5), post-dwell delays, and delay steps.
+                                  Reads CAN IDs (0x4F1), repeats, pause times, and delay steps.
                                 </span>
                                 <div className="flex items-center gap-2">
                                   <button
@@ -703,7 +702,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                     onClick={() => handleApplyPastedSteps(idx)}
                                     className="px-3 py-1 rounded bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-foreground font-semibold transition text-xs"
                                   >
-                                    Parse & Apply Steps
+                                    Read and apply steps
                                   </button>
                                 </div>
                               </div>
@@ -713,14 +712,14 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                           {/* List of Steps */}
                           {(!opt.steps || opt.steps.length === 0) ? (
                             <div className="text-center py-6 px-3 rounded-lg border border-dashed border-border bg-surface-secondary text-xs text-muted space-y-2">
-                              <p>No sequence steps defined yet.</p>
+                              <p>No message steps yet.</p>
                               <div className="flex items-center justify-center gap-2">
                                 <button
                                   type="button"
                                   onClick={() => handleAddOptionStep(idx, false)}
                                   className="inline-flex items-center gap-1 text-success hover:opacity-80 font-semibold"
                                 >
-                                  <Plus className="w-3 h-3" /> Add Frame Step
+                                  <Plus className="w-3 h-3" /> Add message step
                                 </button>
                                 <span className="text-muted">•</span>
                                 <button
@@ -749,7 +748,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                             <Clock className="w-3 h-3" />
                                           </span>
                                           <span className="font-semibold text-warning-soft-foreground">
-                                            Delay Step #{sIdx + 1}
+                                            Delay step #{sIdx + 1}
                                           </span>
                                         </div>
 
@@ -824,23 +823,23 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                           {sIdx + 1}
                                         </span>
                                         <span className="font-semibold text-foreground">
-                                          Frame Step #{sIdx + 1}
+                                          Message step #{sIdx + 1}
                                         </span>
                                         {step.can_id && (
                                           <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-accent-soft text-accent-soft-foreground border border-accent/30 font-bold">
-                                            TX: {step.can_id}
+                                            Sends: {step.can_id}
                                           </span>
                                         )}
                                         {step.delay_ms && step.delay_ms > 0 && (
                                           <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/40 font-bold">
-                                            +{step.delay_ms}ms dwell
+                                            +{step.delay_ms} ms pause
                                           </span>
                                         )}
                                       </div>
 
                                       <div className="flex items-center gap-2">
                                         {/* CAN ID Override */}
-                                        <div className="flex items-center gap-1" title="Override TX CAN ID for this specific step (leave blank to inherit command Action CAN ID)">
+                                        <div className="flex items-center gap-1" title="Use a different CAN ID for this step. Leave blank to use the command send CAN ID.">
                                           <span className="text-[11px] text-muted">CAN ID:</span>
                                           <input
                                             type="text"
@@ -880,8 +879,8 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                         </div>
 
                                         {/* Dwell Delay */}
-                                        <div className="flex items-center gap-1" title="Dwell delay after sending this frame burst before executing the next step">
-                                          <span className="text-[11px] text-muted">Dwell:</span>
+                                        <div className="flex items-center gap-1" title="Pause after sending this message before the next step">
+                                          <span className="text-[11px] text-muted">Pause:</span>
                                           <DraftNumberInput
                                             min={0}
                                             integer
@@ -890,7 +889,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                             onCommit={delay_ms =>
                                               handleUpdateOptionStep(idx, sIdx, { delay_ms })
                                             }
-                                            aria-label={`Step ${sIdx + 1} dwell delay (ms)`}
+                                            aria-label={`Step ${sIdx + 1} pause (ms)`}
                                             className="w-16 px-1.5 py-0.5 rounded bg-surface-tertiary border border-border font-mono text-xs text-purple-600 dark:text-purple-400 text-center font-bold focus:outline-none focus:border-focus"
                                           />
                                           <span className="text-[10px] text-muted">ms</span>
@@ -959,7 +958,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                 onClick={() => handleAddOptionStep(idx, false)}
                                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-success-soft hover:opacity-90 text-success-soft-foreground border border-success/40 font-medium transition"
                               >
-                                <Plus className="w-3.5 h-3.5" /> Add Frame Step
+                                <Plus className="w-3.5 h-3.5" /> Add message step
                               </button>
                               <button
                                 type="button"
@@ -976,7 +975,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                 onClick={() => handleUpdateState(idx, { steps: undefined })}
                                 className="text-muted hover:text-danger transition text-[11px]"
                               >
-                                Revert to Single Frame (Remove Steps)
+                                Use one message (remove steps)
                               </button>
                             )}
                           </div>
@@ -997,19 +996,19 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
               <Check className="w-3.5 h-3.5 text-accent" />
-              <span>Decoded State Matrix ({options.length} Mapped States)</span>
+              <span>State summary ({options.length} states)</span>
             </h4>
             <span className="text-[11px] text-muted">
-              RX CAN ID: <span className="font-mono text-accent font-semibold">{stateCanId || '0x???'}</span>
+              Read CAN ID: <span className="font-mono text-accent font-semibold">{stateCanId || '0x???'}</span>
             </span>
           </div>
 
           <Table className="w-full text-left text-xs overflow-x-auto rounded-[10px] border border-border bg-surface-secondary">
-            <Table.Content aria-label="Decoded State Matrix Table">
+            <Table.Content aria-label="State summary table">
               <Table.Header className="bg-surface-tertiary text-muted border-b border-border font-mono text-[11px]">
                 <Table.Column id="idx" className="p-2.5">#</Table.Column>
-                <Table.Column id="label" isRowHeader className="p-2.5">State Name</Table.Column>
-                <Table.Column id="rx" className="p-2.5">RX Match / Condition</Table.Column>
+                <Table.Column id="label" isRowHeader className="p-2.5">State name</Table.Column>
+                <Table.Column id="rx" className="p-2.5">Read condition</Table.Column>
                 <Table.Column id="desc" className="p-2.5">Description</Table.Column>
                 <Table.Column id="def" className="p-2.5 text-right">Default</Table.Column>
               </Table.Header>
@@ -1024,11 +1023,11 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                       <div className="flex flex-col gap-1">
                         {opt.match || opt.match_payload ? (
                           <span className="text-accent-soft-foreground bg-accent-soft px-2 py-0.5 rounded border border-accent/30 font-mono text-[11px] inline-block w-fit">
-                            RX: {formatPayloadDisplay(opt.match || opt.match_payload)}
+                            Read: {formatPayloadDisplay(opt.match || opt.match_payload)}
                           </span>
                         ) : opt.evaluate ? (
                           <span className="text-warning-soft-foreground bg-warning-soft px-2 py-0.5 rounded border border-warning/30 font-mono text-[11px] inline-block w-fit">
-                            RX: {formatPayloadDisplay(opt.evaluate)}
+                            Read: {formatPayloadDisplay(opt.evaluate)}
                           </span>
                         ) : opt.state_value !== undefined && opt.state_value !== '' ? (
                           <span className="text-accent-soft-foreground bg-accent-soft px-2 py-0.5 rounded border border-accent/30 font-mono text-[11px] inline-block w-fit">
@@ -1037,11 +1036,11 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                         ) : null}
                         {opt.steps && opt.steps.length > 0 ? (
                           <span className="text-success-soft-foreground bg-success-soft px-2 py-0.5 rounded border border-success/30 font-mono text-[11px] inline-block w-fit">
-                            TX: {opt.steps.length} sequential steps
+                            Sends: {opt.steps.length} steps in order
                           </span>
                         ) : (opt.to_payload || opt.payload) ? (
                           <span className="text-success-soft-foreground bg-success-soft px-2 py-0.5 rounded border border-success/30 font-mono text-[11px] inline-block w-fit">
-                            TX: {formatPayloadDisplay(opt.to_payload || opt.payload)} {opt.repeat && opt.repeat > 1 ? `x${opt.repeat}` : ''}
+                            Sends: {formatPayloadDisplay(opt.to_payload || opt.payload)} {opt.repeat && opt.repeat > 1 ? `x${opt.repeat}` : ''}
                           </span>
                         ) : null}
                         {!opt.match && !opt.match_payload && !opt.steps && !opt.to_payload && !opt.payload && (

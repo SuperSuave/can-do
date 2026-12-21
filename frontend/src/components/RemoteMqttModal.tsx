@@ -58,7 +58,7 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
       autoConnect: true,
     });
     if (!res.ok) {
-      setFormError(res.error || 'Could not connect to MQTT broker');
+      setFormError(res.error || 'Could not connect to the MQTT broker');
     }
   };
 
@@ -85,17 +85,17 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-foreground leading-tight">
-                    Remote MQTT Control
+                    Remote MQTT control
                   </h3>
                   <p className="text-xs text-muted">
-                    Control your car over cellular via MQTT-over-WSS
+                    Control your car over mobile data with MQTT (secure WebSocket).
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Close Remote MQTT modal"
+                aria-label="Close remote MQTT dialog"
                 className="p-1.5 rounded-lg text-muted hover:text-foreground hover:bg-default-hover transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -122,13 +122,13 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
                 )}
                 <span className="font-medium truncate">
                   {status.connecting
-                    ? 'Connecting to MQTT broker...'
+                    ? 'Connecting to the MQTT broker...'
                     : status.brokerConnected
                       ? status.deviceOnline === true
                         ? `Connected · ${status.deviceId} online`
                         : status.deviceOnline === false
-                          ? `Broker connected · ${status.deviceId} offline`
-                          : `Broker connected · waiting for ${status.deviceId}`
+                          ? `Connected · ${status.deviceId} offline`
+                          : `Connected · waiting for ${status.deviceId}`
                       : 'Not connected'}
                 </span>
               </div>
@@ -153,7 +153,7 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
             <form onSubmit={handleConnect} className="space-y-3">
               <div className="space-y-1">
                 <label htmlFor="remote-mqtt-url" className="block text-xs font-medium text-foreground">
-                  Broker WebSocket URL
+                  Broker address (WebSocket URL)
                 </label>
                 <input
                   id="remote-mqtt-url"
@@ -169,7 +169,7 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
 
               <div className="space-y-1">
                 <label htmlFor="remote-mqtt-device-id" className="block text-xs font-medium text-foreground">
-                  CAN Do Device ID
+                  CAN Do device ID
                 </label>
                 <input
                   id="remote-mqtt-device-id"
@@ -215,9 +215,9 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
               </div>
 
               <p className="text-[11px] text-muted leading-relaxed">
-                Uses <code className="font-mono text-foreground/80">cando/&lt;device_id&gt;/state/+</code> and{' '}
+                Uses topics <code className="font-mono text-foreground/80">cando/&lt;device_id&gt;/state/+</code> and{' '}
                 <code className="font-mono text-foreground/80">cando/&lt;device_id&gt;/set/&lt;entity&gt;</code>.
-                Settings are saved locally in this browser and shared with Automation Builder.
+                Settings are saved in this browser and shared with the automation builder.
               </p>
 
               <div className="flex items-center justify-end gap-2 pt-1">

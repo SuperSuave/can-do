@@ -85,10 +85,10 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-separator">
         <div>
           <h2 className="text-lg font-semibold text-foreground tracking-tight">
-            Overview & Diagnostics
+            Overview & status
           </h2>
           <p className="text-xs text-muted mt-0.5">
-            Live hardware safety switches, CAN channel state, and edge automation rule counters
+            Safety switches, CAN port status, and automation counters
           </p>
         </div>
 
@@ -102,7 +102,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
               className="px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-foreground font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <ArrowUpFromLine className={`w-3.5 h-3.5 ${isDeployingRules ? 'animate-bounce' : ''}`} />
-              <span>Deploy Rules</span>
+              <span>Send rules</span>
             </Button>
           )}
           {onPull && (
@@ -114,7 +114,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
               className="px-3 py-1.5 rounded-lg bg-surface-secondary hover:bg-default-hover border border-border text-foreground font-medium text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <ArrowDownToLine className={`w-3.5 h-3.5 ${isPullingRules ? 'animate-bounce' : ''}`} />
-              <span>Pull</span>
+              <span>Get rules</span>
             </Button>
           )}
           <Button
@@ -137,7 +137,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
           <Alert.Indicator />
           <Alert.Content>
             <Alert.Description>
-              Passive Sniffer Mode is active: Outgoing CAN packets are strictly silenced to protect diagnostic stability on sensitive vehicle buses.
+              Sniffer mode is on. CAN Do will not send any CAN messages, to keep the vehicle buses safe.
             </Alert.Description>
           </Alert.Content>
         </Alert>
@@ -148,7 +148,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
         {/* Control 1: Automations Engine */}
         <div className="rounded-xl bg-surface border border-border p-4 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between text-xs text-muted">
-            <span className="font-medium">Automations Engine</span>
+            <span className="font-medium">Automations</span>
             <Zap className="w-4 h-4 text-warning" />
           </div>
           <div className="flex items-baseline gap-2 font-mono tabular-nums">
@@ -164,7 +164,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
             </span>
           </div>
           <div className="text-xs text-muted pt-2 border-t border-separator flex items-center justify-between">
-            <span>Edge evaluation loop</span>
+            <span>Runs on the device</span>
             <Switch
               isSelected={status?.automations_enabled ?? false}
               onChange={onToggleAutomations}
@@ -183,7 +183,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
         {/* Control 2: CAN HAT Channels & Listen-Only */}
         <div className="rounded-xl bg-surface border border-border p-4 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between text-xs text-muted">
-            <span className="font-medium">{status?.can0 || status?.can1 ? 'CAN HAT Channels' : 'CAN Bus Wiring'}</span>
+            <span className="font-medium">{status?.can0 || status?.can1 ? 'CAN ports' : 'CAN bus wiring'}</span>
             <Activity className="w-4 h-4 text-accent" />
           </div>
           <div className="flex items-center gap-2 flex-wrap font-mono text-xs tabular-nums">
@@ -224,7 +224,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
                       }`}
                     >
                       {ch.label}
-                      {isBusOff ? ' (Bus-Off)' : isListenOnly ? ' (RO)' : ''}
+                      {isBusOff ? ' (error)' : isListenOnly ? ' (read-only)' : ''}
                     </span>
                   </React.Fragment>
                 );
@@ -234,14 +234,14 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
           <div className="text-xs text-muted pt-2 border-t border-separator flex items-center justify-between">
             <span className="truncate font-mono text-[11px]">
               {status?.hardware_listen_only
-                ? 'Stealth Listen-Only'
-                : status?.twai_state || (connected ? 'Normal PHY ACK' : 'Offline Preview')}
+                ? 'Listen-only (no send)'
+                : status?.twai_state || (connected ? 'Normal' : 'Offline preview')}
             </span>
             <Switch
               isSelected={status?.hardware_listen_only ?? false}
               onChange={onToggleListenOnly}
               size="sm"
-              aria-label="Toggle Listen-Only Mode"
+              aria-label="Toggle listen-only mode"
             >
               <Switch.Content>
                 <Switch.Control>
@@ -255,18 +255,18 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
         {/* Control 3: Wi-Fi Link Summary */}
         <div className="rounded-xl bg-surface border border-border p-4 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between text-xs text-muted">
-            <span className="font-medium">Wi-Fi Link</span>
+            <span className="font-medium">Wi-Fi connection</span>
             {wifi?.sta_rssi ? getSignalIcon(wifi.sta_rssi) : <Wifi className="w-4 h-4 text-accent" />}
           </div>
           <div className="text-base font-bold text-foreground truncate font-mono">
-            {wifi?.sta_connected ? wifi.sta_ssid : (wifi?.ap_active ? 'CAN Do SoftAP' : 'No Link')}
+            {wifi?.sta_connected ? wifi.sta_ssid : (wifi?.ap_active ? 'CAN Do hotspot' : 'No connection')}
           </div>
           <div className="text-xs text-muted pt-2 border-t border-separator font-mono tabular-nums flex items-center justify-between gap-2">
             <span className="truncate">{wifi?.sta_ip || wifi?.ap_ip || '192.168.4.1'}</span>
             {wifi?.sta_rssi ? (
               <span className="text-foreground font-semibold shrink-0">{wifi.sta_rssi} dBm</span>
             ) : (
-              <span className="text-muted shrink-0">AP Mode</span>
+              <span className="text-muted shrink-0">Hotspot mode</span>
             )}
           </div>
         </div>
@@ -284,17 +284,17 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
                   status?.sniffer_mode ? 'text-warning' : 'text-success'
                 }`}
               >
-                {status?.sniffer_mode ? 'Passive (No Tx)' : 'Bidirectional'}
+                {status?.sniffer_mode ? 'Read-only (no send)' : 'Send and receive'}
               </div>
               <div className="text-[11px] text-muted truncate">
-                {status?.sniffer_mode ? 'Zero bus collision risk' : 'Transmit commands active'}
+                {status?.sniffer_mode ? 'Cannot disturb the bus' : 'Sending commands is on'}
               </div>
             </div>
             <Switch
               isSelected={status?.sniffer_mode ?? false}
               onChange={onToggleSniffer}
               size="sm"
-              aria-label="Toggle Passive Sniffer"
+              aria-label="Toggle sniffer mode"
             >
               <Switch.Content>
                 <Switch.Control>
@@ -308,7 +308,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
             <div className="pt-2 border-t border-separator flex items-center justify-between gap-2 text-xs">
               <div className="min-w-0">
                 <div className="font-medium text-foreground flex items-center gap-1.5">
-                  <span>MITM Bridge</span>
+                  <span>In-line bridge (MITM)</span>
                   <span aria-hidden="true" className="text-border">·</span>
                   <span
                     className={`font-mono text-[11px] font-semibold ${
@@ -337,10 +337,10 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
                   {!mitmEligible
                     ? MITM_MISMATCH_LOCK_REASON
                     : status?.sniffer_mode || status?.hardware_listen_only
-                    ? 'Silenced by passive or listen-only mode'
+                    ? 'Paused by sniffer or listen-only mode'
                     : effectiveMitmEnabled
-                    ? (channelSummary.mitmBannerLabel || 'Inline CAN0 ⇄ CAN1 filtering active')
-                    : 'Both ports on same bus — ready for inline MITM'}
+                    ? (channelSummary.mitmBannerLabel || 'Filtering between CAN 0 and CAN 1')
+                    : 'Both ports are on the same bus. Ready for the in-line bridge.'}
                 </span>
               </div>
               <Switch
@@ -348,7 +348,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
                 isDisabled={!mitmEligible || Boolean(status?.sniffer_mode || status?.hardware_listen_only) || wiringSaving}
                 onChange={onToggleMitmBridge}
                 size="sm"
-                aria-label="Toggle Dual-CAN MITM Bridge"
+                aria-label="Toggle in-line bridge (MITM)"
               >
                 <Switch.Content>
                   <Switch.Control>
@@ -361,15 +361,15 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
         </div>
       </div>
 
-      {/* Edge Automations Diagnostics List */}
+      {/* Automation status list */}
       <section className="rounded-xl bg-surface border border-border overflow-hidden">
         <div className="px-4 py-3.5 border-b border-separator flex items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-foreground">
-              Edge Automations Diagnostics
+              Automation status
             </h3>
             <p className="text-xs text-muted">
-              Real-time trigger counters and cooldown state running on ESP32 LittleFS
+              Live trigger counts and wait times stored on the device
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-muted">
@@ -382,10 +382,10 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
             <div className="text-center py-10 text-muted border border-dashed border-border rounded-xl">
               <Zap className="w-7 h-7 text-warning/60 mx-auto mb-2" />
               <h4 className="text-sm font-semibold text-foreground">
-                {automationsLoading ? 'Querying device diagnostic endpoint...' : 'No active automation rules on device'}
+                {automationsLoading ? 'Loading device status...' : 'No active automation rules on the device'}
               </h4>
               <p className="text-xs text-muted max-w-sm mx-auto mt-1 mb-4">
-                Deploy your rules from the Automation Builder or check your device connection.
+                Send your rules from the Automation Builder, or check the device connection.
               </p>
               {onNavigateToAutomations && (
                 <Button
@@ -436,13 +436,13 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
                       </span>
                       <span aria-hidden="true" className="text-border">·</span>
                       <span>
-                        Cooldown: <strong className="text-foreground">{rule.cooldown_ms ?? 500}ms</strong>
+                        Wait: <strong className="text-foreground">{rule.cooldown_ms ?? 500}ms</strong>
                       </span>
                     </div>
                   </div>
 
                   <div className="text-[11px] font-mono tabular-nums text-muted shrink-0">
-                    Last fired:{' '}
+                    Last run:{' '}
                     <strong className="text-foreground">
                       {rule.last_exec_sec_ago !== undefined && rule.last_exec_sec_ago >= 0
                         ? `${rule.last_exec_sec_ago}s ago`

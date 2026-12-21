@@ -243,11 +243,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               <div className="pr-10">
                 <ModalHeading className="text-lg font-bold text-foreground flex items-center gap-2">
                   <Upload className="w-5 h-5 text-accent shrink-0" />
-                  <span>Import Catalog or Vector DBC</span>
+                  <span>Import catalog or DBC</span>
                 </ModalHeading>
                 <p className="text-xs text-muted mt-0.5">
-                  Upload a <code className="text-accent">catalog.json</code> or industry-standard{' '}
-                  <code className="text-success">.dbc</code> database file.
+                  Upload a catalog <code className="text-accent">.json</code> file or a{' '}
+                  <code className="text-success">.dbc</code> file.
                 </p>
               </div>
             </ModalHeader>
@@ -281,9 +281,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           >
             <FileCode className="w-8 h-8 text-accent mx-auto mb-2" />
             <p className="text-sm font-medium text-foreground mb-1">
-              Drag and drop your JSON or <span className="text-success font-semibold">.DBC</span> file here, or{' '}
+              Drag and drop a JSON or <span className="text-success font-semibold">DBC</span> file here, or{' '}
               <label className="text-accent hover:underline cursor-pointer">
-                browse file
+                choose a file
                 <input
                   type="file"
                   accept=".json,application/json,.dbc,text/plain"
@@ -293,7 +293,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               </label>
             </p>
             <p className="text-xs text-muted">
-              Auto-detects CAN Do catalogs (.json) and Vector CAN Databases (.dbc)
+              Reads CAN Do catalog files (.json) and DBC files (.dbc).
             </p>
           </div>
 
@@ -301,7 +301,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
-                Or Paste JSON or Vector DBC Content Directly
+                Or Paste JSON or DBC Text
               </label>
               {detectedFormat && (
                 <span
@@ -311,13 +311,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                       : 'bg-accent/15 text-accent border border-accent/30'
                   }`}
                 >
-                  Detected: {detectedFormat === 'dbc' ? 'Vector CAN DBC' : 'CAN Do JSON'}
+                  Detected: {detectedFormat === 'dbc' ? 'DBC file' : 'CAN Do catalog'}
                 </span>
               )}
             </div>
             <textarea
               rows={6}
-              placeholder="Paste JSON or Vector DBC (BO_, SG_...) here..."
+              placeholder="Paste catalog JSON or DBC text here..."
               value={jsonText}
               onChange={e => {
                 setJsonText(e.target.value);
@@ -332,13 +332,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             <div className="p-3.5 rounded-[10px] bg-success/10 border border-success/30 text-xs text-foreground space-y-1">
               <div className="font-bold text-foreground flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-success" />
-                Vector DBC Successfully Converted to CAN Do Catalog
+                DBC file converted to a CAN Do catalog
               </div>
               <div className="flex flex-wrap items-center gap-3 text-success text-[11px] pt-1">
-                <span>CAN Messages (`BO_`): <strong>{dbcStats.messageCount}</strong></span>
-                <span>Signals (`SG_`): <strong>{dbcStats.signalCount}</strong></span>
-                <span>Value Enums (`VAL_`): <strong>{dbcStats.valueTableCount}</strong></span>
-                <span>Annotations (`CM_`): <strong>{dbcStats.commentCount}</strong></span>
+                <span>CAN messages: <strong>{dbcStats.messageCount}</strong></span>
+                <span>Signals: <strong>{dbcStats.signalCount}</strong></span>
+                <span>Value tables: <strong>{dbcStats.valueTableCount}</strong></span>
+                <span>Notes: <strong>{dbcStats.commentCount}</strong></span>
               </div>
             </div>
           )}
@@ -357,10 +357,10 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               <div className="flex items-center justify-between text-xs font-semibold text-foreground">
                 <span className="flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-success" />
-                  Diff Analysis Preview
+                  Import preview
                 </span>
                 <span className="text-muted font-mono">
-                  {diff.totalImported} command(s) processed
+                  {diff.totalImported} command{diff.totalImported === 1 ? '' : 's'} ready
                 </span>
               </div>
 

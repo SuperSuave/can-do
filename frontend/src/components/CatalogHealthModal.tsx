@@ -84,10 +84,10 @@ Shared / Multiplexed CAN Frames: ${sharedCanIds.length}
               <div className="pr-10">
                 <ModalHeading className="text-lg font-bold text-foreground flex items-center gap-2">
                   <ShieldCheck className="w-5 h-5 text-accent shrink-0" />
-                  <span>Catalog Validation & Health Audit</span>
+                  <span>Catalog check</span>
                 </ModalHeading>
                 <p className="text-xs text-muted mt-0.5">
-                  Comprehensive scan of CAN IDs, payload masks, multiplexing, and vehicle compatibility.
+                  Checks CAN IDs, byte masks, shared messages, and car compatibility.
                 </p>
               </div>
             </ModalHeader>
@@ -116,8 +116,8 @@ Shared / Multiplexed CAN Frames: ${sharedCanIds.length}
               <Alert.Content>
                 <Alert.Title className="text-sm font-bold text-foreground">
                   {report.errors.length === 0
-                    ? 'Catalog Passed Validation Checks'
-                    : `${report.errors.length} Critical Syntax Error(s) Found`}
+                    ? 'Catalog passed all checks'
+                    : `${report.errors.length} errors found`}
                 </Alert.Title>
                 <Alert.Description className="flex flex-wrap items-center gap-1.5 mt-1.5">
                   <Chip
@@ -126,7 +126,7 @@ Shared / Multiplexed CAN Frames: ${sharedCanIds.length}
                     variant="soft"
                     className="font-bold text-[10.5px]"
                   >
-                    {report.errors.length === 0 ? '0 Syntax Errors' : `${report.errors.length} Critical Errors`}
+                    {report.errors.length === 0 ? '0 errors' : `${report.errors.length} errors`}
                   </Chip>
                   <Chip
                     size="sm"
@@ -134,14 +134,14 @@ Shared / Multiplexed CAN Frames: ${sharedCanIds.length}
                     variant="soft"
                     className="font-medium text-[10.5px]"
                   >
-                    {report.warnings.length} Warnings
+                    {report.warnings.length} warnings
                   </Chip>
                   <Chip
                     size="sm"
                     variant="secondary"
                     className="font-mono text-[10.5px]"
                   >
-                    {catalog.commands.length} Commands Verified
+                    {catalog.commands.length} commands checked
                   </Chip>
                 </Alert.Description>
               </Alert.Content>
@@ -154,7 +154,7 @@ Shared / Multiplexed CAN Frames: ${sharedCanIds.length}
               className="dash-outline-btn px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 shrink-0 ml-3"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
-              Copy Audit
+              Copy report
             </Button>
           </Alert>
 
@@ -192,7 +192,7 @@ Shared / Multiplexed CAN Frames: ${sharedCanIds.length}
               <Alert.Indicator />
               <Alert.Content className="w-full">
                 <Alert.Title className="font-semibold flex items-center gap-1.5 text-danger">
-                  Errors Requiring Fix:
+                  Errors to fix:
                 </Alert.Title>
                 <Alert.Description className="space-y-1 block mt-1">
                   {report.errors.map((err, i) => (
@@ -210,10 +210,10 @@ Shared / Multiplexed CAN Frames: ${sharedCanIds.length}
             <div className="flex items-center justify-between mb-2">
               <span className="font-semibold text-foreground flex items-center gap-1.5">
                 <Cpu className="w-4 h-4 text-accent" />
-                Multiplexed / Shared CAN Frames ({sharedCanIds.length})
+                Shared CAN IDs ({sharedCanIds.length})
               </span>
               <span className="text-[11px] text-muted">
-                Expected for automotive sensor frames
+                Normal for car sensor messages
               </span>
             </div>
             <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
@@ -244,7 +244,7 @@ Shared / Multiplexed CAN Frames: ${sharedCanIds.length}
           <div>
             <span className="font-semibold text-foreground flex items-center gap-1.5 mb-2">
               <Car className="w-4 h-4 text-success" />
-              Trim Feature Coverage ({featuresWithCommands.size} of {knownFeatures.length} features active)
+              Car features ({featuresWithCommands.size} of {knownFeatures.length} active)
             </span>
             <div className="p-3 rounded-[12px] bg-surface-secondary border border-border space-y-2">
               <div className="flex flex-wrap gap-1.5">
@@ -269,7 +269,7 @@ Shared / Multiplexed CAN Frames: ${sharedCanIds.length}
               </div>
               {unusedFeatures.length > 0 && (
                 <p className="text-[11px] text-muted pt-1">
-                  Features without commands: {unusedFeatures.join(', ')}. Contributors can submit new CAN triggers/actions for these!
+                  Features with no commands: {unusedFeatures.join(', ')}. You can add new CAN triggers or actions for these.
                 </p>
               )}
             </div>

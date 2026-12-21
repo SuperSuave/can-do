@@ -112,9 +112,9 @@ export const BleDeviceSelect: React.FC<BleDeviceSelectProps> = ({
           type="button"
           onClick={() => setIsManual(!isManual)}
           className="text-[9px] text-accent hover:opacity-80 font-mono transition flex items-center gap-0.5"
-          title={isManual ? 'Select from detected devices' : 'Enter custom MAC address'}
+          title={isManual ? 'Pick from found devices' : 'Enter a custom address'}
         >
-          {isManual ? 'Choose List' : 'Custom MAC'}
+          {isManual ? 'Choose list' : 'Custom address'}
         </button>
       </div>
 
@@ -140,10 +140,10 @@ export const BleDeviceSelect: React.FC<BleDeviceSelectProps> = ({
           }}
           className="w-full h-8 bg-surface-secondary border border-border rounded px-2 text-xs text-foreground font-mono focus:border-focus focus:outline-none box-border"
         >
-          <option value="">{placeholder} (No Filter)</option>
+          <option value="">{placeholder} (no filter)</option>
 
           {allKnownDevices.length > 0 && (
-            <optgroup label="Paired & Connected Devices">
+            <optgroup label="Paired and connected devices">
               {allKnownDevices.map(d => {
                 const isConn = connectedDevice?.address.toLowerCase() === d.address.toLowerCase();
                 return (
@@ -156,7 +156,7 @@ export const BleDeviceSelect: React.FC<BleDeviceSelectProps> = ({
           )}
 
           {discoveredDevices.length > 0 && (
-            <optgroup label="Discovered Nearby Devices">
+            <optgroup label="Nearby devices">
               {discoveredDevices.map(d => (
                 <option key={d.address} value={d.address}>
                   {d.name || 'Unknown'} ({d.address}) • {d.rssi} dBm
@@ -165,7 +165,7 @@ export const BleDeviceSelect: React.FC<BleDeviceSelectProps> = ({
             </optgroup>
           )}
 
-          <option value="__custom__">Custom MAC Address / Name...</option>
+          <option value="__custom__">Custom address or name...</option>
         </select>
       )}
     </div>
@@ -183,8 +183,8 @@ interface BleBeaconSelectProps {
 export const BleBeaconSelect: React.FC<BleBeaconSelectProps> = ({
   value,
   onChange,
-  label = 'Beacon / Phone Filter',
-  placeholder = 'Any Registered Beacon / Phone',
+  label = 'Beacon or phone filter',
+  placeholder = 'Any saved beacon or phone',
   className = ''
 }) => {
   const { status } = useBleStatus();
@@ -211,9 +211,9 @@ export const BleBeaconSelect: React.FC<BleBeaconSelectProps> = ({
           type="button"
           onClick={() => setIsManual(!isManual)}
           className="text-[9px] text-purple-600 dark:text-purple-400 hover:opacity-80 font-mono transition flex items-center gap-0.5"
-          title={isManual ? 'Select from detected beacons' : 'Enter custom UUID / MAC'}
+          title={isManual ? 'Pick from found beacons' : 'Enter a custom ID or address'}
         >
-          {isManual ? 'Choose List' : 'Custom UUID'}
+          {isManual ? 'Choose list' : 'Custom ID'}
         </button>
       </div>
 
@@ -239,10 +239,10 @@ export const BleBeaconSelect: React.FC<BleBeaconSelectProps> = ({
           }}
           className="w-full h-8 bg-surface-secondary border border-border rounded px-2 text-xs text-purple-600 dark:text-purple-400 font-mono focus:border-purple-500 focus:outline-none box-border"
         >
-          <option value="">{placeholder} (No Filter)</option>
+          <option value="">{placeholder} (no filter)</option>
 
           {beaconTargets.length > 0 && (
-            <optgroup label="Saved Beacon / Phone Targets">
+            <optgroup label="Saved beacons and phones">
               {beaconTargets.map(b => (
                 <option key={b.uuid || b.mac} value={b.uuid || b.mac}>
                   {b.name || 'Phone Beacon'} ({b.uuid ? `${b.uuid.substring(0, 8)}...` : b.mac}) {b.is_present ? '• Present' : ''}
@@ -252,16 +252,16 @@ export const BleBeaconSelect: React.FC<BleBeaconSelectProps> = ({
           )}
 
           {discoveredBeacons.length > 0 && (
-            <optgroup label="Live Detected Beacons (Nearby)">
+            <optgroup label="Nearby beacons">
               {discoveredBeacons.map(b => (
                 <option key={b.uuid} value={b.uuid}>
-                  iBeacon ({b.uuid.substring(0, 8)}...) • RSSI {b.rssi} dBm
+                  Beacon ({b.uuid.substring(0, 8)}...) • Signal {b.rssi} dBm
                 </option>
               ))}
             </optgroup>
           )}
 
-          <option value="__custom__">Custom Beacon UUID / MAC...</option>
+          <option value="__custom__">Custom beacon ID or address...</option>
         </select>
       )}
     </div>
@@ -284,7 +284,7 @@ function parseHoldSeconds(action: string): number | null {
 export const BleActionSelect: React.FC<BleActionSelectProps> = ({
   value,
   onChange,
-  label = 'Action Event'
+  label = 'Button action'
 }) => {
   const selectId = useId();
   const secId = useId();
@@ -310,16 +310,16 @@ export const BleActionSelect: React.FC<BleActionSelectProps> = ({
           }}
           className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-xs text-foreground font-sans box-border focus:outline-none focus:border-focus"
         >
-          <option value="press">Press (at 85ms / Chord)</option>
-          <option value="tap">Short Tap (&lt; 1s Release)</option>
-          <option value="release">Release (Any Duration)</option>
-          <option value="hold">Hold (Every 1s Tick)</option>
-          <option value="__hold_n__">Hold for N Seconds...</option>
-          <option value="any">Any Event</option>
+          <option value="press">Press (85 ms or combo)</option>
+          <option value="tap">Short tap (release under 1 s)</option>
+          <option value="release">Release (any length)</option>
+          <option value="hold">Hold (repeat each second)</option>
+          <option value="__hold_n__">Hold for a set time...</option>
+          <option value="any">Any action</option>
         </select>
         {holdSec !== null && (
           <div className="flex items-center gap-1 shrink-0">
-            <label htmlFor={secId} className="sr-only">Hold duration in whole seconds</label>
+            <label htmlFor={secId} className="sr-only">Hold time in seconds</label>
             <input
               id={secId}
               type="text"
@@ -331,7 +331,7 @@ export const BleActionSelect: React.FC<BleActionSelectProps> = ({
                 const parsed = digits ? Math.max(1, Math.min(60, parseInt(digits, 10))) : 1;
                 onChange(`hold_${parsed}s`);
               }}
-              aria-label="Hold duration in whole seconds"
+              aria-label="Hold time in seconds"
               className="w-12 h-8 bg-surface-tertiary border border-border rounded px-1.5 text-xs text-accent font-mono text-center box-border focus:outline-none focus:border-focus"
             />
             <span className="text-[10px] text-muted font-mono">sec</span>
@@ -353,8 +353,8 @@ interface PaakPhoneSelectProps {
 export const PaakPhoneSelect: React.FC<PaakPhoneSelectProps> = ({
   value,
   onChange,
-  label = 'PaaK Phone Filter',
-  placeholder = 'Any Enrolled PaaK Phone',
+  label = 'Phone filter',
+  placeholder = 'Any paired phone',
   className = ''
 }) => {
   const { status } = useBleStatus();
@@ -385,9 +385,9 @@ export const PaakPhoneSelect: React.FC<PaakPhoneSelectProps> = ({
           type="button"
           onClick={() => setIsManual(!isManual)}
           className="text-[9px] text-purple-600 dark:text-purple-400 hover:opacity-80 font-mono transition flex items-center gap-0.5"
-          title={isManual ? 'Select from enrolled PaaK phones' : 'Enter custom Phone ID or Name'}
+          title={isManual ? 'Pick from paired phones' : 'Enter a custom phone ID or name'}
         >
-          {isManual ? 'Choose List' : 'Custom ID'}
+          {isManual ? 'Choose list' : 'Custom ID'}
         </button>
       </div>
 
@@ -418,7 +418,7 @@ export const PaakPhoneSelect: React.FC<PaakPhoneSelectProps> = ({
           <option value="">{placeholder}</option>
 
           {enrolledPhones.length > 0 && (
-            <optgroup label="Enrolled Companion Phones (PaaK)">
+            <optgroup label="Paired phones">
               {enrolledPhones.map(p => {
                 const live = connectedPhones.find(
                   c => c.authenticated && c.phone_id.toLowerCase() === p.phone_id.toLowerCase()

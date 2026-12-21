@@ -237,18 +237,18 @@ export const AutomationImportModal: React.FC<AutomationImportModalProps> = ({
         detectedRules = [normalizeImportedRule(parsed, 0)];
       } else {
         throw new Error(
-          'Unrecognized automation structure. Expected an automations.json file, a rules array, or a single automation object with triggers/actions.'
+          'Could not read this automation data. Use an automations.json file, a list of rules, or one automation with triggers and actions.'
         );
       }
 
       if (detectedRules.length === 0) {
-        throw new Error('No valid automation rules could be extracted from this payload.');
+        throw new Error('No automation rules found in this text.');
       }
 
       setParsedRules(detectedRules);
       setParsedSettings(detectedSettings);
     } catch (err: any) {
-      setError(err.message || 'Invalid JSON syntax.');
+      setError(err.message || 'Invalid JSON.');
     }
   };
 
@@ -318,10 +318,10 @@ export const AutomationImportModal: React.FC<AutomationImportModalProps> = ({
               <div className="pr-10">
                 <ModalHeading className="text-base sm:text-lg font-bold text-foreground flex items-center gap-2">
                   <Upload className="w-5 h-5 text-accent shrink-0" />
-                  <span>Import Automations</span>
+                  <span>Import automations</span>
                 </ModalHeading>
                 <p className="text-xs text-muted mt-0.5">
-                  Upload an <code className="text-accent">automations.json</code> file or paste a single rule snippet.
+                  Upload an <code className="text-accent">automations.json</code> file or paste one automation rule.
                 </p>
               </div>
             </ModalHeader>
@@ -355,7 +355,7 @@ export const AutomationImportModal: React.FC<AutomationImportModalProps> = ({
           >
             <FileJson className="w-8 h-8 mx-auto text-accent mb-2 opacity-80" />
             <p className="text-sm font-semibold text-foreground">
-              Drag & drop your <span className="text-accent font-mono">automations.json</span> file here
+              Drag and drop an <span className="text-accent font-mono">automations.json</span> file here
             </p>
             <p className="text-xs text-muted mt-1 mb-3">or browse from your device</p>
             <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-tertiary hover:bg-default-hover text-accent border border-border cursor-pointer transition">
@@ -375,7 +375,7 @@ export const AutomationImportModal: React.FC<AutomationImportModalProps> = ({
             <div className="flex items-center justify-between text-xs text-muted">
               <label htmlFor="import-textarea" className="font-semibold flex items-center gap-1.5">
                 <ClipboardPaste className="w-3.5 h-3.5 text-accent" />
-                Or Paste JSON Snippet (Full File or Single Automation):
+                Or Paste JSON (full file or one automation):
               </label>
               {jsonText && (
                 <button

@@ -190,7 +190,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
 
   const effectiveBleMap = new Map<string, LiveBleItem>(liveBleMap);
   const simBleItem: LiveBleItem = {
-    name: 'Simulated BLE Device',
+    name: 'Simulated Bluetooth device',
     rssi: mockBleRssi,
     is_present: mockBlePresent,
     connected: mockBlePresent
@@ -270,7 +270,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
     if (res) {
       setHwStatus({ loading: false, passed: res.passed, text: res.message });
     } else {
-      setHwStatus({ loading: false, passed: false, text: 'ESP32 not reachable (using local offline simulator).' });
+      setHwStatus({ loading: false, passed: false, text: 'Device not reachable. Using the offline test simulator.' });
     }
   };
 
@@ -314,7 +314,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                       Offline Dry-Run Simulator
                     </ModalHeading>
                     <p className="text-xs text-muted truncate">
-                      {rule.name || rule.id} · Zero CAN frames transmitted
+                      {rule.name || rule.id} · No CAN messages sent
                     </p>
                   </div>
                 </div>
@@ -331,7 +331,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
               size="sm"
               isIconOnly
               onPress={onClose}
-              aria-label="Close simulation modal"
+              aria-label="Close test run dialog"
               className="absolute top-3.5 right-3.5 z-20 !rounded-full w-8 h-8 flex items-center justify-center p-0 !bg-surface-secondary hover:!bg-surface-tertiary text-muted hover:text-foreground border border-border/50 shadow-sm transition-colors"
             >
               <X className="w-4 h-4" />
@@ -344,13 +344,13 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-foreground uppercase tracking-wider">
                       <Sliders className="w-3.5 h-3.5 text-accent" />
-                      <span>Simulated Vehicle & Trigger State</span>
+                      <span>Simulated car and trigger state</span>
                     </div>
                     <button
                       type="button"
                       onClick={resetMocksFromLive}
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted hover:text-foreground cursor-pointer transition"
-                      title="Reset mock overrides to live telemetry"
+                      title="Reset test values to live data"
                     >
                       <RotateCcw className="w-3 h-3" />
                       <span>Reset</span>
@@ -400,7 +400,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                                 : 'bg-danger-soft text-danger border-danger/40'
                             }`}
                           >
-                            {multiTriggerSatisfied ? 'Window Satisfied' : 'Timed Out / Incomplete'}
+                            {multiTriggerSatisfied ? 'Window met' : 'Timed out or incomplete'}
                           </button>
                         </div>
                       )}
@@ -514,7 +514,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-separator/70">
                       <span className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
                         <Wifi className="w-3.5 h-3.5 text-accent" />
-                        <span>Wi-Fi Station</span>
+                        <span>Wi-Fi connection</span>
                       </span>
                       <div className="flex items-center gap-2">
                         <button
@@ -543,7 +543,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                           value={mockWifiRssi}
                           onCommit={(val) => setMockWifiRssi(val)}
                           className="w-16 px-1.5 py-0.5 rounded bg-surface border border-border text-xs font-mono text-right text-foreground"
-                          title="Simulated Wi-Fi RSSI (dBm)"
+                          title="Simulated Wi-Fi signal (dBm)"
                         />
                       </div>
                     </div>
@@ -554,7 +554,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-separator/70">
                       <span className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
                         <Bluetooth className="w-3.5 h-3.5 text-accent" />
-                        <span>BLE Target Presence</span>
+                        <span>Bluetooth target presence</span>
                       </span>
                       <div className="flex items-center gap-2">
                         <button
@@ -576,7 +576,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                           value={mockBleRssi}
                           onCommit={(val) => setMockBleRssi(val)}
                           className="w-16 px-1.5 py-0.5 rounded bg-surface border border-border text-xs font-mono text-right text-foreground"
-                          title="Simulated BLE RSSI (dBm)"
+                          title="Simulated Bluetooth signal (dBm)"
                         />
                         <span className="text-[10px] font-mono text-muted">dBm</span>
                       </div>
@@ -598,7 +598,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                         : 'bg-danger-soft text-danger border-danger/30'
                     }`}
                   >
-                    {simResult.passed ? 'RULE ARMED & EXECUTED' : 'BLOCKED BY CONDITIONS'}
+                    {simResult.passed ? 'RULE STARTED' : 'BLOCKED BY CONDITIONS'}
                   </span>
                 </div>
 
@@ -651,8 +651,8 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                   <div className="flex items-center gap-2">
                     <Cpu className="w-4 h-4 text-accent shrink-0" />
                     <span>
-                      <strong>ESP32 Hardware Check:</strong>{' '}
-                      {hwStatus.loading ? 'Querying ESP32...' : hwStatus.text}
+                      <strong>Device check:</strong>{' '}
+                      {hwStatus.loading ? 'Checking the device...' : hwStatus.text}
                     </span>
                   </div>
                 </div>
@@ -669,7 +669,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-surface-secondary hover:bg-surface-tertiary text-foreground border border-border transition cursor-pointer"
                   >
                     <Cpu className="w-3.5 h-3.5 text-accent" />
-                    <span>Check ESP32 Hardware</span>
+                    <span>Check device</span>
                   </Button>
                 )}
               </div>
@@ -680,11 +680,11 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                     variant="secondary"
                     size="sm"
                     onPress={handleStepNextState}
-                    aria-label="Apply resulting entity states and simulate firing this rule again"
+                    aria-label="Apply the new states and run this rule again"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-accent-soft hover:bg-accent/20 text-accent border border-accent/30 transition cursor-pointer"
                   >
                     <StepForward className="w-3.5 h-3.5" />
-                    <span>Simulate Next Firing</span>
+                    <span>Simulate next trigger</span>
                   </Button>
                 )}
                 <Button

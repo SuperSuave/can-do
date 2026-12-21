@@ -522,7 +522,7 @@ export function ConditionNodeEditor({
             </span>
             <div className="flex items-center gap-1.5 min-w-0">
               <Wifi className="w-3.5 h-3.5 text-accent shrink-0" />
-              <span className="font-semibold text-foreground truncate">ESP32 Wi-Fi / AP Mode</span>
+              <span className="font-semibold text-foreground truncate">Device Wi-Fi / hotspot mode</span>
             </div>
           </div>
           <div className="shrink-0 ml-auto sm:ml-0">
@@ -540,31 +540,31 @@ export function ConditionNodeEditor({
           <div className="space-y-2 pt-2 border-t border-separator">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-[10px] font-sans text-muted mb-1">Device Property</label>
+                <label className="block text-[10px] font-sans text-muted mb-1">Check</label>
                 <select
                   value={prop}
                   onChange={e => onUpdate({ ...cond, device_property: e.target.value })}
                   className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-accent font-sans"
                 >
-                  <option value="wifi_ssid">Connected Wi-Fi SSID</option>
-                  <option value="wifi_connected">Wi-Fi Station Connection Status</option>
-                  <option value="wifi_rssi">Wi-Fi Station Signal (RSSI Threshold)</option>
-                  <option value="wifi_mode">Wi-Fi Mode (AP / Station / Both)</option>
-                  <option value="ap_client_connected">AP Client Connected (MAC Presence)</option>
-                  <option value="ap_client_rssi">AP Client Proximity (Signal RSSI)</option>
+                  <option value="wifi_ssid">Wi-Fi network name</option>
+                  <option value="wifi_connected">Wi-Fi connection status</option>
+                  <option value="wifi_rssi">Wi-Fi signal strength</option>
+                  <option value="wifi_mode">Wi-Fi mode (hotspot / network / both)</option>
+                  <option value="ap_client_connected">Hotspot client connected</option>
+                  <option value="ap_client_rssi">Hotspot client signal strength</option>
                 </select>
               </div>
 
               {prop === 'wifi_ssid' && (
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[10px] font-sans text-muted">Target Network SSID</label>
+                    <label className="block text-[10px] font-sans text-muted">Network name</label>
                     {liveWifiStatus?.sta_connected && (
                       <button
                         type="button"
                         onClick={() => onUpdate({ ...cond, target_string: liveWifiStatus.sta_ssid })}
                         className="text-[10px] text-accent hover:underline font-mono flex items-center gap-0.5 cursor-pointer"
-                        title="Use current connected SSID"
+                        title="Use the current network name"
                       >
                         📍 Use '{liveWifiStatus.sta_ssid}'
                       </button>
@@ -592,7 +592,7 @@ export function ConditionNodeEditor({
 
               {prop === 'wifi_connected' && (
                 <div>
-                  <label className="block text-[10px] font-sans text-muted mb-1">Expected Status</label>
+                  <label className="block text-[10px] font-sans text-muted mb-1">Expected status</label>
                   <select
                     value={cond.target_bool !== false ? 'true' : 'false'}
                     onChange={e => onUpdate({ ...cond, target_bool: e.target.value === 'true' })}
@@ -607,7 +607,7 @@ export function ConditionNodeEditor({
               {prop === 'wifi_rssi' && (
                 <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] font-sans text-muted mb-1">Target Network SSID (Optional)</label>
+                    <label className="block text-[10px] font-sans text-muted mb-1">Network name (optional)</label>
                     <input
                       type="text"
                       value={cond.target_string || ''}
@@ -618,13 +618,13 @@ export function ConditionNodeEditor({
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="block text-[10px] font-sans text-muted">Signal RSSI Threshold</label>
+                      <label className="block text-[10px] font-sans text-muted">Signal strength threshold</label>
                       {liveWifiStatus?.sta_connected && (
                         <button
                           type="button"
                           onClick={() => onUpdate({ ...cond, target_rssi: liveWifiStatus.sta_rssi })}
                           className="text-[10px] text-accent hover:underline font-mono flex items-center gap-0.5 cursor-pointer"
-                          title="Populate with current live station RSSI"
+                          title="Use the current Wi-Fi signal"
                         >
                           📍 Use {liveWifiStatus.sta_rssi} dBm
                         </button>
@@ -656,22 +656,22 @@ export function ConditionNodeEditor({
 
               {prop === 'wifi_mode' && (
                 <div>
-                  <label className="block text-[10px] font-sans text-muted mb-1">Expected Mode</label>
+                  <label className="block text-[10px] font-sans text-muted mb-1">Expected mode</label>
                   <select
                     value={cond.target_string || 'ap'}
                     onChange={e => onUpdate({ ...cond, target_string: e.target.value })}
                     className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-foreground"
                   >
-                    <option value="ap">In SoftAP Mode (Standalone Hotspot)</option>
-                    <option value="sta">Connected as Client (Station Mode)</option>
-                    <option value="both">Both SoftAP and Station Active</option>
+                    <option value="ap">Hotspot mode (standalone Wi-Fi)</option>
+                    <option value="sta">Connected to a Wi-Fi network</option>
+                    <option value="both">Hotspot and Wi-Fi network both active</option>
                   </select>
                 </div>
               )}
 
               {prop === 'ap_client_connected' && (
                 <div>
-                  <label className="block text-[10px] font-sans text-muted mb-1">Client MAC Address (Optional)</label>
+                  <label className="block text-[10px] font-sans text-muted mb-1">Client address (MAC, optional)</label>
                   <input
                     type="text"
                     value={cond.target_string || ''}
@@ -685,7 +685,7 @@ export function ConditionNodeEditor({
               {prop === 'ap_client_rssi' && (
                 <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] font-sans text-muted mb-1">Client MAC Filter</label>
+                    <label className="block text-[10px] font-sans text-muted mb-1">Client address (MAC) filter</label>
                     <input
                       type="text"
                       value={cond.target_string || ''}
@@ -695,7 +695,7 @@ export function ConditionNodeEditor({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-sans text-muted mb-1">Proximity RSSI Threshold</label>
+                    <label className="block text-[10px] font-sans text-muted mb-1">Distance threshold</label>
                     <div className="flex items-center gap-1">
                       <select
                         value={cond.operator || 'greater_than'}
@@ -725,7 +725,7 @@ export function ConditionNodeEditor({
             {(prop === 'wifi_connected' || prop === 'wifi_ssid') && (
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-separator font-mono text-[11px] flex-wrap">
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-sans text-muted">Signal RSSI Filter (Optional):</span>
+                  <span className="text-[10px] font-sans text-muted">Signal filter (optional):</span>
                   <DraftNumberInput
                     integer
                     min={-120}
@@ -744,9 +744,9 @@ export function ConditionNodeEditor({
                     type="button"
                     onClick={() => onUpdate({ ...cond, target_rssi: liveWifiStatus.sta_rssi })}
                     className="px-2 py-0.5 rounded bg-accent-soft hover:bg-accent/20 text-accent-soft-foreground border border-accent/30 text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
-                    title="Populate with current live station signal"
+                    title="Use the current Wi-Fi signal"
                   >
-                    📍 Set to Current ({liveWifiStatus.sta_rssi} dBm)
+                    📍 Use current ({liveWifiStatus.sta_rssi} dBm)
                   </button>
                 )}
               </div>
@@ -756,7 +756,7 @@ export function ConditionNodeEditor({
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-separator font-mono text-[11px] flex-wrap">
               <div className="flex items-center gap-1.5">
                 <Wifi className="w-3.5 h-3.5 text-accent shrink-0" />
-                <span className="text-[10px] font-sans text-muted">Live Station Status:</span>
+                <span className="text-[10px] font-sans text-muted">Live Wi-Fi status:</span>
                 {liveWifiStatus?.sta_connected ? (
                   <span className="px-1.5 py-0.5 rounded bg-accent-soft text-accent-soft-foreground border border-accent/30 font-bold flex items-center gap-1 text-[10px]">
                     <Signal className="w-3 h-3 text-accent animate-pulse" />
@@ -771,9 +771,9 @@ export function ConditionNodeEditor({
                   type="button"
                   onClick={() => onUpdate({ ...cond, target_rssi: liveWifiStatus.sta_rssi })}
                   className="px-2 py-0.5 rounded bg-accent-soft hover:bg-accent/20 text-accent-soft-foreground border border-accent/30 text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
-                  title="Autopopulate RSSI threshold with current station signal"
+                  title="Use the current Wi-Fi signal as the threshold"
                 >
-                  📍 Auto-Populate Current ({liveWifiStatus.sta_rssi} dBm)
+                  📍 Use current ({liveWifiStatus.sta_rssi} dBm)
                 </button>
               )}
             </div>
@@ -822,7 +822,7 @@ export function ConditionNodeEditor({
             <div className="flex items-center gap-1.5 min-w-0">
               <Bluetooth className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
               <span className="font-semibold text-foreground truncate">
-                {isPaakMode ? 'Phone-as-a-Key (PaaK)' : 'Bluetooth Presence'}
+                {isPaakMode ? 'Phone auto lock and unlock' : 'Bluetooth presence'}
               </span>
             </div>
           </div>
@@ -876,9 +876,9 @@ export function ConditionNodeEditor({
                   }}
                   className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-purple-600 dark:text-purple-400 font-sans box-border"
                 >
-                  <option value="paak_phone">Phone-as-a-Key (PaaK)</option>
-                  <option value="phone_beacon">Phone iBeacon / Key Fob</option>
-                  <option value="paired_device">Paired Bluetooth Device</option>
+                  <option value="paak_phone">Phone auto lock and unlock</option>
+                  <option value="phone_beacon">Phone beacon or key fob</option>
+                  <option value="paired_device">Paired Bluetooth device</option>
                 </select>
               </div>
 
@@ -899,10 +899,10 @@ export function ConditionNodeEditor({
                     className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-foreground box-border"
                   >
                     <option value="true">
-                      {cond.ble_device ? 'Phone is Near Car' : 'Any PaaK Phone is Near'}
+                      {cond.ble_device ? 'Phone is near the car' : 'Any phone is near'}
                     </option>
                     <option value="false">
-                      {cond.ble_device ? 'Phone is Away' : 'All PaaK Phones are Away'}
+                      {cond.ble_device ? 'Phone is away' : 'All phones are away'}
                     </option>
                   </select>
                 ) : currentMode === 'phone_beacon' ? (
@@ -918,8 +918,8 @@ export function ConditionNodeEditor({
                     }}
                     className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-foreground box-border"
                   >
-                    <option value="true">Beacon is Present (Near Car)</option>
-                    <option value="false">Beacon is Absent (Away)</option>
+                    <option value="true">Beacon is near the car</option>
+                    <option value="false">Beacon is away</option>
                   </select>
                 ) : (
                   <select
@@ -934,8 +934,8 @@ export function ConditionNodeEditor({
                     }}
                     className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-foreground box-border"
                   >
-                    <option value="true">Device is Connected (Present)</option>
-                    <option value="false">Device is Disconnected (Away)</option>
+                    <option value="true">Device is connected</option>
+                    <option value="false">Device is disconnected</option>
                   </select>
                 )}
               </div>
@@ -947,7 +947,7 @@ export function ConditionNodeEditor({
                     onChange={val => {
                       onUpdate({ ...cond, ble_device: val, target_string: val });
                     }}
-                    label="PaaK Phone Filter"
+                    label="Phone filter"
                   />
                 ) : currentMode === 'phone_beacon' ? (
                   <BleBeaconSelect
@@ -955,7 +955,7 @@ export function ConditionNodeEditor({
                     onChange={val => {
                       onUpdate({ ...cond, beacon_uuid: val, ble_device: val, target_string: val });
                     }}
-                    label="Beacon / Phone Filter"
+                    label="Beacon or phone filter"
                   />
                 ) : (
                   <BleDeviceSelect
@@ -963,7 +963,7 @@ export function ConditionNodeEditor({
                     onChange={val => {
                       onUpdate({ ...cond, ble_device: val, target_string: val });
                     }}
-                    label="Device MAC Filter"
+                    label="Device address filter"
                   />
                 )}
               </div>
@@ -1003,7 +1003,7 @@ export function ConditionNodeEditor({
               return (
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-separator font-mono text-[11px] flex-wrap">
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-sans text-muted">Min RSSI Filter:</span>
+                    <span className="text-[10px] font-sans text-muted">Minimum signal:</span>
                     <DraftNumberInput
                       integer
                       min={-120}
@@ -1016,14 +1016,14 @@ export function ConditionNodeEditor({
                     />
                     <span className="text-[10px] text-muted font-mono">dBm</span>
                     {cond.target_bool === false || cond.device_property === 'away' ? (
-                      <span className="text-[10px] text-warning font-sans hidden sm:inline">(Ignored when checking Absent/Away)</span>
+                      <span className="text-[10px] text-warning font-sans hidden sm:inline">(Not used when checking away)</span>
                     ) : liveRssi !== undefined && liveRssi !== 0 ? (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30 text-[10px] font-bold">
                         <Signal className="w-3 h-3 animate-pulse" />
                         Live: {liveRssi} dBm
                       </span>
                     ) : (
-                      <span className="text-[10px] text-muted font-sans hidden sm:inline">(0 = presence only)</span>
+                      <span className="text-[10px] text-muted font-sans hidden sm:inline">(0 = check presence only)</span>
                     )}
                   </div>
                   {liveRssi !== undefined && liveRssi !== 0 && (
@@ -1031,9 +1031,9 @@ export function ConditionNodeEditor({
                       type="button"
                       onClick={() => onUpdate({ ...cond, target_rssi: liveRssi })}
                       className="px-2 py-0.5 rounded bg-purple-500/15 hover:bg-purple-500/25 text-purple-600 dark:text-purple-400 border border-purple-500/30 text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
-                      title="Set condition threshold to current live RSSI"
+                      title="Use the current signal as the threshold"
                     >
-                      📍 Set to Current ({liveRssi} dBm)
+                      📍 Use current ({liveRssi} dBm)
                     </button>
                   )}
                 </div>
@@ -1264,7 +1264,7 @@ export function ConditionNodeEditor({
             <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5" />
             <span className="leading-snug">
               <strong className="font-semibold">Unavailable with current wiring ({readAvailability.dimmedReason}):</strong>{' '}
-              Saved condition is preserved, but it cannot evaluate until bus wiring is configured.
+              The condition is saved, but it cannot be checked until bus wiring is set up.
             </span>
           </div>
           {onNavigateToSettings && (
@@ -1273,7 +1273,7 @@ export function ConditionNodeEditor({
               onClick={onNavigateToSettings}
               className="px-2 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-warning/45 text-[10px] font-semibold cursor-pointer transition shrink-0"
             >
-              Bus Settings
+              Bus wiring settings
             </button>
           )}
         </div>

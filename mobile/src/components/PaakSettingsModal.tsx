@@ -53,8 +53,8 @@ export function PaakSettingsModal({
   return (
     <ModalDialog
       open={open}
-      title="Phone-as-a-Key (PaaK)"
-      subtitle="Hands-free proximity unlock & walk-away lock"
+      title="Phone auto lock and unlock"
+      subtitle="Unlock as you walk up and lock as you walk away"
       onClose={onClose}
     >
       <div className="space-y-3.5 text-sm">
@@ -66,10 +66,10 @@ export function PaakSettingsModal({
           <div className="min-w-0">
             <p className="font-semibold flex items-center gap-1.5">
               <KeyRound className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-              Enable Phone-as-a-Key
+              Enable phone auto lock and unlock
             </p>
             <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
-              Auto-reconnect silently in background without waking the ESP32 out of Standby-Far.
+              Reconnects in the background without waking the car module from standby.
             </p>
           </div>
           <button
@@ -106,7 +106,7 @@ export function PaakSettingsModal({
                 Walk-Away Auto-Lock
               </p>
               <p className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--muted)' }}>
-                Locks doors when the last PaaK phone leaves (car off, doors &amp; trunk closed).
+                Locks doors when the last phone leaves (car off, doors and trunk closed).
               </p>
             </div>
             <button
@@ -154,7 +154,7 @@ export function PaakSettingsModal({
             </button>
           </div>
           <p className="px-3 py-2 text-[11px] leading-snug" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>
-            Turn either off to manage lock/unlock via custom Automations, iBeacon, or Home Assistant instead.
+            Turn either one off to use Automations, Bluetooth beacons, or Home Assistant for lock and unlock instead.
           </p>
         </div>
 
@@ -176,10 +176,9 @@ export function PaakSettingsModal({
             <div className="flex items-start gap-2">
               <BatteryWarning className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
               <div className="text-xs">
-                <p className="font-semibold">Battery Optimization Active</p>
+                <p className="font-semibold">Battery saver is on</p>
                 <p className="mt-0.5" style={{ color: 'var(--muted)' }}>
-                  Android Doze may delay background BLE reconnects. Exempt CAN Do from battery
-                  optimization for instant walk-up unlock.
+                  Android may pause Bluetooth in the background. Allow CAN Do to run without battery limits for instant unlock.
                 </p>
               </div>
             </div>
@@ -189,7 +188,7 @@ export function PaakSettingsModal({
               className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-white"
               style={{ backgroundColor: 'var(--accent)' }}
             >
-              Allow Unrestricted Background BLE
+              Allow background Bluetooth
             </button>
           </div>
         )}
@@ -200,7 +199,7 @@ export function PaakSettingsModal({
           style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold">Calibrated Thresholds</span>
+            <span className="text-xs font-semibold">Unlock and lock signal levels</span>
             <span className="text-[11px] font-mono" style={{ color: 'var(--muted)' }}>
               {paak.enterRssi} / {paak.exitRssi} dBm · {paak.exitTimeoutS}s
             </span>
@@ -213,7 +212,7 @@ export function PaakSettingsModal({
             style={{ backgroundColor: 'var(--accent)' }}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            {connected ? 'Open PaaK Calibration Wizard' : 'Connect via BLE to Calibrate'}
+            {connected ? 'Open calibration' : 'Connect by Bluetooth to calibrate'}
           </button>
         </div>
 
@@ -274,35 +273,31 @@ export function PaakSettingsModal({
             >
               <span className="flex items-center gap-2">
                 <Smartphone className="w-3.5 h-3.5" />
-                Background Service ({bgStatus.platform})
+                Background service ({bgStatus.platform})
               </span>
               <span className="font-mono font-semibold">
-                {bgStatus.running ? (bgStatus.authenticated ? 'Standby-Far' : 'Listening') : 'Foreground'}
+                {bgStatus.running ? (bgStatus.authenticated ? 'Waiting far' : 'Listening') : 'App open'}
               </span>
             </div>
           )}
         </div>
 
-        {/* POWER_TIER_STANDBY vs. POWER_TIER_DEEP_SLEEP Note */}
+        {/* Standby vs. deep sleep note */}
         <div
           className="rounded-2xl p-3.5 border space-y-1.5 text-xs"
           style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
         >
           <p className="font-semibold flex items-center gap-1.5">
             <Info className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-            Power Tiers &amp; 12V Battery Protection
+            Power modes &amp; 12V battery protection
           </p>
           <p className="leading-relaxed" style={{ color: 'var(--muted)' }}>
-            <strong style={{ color: 'var(--foreground)' }}>Standby (POWER_TIER_STANDBY, ~18 mA):</strong>{' '}
-            Normal parked state. Background PaaK stays connected in low-power Standby-Far mode and
-            unlocks automatically on approach.
+            <strong style={{ color: 'var(--foreground)' }}>Standby (~18 mA):</strong>{' '}
+            The normal parked mode. Phone auto lock and unlock stays connected and uses little power. It unlocks when you walk up.
           </p>
           <p className="leading-relaxed" style={{ color: 'var(--muted)' }}>
-            <strong style={{ color: 'var(--foreground)' }}>Deep Sleep (POWER_TIER_DEEP_SLEEP, &lt;1 mA):</strong>{' '}
-            Triggered automatically if your 12V battery drops below the low-voltage cutoff (default
-            11.5 V for 60 s) or during Quiet Hours. BLE powers off to protect the 12V battery, so
-            PaaK pauses until the car wakes via CAN activity (key fob / door handle) or the 30-min
-            voltage check recovers.
+            <strong style={{ color: 'var(--foreground)' }}>Deep sleep (&lt;1 mA):</strong>{' '}
+            Turns on when the 12V battery drops below the cut-off (11.5 V by default for 60 seconds) or during quiet hours. Bluetooth turns off to protect the 12V battery, so phone auto lock and unlock pauses until the car wakes (key fob or door handle) or the 30-minute battery check passes.
           </p>
         </div>
       </div>
