@@ -773,17 +773,10 @@ export function OnboardingWizardModal({
                     <p className="text-[11px] text-muted px-1">{wifiScanNotice}</p>
                   )}
 
-                  <div className="p-3.5 rounded-xl bg-accent-soft/40 border border-accent/30 flex items-start gap-2.5 text-muted text-xs">
-                    <Clock className="w-4 h-4 text-accent shrink-0 mt-0.5" />
-                    <span>
-                      <b className="text-foreground">Won&apos;t switch networks yet:</b> CAN Do stays on its current connection while you complete onboarding. Your Wi-Fi network will only be connected after you finish Step 6.
-                    </span>
-                  </div>
-
                   <div className="p-3.5 rounded-xl bg-surface-secondary border border-border flex items-start gap-2.5 text-muted text-xs">
                     <Shield className="w-4 h-4 text-accent shrink-0 mt-0.5" />
                     <span>
-                      <b className="text-foreground">No network nearby right now?</b> Leave these fields blank to skip — CAN Do will continue operating in standalone SoftAP mode (<code className="text-accent font-mono">192.168.4.1</code>).
+                      <b className="text-foreground">No network nearby right now?</b> Leave these fields blank to skip — CAN Do will continue operating in standalone mode (<code className="text-accent font-mono">192.168.4.1</code>).
                     </span>
                   </div>
                 </div>

@@ -53,7 +53,7 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
             Home Assistant & MQTT
           </h2>
           <p className="text-xs text-muted mt-0.5">
-            Stream vehicle telemetry to Home Assistant and control which CAN IDs are monitored on the bus
+            Publish states to Home Assistant / MQTT and control which CAN IDs are monitored.
           </p>
         </div>
 
@@ -121,7 +121,7 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
                 MQTT Broker Settings
               </h3>
               <p className="text-xs text-muted mt-0.5">
-                Connection parameters for Home Assistant and live telemetry
+                Connection settings for Home Assistant / MQTT
               </p>
             </div>
 

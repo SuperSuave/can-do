@@ -65,14 +65,14 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
           Wi-Fi & Access Point
         </h2>
         <p className="text-xs text-muted mt-0.5">
-          Manage station roaming profiles, SoftAP fallback hotspot, and nearby Wi-Fi airwaves
+          Manage saved Wi-Fi networks, Standalone hotspot, and nearby Wi-Fi networks
         </p>
       </div>
 
       {/* Unified Active Network Interfaces Strip */}
       <section className="rounded-xl bg-surface border border-border grid grid-cols-2 lg:grid-cols-4 overflow-hidden text-xs">
         <div className="p-3.5 sm:p-4 space-y-1 border-b border-r lg:border-b-0 border-separator min-w-0">
-          <div className="text-[11px] text-muted">Station Status</div>
+          <div className="text-[11px] text-muted">Network Status</div>
           <div className="text-sm font-bold text-foreground font-mono truncate">
             {wifi?.sta_connected ? 'Connected' : 'Standalone'}
           </div>
@@ -82,7 +82,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
         </div>
 
         <div className="p-3.5 sm:p-4 space-y-1 border-b lg:border-b-0 lg:border-r border-separator min-w-0">
-          <div className="text-[11px] text-muted">Station IP</div>
+          <div className="text-[11px] text-muted">Network IP</div>
           <div className="text-sm font-bold text-accent font-mono tabular-nums truncate">
             {wifi?.sta_ip || '--'}
           </div>
@@ -92,7 +92,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
         </div>
 
         <div className="p-3.5 sm:p-4 space-y-1 border-r border-separator min-w-0">
-          <div className="text-[11px] text-muted">SoftAP Hotspot</div>
+          <div className="text-[11px] text-muted">Standalone Hotspot</div>
           <div className="text-sm font-bold text-foreground font-mono truncate">
             {wifi?.ap_ssid || 'CAN Do'}
           </div>
@@ -102,7 +102,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
         </div>
 
         <div className="p-3.5 sm:p-4 space-y-1 min-w-0">
-          <div className="text-[11px] text-muted">Signal & AP Clients</div>
+          <div className="text-[11px] text-muted">Signal & Clients</div>
           <div className="text-sm font-bold text-foreground font-mono tabular-nums flex items-center gap-1.5">
             {wifi?.sta_rssi ? (
               <>
@@ -123,7 +123,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
       <section className="rounded-xl bg-surface border border-border p-4 sm:p-5 space-y-3.5">
         <div>
           <h3 className="text-sm font-semibold text-foreground">
-            Add Roaming Wi-Fi Network
+            Add Wi-Fi Network
           </h3>
           <p className="text-xs text-muted mt-0.5">
             Higher priority numbers connect first when multiple saved networks are in range.
@@ -176,17 +176,14 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
             />
             <span>Switch to this network immediately after saving</span>
           </label>
-          <span className="text-[11px] text-muted">
-            A network switch guide will track reconnection
-          </span>
         </div>
       </section>
 
-      {/* Saved Roaming Profiles */}
+      {/* Saved Networks */}
       <section className="rounded-xl bg-surface border border-border overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 border-b border-separator flex items-center justify-between">
           <h3 className="text-sm font-semibold text-foreground">
-            Saved Roaming Profiles
+            Saved Networks
           </h3>
           <span className="text-xs font-mono tabular-nums text-muted">
             {Array.isArray(networks) ? networks.length : 0} saved
@@ -196,7 +193,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
         <div className="divide-y divide-separator">
           {!Array.isArray(networks) || networks.length === 0 ? (
             <div className="p-6 text-center text-xs text-muted">
-              No saved roaming networks configured on device yet.
+              No saved networks.
             </div>
           ) : (
             networks.map(net => {
@@ -269,11 +266,11 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
         </div>
       </section>
 
-      {/* Nearby Airwaves Scanner */}
+      {/* Nearby Network Scanner */}
       <section className="rounded-xl bg-surface border border-border p-4 sm:p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold text-foreground">Nearby Wi-Fi Airwaves</h3>
+            <h3 className="text-sm font-semibold text-foreground">Nearby Wi-Fi Networks</h3>
             <p className="text-xs text-muted mt-0.5">
               Click any detected network to pre-fill the SSID field above.
             </p>
@@ -294,8 +291,8 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
           {!Array.isArray(scanResults) || scanResults.length === 0 ? (
             <div className="col-span-full p-5 text-center text-xs text-muted border border-dashed border-border rounded-xl">
               {scanning
-                ? 'Scanning nearby 2.4 GHz channels...'
-                : 'No networks scanned yet. Click "Scan Networks" to search nearby airwaves.'}
+                ? 'Scanning nearby networks...'
+                : 'No networks scanned yet. Click "Scan Networks" to search nearby networks.'}
             </div>
           ) : (
             scanResults.map((res, i) => (

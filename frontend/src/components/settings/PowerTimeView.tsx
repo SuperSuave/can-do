@@ -39,7 +39,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
             Power & Time
           </h2>
           <p className="text-xs text-muted mt-0.5">
-            Protect the 12V auxiliary battery, tune UDS sleep timers, and align device clock schedules
+            Set 12v cutoff level, sleep timers, and set device clock.
           </p>
         </div>
 
@@ -180,12 +180,12 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
             })()}
           </div>
 
-          {/* Quiet / Offline Hours */}
+          {/* Quiet Hours */}
           <div className="p-4 sm:p-5 space-y-2.5 sm:border-b border-separator">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Moon className="w-4 h-4 text-accent shrink-0" />
-                <span className="text-xs font-semibold text-foreground">Quiet / Offline Hours</span>
+                <span className="text-xs font-semibold text-foreground">Quiet Hours</span>
               </div>
               <Switch
                 isSelected={localPrefs.quiet_hours_enabled}
@@ -193,7 +193,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
                   onSavePreferences({ quiet_hours_enabled: isSelected })
                 }
                 size="sm"
-                aria-label="Quiet / Offline Hours"
+                aria-label="Quiet Hours"
               >
                 <Switch.Content>
                   <Switch.Control>
@@ -206,7 +206,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
               </Switch>
             </div>
             <p className="text-[11px] text-muted leading-relaxed">
-              Suspends active vehicle polling overnight and engages low-power modem sleep using the device timezone below.
+              Suspends active vehicle polling overnight and engages low-power modem sleep.
             </p>
             {localPrefs.quiet_hours_enabled && (
               <div className="flex flex-wrap items-center gap-2 pt-1 font-mono tabular-nums">
@@ -327,9 +327,6 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
                 </option>
               ))}
             </select>
-            <p className="text-[11px] text-muted">
-              Used on the ESP32 coprocessor for daylight saving transitions and local time rules.
-            </p>
           </div>
 
           <div className="space-y-1.5 sm:pl-4 sm:border-l border-separator">

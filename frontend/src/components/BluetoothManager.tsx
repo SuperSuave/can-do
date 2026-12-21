@@ -69,7 +69,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
   const [beaconExitTimeout, setBeaconExitTimeout] = useState(45);
   const [savingBeacon, setSavingBeacon] = useState(false);
 
-  // Companion Phone (BLE GATT) state
+  // Companion Phone state
   const [pairingBusy, setPairingBusy] = useState(false);
   const [pairingSecondsLeft, setPairingSecondsLeft] = useState(0);
   const [pairingLiveMsg, setPairingLiveMsg] = useState('');
@@ -216,7 +216,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
     try {
       const res = await fetch(resolveUrl('/api/ble/scan?duration=10'), { method: 'POST' });
       if (res.ok) {
-        showNotice('Scanning for nearby Bluetooth buttons and keyboards...', 'info');
+        showNotice('Scanning for nearby devices...', 'info');
       } else {
         showNotice('Failed to initiate BLE scan', 'error');
       }
@@ -320,7 +320,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
         })
       });
       if (res.ok) {
-        showNotice(`Saved PaaK tuning for '${editPhoneName.trim() || phoneId}'`, 'success');
+        showNotice(`Saved tuning for '${editPhoneName.trim() || phoneId}'`, 'success');
         setEditingPhoneId(null);
         await fetchStatus();
       } else {
@@ -673,11 +673,11 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                 connectedDev ? 'text-success' : 'text-muted'
               }`}
             >
-              {connectedDev ? (connectedDev.name || 'CONNECTED') : 'NO DEVICE'}
+              {connectedDev ? (connectedDev.name || 'Connected') : 'No Devices Connected'}
             </span>
           </div>
           <div className="text-[11px] text-muted mt-1.5 flex items-center justify-between">
-            <span className="font-mono">{connectedDev?.address || 'Ready for pairing'}</span>
+            <span className="font-mono">{connectedDev?.address || 'Ready to pair'}</span>
             {connectedDev && (
               <button
                 type="button"
@@ -725,14 +725,14 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
         </div>
       </div>
 
-      {/* Companion Phones & Phone-as-a-Key (BLE GATT) */}
+      {/* Companion App */}
       <div className="can-do-card p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-separator pb-4">
           <div className="flex items-start gap-2.5 min-w-0">
             <Smartphone className="w-5 h-5 text-accent shrink-0 mt-0.5" aria-hidden="true" />
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-foreground flex items-center gap-2 flex-wrap">
-                <span>Companion Phones &amp; Phone-as-a-Key (BLE GATT)</span>
+                <span>Companion App</span>
                 {status?.gatt?.enabled ? (
                   status.gatt.pairing_mode ? (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-warning-soft text-warning-soft-foreground border border-warning/40 inline-flex items-center gap-1">
@@ -751,7 +751,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                 )}
               </h3>
               <p className="text-[11px] text-muted mt-0.5">
-                Enroll your phone for offline BLE vehicle control, Wi-Fi provisioning, and encrypted Phone-as-a-Key proximity
+                Enroll your phone for BLE control, Wi-Fi provisioning, and proximity auto lock/unlock.
               </p>
             </div>
           </div>
@@ -795,11 +795,11 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                 <span>
                   {pairingSecondsLeft > 0
                     ? `Pairing window open — ${formatCountdown(pairingSecondsLeft)} remaining`
-                    : 'First-boot pairing window open until a companion phone enrolls'}
+                    : 'First-boot pairing window open until a companion app enrolls'}
                 </span>
               </div>
               <p className="text-[11px] opacity-90">
-                Open the CAN Do Companion app on your phone and tap Connect. Pairing closes automatically once enrolled.
+                Open the CAN Do Companion app on your phone and tap Connect. Pairing closes automatically once complete.
               </p>
             </div>
             {pairingSecondsLeft > 0 && (
@@ -818,17 +818,17 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
             <div className="px-3 py-2 rounded-lg bg-accent-soft border border-accent/30 text-accent-soft-foreground text-[11px] flex items-center gap-2">
               <Spinner size="sm" />
               <span>
-                {pendingConns.length} BLE client{pendingConns.length > 1 ? 's' : ''} negotiating encryption / authentication...
+                {pendingConns.length} BLE client{pendingConns.length > 1 ? 's' : ''} connecting...
               </span>
             </div>
           );
         })()}
 
-        {/* Enrolled Companion Phones List */}
+        {/* Paired Companion Phones List */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-bold text-muted uppercase tracking-wider">
-              Enrolled Companion Phones ({status?.gatt?.enrolled_phones?.length || 0})
+              Paired Companion Phones ({status?.gatt?.enrolled_phones?.length || 0})
             </h4>
             {status?.gatt?.connected_phones && status.gatt.connected_phones.some(c => c.authenticated) && (
               <span className="text-[10px] font-mono text-success font-semibold">
@@ -1241,10 +1241,10 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
           <div>
             <h2 className="text-xs font-bold text-muted uppercase tracking-wider flex items-center gap-2">
               <Zap className="w-4 h-4 text-warning" />
-              Interactive Button Tester & Automation Creator
+              Interactive Button Tester
             </h2>
             <p className="text-[11px] text-muted mt-0.5">
-              Press any button on your physical remote or click below to simulate triggering automations
+              Press any button on your remote or click below to simulate triggering automations
             </p>
           </div>
         </div>
@@ -1333,7 +1333,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
             <Radio className="w-5 h-5 text-purple-600 dark:text-purple-400" />
             <div>
               <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
-                BLE Beacons & Phone Proximity (iBeacon / Key Fobs)
+                BLE Beacons (iBeacon / Key Fobs)
               </h2>
               <p className="text-[11px] text-muted mt-0.5">
                 Automatically trigger automations when your phone or BLE key fob enters or leaves vehicle range without pairing
@@ -1469,7 +1469,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
           </span>
           {(!status?.beacon_targets || status.beacon_targets.length === 0) ? (
             <div className="p-3 rounded-xl bg-surface-secondary border border-border text-muted text-xs italic text-center">
-              No beacon targets saved yet. Add your phone's Home Assistant UUID or click one of the detected beacons below.
+              No beacon targets saved yet.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">

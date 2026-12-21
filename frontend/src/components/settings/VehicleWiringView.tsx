@@ -170,7 +170,7 @@ export const VehicleWiringView: React.FC<VehicleWiringViewProps> = ({
             <span>CAN Bus Wiring & MITM Topology</span>
           </h3>
           <p className="text-xs text-muted mt-0.5">
-            Assign each hardware port to its E-GMP logical bus. Auto-PHY configures Classic 500k vs CAN FD 500k/2M per port and gates unavailable TX controls across the app.
+            Assign each hardware port to its connected bus. Gates unavailable TX controls across the app.
           </p>
         </div>
 

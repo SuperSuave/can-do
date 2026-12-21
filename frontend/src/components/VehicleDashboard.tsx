@@ -63,6 +63,42 @@ import {
   stepRemoteClimateTempC,
 } from '../utils/remoteClimateConfig';
 import {
+  APERTURE_HOLD_MS,
+  classifyApertureRelease,
+  computeApertureHoldProgress,
+  computeQuickDockVisibility,
+  decodeIgnitionEntityState,
+  decodeSunroofBlindState,
+  decodeSunroofState,
+  decodeWindowPositionState,
+  formatSunroofButtonSublabel,
+  formatWindowButtonSublabel,
+  getSunroofModeLabel,
+  getWindowPresetLabel,
+  isAnyWindowOpen,
+  loadSunroofDefaultMode,
+  loadWindowDefaultPreset,
+  resolveCombinedWindowState,
+  resolveSunroofBlindCommandLabel,
+  resolveSunroofCommandLabel,
+  resolveWindowCommandLabel,
+  saveSunroofDefaultMode,
+  saveWindowDefaultPreset,
+  type SunroofBlindState,
+  type SunroofOpenMode,
+  type SunroofState,
+  type WindowPosition,
+  type WindowPreset,
+} from '../utils/apertureControls';
+import {
+  FrontWindowsIcon,
+  SunroofBottomSheet,
+  SunroofBottomSheetFooter,
+  SunroofIcon,
+  WindowsBottomSheet,
+  WindowsBottomSheetFooter,
+} from './ApertureBottomSheets';
+import {
   Cloud,
   CloudOff,
   BatteryCharging,
@@ -265,6 +301,12 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const [trunkOpen, setTrunkOpen] = useState(false);
   const [chargePortOpen, setChargePortOpen] = useState(false);
   const [locked, setLocked] = useState(true);
+  const [powerStateOn, setPowerStateOn] = useState<boolean>(false);
+  const [evSystemReady, setEvSystemReady] = useState<boolean>(false);
+  const [driverWindow, setDriverWindow] = useState<WindowPosition>('closed');
+  const [passengerWindow, setPassengerWindow] = useState<WindowPosition>('closed');
+  const [sunroofState, setSunroofState] = useState<SunroofState>('closed');
+  const [sunroofBlindState, setSunroofBlindState] = useState<SunroofBlindState>('closed');
 
   // Exterior Lighting
   const [lights, setLights] = useState<LightMode>('auto');
@@ -336,6 +378,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const lockedRef = useRef<boolean>(true);
   const trunkOpenRef = useRef<boolean>(false);
   const chargePortOpenRef = useRef<boolean>(false);
+  const driverWindowRef = useRef<WindowPosition>('closed');
+  const passengerWindowRef = useRef<WindowPosition>('closed');
+  const sunroofStateRef = useRef<SunroofState>('closed');
+  const sunroofBlindStateRef = useRef<SunroofBlindState>('closed');
   const driverOnlyRef = useRef<boolean | null>(null);
   const heatActiveRef = useRef<boolean | null>(null);
   const acActiveRef = useRef<boolean | null>(null);
@@ -367,6 +413,37 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const holdRafRef = useRef<number | null>(null);
   const holdTriggeredRef = useRef<boolean>(false);
 
+  // Windows & Sunroof Tap-to-Configure / Hold-to-Toggle Defaults & Hold Gestures
+  const [windowDefaultPreset, setWindowDefaultPreset] = useState<WindowPreset>(() =>
+    loadWindowDefaultPreset()
+  );
+  const windowDefaultPresetRef = useRef<WindowPreset>(windowDefaultPreset);
+  const [windowHoldProgress, setWindowHoldProgress] = useState<number>(0);
+  const windowHoldStartRef = useRef<number | null>(null);
+  const windowHoldRafRef = useRef<number | null>(null);
+  const windowHoldTriggeredRef = useRef<boolean>(false);
+
+  const [sunroofDefaultMode, setSunroofDefaultMode] = useState<SunroofOpenMode>(() =>
+    loadSunroofDefaultMode()
+  );
+  const sunroofDefaultModeRef = useRef<SunroofOpenMode>(sunroofDefaultMode);
+  const [sunroofHoldProgress, setSunroofHoldProgress] = useState<number>(0);
+  const sunroofHoldStartRef = useRef<number | null>(null);
+  const sunroofHoldRafRef = useRef<number | null>(null);
+  const sunroofHoldTriggeredRef = useRef<boolean>(false);
+
+  const updateWindowDefaultPreset = (preset: WindowPreset) => {
+    windowDefaultPresetRef.current = preset;
+    setWindowDefaultPreset(preset);
+    saveWindowDefaultPreset(preset);
+  };
+
+  const updateSunroofDefaultMode = (mode: SunroofOpenMode) => {
+    sunroofDefaultModeRef.current = mode;
+    setSunroofDefaultMode(mode);
+    saveSunroofDefaultMode(mode);
+  };
+
   const updateRemoteClimateConfig = (
     updater: RemoteClimateSettings | ((prev: RemoteClimateSettings) => RemoteClimateSettings)
   ) => {
@@ -389,6 +466,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     return () => {
       if (startAnimTimerRef.current) clearTimeout(startAnimTimerRef.current);
       if (holdRafRef.current !== null) cancelAnimationFrame(holdRafRef.current);
+      if (windowHoldRafRef.current !== null) cancelAnimationFrame(windowHoldRafRef.current);
+      if (sunroofHoldRafRef.current !== null) cancelAnimationFrame(sunroofHoldRafRef.current);
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       Object.values(commandTimersRef.current).forEach((t) => clearTimeout(t));
     };
@@ -536,6 +615,190 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     holdRafRef.current = requestAnimationFrame(step);
   };
 
+  const applyFrontWindowsPosition = (pos: WindowPosition) => {
+    const avail = getEntityAvailability('front_windows');
+    if (!avail.available) {
+      triggerNotice(avail.dimmedReason || 'Requires M-CAN', 'error');
+      return;
+    }
+    driverWindowRef.current = pos;
+    passengerWindowRef.current = pos;
+    setDriverWindow(pos);
+    setPassengerWindow(pos);
+    syncHold('front_windows', pos, 4500);
+    syncHold('driver_window', pos, 4500);
+    syncHold('passenger_window', pos, 4500);
+    const label = resolveWindowCommandLabel(pos);
+    const desc =
+      pos === 'closed'
+        ? 'Closing Both Front Windows'
+        : `Front Windows: ${label}`;
+    dispatchCommand('front_windows', label, desc, 0, 'front_windows');
+  };
+
+  const applyDriverWindowPosition = (pos: WindowPosition) => {
+    const avail = getEntityAvailability('driver_window');
+    if (!avail.available) {
+      triggerNotice(avail.dimmedReason || 'Requires M-CAN', 'error');
+      return;
+    }
+    driverWindowRef.current = pos;
+    setDriverWindow(pos);
+    syncHold('driver_window', pos, 4500);
+    const label = resolveWindowCommandLabel(pos);
+    dispatchCommand('driver_window', label, `Driver Window: ${label}`, 0, 'driver_window');
+  };
+
+  const applyPassengerWindowPosition = (pos: WindowPosition) => {
+    const avail = getEntityAvailability('passenger_window');
+    if (!avail.available) {
+      triggerNotice(avail.dimmedReason || 'Requires M-CAN', 'error');
+      return;
+    }
+    passengerWindowRef.current = pos;
+    setPassengerWindow(pos);
+    syncHold('passenger_window', pos, 4500);
+    const label = resolveWindowCommandLabel(pos);
+    dispatchCommand('passenger_window', label, `Passenger Window: ${label}`, 0, 'passenger_window');
+  };
+
+  const executeFrontWindowsToggle = () => {
+    const anyOpen = isAnyWindowOpen(driverWindowRef.current, passengerWindowRef.current);
+    applyFrontWindowsPosition(anyOpen ? 'closed' : windowDefaultPresetRef.current);
+  };
+
+  const cancelWindowHold = (allowTap = false) => {
+    if (windowHoldRafRef.current !== null) {
+      cancelAnimationFrame(windowHoldRafRef.current);
+      windowHoldRafRef.current = null;
+    }
+    const startedAt = windowHoldStartRef.current;
+    const wasTriggered = windowHoldTriggeredRef.current;
+    windowHoldStartRef.current = null;
+    windowHoldTriggeredRef.current = false;
+    setWindowHoldProgress(0);
+    if (!allowTap || startedAt === null) return;
+
+    const elapsedMs = performance.now() - startedAt;
+    const outcome = classifyApertureRelease(elapsedMs, wasTriggered);
+    if (outcome === 'tap') {
+      setActiveOverlay('windows');
+    } else if (outcome === 'aborted_hold') {
+      const anyOpen = isAnyWindowOpen(driverWindowRef.current, passengerWindowRef.current);
+      const presetLabel = getWindowPresetLabel(windowDefaultPresetRef.current).toLowerCase();
+      triggerNotice(
+        anyOpen
+          ? 'Keep holding to close windows, or tap for controls'
+          : `Keep holding to open windows (${presetLabel}), or tap for controls`
+      );
+    }
+  };
+
+  const startWindowHold = () => {
+    if (windowHoldStartRef.current !== null) return;
+    windowHoldTriggeredRef.current = false;
+    const startTs = performance.now();
+    windowHoldStartRef.current = startTs;
+
+    const step = (now: number) => {
+      if (windowHoldStartRef.current === null) return;
+      const elapsed = now - startTs;
+      setWindowHoldProgress(computeApertureHoldProgress(elapsed));
+      if (elapsed >= APERTURE_HOLD_MS) {
+        windowHoldTriggeredRef.current = true;
+        windowHoldStartRef.current = null;
+        windowHoldRafRef.current = null;
+        setWindowHoldProgress(0);
+        executeFrontWindowsToggle();
+        return;
+      }
+      windowHoldRafRef.current = requestAnimationFrame(step);
+    };
+    windowHoldRafRef.current = requestAnimationFrame(step);
+  };
+
+  const applySunroofPosition = (pos: 'closed' | SunroofOpenMode) => {
+    const avail = getEntityAvailability('sunroof');
+    if (!avail.available) {
+      triggerNotice(avail.dimmedReason || 'Requires M-CAN', 'error');
+      return;
+    }
+    sunroofStateRef.current = pos;
+    setSunroofState(pos);
+    syncHold('sunroof', pos, 4500);
+    const label = resolveSunroofCommandLabel(pos);
+    const desc = pos === 'closed' ? 'Closing Sunroof' : `Sunroof: ${label}`;
+    dispatchCommand('sunroof', label, desc, 0, 'sunroof');
+  };
+
+  const applySunroofBlindPosition = (pos: 'closed' | 'open') => {
+    const avail = getEntityAvailability('sunroof_blind');
+    if (!avail.available) {
+      triggerNotice(avail.dimmedReason || 'Requires M-CAN', 'error');
+      return;
+    }
+    sunroofBlindStateRef.current = pos;
+    setSunroofBlindState(pos);
+    syncHold('sunroof_blind', pos, 4500);
+    const label = resolveSunroofBlindCommandLabel(pos);
+    dispatchCommand('sunroof_blind', label, `Sunroof Shade: ${label}`, 0, 'sunroof_blind');
+  };
+
+  const executeSunroofToggle = () => {
+    const isOpen = sunroofStateRef.current !== 'closed';
+    applySunroofPosition(isOpen ? 'closed' : sunroofDefaultModeRef.current);
+  };
+
+  const cancelSunroofHold = (allowTap = false) => {
+    if (sunroofHoldRafRef.current !== null) {
+      cancelAnimationFrame(sunroofHoldRafRef.current);
+      sunroofHoldRafRef.current = null;
+    }
+    const startedAt = sunroofHoldStartRef.current;
+    const wasTriggered = sunroofHoldTriggeredRef.current;
+    sunroofHoldStartRef.current = null;
+    sunroofHoldTriggeredRef.current = false;
+    setSunroofHoldProgress(0);
+    if (!allowTap || startedAt === null) return;
+
+    const elapsedMs = performance.now() - startedAt;
+    const outcome = classifyApertureRelease(elapsedMs, wasTriggered);
+    if (outcome === 'tap') {
+      setActiveOverlay('sunroof');
+    } else if (outcome === 'aborted_hold') {
+      const isOpen = sunroofStateRef.current !== 'closed';
+      const modeLabel = getSunroofModeLabel(sunroofDefaultModeRef.current).toLowerCase();
+      triggerNotice(
+        isOpen
+          ? 'Keep holding to close sunroof, or tap for controls'
+          : `Keep holding to ${modeLabel} sunroof, or tap for controls`
+      );
+    }
+  };
+
+  const startSunroofHold = () => {
+    if (sunroofHoldStartRef.current !== null) return;
+    sunroofHoldTriggeredRef.current = false;
+    const startTs = performance.now();
+    sunroofHoldStartRef.current = startTs;
+
+    const step = (now: number) => {
+      if (sunroofHoldStartRef.current === null) return;
+      const elapsed = now - startTs;
+      setSunroofHoldProgress(computeApertureHoldProgress(elapsed));
+      if (elapsed >= APERTURE_HOLD_MS) {
+        sunroofHoldTriggeredRef.current = true;
+        sunroofHoldStartRef.current = null;
+        sunroofHoldRafRef.current = null;
+        setSunroofHoldProgress(0);
+        executeSunroofToggle();
+        return;
+      }
+      sunroofHoldRafRef.current = requestAnimationFrame(step);
+    };
+    sunroofHoldRafRef.current = requestAnimationFrame(step);
+  };
+
   // Ambient Mood Lighting
   const [ambientBrightness, setAmbientBrightnessState] = useState<number | null>(() => {
     if (externalAmbientBrightness !== undefined) return externalAmbientBrightness;
@@ -630,7 +893,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   });
 
   // UI / Overlay Sheets
-  type CockpitOverlay = 'climate' | 'remote_climate' | 'charging' | 'ambient' | null;
+  type CockpitOverlay = 'climate' | 'remote_climate' | 'charging' | 'ambient' | 'windows' | 'sunroof' | null;
 
   const [activeOverlay, setActiveOverlay] = useState<CockpitOverlay>(null);
 
@@ -672,6 +935,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     }
   }, []);
 
+  const combinedWindowState = resolveCombinedWindowState(driverWindow, passengerWindow);
+  const anyWindowOpen = isAnyWindowOpen(driverWindow, passengerWindow);
+  const isSunroofOpen = sunroofState !== 'closed';
+
   const openClosureLabels = [
     doors.frontLeft ? 'Driver Door' : null,
     doors.frontRight ? 'Pass. Door' : null,
@@ -679,6 +946,14 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     doors.rearRight ? 'Rear Right Door' : null,
     hoodOpen ? 'Frunk' : null,
     trunkOpen ? 'Liftgate' : null,
+    driverWindow !== 'closed' && passengerWindow !== 'closed'
+      ? 'Front Windows'
+      : driverWindow !== 'closed'
+        ? 'Driver Window'
+        : passengerWindow !== 'closed'
+          ? 'Pass. Window'
+          : null,
+    isSunroofOpen ? 'Sunroof' : null,
   ].filter(Boolean) as string[];
 
   const openClosureCount = openClosureLabels.length;
@@ -908,10 +1183,33 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const remoteClimateAvail = useMemo(() => getEntityAvailability('remote_climate_tmu'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const trunkAvail = useMemo(() => getEntityAvailability('trunk'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const chargePortAvail = useMemo(() => getEntityAvailability('charge_port_door'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const frontWindowsAvail = useMemo(() => getEntityAvailability('front_windows'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const driverWindowAvail = useMemo(() => getEntityAvailability('driver_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const passengerWindowAvail = useMemo(() => getEntityAvailability('passenger_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const sunroofAvail = useMemo(() => getEntityAvailability('sunroof'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const sunroofBlindAvail = useMemo(() => getEntityAvailability('sunroof_blind'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const driverTempAvail = useMemo(() => getEntityAvailability('climate_driver_temp'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const acChargeAvail = useMemo(() => getEntityAvailability('ac_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const dcChargeAvail = useMemo(() => getEntityAvailability('dc_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
   const acCurrentLimitAvail = useMemo(() => getEntityAvailability('ac_charging_current_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+
+  const dockVisibility = useMemo(
+    () =>
+      computeQuickDockVisibility({
+        ignitionOn: powerStateOn || evSystemReady,
+        gear,
+        hasSunroof: equippedFeatures.has('sunroof'),
+      }),
+    [powerStateOn, evSystemReady, gear, equippedFeatures]
+  );
+
+  useEffect(() => {
+    if (dockVisibility.isCarOn && activeOverlay === 'remote_climate') {
+      setActiveOverlay(null);
+    } else if (!dockVisibility.showSunroof && activeOverlay === 'sunroof') {
+      setActiveOverlay(null);
+    }
+  }, [dockVisibility.isCarOn, dockVisibility.showSunroof, activeOverlay]);
 
   const activeRemainingChargeMin = useMemo(() => {
     if (!isCharging) return null;
@@ -1143,6 +1441,48 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
           chargePortOpenRef.current = nextOpen;
           setChargePortOpen(nextOpen);
         }
+      }
+    } else if (entity === 'power_state') {
+      const nextOn = decodeIgnitionEntityState(entity, stateStr);
+      if (nextOn !== null) {
+        setPowerStateOn(nextOn);
+      }
+    } else if (entity === 'ev_system_ready' || entity === 'car_ready_state') {
+      const nextReady = decodeIgnitionEntityState(entity, stateStr);
+      if (nextReady !== null) {
+        setEvSystemReady(nextReady);
+      }
+    } else if (entity === 'front_windows') {
+      const nextPos = decodeWindowPositionState(stateStr);
+      if (nextPos && acceptTelemetry('front_windows', nextPos)) {
+        driverWindowRef.current = nextPos;
+        passengerWindowRef.current = nextPos;
+        setDriverWindow(nextPos);
+        setPassengerWindow(nextPos);
+      }
+    } else if (entity === 'driver_window') {
+      const nextPos = decodeWindowPositionState(stateStr);
+      if (nextPos && acceptTelemetry('driver_window', nextPos)) {
+        driverWindowRef.current = nextPos;
+        setDriverWindow(nextPos);
+      }
+    } else if (entity === 'passenger_window') {
+      const nextPos = decodeWindowPositionState(stateStr);
+      if (nextPos && acceptTelemetry('passenger_window', nextPos)) {
+        passengerWindowRef.current = nextPos;
+        setPassengerWindow(nextPos);
+      }
+    } else if (entity === 'sunroof') {
+      const nextSr = decodeSunroofState(stateStr);
+      if (nextSr && acceptTelemetry('sunroof', nextSr)) {
+        sunroofStateRef.current = nextSr;
+        setSunroofState(nextSr);
+      }
+    } else if (entity === 'sunroof_blind') {
+      const nextBlind = decodeSunroofBlindState(stateStr);
+      if (nextBlind && acceptTelemetry('sunroof_blind', nextBlind)) {
+        sunroofBlindStateRef.current = nextBlind;
+        setSunroofBlindState(nextBlind);
       }
     } else if (entity === 'vehicle_gear_state' || entity === 'gear_shifter_dial' || entity === 'selected_gear') {
       if (normState.includes('park') || normState === 'p' || normState.includes('(p)')) setGear('P');
@@ -2132,9 +2472,18 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   }}
                 />
 
-                <div className="relative z-10 grid grid-cols-4 items-start justify-items-center gap-2">
+                <div
+                  data-testid="quick-actions-grid"
+                  className={`relative z-10 grid items-start justify-items-center gap-1.5 sm:gap-2 ${
+                    dockVisibility.visibleCount === 5
+                      ? 'grid-cols-5'
+                      : dockVisibility.visibleCount === 3
+                        ? 'grid-cols-3'
+                        : 'grid-cols-4'
+                  }`}
+                >
                   {/* 1. Lock / Unlock */}
-                  <div className="flex flex-col items-center gap-1.5">
+                  <div className="flex flex-col items-center gap-1.5 min-w-0">
                     <button
                       type="button"
                       id="lock-all-btn"
@@ -2153,7 +2502,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         }
                         dispatchCommand('door_locks', next ? 'lock' : 'unlock', next ? 'All Doors Locked & Secured' : 'Vehicle Unlocked');
                       }}
-                      className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all border ${
+                      className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all border ${
                         !doorLocksAvail.available
                           ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
                           : locked
@@ -2170,13 +2519,12 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     {renderAvailabilityPill(doorLocksAvail, true)}
                   </div>
 
-                  {/* 2. Centerpiece: Hold-to-Toggle Power Button (Sole Climate Start Control) */}
-                  <div className="flex flex-col items-center gap-1.5">
+                  {/* 2. Front Windows (Tap for options / Hold to open default or close both) */}
+                  <div className="flex flex-col items-center gap-1.5 min-w-0">
                     <Tooltip>
                       <Tooltip.Trigger>
                         <div className="relative flex items-center justify-center">
-                          {/* Press-and-Hold Radial Progress Ring */}
-                          {climateHoldProgress > 0 && (
+                          {windowHoldProgress > 0 && (
                             <svg
                               viewBox="0 0 76 76"
                               aria-hidden="true"
@@ -2187,7 +2535,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 cy="38"
                                 r="34"
                                 fill="none"
-                                stroke="rgba(255,255,255,0.18)"
+                                stroke="rgba(148,163,184,0.28)"
                                 strokeWidth="3.5"
                               />
                               <circle
@@ -2195,212 +2543,396 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 cy="38"
                                 r="34"
                                 fill="none"
-                                stroke={activeColorHex}
+                                stroke="var(--accent)"
                                 strokeWidth="3.5"
                                 strokeLinecap="round"
                                 strokeDasharray={2 * Math.PI * 34}
-                                strokeDashoffset={2 * Math.PI * 34 * (1 - climateHoldProgress / 100)}
-                                style={{ filter: `drop-shadow(0 0 6px ${activeColorHex})` }}
+                                strokeDashoffset={2 * Math.PI * 34 * (1 - windowHoldProgress / 100)}
                               />
                             </svg>
                           )}
-
-                          {climateStartAnim === 'starting' && (
-                            <span
-                              key={`ignite-ring-${climateAnimKey}`}
-                              aria-hidden="true"
-                              className="kia-ring-ignite-active pointer-events-none absolute inset-0 rounded-full border-2"
-                              style={{
-                                borderColor: activeColorHex,
-                                boxShadow: `0 0 18px ${activeColorHex}, 0 0 8px #7dd3fc`
-                              }}
-                            />
-                          )}
-
                           <button
                             type="button"
-                            id="hvac-power-toggle"
-                            disabled={!remoteClimateAvail.available}
-                            aria-label={
-                              !remoteClimateAvail.available
-                                ? 'Remote Climate unavailable'
-                                : 'Remote Climate'
-                            }
-                            aria-pressed={hvacPower === true}
-                            onPointerDown={() => { if (remoteClimateAvail.available) startClimateHold(); }}
-                            onPointerUp={() => cancelClimateHold(true)}
-                            onPointerLeave={() => cancelClimateHold(false)}
-                            onPointerCancel={() => cancelClimateHold(false)}
+                            id="quick-windows-btn"
+                            disabled={!frontWindowsAvail.available}
+                            aria-label={!frontWindowsAvail.available ? 'Windows unavailable' : 'Front Windows'}
+                            aria-pressed={anyWindowOpen}
+                            onPointerDown={() => { if (frontWindowsAvail.available) startWindowHold(); }}
+                            onPointerUp={() => cancelWindowHold(true)}
+                            onPointerLeave={() => cancelWindowHold(false)}
+                            onPointerCancel={() => cancelWindowHold(false)}
                             onKeyDown={(e) => {
-                              if (!remoteClimateAvail.available) return;
+                              if (!frontWindowsAvail.available) return;
                               if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
                                 e.preventDefault();
-                                startClimateHold();
+                                startWindowHold();
                               }
                             }}
                             onKeyUp={(e) => {
-                              if ((e.key === ' ' || e.key === 'Enter')) {
+                              if (e.key === ' ' || e.key === 'Enter') {
                                 e.preventDefault();
-                                cancelClimateHold(true);
+                                cancelWindowHold(true);
                               }
                             }}
                             onContextMenu={(e) => e.preventDefault()}
-                            style={{
-                              borderColor: activeColorHex,
-                              boxShadow:
-                                climateStartAnim === 'starting' || climateHoldProgress > 0
-                                  ? `0 0 26px ${activeColorHex}, 0 0 14px #38bdf8, inset 0 0 10px rgba(0,0,0,0.9)`
-                                  : hvacPower === true
-                                    ? `0 0 18px ${activeColorHex}, 0 0 6px ${activeColorHex}, inset 0 0 8px rgba(0,0,0,0.85)`
-                                    : ambientBrightness === null || ambientBrightness > 0
-                                      ? `0 0 10px color-mix(in oklab, ${activeColorHex} 45%, transparent), inset 0 1px 2px rgba(255,255,255,0.2)`
-                                      : 'inset 0 1px 2px rgba(255,255,255,0.15)'
-                            }}
-                            className={`group relative w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 p-1 select-none touch-pan-y transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent bg-gradient-to-b from-zinc-800 via-zinc-950 to-black flex items-center justify-center ${
-                              !remoteClimateAvail.available
-                                ? 'opacity-50 pointer-events-none'
-                                : 'cursor-pointer active:scale-95'
+                            className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all border select-none touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                              !frontWindowsAvail.available
+                                ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                                : anyWindowOpen
+                                  ? 'cursor-pointer active:scale-95 bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm'
+                                  : 'cursor-pointer active:scale-95 bg-surface text-foreground border-border hover:bg-surface-tertiary'
                             }`}
                           >
-                            <span
-                              className="w-full h-full rounded-full p-[3px] flex items-center justify-center transition-transform duration-200 group-hover:scale-[1.02]"
-                              style={{
-                                background:
-                                  'linear-gradient(135deg, #f4f4f6 0%, #a1a1aa 28%, #52525b 55%, #d4d4d8 82%, #71717a 100%)',
-                                boxShadow: 'inset 0 1px 2px rgba(255,255,255,0.65), 0 2px 5px rgba(0,0,0,0.8)'
-                              }}
-                            >
-                              <span
-                                className="relative w-full h-full rounded-full flex items-center justify-center overflow-hidden"
-                                style={{
-                                  background:
-                                    'radial-gradient(circle at 35% 28%, #3f3f46 0%, #18181b 48%, #09090b 85%, #000000 100%)',
-                                  boxShadow:
-                                    'inset 0 3px 6px rgba(0,0,0,0.85), inset 0 -1px 3px rgba(255,255,255,0.12)'
-                                }}
-                              >
-                                <span
-                                  className="pointer-events-none absolute -top-1 -left-1 w-8 h-5 rounded-full opacity-25 blur-[1px] -rotate-12"
-                                  style={{
-                                    background: 'linear-gradient(180deg, rgba(255,255,255,0.75) 0%, transparent 100%)'
-                                  }}
-                                />
-
-                                {climateStartAnim === 'starting' && (
-                                  <span
-                                    key={`cap-flare-${climateAnimKey}`}
-                                    aria-hidden="true"
-                                    className="kia-cap-flare-active pointer-events-none absolute inset-0 w-16 h-2.5 my-auto"
-                                    style={{
-                                      background:
-                                        'linear-gradient(90deg, transparent 0%, rgba(125,211,252,0.85) 45%, rgba(255,255,255,0.98) 50%, rgba(251,113,133,0.85) 55%, transparent 100%)',
-                                      filter: 'blur(1px)'
-                                    }}
-                                  />
-                                )}
-
-                                <svg
-                                  viewBox="0 0 64 64"
-                                  className={`w-8 h-8 sm:w-9 sm:h-9 transition-all duration-300 ${climateStartAnim === 'starting' || climateHoldProgress > 0 ? 'scale-105' : ''
-                                    }`}
-                                  style={{
-                                    filter:
-                                      climateStartAnim === 'starting' || hvacPower === true || climateHoldProgress > 0
-                                        ? `drop-shadow(0 0 7px ${activeColorHex}) drop-shadow(0 0 3px #ffffff)`
-                                        : 'drop-shadow(0 0 2px rgba(255,255,255,0.35))'
-                                  }}
-                                  aria-hidden="true"
-                                >
-                                  <line
-                                    x1="32"
-                                    y1="10"
-                                    x2="32"
-                                    y2="23"
-                                    stroke={hvacPower === true || climateHoldProgress > 0 ? '#ffffff' : '#e4e4e7'}
-                                    strokeWidth="4.2"
-                                    strokeLinecap="round"
-                                  />
-                                  <path
-                                    d="M 22.5 15.2 A 19 19 0 1 0 41.5 15.2"
-                                    fill="none"
-                                    stroke={hvacPower === true || climateHoldProgress > 0 ? '#ffffff' : '#e4e4e7'}
-                                    strokeWidth="4.2"
-                                    strokeLinecap="round"
-                                  />
-                                  <text
-                                    x="32"
-                                    y="37.5"
-                                    textAnchor="middle"
-                                    fill={hvacPower === true || climateHoldProgress > 0 ? '#ffffff' : '#e4e4e7'}
-                                    fontSize="13.5"
-                                    fontWeight="800"
-                                    letterSpacing="0.8"
-                                    fontFamily="system-ui, -apple-system, sans-serif"
-                                  >
-                                    EV
-                                  </text>
-                                </svg>
-                              </span>
-                            </span>
+                            <FrontWindowsIcon className="w-5 h-5" />
                           </button>
                         </div>
                       </Tooltip.Trigger>
                       <Tooltip.Content className="px-2.5 py-1 text-xs rounded-md bg-overlay border border-border text-overlay-foreground shadow-overlay z-50">
-                        {hvacPower === true
-                          ? 'Tap for session status · Hold to stop'
-                          : `Tap for settings · Hold to start (${formatRemoteClimateSummary(remoteClimateConfig, tempUnit, { hasHeatedWheel: equippedFeatures.has('heated_wheel') })})`}
+                        {anyWindowOpen
+                          ? 'Tap for window controls · Hold to close both'
+                          : `Tap for window controls · Hold to open (${getWindowPresetLabel(windowDefaultPreset)})`}
                       </Tooltip.Content>
                     </Tooltip>
-
-                    <span className={`text-[11px] font-semibold whitespace-nowrap ${!remoteClimateAvail.available ? 'text-muted opacity-60' : 'text-foreground'}`}>
-                      {climateHoldProgress > 0
-                        ? hvacPower === true
-                          ? 'Stopping...'
-                          : 'Holding...'
-                        : climateStartAnim === 'starting'
-                          ? 'Starting...'
-                          : hvacPower === true
-                            ? 'Climate ON'
-                            : 'Climate'}
+                    <span className={`text-[11px] font-medium whitespace-nowrap ${!frontWindowsAvail.available ? 'text-muted opacity-60' : anyWindowOpen ? 'text-foreground font-semibold' : 'text-muted'}`}>
+                      Windows
                     </span>
-                    {remoteClimateAvail.available && climateHoldProgress === 0 && climateStartAnim === 'idle' && (
+                    {frontWindowsAvail.available && (
                       <span className="text-[10px] text-muted font-mono tabular-nums whitespace-nowrap leading-none -mt-0.5">
-                        {hvacPower === true
-                          ? 'Tap status · Hold off'
-                          : formatRemoteClimateSummary(remoteClimateConfig, tempUnit, {
-                              hasHeatedWheel: equippedFeatures.has('heated_wheel'),
-                            })}
+                        {formatWindowButtonSublabel(
+                          combinedWindowState,
+                          windowDefaultPreset,
+                          windowHoldProgress > 0,
+                          anyWindowOpen
+                        )}
                       </span>
                     )}
-                    {renderAvailabilityPill(remoteClimateAvail, true)}
-                    {powerGate.isGated && powerGate.shortBadgeText && (
-                      <button
-                        type="button"
-                        onClick={e => {
-                          e.stopPropagation();
-                          (onNavigateToPowerSettings || onNavigateToSettings)?.();
-                        }}
-                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] leading-tight font-semibold border transition cursor-pointer ${
-                          powerGate.is12vGated
-                            ? 'bg-danger-soft text-danger border-danger/45 hover:bg-danger/20'
-                            : 'bg-warning-soft text-warning-soft-foreground border-warning/45 hover:bg-warning/20'
-                        }`}
-                        title={powerGate.badgeText || powerGate.shortBadgeText}
-                      >
-                        <BatteryWarning className="w-2.5 h-2.5 shrink-0" />
-                        <span className="truncate max-w-[125px]">{powerGate.shortBadgeText}</span>
-                      </button>
-                    )}
+                    {renderAvailabilityPill(frontWindowsAvail, true)}
                   </div>
 
-                  {/* 3. Liftgate / Trunk */}
-                  <div className="flex flex-col items-center gap-1.5">
+                  {/* 3. Remote Climate (centered; hidden when ignition is on / driving) */}
+                  {dockVisibility.showRemoteClimate && (
+                    <div className="flex flex-col items-center gap-1.5 min-w-0">
+                      <Tooltip>
+                        <Tooltip.Trigger>
+                          <div className="relative flex items-center justify-center">
+                            {/* Press-and-Hold Radial Progress Ring */}
+                            {climateHoldProgress > 0 && (
+                              <svg
+                                viewBox="0 0 76 76"
+                                aria-hidden="true"
+                                className="pointer-events-none absolute -inset-1.5 w-[calc(100%+12px)] h-[calc(100%+12px)] -rotate-90"
+                              >
+                                <circle
+                                  cx="38"
+                                  cy="38"
+                                  r="34"
+                                  fill="none"
+                                  stroke="rgba(255,255,255,0.18)"
+                                  strokeWidth="3.5"
+                                />
+                                <circle
+                                  cx="38"
+                                  cy="38"
+                                  r="34"
+                                  fill="none"
+                                  stroke={activeColorHex}
+                                  strokeWidth="3.5"
+                                  strokeLinecap="round"
+                                  strokeDasharray={2 * Math.PI * 34}
+                                  strokeDashoffset={2 * Math.PI * 34 * (1 - climateHoldProgress / 100)}
+                                  style={{ filter: `drop-shadow(0 0 6px ${activeColorHex})` }}
+                                />
+                              </svg>
+                            )}
+
+                            {climateStartAnim === 'starting' && (
+                              <span
+                                key={`ignite-ring-${climateAnimKey}`}
+                                aria-hidden="true"
+                                className="kia-ring-ignite-active pointer-events-none absolute inset-0 rounded-full border-2"
+                                style={{
+                                  borderColor: activeColorHex,
+                                  boxShadow: `0 0 18px ${activeColorHex}, 0 0 8px #7dd3fc`
+                                }}
+                              />
+                            )}
+
+                            <button
+                              type="button"
+                              id="hvac-power-toggle"
+                              disabled={!remoteClimateAvail.available}
+                              aria-label={
+                                !remoteClimateAvail.available
+                                  ? 'Remote Climate unavailable'
+                                  : 'Remote Climate'
+                              }
+                              aria-pressed={hvacPower === true}
+                              onPointerDown={() => { if (remoteClimateAvail.available) startClimateHold(); }}
+                              onPointerUp={() => cancelClimateHold(true)}
+                              onPointerLeave={() => cancelClimateHold(false)}
+                              onPointerCancel={() => cancelClimateHold(false)}
+                              onKeyDown={(e) => {
+                                if (!remoteClimateAvail.available) return;
+                                if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+                                  e.preventDefault();
+                                  startClimateHold();
+                                }
+                              }}
+                              onKeyUp={(e) => {
+                                if ((e.key === ' ' || e.key === 'Enter')) {
+                                  e.preventDefault();
+                                  cancelClimateHold(true);
+                                }
+                              }}
+                              onContextMenu={(e) => e.preventDefault()}
+                              style={{
+                                borderColor: activeColorHex,
+                                boxShadow:
+                                  climateStartAnim === 'starting' || climateHoldProgress > 0
+                                    ? `0 0 26px ${activeColorHex}, 0 0 14px #38bdf8, inset 0 0 10px rgba(0,0,0,0.9)`
+                                    : hvacPower === true
+                                      ? `0 0 18px ${activeColorHex}, 0 0 6px ${activeColorHex}, inset 0 0 8px rgba(0,0,0,0.85)`
+                                      : ambientBrightness === null || ambientBrightness > 0
+                                        ? `0 0 10px color-mix(in oklab, ${activeColorHex} 45%, transparent), inset 0 1px 2px rgba(255,255,255,0.2)`
+                                        : 'inset 0 1px 2px rgba(255,255,255,0.15)'
+                              }}
+                              className={`group relative w-12 h-12 sm:w-16 sm:h-16 rounded-full border-2 p-1 select-none touch-pan-y transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent bg-gradient-to-b from-zinc-800 via-zinc-950 to-black flex items-center justify-center ${
+                                !remoteClimateAvail.available
+                                  ? 'opacity-50 pointer-events-none'
+                                  : 'cursor-pointer active:scale-95'
+                              }`}
+                            >
+                              <span
+                                className="w-full h-full rounded-full p-[3px] flex items-center justify-center transition-transform duration-200 group-hover:scale-[1.02]"
+                                style={{
+                                  background:
+                                    'linear-gradient(135deg, #f4f4f6 0%, #a1a1aa 28%, #52525b 55%, #d4d4d8 82%, #71717a 100%)',
+                                  boxShadow: 'inset 0 1px 2px rgba(255,255,255,0.65), 0 2px 5px rgba(0,0,0,0.8)'
+                                }}
+                              >
+                                <span
+                                  className="relative w-full h-full rounded-full flex items-center justify-center overflow-hidden"
+                                  style={{
+                                    background:
+                                      'radial-gradient(circle at 35% 28%, #3f3f46 0%, #18181b 48%, #09090b 85%, #000000 100%)',
+                                    boxShadow:
+                                      'inset 0 3px 6px rgba(0,0,0,0.85), inset 0 -1px 3px rgba(255,255,255,0.12)'
+                                  }}
+                                >
+                                  <span
+                                    className="pointer-events-none absolute -top-1 -left-1 w-8 h-5 rounded-full opacity-25 blur-[1px] -rotate-12"
+                                    style={{
+                                      background: 'linear-gradient(180deg, rgba(255,255,255,0.75) 0%, transparent 100%)'
+                                    }}
+                                  />
+
+                                  {climateStartAnim === 'starting' && (
+                                    <span
+                                      key={`cap-flare-${climateAnimKey}`}
+                                      aria-hidden="true"
+                                      className="kia-cap-flare-active pointer-events-none absolute inset-0 w-16 h-2.5 my-auto"
+                                      style={{
+                                        background:
+                                          'linear-gradient(90deg, transparent 0%, rgba(125,211,252,0.85) 45%, rgba(255,255,255,0.98) 50%, rgba(251,113,133,0.85) 55%, transparent 100%)',
+                                        filter: 'blur(1px)'
+                                      }}
+                                    />
+                                  )}
+
+                                  <svg
+                                    viewBox="0 0 64 64"
+                                    className={`w-7 h-7 sm:w-9 sm:h-9 transition-all duration-300 ${climateStartAnim === 'starting' || climateHoldProgress > 0 ? 'scale-105' : ''
+                                      }`}
+                                    style={{
+                                      filter:
+                                        climateStartAnim === 'starting' || hvacPower === true || climateHoldProgress > 0
+                                          ? `drop-shadow(0 0 7px ${activeColorHex}) drop-shadow(0 0 3px #ffffff)`
+                                          : 'drop-shadow(0 0 2px rgba(255,255,255,0.35))'
+                                    }}
+                                    aria-hidden="true"
+                                  >
+                                    <line
+                                      x1="32"
+                                      y1="10"
+                                      x2="32"
+                                      y2="23"
+                                      stroke={hvacPower === true || climateHoldProgress > 0 ? '#ffffff' : '#e4e4e7'}
+                                      strokeWidth="4.2"
+                                      strokeLinecap="round"
+                                    />
+                                    <path
+                                      d="M 22.5 15.2 A 19 19 0 1 0 41.5 15.2"
+                                      fill="none"
+                                      stroke={hvacPower === true || climateHoldProgress > 0 ? '#ffffff' : '#e4e4e7'}
+                                      strokeWidth="4.2"
+                                      strokeLinecap="round"
+                                    />
+                                    <text
+                                      x="32"
+                                      y="37.5"
+                                      textAnchor="middle"
+                                      fill={hvacPower === true || climateHoldProgress > 0 ? '#ffffff' : '#e4e4e7'}
+                                      fontSize="13.5"
+                                      fontWeight="800"
+                                      letterSpacing="0.8"
+                                      fontFamily="system-ui, -apple-system, sans-serif"
+                                    >
+                                      EV
+                                    </text>
+                                  </svg>
+                                </span>
+                              </span>
+                            </button>
+                          </div>
+                        </Tooltip.Trigger>
+                        <Tooltip.Content className="px-2.5 py-1 text-xs rounded-md bg-overlay border border-border text-overlay-foreground shadow-overlay z-50">
+                          {hvacPower === true
+                            ? 'Tap for session status · Hold to stop'
+                            : `Tap for settings · Hold to start (${formatRemoteClimateSummary(remoteClimateConfig, tempUnit, { hasHeatedWheel: equippedFeatures.has('heated_wheel') })})`}
+                        </Tooltip.Content>
+                      </Tooltip>
+
+                      <span className={`text-[11px] font-semibold whitespace-nowrap ${!remoteClimateAvail.available ? 'text-muted opacity-60' : 'text-foreground'}`}>
+                        {climateHoldProgress > 0
+                          ? hvacPower === true
+                            ? 'Stopping...'
+                            : 'Holding...'
+                          : climateStartAnim === 'starting'
+                            ? 'Starting...'
+                            : hvacPower === true
+                              ? 'Climate ON'
+                              : 'Climate'}
+                      </span>
+                      {remoteClimateAvail.available && climateHoldProgress === 0 && climateStartAnim === 'idle' && (
+                        <span className="text-[10px] text-muted font-mono tabular-nums whitespace-nowrap leading-none -mt-0.5 max-w-full truncate">
+                          {hvacPower === true
+                            ? 'Tap · Hold off'
+                            : formatRemoteClimateSummary(remoteClimateConfig, tempUnit, {
+                                hasHeatedWheel: equippedFeatures.has('heated_wheel'),
+                              })}
+                        </span>
+                      )}
+                      {renderAvailabilityPill(remoteClimateAvail, true)}
+                      {powerGate.isGated && powerGate.shortBadgeText && (
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            (onNavigateToPowerSettings || onNavigateToSettings)?.();
+                          }}
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] leading-tight font-semibold border transition cursor-pointer ${
+                            powerGate.is12vGated
+                              ? 'bg-danger-soft text-danger border-danger/45 hover:bg-danger/20'
+                              : 'bg-warning-soft text-warning-soft-foreground border-warning/45 hover:bg-warning/20'
+                          }`}
+                          title={powerGate.badgeText || powerGate.shortBadgeText}
+                        >
+                          <BatteryWarning className="w-2.5 h-2.5 shrink-0" />
+                          <span className="truncate max-w-[125px]">{powerGate.shortBadgeText}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 4. Sunroof (shown only when car is on & equipped) */}
+                  {dockVisibility.showSunroof && (
+                    <div className="flex flex-col items-center gap-1.5 min-w-0">
+                      <Tooltip>
+                        <Tooltip.Trigger>
+                          <div className="relative flex items-center justify-center">
+                            {sunroofHoldProgress > 0 && (
+                              <svg
+                                viewBox="0 0 76 76"
+                                aria-hidden="true"
+                                className="pointer-events-none absolute -inset-1.5 w-[calc(100%+12px)] h-[calc(100%+12px)] -rotate-90"
+                              >
+                                <circle
+                                  cx="38"
+                                  cy="38"
+                                  r="34"
+                                  fill="none"
+                                  stroke="rgba(148,163,184,0.28)"
+                                  strokeWidth="3.5"
+                                />
+                                <circle
+                                  cx="38"
+                                  cy="38"
+                                  r="34"
+                                  fill="none"
+                                  stroke="var(--accent)"
+                                  strokeWidth="3.5"
+                                  strokeLinecap="round"
+                                  strokeDasharray={2 * Math.PI * 34}
+                                  strokeDashoffset={2 * Math.PI * 34 * (1 - sunroofHoldProgress / 100)}
+                                />
+                              </svg>
+                            )}
+                            <button
+                              type="button"
+                              id="quick-sunroof-btn"
+                              disabled={!sunroofAvail.available}
+                              aria-label={!sunroofAvail.available ? 'Sunroof unavailable' : 'Sunroof'}
+                              aria-pressed={isSunroofOpen}
+                              onPointerDown={() => { if (sunroofAvail.available) startSunroofHold(); }}
+                              onPointerUp={() => cancelSunroofHold(true)}
+                              onPointerLeave={() => cancelSunroofHold(false)}
+                              onPointerCancel={() => cancelSunroofHold(false)}
+                              onKeyDown={(e) => {
+                                if (!sunroofAvail.available) return;
+                                if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+                                  e.preventDefault();
+                                  startSunroofHold();
+                                }
+                              }}
+                              onKeyUp={(e) => {
+                                if (e.key === ' ' || e.key === 'Enter') {
+                                  e.preventDefault();
+                                  cancelSunroofHold(true);
+                                }
+                              }}
+                              onContextMenu={(e) => e.preventDefault()}
+                              className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all border select-none touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                !sunroofAvail.available
+                                  ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                                  : isSunroofOpen
+                                    ? 'cursor-pointer active:scale-95 bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm'
+                                    : 'cursor-pointer active:scale-95 bg-surface text-foreground border-border hover:bg-surface-tertiary'
+                              }`}
+                            >
+                              <SunroofIcon className="w-5 h-5" />
+                            </button>
+                          </div>
+                        </Tooltip.Trigger>
+                        <Tooltip.Content className="px-2.5 py-1 text-xs rounded-md bg-overlay border border-border text-overlay-foreground shadow-overlay z-50">
+                          {isSunroofOpen
+                            ? 'Tap for sunroof controls · Hold to close'
+                            : `Tap for sunroof controls · Hold to ${getSunroofModeLabel(sunroofDefaultMode).toLowerCase()}`}
+                        </Tooltip.Content>
+                      </Tooltip>
+                      <span className={`text-[11px] font-medium whitespace-nowrap ${!sunroofAvail.available ? 'text-muted opacity-60' : isSunroofOpen ? 'text-foreground font-semibold' : 'text-muted'}`}>
+                        Sunroof
+                      </span>
+                      {sunroofAvail.available && (
+                        <span className="text-[10px] text-muted font-mono tabular-nums whitespace-nowrap leading-none -mt-0.5">
+                          {formatSunroofButtonSublabel(
+                            sunroofState,
+                            sunroofDefaultMode,
+                            sunroofHoldProgress > 0
+                          )}
+                        </span>
+                      )}
+                      {renderAvailabilityPill(sunroofAvail, true)}
+                    </div>
+                  )}
+
+                  {/* 5. Liftgate / Trunk */}
+                  <div className="flex flex-col items-center gap-1.5 min-w-0">
                     <button
                       type="button"
                       id="quick-trunk-btn"
                       disabled={!trunkAvail.available}
                       onClick={() => { if (trunkAvail.available) handleToggleTrunk(); }}
-                      className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all border ${
+                      className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all border ${
                         !trunkAvail.available
                           ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
                           : trunkOpen
@@ -2417,31 +2949,33 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     {renderAvailabilityPill(trunkAvail, true)}
                   </div>
 
-                  {/* 4. Charge Port */}
-                  <div className="flex flex-col items-center gap-1.5">
-                    <button
-                      type="button"
-                      id="quick-charge-port-btn"
-                      disabled={!chargePortAvail.available}
-                      onClick={() => { if (chargePortAvail.available) handleToggleChargePort(); }}
-                      className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all border ${
-                        !chargePortAvail.available
-                          ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
-                          : isCharging
-                          ? 'cursor-pointer active:scale-95 bg-success-soft text-success-soft-foreground border-success/60 shadow-sm'
-                          : chargePortOpen
-                            ? 'cursor-pointer active:scale-95 bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm'
-                            : 'cursor-pointer active:scale-95 bg-surface text-foreground border-border hover:bg-surface-tertiary'
-                      }`}
-                      title={!chargePortAvail.available ? chargePortAvail.dimmedReason : 'Toggle Charge Port Door'}
-                    >
-                      <PlugZap className="w-5 h-5" />
-                    </button>
-                    <span className={`text-[11px] font-medium whitespace-nowrap ${!chargePortAvail.available ? 'text-muted opacity-60' : 'text-muted'}`}>
-                      {isCharging ? 'Charging' : chargePortOpen ? 'Port Open' : 'Port'}
-                    </span>
-                    {renderAvailabilityPill(chargePortAvail, true)}
-                  </div>
+                  {/* 6. Charge Port (hidden when not parked) */}
+                  {dockVisibility.showChargePort && (
+                    <div className="flex flex-col items-center gap-1.5 min-w-0">
+                      <button
+                        type="button"
+                        id="quick-charge-port-btn"
+                        disabled={!chargePortAvail.available}
+                        onClick={() => { if (chargePortAvail.available) handleToggleChargePort(); }}
+                        className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all border ${
+                          !chargePortAvail.available
+                            ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                            : isCharging
+                            ? 'cursor-pointer active:scale-95 bg-success-soft text-success-soft-foreground border-success/60 shadow-sm'
+                            : chargePortOpen
+                              ? 'cursor-pointer active:scale-95 bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm'
+                              : 'cursor-pointer active:scale-95 bg-surface text-foreground border-border hover:bg-surface-tertiary'
+                        }`}
+                        title={!chargePortAvail.available ? chargePortAvail.dimmedReason : 'Toggle Charge Port Door'}
+                      >
+                        <PlugZap className="w-5 h-5" />
+                      </button>
+                      <span className={`text-[11px] font-medium whitespace-nowrap ${!chargePortAvail.available ? 'text-muted opacity-60' : 'text-muted'}`}>
+                        {isCharging ? 'Charging' : chargePortOpen ? 'Port Open' : 'Port'}
+                      </span>
+                      {renderAvailabilityPill(chargePortAvail, true)}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -2712,13 +3246,25 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                             ? 'bg-accent text-accent-foreground border-accent'
                             : 'bg-warning text-warning-foreground border-warning'
                           : 'bg-accent-soft text-accent border-accent/30'
-                        : 'bg-accent-soft text-accent border-accent/30'
+                        : activeOverlay === 'windows'
+                          ? anyWindowOpen
+                            ? 'bg-warning-soft text-warning-soft-foreground border-warning/40'
+                            : 'bg-accent-soft text-accent border-accent/30'
+                          : activeOverlay === 'sunroof'
+                            ? isSunroofOpen
+                              ? 'bg-warning-soft text-warning-soft-foreground border-warning/40'
+                              : 'bg-accent-soft text-accent border-accent/30'
+                            : 'bg-accent-soft text-accent border-accent/30'
                       }`}
                   >
                     {activeOverlay === 'charging' ? (
                       <BatteryCharging className="w-5 h-5" />
                     ) : activeOverlay === 'climate' || activeOverlay === 'remote_climate' ? (
                       <Wind className="w-5 h-5" />
+                    ) : activeOverlay === 'windows' ? (
+                      <FrontWindowsIcon className="w-5 h-5" />
+                    ) : activeOverlay === 'sunroof' ? (
+                      <SunroofIcon className="w-5 h-5" />
                     ) : (
                       <Sparkles className="w-5 h-5" />
                     )}
@@ -2731,7 +3277,11 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           ? 'Remote Climate'
                           : activeOverlay === 'climate'
                             ? 'Cabin Climate & Comfort'
-                            : 'Ambient Mood Lighting'}
+                            : activeOverlay === 'windows'
+                              ? 'Front Windows'
+                              : activeOverlay === 'sunroof'
+                                ? 'Sunroof'
+                                : 'Ambient Mood Lighting'}
                     </ModalHeading>
                     <p className="text-xs text-muted truncate">
                       {activeOverlay === 'charging'
@@ -2746,9 +3296,17 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                             : 'Tap Start now, or hold EV button anytime'
                           : activeOverlay === 'climate'
                             ? `Outside ${displayAmbient} · ${hvacPower === true ? 'Climate Running' : 'Standby'}`
-                            : ambientColor
-                              ? ambientColor.replace(/^Color \d+:\s*/i, '')
-                              : 'OEM Cabin Illumination'}
+                            : activeOverlay === 'windows'
+                              ? anyWindowOpen
+                                ? 'Hold button to close both front windows'
+                                : `Hold button to open (${getWindowPresetLabel(windowDefaultPreset)})`
+                              : activeOverlay === 'sunroof'
+                                ? isSunroofOpen
+                                  ? 'Hold button to close sunroof'
+                                  : `Hold button to ${getSunroofModeLabel(sunroofDefaultMode).toLowerCase()}`
+                                : ambientColor
+                                  ? ambientColor.replace(/^Color \d+:\s*/i, '')
+                                  : 'OEM Cabin Illumination'}
                     </p>
                   </div>
                 </div>
@@ -3081,6 +3639,38 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     </div>
                   );
                 })()}
+
+                {activeOverlay === 'windows' && (
+                  <WindowsBottomSheet
+                    defaultPreset={windowDefaultPreset}
+                    driverWindow={driverWindow}
+                    passengerWindow={passengerWindow}
+                    frontAvail={frontWindowsAvail}
+                    driverAvail={driverWindowAvail}
+                    passengerAvail={passengerWindowAvail}
+                    onChangeDefaultPreset={updateWindowDefaultPreset}
+                    onSetFrontWindows={applyFrontWindowsPosition}
+                    onSetDriverWindow={applyDriverWindowPosition}
+                    onSetPassengerWindow={applyPassengerWindowPosition}
+                    onNavigateToSettings={onNavigateToSettings}
+                    onDismiss={() => setActiveOverlay(null)}
+                  />
+                )}
+
+                {activeOverlay === 'sunroof' && (
+                  <SunroofBottomSheet
+                    defaultMode={sunroofDefaultMode}
+                    sunroofState={sunroofState}
+                    sunroofBlindState={sunroofBlindState}
+                    sunroofAvail={sunroofAvail}
+                    blindAvail={sunroofBlindAvail}
+                    onChangeDefaultMode={updateSunroofDefaultMode}
+                    onSetSunroof={applySunroofPosition}
+                    onSetSunroofBlind={applySunroofBlindPosition}
+                    onNavigateToSettings={onNavigateToSettings}
+                    onDismiss={() => setActiveOverlay(null)}
+                  />
+                )}
 
                 {activeOverlay === 'charging' && (
                   <div id="energy-charging-card">
@@ -4231,6 +4821,23 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       </button>
                     )}
                   </>
+                ) : activeOverlay === 'windows' ? (
+                  <WindowsBottomSheetFooter
+                    defaultPreset={windowDefaultPreset}
+                    driverWindow={driverWindow}
+                    passengerWindow={passengerWindow}
+                    frontAvail={frontWindowsAvail}
+                    onSetFrontWindows={applyFrontWindowsPosition}
+                    onDismiss={() => setActiveOverlay(null)}
+                  />
+                ) : activeOverlay === 'sunroof' ? (
+                  <SunroofBottomSheetFooter
+                    defaultMode={sunroofDefaultMode}
+                    sunroofState={sunroofState}
+                    sunroofAvail={sunroofAvail}
+                    onSetSunroof={applySunroofPosition}
+                    onDismiss={() => setActiveOverlay(null)}
+                  />
                 ) : (
                   <button
                     type="button"
