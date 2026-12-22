@@ -1001,17 +1001,7 @@ struct WorkerArgs {
     AutoUpdateComponents components{};
 };
 
-static void auto_updater_worker_task(void* pvParameters) {
-    WorkerArgs args = *static_cast<WorkerArgs*>(pvParameters);
-    delete static_cast<WorkerArgs*>(pvParameters);
-
-    struct WorkerCleanup {
-        ~WorkerCleanup() {
-            s_installing.store(false);
-            s_worker_running.store(false);
-        }
-    } cleanup;
-
+static void run_auto_updater_worker(const WorkerArgs& args) {
     if (!args.do_install) {
         set_progress("checking", "checking", 10, "Checking GitHub for updates...");
         std::string err;
@@ -1032,7 +1022,6 @@ static void auto_updater_worker_task(void* pvParameters) {
             ESP_LOGW(TAG, "%s", err.c_str());
             set_progress("idle", "idle", 0, "", err);
         }
-        vTaskDelete(nullptr);
         return;
     }
 
@@ -1051,7 +1040,6 @@ static void auto_updater_worker_task(void* pvParameters) {
             }
         }
         set_progress("error", "error", 0, "Update check failed", err);
-        vTaskDelete(nullptr);
         return;
     }
 
@@ -1069,14 +1057,12 @@ static void auto_updater_worker_task(void* pvParameters) {
 
     if (!run_fe && !run_cat && !run_fw) {
         set_progress("complete", "complete", 100, "All selected components are already up to date");
-        vTaskDelete(nullptr);
         return;
     }
 
     // Re-verify driving safety right before touching flash
     if (is_vehicle_driving()) {
         set_progress("error", "error", 0, "Update aborted: vehicle is in motion or in gear", "vehicle_driving");
-        vTaskDelete(nullptr);
         return;
     }
 
@@ -1107,7 +1093,6 @@ static void auto_updater_worker_task(void* pvParameters) {
             }
         }
         set_progress("error", "error", 0, std::string("Update failed: ") + err, err);
-        vTaskDelete(nullptr);
         return;
     }
 
@@ -1127,7 +1112,17 @@ static void auto_updater_worker_task(void* pvParameters) {
         }
         set_progress("complete", "complete", 100, "Updates applied successfully!");
     }
+}
 
+static void auto_updater_worker_task(void* pvParameters) {
+    WorkerArgs args = *static_cast<WorkerArgs*>(pvParameters);
+    delete static_cast<WorkerArgs*>(pvParameters);
+
+    // Run worker inside a dedicated function so all C++ locals unwind BEFORE vTaskDelete(nullptr).
+    run_auto_updater_worker(args);
+
+    s_installing.store(false);
+    s_worker_running.store(false);
     vTaskDelete(nullptr);
 }
 

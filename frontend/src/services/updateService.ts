@@ -152,6 +152,22 @@ export async function fetchDeviceUpdateStatus(targetDeviceHost: string): Promise
 }
 
 /**
+ * Detect device-side outbound internet/TLS connect failures (e.g. isolated IoT VLAN)
+ * where falling back to browser-pushed OTA can still update the dongle.
+ */
+export function isDeviceCloudUnreachableError(err?: string | null): boolean {
+  if (!err) return false;
+  const lower = err.toLowerCase();
+  return (
+    lower.includes('esp_err_http_connect') ||
+    lower.includes('connect failed') ||
+    lower.includes('redirect connect failed') ||
+    lower.includes('not connected to a wi-fi network') ||
+    lower.includes('tls/http read error')
+  );
+}
+
+/**
  * Ask the ESP32 to perform an on-device check against GitHub (`POST /api/updates/check`)
  * and wait for completion. Returns null if the endpoint is unsupported (404) or offline (503).
  */
@@ -168,6 +184,10 @@ export async function triggerDeviceUpdateCheck(targetDeviceHost: string): Promis
     for (let i = 0; i < 30; i++) {
       await new Promise((r) => setTimeout(r, 700));
       const st = await fetchDeviceUpdateStatus(targetDeviceHost);
+      // Detect stuck busy flag on older firmware (state === 'idle' while busy === true)
+      if (st && st.busy && st.state === 'idle') {
+        return null;
+      }
       if (st && !st.busy && st.state !== 'checking') {
         return st;
       }
@@ -182,7 +202,7 @@ export async function triggerDeviceUpdateCheck(targetDeviceHost: string): Promis
  * Execute the full 3-stage update directly on the ESP32 (`POST /api/updates/install`)
  * and stream progress updates back to the UI.
  * Returns `'unsupported'` when the caller should fall back to browser-pushed OTA
- * (e.g. older firmware without `/api/updates/install` or device on SoftAP without internet).
+ * (e.g. older firmware without `/api/updates/install`, stuck worker, or device on SoftAP/isolated VLAN without internet).
  */
 export async function executeDeviceAutonomousUpdate(
   targetDeviceHost: string,
@@ -217,9 +237,11 @@ export async function executeDeviceAutonomousUpdate(
     throw new Error(msg);
   }
 
+  const startedWith409 = res.status === 409;
   onProgress('checking', 5, 'ESP32 started autonomous update...');
   let lastPct = 5;
   let lastStage: UpdateStage = 'checking';
+  let idlePolls = 0;
 
   for (let i = 0; i < 240; i++) {
     await new Promise((r) => setTimeout(r, 1000));
@@ -233,9 +255,19 @@ export async function executeDeviceAutonomousUpdate(
       continue;
     }
 
+    // Older firmware bug: s_worker_running stuck true while state is idle -> fall back to browser-pushed OTA
+    if (st.state === 'idle' && (st.busy || startedWith409)) {
+      idlePolls++;
+      if (st.busy || idlePolls >= 2) {
+        console.warn('[UpdateService] Device updater stuck idle/busy; falling back to browser-pushed OTA');
+        return 'unsupported';
+      }
+      continue;
+    }
+
     const stage = (st.stage as UpdateStage) || 'checking';
     lastStage = stage;
-    if (typeof st.progress === 'number') {
+    if (typeof st.progress === 'number' && (st.progress > 0 || st.state !== 'idle')) {
       lastPct = st.progress;
     }
     onProgress(stage, lastPct, st.message || 'Updating on device...');
@@ -249,7 +281,12 @@ export async function executeDeviceAutonomousUpdate(
       return 'completed';
     }
     if (st.state === 'error' || (st.error && st.error.length > 0 && !st.busy)) {
-      throw new Error(st.error || st.message || 'Autonomous device update failed');
+      const errText = st.error || st.message || 'Autonomous device update failed';
+      if (isDeviceCloudUnreachableError(errText)) {
+        console.warn(`[UpdateService] Device cannot reach GitHub directly (${errText}); falling back to browser-pushed OTA`);
+        return 'unsupported';
+      }
+      throw new Error(errText);
     }
   }
 
