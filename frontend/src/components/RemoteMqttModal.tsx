@@ -214,7 +214,7 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
                 </div>
               </div>
 
-              <p className="text-[11px] text-muted leading-relaxed">
+              <p className="text-xs text-muted leading-relaxed">
                 Uses topics <code className="font-mono text-foreground/80">cando/&lt;device_id&gt;/state/+</code> and{' '}
                 <code className="font-mono text-foreground/80">cando/&lt;device_id&gt;/set/&lt;entity&gt;</code>.
                 Settings are saved in this browser and shared with the automation builder.

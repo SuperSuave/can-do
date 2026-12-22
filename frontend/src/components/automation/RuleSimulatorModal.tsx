@@ -424,7 +424,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                           <span className="text-[11px] font-semibold text-foreground">
                             {ent.name}
                           </span>
-                          <span className="text-[10px] font-mono text-muted">
+                          <span className="text-[11px] font-mono text-muted">
                             Current: <strong className="text-accent">{currentVal || 'Unknown'}</strong>
                           </span>
                         </div>
@@ -461,20 +461,20 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                           <span className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
                             <Radio className="w-3 h-3 text-accent" />
                             <span>Mock CAN {raw.canId}</span>
-                            <span className="text-[10px] text-muted font-normal">({raw.description})</span>
+                            <span className="text-[11px] text-muted font-normal">({raw.description})</span>
                           </span>
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
                               onClick={() => handleUpdateRawFrame(raw.canId, raw.samplePassBytes)}
-                              className="px-2 py-0.5 rounded text-[10px] font-semibold bg-success-soft text-success border border-success/30 cursor-pointer"
+                              className="px-2 py-0.5 rounded text-[11px] font-semibold bg-success-soft text-success border border-success/30 cursor-pointer"
                             >
                               Match Target
                             </button>
                             <button
                               type="button"
                               onClick={() => handleUpdateRawFrame(raw.canId, raw.defaultBytes)}
-                              className="px-2 py-0.5 rounded text-[10px] font-semibold bg-surface text-muted hover:text-foreground border border-border cursor-pointer"
+                              className="px-2 py-0.5 rounded text-[11px] font-semibold bg-surface text-muted hover:text-foreground border border-border cursor-pointer"
                             >
                               Zero All
                             </button>
@@ -582,7 +582,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                           className="w-16 px-1.5 py-0.5 rounded bg-surface border border-border text-xs font-mono text-right text-foreground"
                           title="Simulated Bluetooth signal (dBm)"
                         />
-                        <span className="text-[10px] font-mono text-muted">dBm</span>
+                        <span className="text-[11px] font-mono text-muted">dBm</span>
                       </div>
                     </div>
                   )}
@@ -623,7 +623,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span
-                            className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded border ${getBadgeStyle(
+                            className={`text-[11px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded border ${getBadgeStyle(
                               item.status
                             )}`}
                           >

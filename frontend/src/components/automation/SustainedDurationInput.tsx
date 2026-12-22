@@ -58,7 +58,7 @@ export const SustainedDurationInput: React.FC<SustainedDurationInputProps> = ({
     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-separator text-[11px] font-sans">
       <div className="flex items-center gap-1.5 text-muted">
         <Timer className="w-3.5 h-3.5 text-accent shrink-0" />
-        <label htmlFor={inputId} className="text-[10px] font-medium text-muted">
+        <label htmlFor={inputId} className="text-[11px] font-medium text-muted">
           {label}
         </label>
       </div>

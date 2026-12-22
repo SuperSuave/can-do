@@ -32,7 +32,7 @@ export function DayOfWeekPicker({
 
   return (
     <div className="space-y-1.5 pt-1">
-      <div className="flex items-center justify-between text-[10px] text-muted">
+      <div className="flex items-center justify-between text-[11px] text-muted">
         <span className="font-semibold">Active Days</span>
         <div className="flex items-center gap-1 font-sans">
           <button
@@ -68,7 +68,7 @@ export function DayOfWeekPicker({
               key={d.id}
               type="button"
               onClick={() => toggleDay(d.id)}
-              className={`px-2 py-0.5 rounded text-[10px] font-bold transition border ${
+              className={`px-2 py-0.5 rounded text-[11px] font-bold transition border ${
                 active
                   ? 'bg-accent text-accent-foreground border-accent'
                   : 'bg-surface-tertiary text-foreground/85 border-border hover:text-foreground hover:bg-default-hover'

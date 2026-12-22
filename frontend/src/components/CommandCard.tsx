@@ -119,7 +119,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
   return (
     <Card
       onClick={() => onSelect(command)}
-      className={`group relative flex flex-col justify-between gap-3 min-h-[160px] rounded-[12px] border bg-surface p-4 pl-5 transition-all duration-200 hover:border-border-secondary hover:shadow-md cursor-pointer min-w-0 ${
+      className={`group relative flex flex-col justify-between gap-3 min-h-[160px] rounded-[12px] border bg-surface p-4 pl-5 transition duration-200 hover:border-border-secondary hover:shadow-md cursor-pointer min-w-0 ${
         isNew
           ? 'border-success/50'
           : isModified
@@ -141,7 +141,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
               size="sm"
               color="success"
               variant="soft"
-              className="text-[10px] font-bold uppercase tracking-wider bg-overlay border border-success/50 text-success-soft-foreground"
+              className="text-[11px] font-bold uppercase tracking-wider bg-overlay border border-success/50 text-success-soft-foreground"
             >
               <Sparkles className="w-3 h-3 mr-1" /> New
             </Badge>
@@ -150,7 +150,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
               size="sm"
               color="warning"
               variant="soft"
-              className="text-[10px] font-bold uppercase tracking-wider bg-overlay border border-warning/50 text-warning-soft-foreground"
+              className="text-[11px] font-bold uppercase tracking-wider bg-overlay border border-warning/50 text-warning-soft-foreground"
             >
               <Edit3 className="w-3 h-3 mr-1" /> Modified
             </Badge>
@@ -169,7 +169,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
                 size="sm"
                 color={color}
                 variant="soft"
-                className={`${pillClass} inline-flex items-center gap-1 rounded-full !px-1.5 !py-0.5 text-[10px] font-bold uppercase tracking-wide leading-none shrink-0`}
+                className={`${pillClass} inline-flex items-center gap-1 rounded-full !px-1.5 !py-0.5 text-[11px] font-bold uppercase tracking-wide leading-none shrink-0`}
               >
                 <Icon className="w-2.5 h-2.5 shrink-0" />
                 <span>{label}</span>
@@ -188,7 +188,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
           {isSplitBus ? (
             <span
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border bg-surface-secondary border-border shrink-0"
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-surface-secondary border-border shrink-0"
               title={`Reads: ${rxLabel} (${availability.rxAvailable ? 'connected' : 'not connected'}) · Sends: ${txLabel} (${availability.txAvailable ? 'connected' : availability.txDimmedReason || 'not connected'})`}
             >
               <span className={`inline-flex items-center gap-1 ${availability.rxAvailable ? 'text-foreground' : 'text-warning-soft-foreground'}`}>
@@ -203,7 +203,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
             </span>
           ) : (
             <span
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border shrink-0 ${
                 unifiedWired
                   ? 'bg-surface-secondary text-foreground border-border'
                   : 'bg-warning-soft/50 text-warning-soft-foreground border-warning/40'
@@ -225,7 +225,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
 
           {availability.mitmRequirement === 'required' && !availability.mitmSatisfied && (
             <span
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-danger-soft/60 text-danger-soft-foreground border border-danger/35 shrink-0"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-danger-soft/60 text-danger-soft-foreground border border-danger/35 shrink-0"
               title={availability.txDimmedReason || availability.dimmedReason}
             >
               <ShieldAlert className="w-2.5 h-2.5 shrink-0" />
@@ -235,7 +235,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
 
           {availability.warningBadge && (
             <span
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-warning-soft/60 text-warning-soft-foreground border border-warning/35 shrink-0"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-warning-soft/60 text-warning-soft-foreground border border-warning/35 shrink-0"
               title={availability.warningBadge}
             >
               <span>Bridge suggested</span>

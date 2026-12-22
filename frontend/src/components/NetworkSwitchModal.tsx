@@ -319,7 +319,7 @@ export const NetworkSwitchModal: React.FC<NetworkSwitchModalProps> = ({
 
               <div className="flex items-center justify-center">
                 <span
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider border ${statusBadgeClass}`}
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold uppercase tracking-wider border ${statusBadgeClass}`}
                 >
                   {statusBadgeText}
                 </span>
@@ -363,7 +363,7 @@ export const NetworkSwitchModal: React.FC<NetworkSwitchModalProps> = ({
               {/* Progress Bar */}
               <div className="w-full bg-surface-tertiary rounded-full h-2 overflow-hidden p-0.5 border border-border">
                 <div
-                  className={`h-full rounded-full transition-all duration-500 ${
+                  className={`h-full rounded-full transition duration-500 ${
                     phase === 'connected'
                       ? 'bg-success'
                       : phase === 'failed'
@@ -408,7 +408,7 @@ export const NetworkSwitchModal: React.FC<NetworkSwitchModalProps> = ({
                     {isValidStationIp(session.newIp) && (
                       <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-surface-tertiary border border-border text-xs">
                         <div className="min-w-0">
-                          <div className="text-[10px] text-muted">IP Address</div>
+                          <div className="text-[11px] text-muted">IP Address</div>
                           <div className="font-mono font-bold text-foreground truncate">
                             http://{session.newIp}
                           </div>
@@ -437,7 +437,7 @@ export const NetworkSwitchModal: React.FC<NetworkSwitchModalProps> = ({
                     {session.mdnsHost && (
                       <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-surface-tertiary border border-border text-xs">
                         <div className="min-w-0">
-                          <div className="text-[10px] text-muted">Local network address</div>
+                          <div className="text-[11px] text-muted">Local network address</div>
                           <div className="font-mono font-bold text-accent truncate">
                             http://{session.mdnsHost}
                           </div>

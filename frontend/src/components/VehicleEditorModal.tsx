@@ -386,7 +386,7 @@ export const VehicleEditorModal: React.FC<VehicleEditorModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setAutoIdLocked(false)}
-                    className="text-[10px] text-accent hover:underline"
+                    className="text-[11px] text-accent hover:underline"
                   >
                     Unlock custom ID
                   </button>
@@ -403,7 +403,7 @@ export const VehicleEditorModal: React.FC<VehicleEditorModalProps> = ({
                 }}
                 className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border text-accent font-mono focus:outline-none focus:border-focus"
               />
-              <p className="text-[10px] text-muted mt-0.5">
+              <p className="text-xs text-muted mt-0.5">
                 Internal name used in the catalog file
               </p>
             </div>
@@ -420,7 +420,7 @@ export const VehicleEditorModal: React.FC<VehicleEditorModalProps> = ({
                 onChange={e => setForm({ ...form, family: e.target.value })}
                 className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border text-foreground font-mono focus:outline-none focus:border-focus"
               />
-              <p className="text-[10px] text-muted mt-0.5">
+              <p className="text-xs text-muted mt-0.5">
                 Matches vehicle command compatibility tags
               </p>
             </div>
@@ -434,7 +434,7 @@ export const VehicleEditorModal: React.FC<VehicleEditorModalProps> = ({
                   <Tag className="w-4 h-4 text-accent" />
                   Trim Features & Equipment ({form.features?.length || 0} active)
                 </label>
-                <p className="text-[11px] text-muted">
+                <p className="text-xs text-muted">
                   Select discovered features equipped on this specific trim. Commands with{' '}
                   <code className="text-accent">requires_feature</code> will only run on matching vehicles.
                 </p>
@@ -535,7 +535,7 @@ export const VehicleEditorModal: React.FC<VehicleEditorModalProps> = ({
 
           {/* Active Features Summary Preview */}
           <div className="p-3 rounded-[12px] bg-surface-secondary border border-border">
-            <div className="text-[10px] uppercase tracking-wider font-semibold text-muted mb-1.5">
+            <div className="text-[11px] uppercase tracking-wider font-semibold text-muted mb-1.5">
               Active Features Summary ({form.features?.length || 0}):
             </div>
             <div className="flex flex-wrap gap-1">
@@ -543,7 +543,7 @@ export const VehicleEditorModal: React.FC<VehicleEditorModalProps> = ({
                 form.features.map(f => (
                   <span
                     key={f}
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-surface-tertiary text-accent border border-border"
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-surface-tertiary text-accent border border-border"
                   >
                     {f}
                     <button

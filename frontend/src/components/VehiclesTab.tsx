@@ -361,7 +361,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                     <Badge
                       size="sm"
                       variant="secondary"
-                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${activeMainTab === 'catalog'
+                      className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono font-bold ${activeMainTab === 'catalog'
                           ? 'bg-accent-foreground/20 text-accent-foreground'
                           : 'bg-surface-tertiary text-foreground'
                         }`}
@@ -382,7 +382,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                     <Badge
                       size="sm"
                       variant="secondary"
-                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${activeMainTab === 'vehicles'
+                      className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono font-bold ${activeMainTab === 'vehicles'
                           ? 'bg-accent-foreground/20 text-accent-foreground'
                           : 'bg-surface-tertiary text-foreground'
                         }`}
@@ -665,7 +665,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                           size="sm"
                           color="accent"
                           variant="soft"
-                          className="text-[10px] font-mono text-accent-soft-foreground uppercase tracking-wider font-bold px-1.5 py-0.5 rounded bg-accent-soft border border-accent/30 shrink-0"
+                          className="text-[11px] font-mono text-accent-soft-foreground uppercase tracking-wider font-bold px-1.5 py-0.5 rounded bg-accent-soft border border-accent/30 shrink-0"
                         >
                           {vehicle.make}
                         </Badge>
@@ -675,7 +675,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                             size="sm"
                             color="success"
                             variant="soft"
-                            className="text-[10px] font-mono text-success-soft-foreground px-1.5 py-0.5 rounded bg-success-soft border border-success/30 shrink-0"
+                            className="text-[11px] font-mono text-success-soft-foreground px-1.5 py-0.5 rounded bg-success-soft border border-success/30 shrink-0"
                           >
                             + Added Draft
                           </Chip>
@@ -685,7 +685,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                             size="sm"
                             color="warning"
                             variant="soft"
-                            className="text-[10px] font-mono text-warning-soft-foreground px-1.5 py-0.5 rounded bg-warning-soft border border-warning/30 shrink-0"
+                            className="text-[11px] font-mono text-warning-soft-foreground px-1.5 py-0.5 rounded bg-warning-soft border border-warning/30 shrink-0"
                           >
                             ~ Modified Draft
                           </Chip>
@@ -706,7 +706,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                     <Badge
                       size="sm"
                       variant="secondary"
-                      className="flex items-center gap-1 text-[10px] uppercase font-mono px-2 py-0.5 rounded-[6px] bg-surface-secondary text-foreground border border-border shrink-0"
+                      className="flex items-center gap-1 text-[11px] uppercase font-mono px-2 py-0.5 rounded-[6px] bg-surface-secondary text-foreground border border-border shrink-0"
                     >
                       <Globe className="w-3 h-3 text-accent mr-1" />
                       {vehicle.region}
@@ -726,7 +726,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                   {/* Features section with interactive toggle chips */}
                   <div className="mb-4 min-w-0">
                     <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-[10px] uppercase tracking-wider font-bold text-muted">
+                      <span className="text-[11px] uppercase tracking-wider font-bold text-muted">
                         Equipped Features ({vehicle.features.length}):
                       </span>
 
@@ -774,7 +774,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                                   key={feat}
                                   type="button"
                                   onClick={() => handleToggleCardFeature(vehicle, feat)}
-                                  className={`flex items-center justify-between px-2 py-1 rounded text-[10px] font-mono border transition ${isChecked
+                                  className={`flex items-center justify-between px-2 py-1 rounded text-[11px] font-mono border transition ${isChecked
                                       ? 'bg-accent-soft text-accent-soft-foreground border-accent/40 font-bold'
                                       : 'bg-surface-tertiary text-muted border-border hover:text-foreground'
                                     }`}
@@ -799,7 +799,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                               size="sm"
                               color={isFeatureFiltered ? 'success' : 'default'}
                               variant={isFeatureFiltered ? 'soft' : 'secondary'}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[10px] font-mono border transition ${isFeatureFiltered
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[11px] font-mono border transition ${isFeatureFiltered
                                   ? 'bg-success-soft text-success-soft-foreground border-success font-semibold ring-1 ring-success/50'
                                   : 'bg-surface-secondary text-success-soft-foreground border-border group hover:border-border-secondary'
                                 }`}
@@ -875,21 +875,21 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                     {catalog.vehicles.length > 1 && (
                       confirmingVehicleId === vehicle.id ? (
                         <div className="flex items-center gap-1 bg-danger-soft border border-danger/40 px-2 py-0.5 rounded-[6px] text-xs">
-                          <span className="text-[10px] text-danger-soft-foreground font-semibold">Delete?</span>
+                          <span className="text-[11px] text-danger-soft-foreground font-semibold">Delete?</span>
                           <button
                             type="button"
                             onClick={() => {
                               onUpdateVehicles(catalog.vehicles.filter(v => v.id !== vehicle.id));
                               setConfirmingVehicleId(null);
                             }}
-                            className="px-1.5 py-0.5 bg-danger hover:bg-danger-hover text-danger-foreground rounded font-bold text-[10px] transition"
+                            className="px-1.5 py-0.5 bg-danger hover:bg-danger-hover text-danger-foreground rounded font-bold text-[11px] transition"
                           >
                             Yes
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmingVehicleId(null)}
-                            className="px-1.5 py-0.5 bg-surface-tertiary hover:bg-default-hover text-foreground rounded text-[10px] transition"
+                            className="px-1.5 py-0.5 bg-surface-tertiary hover:bg-default-hover text-foreground rounded text-[11px] transition"
                           >
                             No
                           </button>
@@ -954,7 +954,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                   onChange={e => setDiscoverFeatureInput(e.target.value)}
                   className="w-full px-3 py-2 rounded-[8px] bg-surface-secondary border border-border text-accent font-mono focus:outline-none focus:border-accent"
                 />
-                <p className="text-[11px] text-muted mt-1">
+                <p className="text-xs text-muted mt-1">
                   Use lowercase letters, numbers, and underscores. This tag can be used in commands with{' '}
                   <code>requires_feature</code>.
                 </p>

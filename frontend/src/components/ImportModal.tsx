@@ -305,7 +305,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               </label>
               {detectedFormat && (
                 <span
-                  className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-bold uppercase ${
+                  className={`text-[11px] font-mono px-2 py-0.5 rounded-full font-bold uppercase ${
                     detectedFormat === 'dbc'
                       ? 'bg-success/15 text-success border border-success/30'
                       : 'bg-accent/15 text-accent border border-accent/30'

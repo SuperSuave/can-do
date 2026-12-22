@@ -107,11 +107,11 @@ export const BleDeviceSelect: React.FC<BleDeviceSelectProps> = ({
   return (
     <div className={`space-y-1 font-sans ${className}`}>
       <div className="flex items-center justify-between">
-        <label className="block text-[10px] text-muted font-medium truncate">{label}</label>
+        <label className="block text-[11px] text-muted font-medium truncate">{label}</label>
         <button
           type="button"
           onClick={() => setIsManual(!isManual)}
-          className="text-[9px] text-accent hover:opacity-80 font-mono transition flex items-center gap-0.5"
+          className="text-[11px] text-accent hover:opacity-80 font-mono transition flex items-center gap-0.5"
           title={isManual ? 'Pick from found devices' : 'Enter a custom address'}
         >
           {isManual ? 'Choose list' : 'Custom address'}
@@ -206,11 +206,11 @@ export const BleBeaconSelect: React.FC<BleBeaconSelectProps> = ({
   return (
     <div className={`space-y-1 font-sans ${className}`}>
       <div className="flex items-center justify-between">
-        <label className="block text-[10px] text-muted font-medium truncate">{label}</label>
+        <label className="block text-[11px] text-muted font-medium truncate">{label}</label>
         <button
           type="button"
           onClick={() => setIsManual(!isManual)}
-          className="text-[9px] text-purple-600 dark:text-purple-400 hover:opacity-80 font-mono transition flex items-center gap-0.5"
+          className="text-[11px] text-violet-soft-foreground hover:opacity-80 font-mono transition flex items-center gap-0.5"
           title={isManual ? 'Pick from found beacons' : 'Enter a custom ID or address'}
         >
           {isManual ? 'Choose list' : 'Custom ID'}
@@ -223,7 +223,7 @@ export const BleBeaconSelect: React.FC<BleBeaconSelectProps> = ({
           value={value}
           onChange={e => onChange(e.target.value)}
           placeholder="e.g. 46bc57c2-8fb0-4c2c-a13e-30f00b387701"
-          className="w-full h-8 bg-surface-secondary border border-border rounded px-2.5 text-xs text-purple-600 dark:text-purple-400 font-mono focus:border-purple-500 focus:outline-none box-border"
+          className="w-full h-8 bg-surface-secondary border border-border rounded px-2.5 text-xs text-violet-soft-foreground font-mono focus:border-violet focus:outline-none box-border"
         />
       ) : (
         <select
@@ -237,7 +237,7 @@ export const BleBeaconSelect: React.FC<BleBeaconSelectProps> = ({
               onChange(val, matched?.name);
             }
           }}
-          className="w-full h-8 bg-surface-secondary border border-border rounded px-2 text-xs text-purple-600 dark:text-purple-400 font-mono focus:border-purple-500 focus:outline-none box-border"
+          className="w-full h-8 bg-surface-secondary border border-border rounded px-2 text-xs text-violet-soft-foreground font-mono focus:border-violet focus:outline-none box-border"
         >
           <option value="">{placeholder} (no filter)</option>
 
@@ -293,7 +293,7 @@ export const BleActionSelect: React.FC<BleActionSelectProps> = ({
 
   return (
     <div className="space-y-1 font-sans">
-      <label htmlFor={selectId} className="block text-[10px] font-sans text-muted">
+      <label htmlFor={selectId} className="block text-[11px] font-sans text-muted">
         {label}
       </label>
       <div className="flex items-center gap-1.5">
@@ -334,7 +334,7 @@ export const BleActionSelect: React.FC<BleActionSelectProps> = ({
               aria-label="Hold time in seconds"
               className="w-12 h-8 bg-surface-tertiary border border-border rounded px-1.5 text-xs text-accent font-mono text-center box-border focus:outline-none focus:border-focus"
             />
-            <span className="text-[10px] text-muted font-mono">sec</span>
+            <span className="text-[11px] text-muted font-mono">sec</span>
           </div>
         )}
       </div>
@@ -380,11 +380,11 @@ export const PaakPhoneSelect: React.FC<PaakPhoneSelectProps> = ({
   return (
     <div className={`space-y-1 font-sans ${className}`}>
       <div className="flex items-center justify-between">
-        <label className="block text-[10px] text-muted font-medium truncate">{label}</label>
+        <label className="block text-[11px] text-muted font-medium truncate">{label}</label>
         <button
           type="button"
           onClick={() => setIsManual(!isManual)}
-          className="text-[9px] text-purple-600 dark:text-purple-400 hover:opacity-80 font-mono transition flex items-center gap-0.5"
+          className="text-[11px] text-violet-soft-foreground hover:opacity-80 font-mono transition flex items-center gap-0.5"
           title={isManual ? 'Pick from paired phones' : 'Enter a custom phone ID or name'}
         >
           {isManual ? 'Choose list' : 'Custom ID'}
@@ -397,7 +397,7 @@ export const PaakPhoneSelect: React.FC<PaakPhoneSelectProps> = ({
           value={value}
           onChange={e => onChange(e.target.value)}
           placeholder="Phone ID (e.g. a1b2c3d4e5f6) or Name"
-          className="w-full h-8 bg-surface-secondary border border-border rounded px-2.5 text-xs text-foreground font-mono focus:border-purple-500 focus:outline-none box-border"
+          className="w-full h-8 bg-surface-secondary border border-border rounded px-2.5 text-xs text-foreground font-mono focus:border-violet focus:outline-none box-border"
         />
       ) : (
         <select
@@ -413,7 +413,7 @@ export const PaakPhoneSelect: React.FC<PaakPhoneSelectProps> = ({
               onChange(val, matched?.name);
             }
           }}
-          className="w-full h-8 bg-surface-secondary border border-border rounded px-2 text-xs text-foreground font-mono focus:border-purple-500 focus:outline-none box-border"
+          className="w-full h-8 bg-surface-secondary border border-border rounded px-2 text-xs text-foreground font-mono focus:border-violet focus:outline-none box-border"
         >
           <option value="">{placeholder}</option>
 

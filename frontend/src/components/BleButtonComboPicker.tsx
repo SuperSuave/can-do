@@ -185,7 +185,7 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
   return (
     <div className="space-y-1 font-sans">
       <div className="flex items-center justify-between gap-1.5">
-        <label className="block text-[10px] text-muted font-medium truncate">{label}</label>
+        <label className="block text-[11px] text-muted font-medium truncate">{label}</label>
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
@@ -195,7 +195,7 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
                 ? 'Cancel learning (Bluetooth button rules pause while learning)'
                 : 'Press a button on your remote to learn it'
             }
-            className={`inline-flex items-center gap-1 text-[9px] px-2 py-0.5 rounded transition font-medium border ${
+            className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded transition font-medium border ${
               isListening
                 ? 'bg-warning text-warning-foreground border-warning animate-pulse'
                 : 'bg-surface-tertiary text-foreground border-border hover:bg-default-hover'
@@ -208,7 +208,7 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
       </div>
 
       {isListening && !showPicker && (
-        <div className="text-[10px] text-warning bg-warning-soft border border-warning/30 rounded px-2 py-1">
+        <div className="text-[11px] text-warning bg-warning-soft border border-warning/30 rounded px-2 py-1">
           Press a button or combo on your remote... (Bluetooth button rules are paused)
         </div>
       )}
@@ -340,7 +340,7 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
                         ))
                       )}
                       {draftActiveTokens.length > 1 && (
-                        <span className="ml-auto px-2 py-0.5 rounded-md bg-surface border border-border text-[10px] font-mono text-muted">
+                        <span className="ml-auto px-2 py-0.5 rounded-md bg-surface border border-border text-[11px] font-mono text-muted">
                           {`${draftActiveTokens.length}-button combo`}
                         </span>
                       )}

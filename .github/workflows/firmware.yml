@@ -127,9 +127,89 @@ jobs:
             firmware/build/flasher_args.json
           if-no-files-found: error
 
+  build-mobile:
+    name: Build Mobile Companion (Android APK)
+    if: ${{ startsWith(github.ref, 'refs/tags/') || inputs.create_release == true }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Determine Dynamic Release Version
+        run: |
+          TAG="${{ inputs.release_tag != '' && inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}"
+          if [ -z "$TAG" ]; then
+            TAG=$(cat firmware/version.txt 2>/dev/null || echo "2026.9.6")
+          fi
+          echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
+          node -e "const fs = require('fs'); const p = 'mobile/package.json'; const pkg = JSON.parse(fs.readFileSync(p)); pkg.version = '$TAG'; fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + '\n');"
+
+      - name: Install workspace dependencies
+        run: npm ci || npm install
+
+      - name: Lint, test, and build mobile bundle
+        run: |
+          npm run mobile:lint
+          npm run mobile:test
+          npm run mobile:build
+
+      - name: Sync Capacitor Android project
+        working-directory: mobile
+        run: npx cap sync android
+
+      - name: Configure persistent Android signing & versionCode
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "ANDROID_VERSION_CODE=$((GITHUB_RUN_NUMBER + 10))" >> "$GITHUB_ENV"
+          echo "ANDROID_VERSION_NAME=${{ env.RELEASE_TAG }}" >> "$GITHUB_ENV"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            KEYSTORE_PATH="${RUNNER_TEMP}/can-do-companion.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "ANDROID_KEYSTORE_FILE=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=${ANDROID_KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=${ANDROID_KEY_PASSWORD}" >> "$GITHUB_ENV"
+            echo "Using persistent signing keystore for in-place APK upgrades."
+          else
+            echo "::notice::ANDROID_KEYSTORE_BASE64 secrets not configured; falling back to ephemeral debug keystore (in-place updates will require uninstall)."
+          fi
+
+      - name: Build Android APK
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/can-do-companion-debug.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: can-do-companion-android-apk
+          path: mobile/android/app/build/outputs/apk/debug/can-do-companion-debug.apk
+          if-no-files-found: error
+
   release:
     name: Publish Release & Sync Main
-    needs: build
+    needs: [build, build-mobile]
     if: ${{ startsWith(github.ref, 'refs/tags/') || inputs.create_release == true }}
     runs-on: ubuntu-latest
     steps:
@@ -143,6 +223,12 @@ jobs:
         with:
           pattern: can-do-firmware-*
           path: ${{ runner.temp }}/firmware-artifacts
+
+      - name: Download built mobile APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: can-do-companion-android-apk
+          path: ${{ runner.temp }}/mobile-artifacts
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -195,6 +281,13 @@ jobs:
           cp catalog/can_do_catalog.json "release_assets/can_do_catalog.json"
           cp firmware/data/www/frontend_manifest.json "release_assets/frontend_manifest.json" 2>/dev/null || true
           (cd firmware/data/www && zip -r "../../../release_assets/can-do-web-${TAG}.zip" .)
+
+          MOBILE_APK=$(find "${{ runner.temp }}/mobile-artifacts" -name "*.apk" | head -n 1)
+          if [ -n "$MOBILE_APK" ] && [ -f "$MOBILE_APK" ]; then
+            cp "$MOBILE_APK" "release_assets/can-do-companion-${TAG}.apk"
+            cp "$MOBILE_APK" "release_assets/can-do-companion.apk"
+          fi
+
           ls -la release_assets
 
       - name: Publish GitHub Release
@@ -218,7 +311,9 @@ jobs:
 
           # Re-apply version stamp on main in case tag was detached
           node -e "const fs = require('fs'); const p = 'catalog/can_do_catalog.json'; const c = JSON.parse(fs.readFileSync(p)); c.can_do_version = '${{ env.RELEASE_TAG }}'; delete c.catalog_version; fs.writeFileSync(p, JSON.stringify(c, null, 2) + '\n');"
+          cp catalog/can_do_catalog.json custom_components/can_do/can_do_catalog.json
           node -e "const fs = require('fs'); const p = 'frontend/package.json'; const pkg = JSON.parse(fs.readFileSync(p)); pkg.version = '${{ env.RELEASE_TAG }}'; fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + '\n');"
+          node -e "const fs = require('fs'); const p = 'mobile/package.json'; const pkg = JSON.parse(fs.readFileSync(p)); pkg.version = '${{ env.RELEASE_TAG }}'; fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + '\n');"
           node -e "const fs = require('fs'); const p = 'custom_components/can_do/manifest.json'; const m = JSON.parse(fs.readFileSync(p)); m.version = '${{ env.RELEASE_TAG }}'; fs.writeFileSync(p, JSON.stringify(m, null, 2) + '\n');"
           python3 -c "import re; p='custom_components/can_do/const.py'; s=open(p).read(); open(p,'w').write(re.sub(r'VERSION\s*=\s*[\"\'\'][^\"\'\']+[\"\'\']', 'VERSION = \"${{ env.RELEASE_TAG }}\"', s))"
           echo "${{ env.RELEASE_TAG }}" > firmware/version.txt
@@ -239,7 +334,7 @@ jobs:
             fi
           done
 
-          git add -f catalog/can_do_catalog.json frontend/package.json custom_components/can_do/manifest.json custom_components/can_do/const.py firmware/version.txt firmware/data/www/ firmware/can-do-*.bin 2>/dev/null || true
+          git add -f catalog/can_do_catalog.json frontend/package.json mobile/package.json custom_components/can_do/manifest.json custom_components/can_do/const.py firmware/version.txt firmware/data/www/ firmware/can-do-*.bin 2>/dev/null || true
           if git diff --staged --quiet; then
             echo "Main branch is already up to date with version ${{ env.RELEASE_TAG }}."
           else

@@ -203,7 +203,7 @@ export const GroupedCommandView: React.FC<GroupedCommandViewProps> = ({
 
                 {/* Category-Level Role Counters */}
                 <div className="flex items-center gap-2 shrink-0">
-                  <div className="flex items-center gap-1.5 text-[10px] font-mono">
+                  <div className="flex items-center gap-1.5 text-[11px] font-mono">
                     {catGroup.triggersCount > 0 && (
                       <span className="px-1.5 py-0.5 rounded bg-warning-soft text-warning-soft-foreground border border-warning/30">
                         {catGroup.triggersCount} Trig
@@ -260,7 +260,7 @@ export const GroupedCommandView: React.FC<GroupedCommandViewProps> = ({
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0">
-                            <div className="flex items-center gap-1.5 text-[10px] font-mono">
+                            <div className="flex items-center gap-1.5 text-[11px] font-mono">
                               {subgroup.triggersCount > 0 && (
                                 <span className="px-1.5 py-0.2 rounded bg-warning-soft text-warning-soft-foreground border border-warning/30">
                                   {subgroup.triggersCount} Trig

@@ -264,7 +264,7 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
               </span>
             )}
             {pendingModifiedVehicles.length > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30 font-mono text-[11px]">
+              <span className="px-2 py-0.5 rounded-full bg-violet-soft text-violet-soft-foreground border border-violet/30 font-mono text-[11px]">
                 ~{pendingModifiedVehicles.length} Vehicles
               </span>
             )}
@@ -278,7 +278,7 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
           {totalChanges > 0 && (
             confirmResetDrafts ? (
               <div className="flex items-center gap-1.5 bg-danger/15 border border-danger/40 px-2 py-0.5 rounded text-xs">
-                <span className="text-[10px] text-danger font-semibold">Clear marks?</span>
+                <span className="text-[11px] text-danger font-semibold">Clear marks?</span>
                 <Button
                   variant="danger"
                   size="sm"
@@ -286,7 +286,7 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
                     onClearDrafts();
                     setConfirmResetDrafts(false);
                   }}
-                  className="px-1.5 py-0.5 bg-danger hover:opacity-90 text-danger-foreground rounded font-bold text-[10px] h-auto transition"
+                  className="px-1.5 py-0.5 bg-danger hover:opacity-90 text-danger-foreground rounded font-bold text-[11px] h-auto transition"
                 >
                   Yes
                 </Button>
@@ -294,7 +294,7 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
                   variant="secondary"
                   size="sm"
                   onPress={() => setConfirmResetDrafts(false)}
-                  className="px-1.5 py-0.5 bg-surface-tertiary hover:bg-default-hover text-foreground rounded text-[10px] h-auto transition"
+                  className="px-1.5 py-0.5 bg-surface-tertiary hover:bg-default-hover text-foreground rounded text-[11px] h-auto transition"
                 >
                   No
                 </Button>

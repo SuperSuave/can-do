@@ -11,7 +11,7 @@ import {
   MAX_AUTOMATIONS_PAYLOAD_BYTES,
   getPayloadByteLength
 } from './utils/automationConverters';
-import { resolveVariant, formatCommandForCatalog } from './utils/catalogUtils';
+import { resolveVariant, formatCommandForCatalog, getAutomationQueueKey } from './utils/catalogUtils';
 import { getAmbientColorHex } from './utils/cockpitDecoders';
 import { deviceWs } from './services/deviceWs';
 import {
@@ -26,10 +26,7 @@ import { isRunningOnDevice, resolveDeviceBaseUrl } from './utils/hostUtils';
 import { normalizeTimezoneId } from './utils/timezone';
 import { CommandFilter } from './components/CommandFilter';
 import { CommandCard } from './components/CommandCard';
-import { CommandDetailModal, getAutomationQueueKey } from './components/CommandDetailModal';
-import { CommandEditorModal } from './components/CommandEditorModal';
 import { ExportDropdown } from './components/ExportDropdown';
-import { VehiclesTab } from './components/VehiclesTab';
 import { GroupedCommandView } from './components/GroupedCommandView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CanDoLogo } from './components/CanDoLogo';
@@ -47,6 +44,9 @@ import { CatalogBusFilterValue, commandMatchesBusFilter } from './utils/busTopol
 const AutomationBuilder = lazy(() => import('./components/AutomationBuilder').then(m => ({ default: m.AutomationBuilder })));
 const DeviceDashboard = lazy(() => import('./components/DeviceDashboard').then(m => ({ default: m.DeviceDashboard })));
 const VehicleDashboard = lazy(() => import('./components/VehicleDashboard').then(m => ({ default: m.VehicleDashboard })));
+const VehiclesTab = lazy(() => import('./components/VehiclesTab').then(m => ({ default: m.VehiclesTab })));
+const CommandDetailModal = lazy(() => import('./components/CommandDetailModal').then(m => ({ default: m.CommandDetailModal })));
+const CommandEditorModal = lazy(() => import('./components/CommandEditorModal').then(m => ({ default: m.CommandEditorModal })));
 const OnboardingWizardModal = lazy(() => import('./components/OnboardingWizardModal').then(m => ({ default: m.OnboardingWizardModal })));
 const NetworkSwitchModal = lazy(() => import('./components/NetworkSwitchModal').then(m => ({ default: m.NetworkSwitchModal })));
 const CatalogHealthModal = lazy(() => import('./components/CatalogHealthModal').then(m => ({ default: m.CatalogHealthModal })));
@@ -1652,7 +1652,7 @@ export default function App() {
         {/* Left Flank: Compact Logo + Wordmark flush with content */}
         <div className="flex items-center gap-2.5 md:flex-1 min-w-0">
           <CanDoLogo className="h-7 sm:h-8 w-auto shrink-0" />
-          <h1 className="md:hidden lg:block text-base sm:text-lg font-bold text-foreground tracking-wide whitespace-nowrap">
+          <h1 className="md:hidden lg:block text-lg sm:text-xl font-bold text-foreground tracking-wide whitespace-nowrap">
             CAN Do
           </h1>
         </div>
@@ -2002,7 +2002,7 @@ export default function App() {
             ) : (
               <div className="text-center py-16 px-4 rounded-2xl border border-dashed border-border bg-surface/60">
                 <Search className="w-8 h-8 text-muted mx-auto mb-3" />
-                <h3 className="text-base font-semibold text-foreground">No CAN messages found</h3>
+                <h2 className="text-base font-semibold text-foreground">No CAN messages found</h2>
                 <p className="text-xs text-muted max-w-md mx-auto mt-1 mb-4">
                   No commands match your current search criteria or vehicle compatibility filter.
                 </p>
@@ -2031,24 +2031,26 @@ export default function App() {
           </div>
         ) : (
           /* Vehicles Explorer Tab inside Catalog */
-          <VehiclesTab
-            catalog={catalog}
-            onUpdateVehicles={handleUpdateVehicles}
-            onSelectVehicleFilter={vId => {
-              const target = catalog.vehicles.find(v => v.id === vId);
-              setSelectedVehicleId(vId);
-              if (target) {
-                setSelectedMake(target.make || 'Universal');
-                setSelectedModel(target.model);
-                setSelectedRegion(target.region);
-              }
-              setCatalogSubTab('messages');
-            }}
-            draftAddedVehicleIds={draftAddedVehicleIds}
-            draftModifiedVehicleIds={draftModifiedVehicleIds}
-            allDiscoveredFeatures={discoveredFeatures}
-            onRegisterDiscoveredFeature={handleRegisterDiscoveredFeature}
-          />
+          <Suspense fallback={null}>
+            <VehiclesTab
+              catalog={catalog}
+              onUpdateVehicles={handleUpdateVehicles}
+              onSelectVehicleFilter={vId => {
+                const target = catalog.vehicles.find(v => v.id === vId);
+                setSelectedVehicleId(vId);
+                if (target) {
+                  setSelectedMake(target.make || 'Universal');
+                  setSelectedModel(target.model);
+                  setSelectedRegion(target.region);
+                }
+                setCatalogSubTab('messages');
+              }}
+              draftAddedVehicleIds={draftAddedVehicleIds}
+              draftModifiedVehicleIds={draftModifiedVehicleIds}
+              allDiscoveredFeatures={discoveredFeatures}
+              onRegisterDiscoveredFeature={handleRegisterDiscoveredFeature}
+            />
+          </Suspense>
         )}
       </div>
     ) : activeMainTab === 'automations' ? (

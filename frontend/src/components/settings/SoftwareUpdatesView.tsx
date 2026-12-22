@@ -193,7 +193,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
             className="w-full"
           >
             <ProgressBar.Track className="w-full bg-surface-tertiary rounded-full h-2 overflow-hidden relative">
-              <ProgressBar.Fill className="bg-accent h-2 rounded-full transition-all duration-300" />
+              <ProgressBar.Fill className="bg-accent h-2 rounded-full transition duration-300" />
             </ProgressBar.Track>
           </ProgressBar>
           <div className="flex justify-between text-[11px] text-muted font-mono">
@@ -472,7 +472,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
               </span>
             </div>
             {lastCheckLabel && (
-              <span className="font-mono text-[10px] text-muted shrink-0">
+              <span className="font-mono text-[11px] text-muted shrink-0">
                 Device checked: {lastCheckLabel}
               </span>
             )}
@@ -550,7 +550,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                   </div>
                   <div className="w-full bg-surface-tertiary rounded-full h-2 overflow-hidden">
                     <div
-                      className="bg-accent h-2 rounded-full transition-all duration-300"
+                      className="bg-accent h-2 rounded-full transition duration-300"
                       style={{ width: `${otaProgress}%` }}
                     />
                   </div>

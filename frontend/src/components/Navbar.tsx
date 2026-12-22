@@ -164,7 +164,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <span>Automations</span>
                       {rulesCount > 0 && (
                         <span
-                          className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                          className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono font-bold ${
                             activeMainTab === 'automations'
                               ? 'bg-accent-foreground/20 text-accent-foreground'
                               : 'bg-accent-soft text-accent-soft-foreground border border-accent/30'
@@ -248,7 +248,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <Github className="w-3.5 h-3.5" />
               <span>Contribute</span>
               {pendingCount > 0 && (
-                <span className="flex items-center justify-center w-5 h-5 rounded-full bg-accent-foreground/20 text-accent-foreground font-mono text-[10px] font-bold">
+                <span className="flex items-center justify-center w-5 h-5 rounded-full bg-accent-foreground/20 text-accent-foreground font-mono text-[11px] font-bold">
                   {pendingCount}
                 </span>
               )}
@@ -272,21 +272,21 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Reset Catalog */}
             {showResetConfirm ? (
               <div className="flex items-center gap-1.5 bg-danger-soft border border-danger/40 px-2 py-1 rounded-lg text-xs animate-in fade-in">
-                <span className="text-[10px] text-danger-soft-foreground font-semibold">Reset all?</span>
+                <span className="text-[11px] text-danger-soft-foreground font-semibold">Reset all?</span>
                 <button
                   type="button"
                   onClick={() => {
                     onResetCatalog();
                     setShowResetConfirm(false);
                   }}
-                  className="px-1.5 py-0.5 bg-danger hover:bg-danger-hover text-danger-foreground rounded font-bold text-[10px] transition"
+                  className="px-1.5 py-0.5 bg-danger hover:bg-danger-hover text-danger-foreground rounded font-bold text-[11px] transition"
                 >
                   Yes
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowResetConfirm(false)}
-                  className="px-1.5 py-0.5 bg-surface-tertiary hover:bg-default-hover text-foreground rounded text-[10px] transition"
+                  className="px-1.5 py-0.5 bg-surface-tertiary hover:bg-default-hover text-foreground rounded text-[11px] transition"
                 >
                   No
                 </button>

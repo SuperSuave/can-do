@@ -1,6 +1,14 @@
 @import "tailwindcss";
 @import "@heroui/styles";
 
+@theme inline {
+  --color-violet: var(--violet);
+  --color-violet-foreground: var(--violet-foreground);
+  --color-violet-soft: var(--violet-soft);
+  --color-violet-soft-hover: var(--violet-soft-hover);
+  --color-violet-soft-foreground: var(--violet-soft-foreground);
+}
+
 /* ==========================================================================
    CAN Do Project - HeroUI Theme Customization
    ========================================================================== */
@@ -12,7 +20,7 @@
   color-scheme: light;
 
   /* Theme Colors (Light Mode) */
-  --accent: oklch(55.50% 0.1500 241.97);
+  --accent: oklch(46.00% 0.1450 241.97);
   --accent-foreground: oklch(99.11% 0 0);
   --background: oklch(96.20% 0.0015 241.97);
   --border: oklch(81.00% 0.0015 241.97);
@@ -24,7 +32,7 @@
   --field-border: transparent;
   --field-foreground: oklch(21.03% 0.0015 241.97);
   --field-placeholder: oklch(46.00% 0.0030 241.97);
-  --focus: oklch(55.50% 0.1500 241.97);
+  --focus: oklch(46.00% 0.1450 241.97);
   --foreground: oklch(21.03% 0.0015 241.97);
   --muted: oklch(46.00% 0.0030 241.97);
   --overlay: oklch(100.00% 0.0004 241.97);
@@ -43,10 +51,20 @@
   --surface-tertiary-foreground: oklch(21.03% 0.0015 241.97);
   --warning: oklch(78.19% 0.1590 70.91);
   --warning-foreground: oklch(21.03% 0.0059 70.91);
+  --violet: oklch(47.00% 0.2100 302.00);
+  --violet-foreground: oklch(99.11% 0 0);
+  --violet-soft: oklch(47.00% 0.2100 302.00 / 0.12);
+  --violet-soft-hover: oklch(47.00% 0.2100 302.00 / 0.20);
+  --violet-soft-foreground: oklch(43.00% 0.2100 302.00);
 
   /* Border Radius */
   --radius: 0.5rem;
   --field-radius: 0.75rem;
+
+  /* Motion Tokens (transitions.dev scale) */
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark,
@@ -73,7 +91,7 @@
   --overlay-foreground: oklch(99.11% 0.0015 241.97);
   --scrollbar: oklch(70.50% 0.0015 241.97);
   --segment: oklch(42.00% 0.0015 241.97);
-  --segment-foreground: oklch(99.11% 0.0015 241.97);
+  --segment-foreground: oklch(99.11% 0 0);
   --separator: oklch(29.00% 0.0015 241.97);
   --success: oklch(73.29% 0.1941 149.39);
   --success-foreground: oklch(21.03% 0.0059 149.39);
@@ -85,6 +103,11 @@
   --surface-tertiary-foreground: oklch(99.11% 0.0015 241.97);
   --warning: oklch(82.03% 0.1392 74.92);
   --warning-foreground: oklch(21.03% 0.0059 74.92);
+  --violet: oklch(72.00% 0.1800 302.00);
+  --violet-foreground: oklch(99.11% 0 0);
+  --violet-soft: oklch(64.00% 0.2000 302.00 / 0.16);
+  --violet-soft-hover: oklch(64.00% 0.2000 302.00 / 0.25);
+  --violet-soft-foreground: oklch(80.00% 0.1500 302.00);
 }
 
 @layer base {
@@ -96,7 +119,7 @@
   }
 
   body {
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
     color: var(--foreground);
     background-color: var(--background);
     line-height: 1.5;
@@ -112,8 +135,14 @@
     width: 100%;
   }
 
+  ::selection {
+    background-color: color-mix(in oklab, var(--accent) 24%, transparent);
+    color: var(--foreground);
+  }
+
   code, pre, .font-mono {
-    font-family: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
   }
 
   /* Sleek custom scrollbars to prevent cramped multi-level scrollbars */
@@ -168,9 +197,9 @@
 }
 
 .choose-pill {
-  background: color-mix(in oklab, #a855f7 15%, transparent);
-  color: #a855f7;
-  border: 1px solid color-mix(in oklab, #a855f7 35%, transparent);
+  background: var(--violet-soft);
+  color: var(--violet-soft-foreground);
+  border: 1px solid color-mix(in oklab, var(--violet) 35%, transparent);
 }
 
 .ifthen-pill {
@@ -181,27 +210,27 @@
 
 /* --- ROLE HEADERS / CARDS --- */
 .trig-header {
-  border-left: 4px solid var(--warning) !important;
+  border-color: color-mix(in oklab, var(--warning) 42%, var(--border));
 }
 
 .cond-header {
-  border-left: 4px solid var(--accent) !important;
+  border-color: color-mix(in oklab, var(--accent) 42%, var(--border));
 }
 
 .act-header {
-  border-left: 4px solid var(--success) !important;
+  border-color: color-mix(in oklab, var(--success) 42%, var(--border));
 }
 
 .tri-role-header {
-  border-left: 4px solid var(--accent) !important;
+  border-color: color-mix(in oklab, var(--accent) 42%, var(--border));
 }
 
 .choose-header {
-  border-left: 4px solid #a855f7 !important;
+  border-color: color-mix(in oklab, var(--violet) 42%, var(--border));
 }
 
 .ifthen-header {
-  border-left: 4px solid var(--accent) !important;
+  border-color: color-mix(in oklab, var(--accent) 42%, var(--border));
 }
 
 /* --- CAN DO CARD STYLING --- */
@@ -209,7 +238,7 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: calc(var(--radius) * 1.5);
-  transition: all 0.2s cubic-bezier(0.2, 0, 0, 1);
+  transition: border-color var(--duration-quick) var(--ease-smooth-out), box-shadow var(--duration-quick) var(--ease-smooth-out), background-color var(--duration-quick) var(--ease-smooth-out);
   box-shadow: var(--surface-shadow);
 }
 
@@ -264,13 +293,18 @@
   border-radius: 9999px;
   font-weight: 600;
   padding: 0.4rem 1rem;
-  transition: all 0.2s cubic-bezier(0.2, 0, 0, 1);
+  transition: background-color var(--duration-quick) var(--ease-smooth-out), border-color var(--duration-quick) var(--ease-smooth-out), color var(--duration-quick) var(--ease-smooth-out);
 }
 
 .dash-outline-btn:hover {
   background: var(--surface-tertiary);
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.dash-outline-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 /* CAN Do Save Pulse Animation */
@@ -321,130 +355,136 @@
 
 .charge-dot-stream {
   stroke-dasharray: 4 14;
-  animation: charge-dots-flow-inward 10.5s linear infinite !important;
+  animation: charge-dots-flow-inward 10.5s linear infinite;
 }
 
 .charge-port-ripple {
-  animation: charge-port-pulse-slow 2.8s ease-out infinite !important;
+  animation: charge-port-pulse-slow 2.8s ease-out infinite;
 }
 
 /* Floating Action Buttons Stack */
 .ha-fab-stack {
-  position: fixed !important;
-  bottom: 24px !important;
-  right: 28px !important;
-  z-index: 99999 !important;
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: flex-end !important;
-  gap: 12px !important;
-  pointer-events: none !important;
+  position: fixed;
+  bottom: 24px;
+  right: 28px;
+  z-index: 99999;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: none;
 }
 
 .ha-fab-stack > * {
-  pointer-events: auto !important;
+  pointer-events: auto;
 }
 
 /* Floating Save FAB */
 .ha-save-fab {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 8px !important;
-  height: 44px !important;
-  min-width: 44px !important;
-  padding: 0 18px !important;
-  border-radius: 24px !important;
-  background-color: var(--surface-secondary) !important;
-  color: var(--foreground) !important;
-  border: 1px solid var(--border) !important;
-  font-size: 0.88rem !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.3px !important;
-  box-shadow: var(--overlay-shadow) !important;
-  cursor: pointer !important;
-  outline: none !important;
-  transition: opacity 0.25s cubic-bezier(0.2, 0, 0, 1), transform 0.25s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.2s ease, filter 0.2s ease, background-color 0.2s ease, border-color 0.2s ease !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0 18px;
+  border-radius: 24px;
+  background-color: var(--surface-secondary);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  box-shadow: var(--overlay-shadow);
+  cursor: pointer;
+  outline: none;
+  transition: opacity var(--duration-fast) var(--ease-smooth-out), transform var(--duration-fast) var(--ease-smooth-out), box-shadow var(--duration-quick) ease, filter var(--duration-quick) ease, background-color var(--duration-quick) ease, border-color var(--duration-quick) ease;
 }
 
 .ha-save-fab:hover {
-  background-color: var(--surface-tertiary) !important;
-  border-color: var(--accent) !important;
-  color: var(--foreground) !important;
-  transform: translateY(-2px) scale(1.02) !important;
+  background-color: var(--surface-tertiary);
+  border-color: var(--accent);
+  color: var(--foreground);
+  transform: translateY(-2px) scale(1.02);
+}
+
+.ha-save-fab:focus-visible,
+.ha-automate-fab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .ha-save-fab.dirty {
-  background-color: var(--accent) !important;
-  color: var(--accent-foreground) !important;
-  border-color: transparent !important;
-  animation: ha-fab-dirty-glow 1.8s infinite alternate ease-in-out !important;
+  background-color: var(--accent);
+  color: var(--accent-foreground);
+  border-color: transparent;
+  animation: ha-fab-dirty-glow 1.8s infinite alternate ease-in-out;
 }
 
 /* Floating Automate FAB */
 .ha-automate-fab {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 8px !important;
-  height: 44px !important;
-  min-width: 44px !important;
-  padding: 0 18px !important;
-  border-radius: 24px !important;
-  background-color: var(--surface-secondary) !important;
-  color: var(--accent) !important;
-  border: 1px solid var(--border) !important;
-  font-size: 0.88rem !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.3px !important;
-  box-shadow: var(--overlay-shadow) !important;
-  cursor: pointer !important;
-  outline: none !important;
-  transition: opacity 0.25s cubic-bezier(0.2, 0, 0, 1), transform 0.25s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.2s ease, filter 0.2s ease, background-color 0.2s ease, border-color 0.2s ease !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0 18px;
+  border-radius: 24px;
+  background-color: var(--surface-secondary);
+  color: var(--accent);
+  border: 1px solid var(--border);
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  box-shadow: var(--overlay-shadow);
+  cursor: pointer;
+  outline: none;
+  transition: opacity var(--duration-fast) var(--ease-smooth-out), transform var(--duration-fast) var(--ease-smooth-out), box-shadow var(--duration-quick) ease, filter var(--duration-quick) ease, background-color var(--duration-quick) ease, border-color var(--duration-quick) ease;
 }
 
 .ha-automate-fab:hover {
-  background-color: var(--surface-tertiary) !important;
-  border-color: var(--accent) !important;
-  color: var(--foreground) !important;
-  transform: translateY(-2px) scale(1.02) !important;
+  background-color: var(--surface-tertiary);
+  border-color: var(--accent);
+  color: var(--foreground);
+  transform: translateY(-2px) scale(1.02);
 }
 
 .ha-automate-fab.active {
-  background-color: var(--accent) !important;
-  color: var(--accent-foreground) !important;
-  font-weight: 700 !important;
-  border-color: var(--accent) !important;
-  box-shadow: 0 4px 20px color-mix(in oklab, var(--accent) 45%, transparent), 0 0 0 2px color-mix(in oklab, var(--accent) 35%, transparent) !important;
+  background-color: var(--accent);
+  color: var(--accent-foreground);
+  font-weight: 700;
+  border-color: var(--accent);
+  box-shadow: 0 4px 20px color-mix(in oklab, var(--accent) 45%, transparent), 0 0 0 2px color-mix(in oklab, var(--accent) 35%, transparent);
 }
 
 .ha-automate-fab.active:hover {
-  background-color: var(--accent-hover) !important;
-  color: var(--accent-foreground) !important;
-  transform: translateY(-2px) scale(1.03) !important;
+  background-color: var(--accent-hover);
+  color: var(--accent-foreground);
+  transform: translateY(-2px) scale(1.03);
 }
 
 @keyframes ha-fab-dirty-glow {
   0% {
-    box-shadow: 0 4px 14px color-mix(in oklab, var(--accent) 40%, transparent), 0 0 0 0 color-mix(in oklab, var(--accent) 40%, transparent) !important;
+    box-shadow: 0 4px 14px color-mix(in oklab, var(--accent) 40%, transparent), 0 0 0 0 color-mix(in oklab, var(--accent) 40%, transparent);
   }
   100% {
-    box-shadow: 0 6px 24px color-mix(in oklab, var(--accent) 65%, transparent), 0 0 0 5px color-mix(in oklab, var(--accent) 30%, transparent) !important;
+    box-shadow: 0 6px 24px color-mix(in oklab, var(--accent) 65%, transparent), 0 0 0 5px color-mix(in oklab, var(--accent) 30%, transparent);
   }
 }
 
 @media (max-width: 640px) {
   .ha-fab-stack {
-    bottom: 16px !important;
-    right: 16px !important;
-    gap: 8px !important;
+    bottom: 16px;
+    right: 16px;
+    gap: 8px;
   }
   .ha-save-fab,
   .ha-automate-fab {
-    height: 40px !important;
-    padding: 0 14px !important;
-    font-size: 0.78rem !important;
-    gap: 6px !important;
+    height: 44px;
+    padding: 0 14px;
+    font-size: 0.78rem;
+    gap: 6px;
   }
 }
 
@@ -455,35 +495,34 @@
   position: relative;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-left: 4px solid var(--border);
   border-radius: 14px;
   padding: 1.15rem;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color var(--duration-quick) var(--ease-smooth-out), box-shadow var(--duration-quick) var(--ease-smooth-out);
   min-width: 0;
   max-width: 100%;
 }
 
 @media (max-width: 640px) {
   .can-do-section-box {
-    padding: 0.75rem !important;
-    border-radius: 10px !important;
+    padding: 0.75rem;
+    border-radius: 10px;
   }
 }
 
 .can-do-section-box.trig-section {
-  border-left-color: var(--warning);
+  border-color: color-mix(in oklab, var(--warning) 40%, var(--border));
 }
 
 .can-do-section-box.cond-section {
-  border-left-color: var(--accent);
+  border-color: color-mix(in oklab, var(--accent) 40%, var(--border));
 }
 
 .can-do-section-box.act-section {
-  border-left-color: var(--success);
+  border-color: color-mix(in oklab, var(--success) 40%, var(--border));
 }
 
 .can-do-section-box.off-act-section {
-  border-left-color: var(--danger);
+  border-color: color-mix(in oklab, var(--danger) 40%, var(--border));
 }
 
 .can-do-section-box:hover {
@@ -491,19 +530,19 @@
 }
 
 .can-do-section-box.trig-section:hover {
-  border-left-color: var(--warning);
+  border-color: color-mix(in oklab, var(--warning) 62%, var(--border));
 }
 
 .can-do-section-box.cond-section:hover {
-  border-left-color: var(--accent);
+  border-color: color-mix(in oklab, var(--accent) 62%, var(--border));
 }
 
 .can-do-section-box.act-section:hover {
-  border-left-color: var(--success);
+  border-color: color-mix(in oklab, var(--success) 62%, var(--border));
 }
 
 .can-do-section-box.off-act-section:hover {
-  border-left-color: var(--danger);
+  border-color: color-mix(in oklab, var(--danger) 62%, var(--border));
 }
 
 .ha-section-add-btn {
@@ -511,7 +550,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 34px;
+  min-height: 38px;
   padding: 6px 16px;
   font-size: 0.8rem;
   font-weight: 600;
@@ -521,7 +560,7 @@
   background: var(--surface-secondary);
   color: var(--foreground);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color var(--duration-quick) var(--ease-smooth-out), border-color var(--duration-quick) var(--ease-smooth-out), color var(--duration-quick) var(--ease-smooth-out), transform var(--duration-quick) var(--ease-smooth-out), box-shadow var(--duration-quick) var(--ease-smooth-out);
   outline: none;
 }
 
@@ -535,20 +574,33 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 34px;
+  min-height: 38px;
   padding: 6px 14px;
   font-size: 0.78rem;
   font-weight: 600;
   line-height: 1.25;
   border-radius: 9999px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color var(--duration-quick) var(--ease-smooth-out), border-color var(--duration-quick) var(--ease-smooth-out), color var(--duration-quick) var(--ease-smooth-out), transform var(--duration-quick) var(--ease-smooth-out), box-shadow var(--duration-quick) var(--ease-smooth-out);
   outline: none;
 }
 
 .ha-section-paste-btn:hover {
   transform: translateY(-1px);
   box-shadow: var(--surface-shadow);
+}
+
+.ha-section-add-btn:focus-visible,
+.ha-section-paste-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .ha-section-add-btn,
+  .ha-section-paste-btn {
+    min-height: 44px;
+  }
 }
 
 .ha-section-add-btn.accent-trig {
@@ -582,13 +634,13 @@
 }
 
 .ha-section-add-btn.accent-opt {
-  color: #a855f7;
-  background: color-mix(in oklab, #a855f7 12%, transparent);
-  border-color: color-mix(in oklab, #a855f7 35%, transparent);
+  color: var(--violet-soft-foreground);
+  background: var(--violet-soft);
+  border-color: color-mix(in oklab, var(--violet) 35%, transparent);
 }
 .ha-section-add-btn.accent-opt:hover {
-  background: color-mix(in oklab, #a855f7 20%, transparent);
-  border-color: #a855f7;
+  background: var(--violet-soft-hover);
+  border-color: var(--violet);
 }
 
 /* Defer layout/paint for off-screen catalog category groups below the initial fold */
@@ -725,6 +777,36 @@
 
 .kia-ring-ignite-active {
   animation: kia-ring-ignite 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ==========================================================================
+   Reduced-Motion Alternatives (preserve state clarity without continuous motion)
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .can-do-save-btn.dirty,
+  .ha-save-fab.dirty {
+    animation: none !important;
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 45%, transparent) !important;
+  }
+
+  .charge-dot-stream,
+  .charge-port-ripple,
+  .kia-streak-active,
+  .kia-crosshair-active,
+  .kia-cap-flare-active,
+  .kia-ring-ignite-active,
+  .animate-ping,
+  .animate-bounce {
+    animation: none !important;
+  }
+
+  .ha-save-fab:hover,
+  .ha-automate-fab:hover,
+  .ha-automate-fab.active:hover,
+  .ha-section-add-btn:hover,
+  .ha-section-paste-btn:hover {
+    transform: none !important;
+  }
 }
 
 

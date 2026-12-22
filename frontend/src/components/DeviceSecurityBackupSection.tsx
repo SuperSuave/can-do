@@ -534,7 +534,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                 <div className="font-semibold text-foreground">
                   Optional encryption for stored passwords
                 </div>
-                <p className="text-[11px] text-muted leading-relaxed">
+                <p className="text-xs text-muted leading-relaxed">
                   By default, the firmware uses <strong>no one-time chip fuses</strong>. Turning on hardware encryption uses one eFuse key slot to protect stored passwords. USB and Wi-Fi updates still work.
                   {freeKeySlots !== null && (
                     <span className="ml-1 font-mono text-foreground">
@@ -590,7 +590,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                   <Download className="w-3.5 h-3.5 text-accent" />
                   Export Device Setup
                 </span>
-                <span className="text-[10px] font-mono text-muted">
+                <span className="text-[11px] font-mono text-muted">
                   {includeSecrets ? 'Encrypted passwords' : 'No passwords'}
                 </span>
               </div>
@@ -690,9 +690,9 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                   <Upload className="w-3.5 h-3.5 text-accent" />
                   Restore Device Setup
                 </span>
-                <span className="text-[10px] font-mono text-muted">Format v1</span>
+                <span className="text-[11px] font-mono text-muted">Format v1</span>
               </div>
-              <p className="text-[11px] text-muted leading-relaxed">
+              <p className="text-xs text-muted leading-relaxed">
                 Select a <span className="font-mono">can-do-backup-*.json</span> file to see what it contains. If it has encrypted passwords, enter your passphrase. If not, enter the Wi-Fi and MQTT passwords yourself.
               </p>
               <input
@@ -936,7 +936,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
 
                           {useEncryptedVault && (
                             <div className="space-y-1.5">
-                              <p className="text-[11px] text-muted">
+                              <p className="text-xs text-muted">
                                 The passphrase goes to the device. It decrypts the saved passwords and stores them in protected memory (NVS).
                               </p>
                               <div className="relative">
@@ -976,7 +976,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                                 <KeyRound className="w-3.5 h-3.5 text-warning" />
                                 Enter the missing passwords
                               </div>
-                              <p className="text-[11px] text-muted">
+                              <p className="text-xs text-muted">
                                 This backup has no passwords. Enter them below, or leave a field blank to keep the password already on the device.
                               </p>
                             </div>

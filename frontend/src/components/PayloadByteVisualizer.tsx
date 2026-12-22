@@ -99,7 +99,7 @@ export const PayloadByteVisualizer: React.FC<PayloadByteVisualizerProps> = ({
                 >
                   <span className="font-mono">{token}</span>
                 </div>
-                <span className="font-mono font-bold text-accent text-[9px] sm:text-[10px]">
+                <span className="font-mono font-bold text-accent text-[11px] sm:text-[11px]">
                   D{idx + 1}
                 </span>
               </div>

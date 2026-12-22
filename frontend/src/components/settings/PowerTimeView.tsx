@@ -141,7 +141,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
                       </Switch.Content>
                     </Switch>
                   </div>
-                  <p className="text-[11px] text-muted leading-relaxed">
+                  <p className="text-xs text-muted leading-relaxed">
                     {is12vGateEnabled
                       ? `Stops battery checks below the set voltage and enters deep sleep below ${hwCutoff.toFixed(1)}V.`
                       : 'Turned off. CAN Do will never enter deep sleep to protect the 12V battery, and battery checks will not pause when voltage is low.'}
@@ -207,7 +207,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
                 </Switch.Content>
               </Switch>
             </div>
-            <p className="text-[11px] text-muted leading-relaxed">
+            <p className="text-xs text-muted leading-relaxed">
               Stops car data checks overnight and uses low-power sleep.
             </p>
             {localPrefs.quiet_hours_enabled && (
@@ -237,7 +237,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
                 {localPrefs.uds_sleep_delay_sec ?? 10}s
               </span>
             </div>
-            <p className="text-[11px] text-muted leading-relaxed">
+            <p className="text-xs text-muted leading-relaxed">
               Wait time after the CAN bus goes quiet before battery checks stop and low-power sleep starts.
             </p>
             <div className="pt-1">
@@ -263,7 +263,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
                 {localPrefs.uds_awake_interval_sec ?? 15}s
               </span>
             </div>
-            <p className="text-[11px] text-muted leading-relaxed">
+            <p className="text-xs text-muted leading-relaxed">
               How often CAN Do reads high-voltage battery data while parked or charging. It pauses while driving.
             </p>
             <div className="pt-1">

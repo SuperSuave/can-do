@@ -2662,7 +2662,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     <button
                       type="button"
                       onClick={() => setEditingCategoryRule(activeRule)}
-                      className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-accent-soft text-accent-soft-foreground border border-accent/30 hover:opacity-90 transition flex-shrink-0"
+                      className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-accent-soft text-accent-soft-foreground border border-accent/30 hover:opacity-90 transition flex-shrink-0"
                       title="Edit category"
                     >
                       <Tag className="w-2.5 h-2.5" />
@@ -2672,7 +2672,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     <button
                       type="button"
                       onClick={() => setEditingCategoryRule(activeRule)}
-                      className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] text-muted hover:text-accent hover:bg-default-hover transition flex-shrink-0"
+                      className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] text-muted hover:text-accent hover:bg-default-hover transition flex-shrink-0"
                       title="Add category"
                     >
                       <Tag className="w-2.5 h-2.5" />
@@ -2707,7 +2707,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
               {/* Dynamic Catalog-Derived Compatibility Strip */}
               {activeRuleCompatibility && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-separator/70 text-[10px]">
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-separator/70 text-[11px]">
                   {activeRuleCompatibility.status === 'ready' ? (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-success-soft text-success border border-success/35">
                       <CheckCircle2 className="w-3 h-3 shrink-0" />
@@ -2757,8 +2757,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[10px] font-medium text-muted">Wait before repeat</label>
-                    <span className="text-[10px] text-accent font-mono">
+                    <label className="block text-[11px] font-medium text-muted">Wait before repeat</label>
+                    <span className="text-[11px] text-accent font-mono">
                       {activeRule.cooldown_ms || 0}ms
                     </span>
                   </div>
@@ -2793,7 +2793,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-medium text-muted mb-1">Home Assistant icon</label>
+                  <label className="block text-[11px] font-medium text-muted mb-1">Home Assistant icon</label>
                   <input
                     type="text"
                     value={activeRule.ha_icon || ''}
@@ -3130,7 +3130,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     const conds = activeRule.conditions || [];
                     if (conds.length === 0) {
                       return (
-                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-success-soft text-success-soft-foreground border border-success/30">
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-success-soft text-success-soft-foreground border border-success/30">
                           <Check className="w-3 h-3 text-success" />
                           <span>Always open (no conditions)</span>
                         </span>
@@ -3149,7 +3149,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     if (gateEval.state === 'valid') {
                       return (
                         <span
-                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-success-soft text-success-soft-foreground border border-success/40 shadow-sm"
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-success-soft text-success-soft-foreground border border-success/40 shadow-sm"
                           title="All conditions are true with the current live data"
                         >
                           <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
@@ -3161,7 +3161,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     if (gateEval.state === 'invalid') {
                       return (
                         <span
-                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-danger-soft text-danger-soft-foreground border border-danger/40 shadow-sm"
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-danger-soft text-danger-soft-foreground border border-danger/40 shadow-sm"
                           title={gateEval.reason || "One or more conditions are false"}
                         >
                           <span className="w-1.5 h-1.5 rounded-full bg-danger" />
@@ -3172,7 +3172,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     }
                     return (
                       <span
-                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-surface-secondary text-muted border border-border"
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-surface-secondary text-muted border border-border"
                         title={gateEval.reason || "Waiting for live data"}
                       >
                         <HelpCircle className="w-3 h-3 text-muted" />
@@ -3459,7 +3459,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                   <select
                     value={useMqttSync ? 'mqtt' : 'rest'}
                     onChange={e => setUseMqttSync(e.target.value === 'mqtt')}
-                    className="px-1.5 py-1 text-[10px] font-mono rounded-lg bg-surface-tertiary border border-border text-accent focus:outline-none focus:border-focus"
+                    className="px-1.5 py-1 text-[11px] font-mono rounded-lg bg-surface-tertiary border border-border text-accent focus:outline-none focus:border-focus"
                     title="Sync method"
                   >
                     <option value="rest">Local network</option>
@@ -3560,7 +3560,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
               )}
 
               {syncStatus && (
-                <div className="text-[10px] font-mono text-accent-soft-foreground bg-accent-soft border border-accent/30 rounded-md px-2 py-0.5 flex items-center justify-between">
+                <div className="text-[11px] font-mono text-accent-soft-foreground bg-accent-soft border border-accent/30 rounded-md px-2 py-0.5 flex items-center justify-between">
                   <span className="truncate">{syncStatus}</span>
                   {syncing && <RefreshCw className="w-3 h-3 text-accent animate-spin flex-shrink-0 ml-1" />}
                 </div>
@@ -3856,7 +3856,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
             <ClipboardCheck className="w-4 h-4" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-[10px] text-muted uppercase tracking-wider font-semibold">
+            <div className="text-[11px] text-muted uppercase tracking-wider font-semibold">
               Clipboard ({clipboard.type})
             </div>
             <div className="text-foreground font-medium truncate" title={clipboard.label}>

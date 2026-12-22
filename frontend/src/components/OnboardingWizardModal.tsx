@@ -347,7 +347,7 @@ export function OnboardingWizardModal({
             {/* Progress Bar */}
             <div className="w-full bg-surface-secondary h-1">
               <div
-                className="bg-accent h-1 transition-all duration-300"
+                className="bg-accent h-1 transition duration-300"
                 style={{ width: `${(step / stepsTotal) * 100}%` }}
               />
             </div>
@@ -506,7 +506,7 @@ export function OnboardingWizardModal({
                       <div className="p-4 rounded-2xl bg-surface-secondary border border-border flex flex-col sm:flex-row items-center gap-4">
                         <div className="w-full sm:w-28 h-20 flex flex-col items-center justify-center bg-surface-tertiary rounded-xl p-2 border border-border text-accent gap-1.5 shrink-0">
                           <Car className="w-8 h-8" />
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-muted font-mono">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-muted font-mono">
                             {selectedVehicle.make}
                           </span>
                         </div>
@@ -519,12 +519,12 @@ export function OnboardingWizardModal({
                           </div>
                           <div className="flex flex-wrap gap-1 justify-center sm:justify-start pt-1">
                             {effectiveFeatureList.slice(0, 4).map((f) => (
-                              <span key={f} className="px-2 py-0.5 rounded-full text-[10px] bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                              <span key={f} className="px-2 py-0.5 rounded-full text-[11px] bg-accent-soft text-accent-soft-foreground border border-accent/30">
                                 {formatFeatureLabel(f)}
                               </span>
                             ))}
                             {effectiveFeatureList.length > 4 && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] bg-surface-tertiary text-muted border border-border">
+                              <span className="px-2 py-0.5 rounded-full text-[11px] bg-surface-tertiary text-muted border border-border">
                                 +{effectiveFeatureList.length - 4} more
                               </span>
                             )}
@@ -625,7 +625,7 @@ export function OnboardingWizardModal({
                       <Clock className="w-3.5 h-3.5 text-accent" />
                       Local Timezone
                     </label>
-                    <p className="text-[11px] text-muted">
+                    <p className="text-xs text-muted">
                       Used for scheduled automations, quiet hours, and daylight saving time.
                     </p>
                     <select
@@ -767,7 +767,7 @@ export function OnboardingWizardModal({
                             }`}
                           >
                             <span className="font-semibold truncate">{net.ssid}</span>
-                            <span className="font-mono text-[10px] text-muted shrink-0">
+                            <span className="font-mono text-[11px] text-muted shrink-0">
                               {net.rssi} dBm
                             </span>
                           </button>
@@ -777,7 +777,7 @@ export function OnboardingWizardModal({
                   )}
 
                   {wifiScanNotice && (
-                    <p className="text-[11px] text-muted px-1">{wifiScanNotice}</p>
+                    <p className="text-xs text-muted px-1">{wifiScanNotice}</p>
                   )}
 
                   <div className="p-3.5 rounded-xl bg-surface-secondary border border-border flex items-start gap-2.5 text-muted text-xs">
@@ -805,11 +805,14 @@ export function OnboardingWizardModal({
                   </div>
 
                   {/* 3 Main Policies */}
-                  <div className="space-y-2.5">
+                  <div className="space-y-2.5" role="radiogroup" aria-label="Update policy">
                     {/* Policy 1: Full Auto */}
-                    <div
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={updatePolicy === 'auto'}
                       onClick={() => setUpdatePolicy('auto')}
-                      className={`p-3.5 rounded-2xl border cursor-pointer transition ${updatePolicy === 'auto'
+                      className={`w-full text-left p-3.5 rounded-2xl border cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${updatePolicy === 'auto'
                         ? 'bg-accent-soft border-accent text-foreground shadow-sm'
                         : 'bg-surface-secondary border-border text-muted hover:bg-default-hover'
                         }`}
@@ -821,15 +824,18 @@ export function OnboardingWizardModal({
                         </div>
                         {updatePolicy === 'auto' && <CheckCircle2 className="w-4 h-4 text-accent" />}
                       </div>
-                      <p className="text-[11px] text-muted mt-1">
+                      <p className="text-xs text-muted mt-1">
                         Checks for and installs updates at night when connected to Wi-Fi.
                       </p>
-                    </div>
+                    </button>
 
                     {/* Policy 2: Prompt When Available */}
-                    <div
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={updatePolicy === 'prompt'}
                       onClick={() => setUpdatePolicy('prompt')}
-                      className={`p-3.5 rounded-2xl border cursor-pointer transition ${updatePolicy === 'prompt'
+                      className={`w-full text-left p-3.5 rounded-2xl border cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${updatePolicy === 'prompt'
                         ? 'bg-accent-soft border-accent text-foreground shadow-sm'
                         : 'bg-surface-secondary border-border text-muted hover:bg-default-hover'
                         }`}
@@ -841,15 +847,18 @@ export function OnboardingWizardModal({
                         </div>
                         {updatePolicy === 'prompt' && <CheckCircle2 className="w-4 h-4 text-accent" />}
                       </div>
-                      <p className="text-[11px] text-muted mt-1">
+                      <p className="text-xs text-muted mt-1">
                         Checks in the background and shows a banner on the dashboard. Installs only after you agree.
                       </p>
-                    </div>
+                    </button>
 
                     {/* Policy 3: Manual Only */}
-                    <div
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={updatePolicy === 'manual'}
                       onClick={() => setUpdatePolicy('manual')}
-                      className={`p-3.5 rounded-2xl border cursor-pointer transition ${updatePolicy === 'manual'
+                      className={`w-full text-left p-3.5 rounded-2xl border cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${updatePolicy === 'manual'
                         ? 'bg-accent-soft border-accent text-foreground shadow-sm'
                         : 'bg-surface-secondary border-border text-muted hover:bg-default-hover'
                         }`}
@@ -861,10 +870,10 @@ export function OnboardingWizardModal({
                         </div>
                         {updatePolicy === 'manual' && <CheckCircle2 className="w-4 h-4 text-accent" />}
                       </div>
-                      <p className="text-[11px] text-muted mt-1">
+                      <p className="text-xs text-muted mt-1">
                         Turns off automatic checks. You can check for updates yourself at any time from Settings.
                       </p>
-                    </div>
+                    </button>
                   </div>
 
                   {/* Granular Component Selection (if not manual) */}

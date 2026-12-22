@@ -101,7 +101,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
               isDisabled={isDeployingRules}
               className="px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-foreground font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <ArrowUpFromLine className={`w-3.5 h-3.5 ${isDeployingRules ? 'animate-bounce' : ''}`} />
+              <ArrowUpFromLine className={`w-3.5 h-3.5 ${isDeployingRules ? 'animate-pulse' : ''}`} />
               <span>Send rules</span>
             </Button>
           )}
@@ -113,7 +113,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
               isDisabled={isPullingRules}
               className="px-3 py-1.5 rounded-lg bg-surface-secondary hover:bg-default-hover border border-border text-foreground font-medium text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <ArrowDownToLine className={`w-3.5 h-3.5 ${isPullingRules ? 'animate-bounce' : ''}`} />
+              <ArrowDownToLine className={`w-3.5 h-3.5 ${isPullingRules ? 'animate-pulse' : ''}`} />
               <span>Get rules</span>
             </Button>
           )}

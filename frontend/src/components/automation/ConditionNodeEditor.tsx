@@ -269,13 +269,13 @@ export function ConditionNodeEditor({
   if (isGroup) {
     const borderCls =
       groupLogic === 'and'
-        ? 'border-purple-500/40 bg-purple-500/5'
+        ? 'border-violet/40 bg-violet-soft/50'
         : groupLogic === 'or'
         ? 'border-accent/40 bg-accent-soft/40'
         : 'border-danger/40 bg-danger-soft/40';
     const tagCls =
       groupLogic === 'and'
-        ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border-purple-500/40'
+        ? 'bg-violet-soft-hover text-violet-soft-foreground border-violet/40'
         : groupLogic === 'or'
         ? 'bg-accent-soft text-accent-soft-foreground border-accent/40'
         : 'bg-danger-soft text-danger-soft-foreground border-danger/40';
@@ -283,7 +283,7 @@ export function ConditionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2.5 sm:p-3 rounded-xl border ${borderCls} space-y-2 text-xs transition-all min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2.5 sm:p-3 rounded-xl border ${borderCls} space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
@@ -295,7 +295,7 @@ export function ConditionNodeEditor({
             >
               {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
             </button>
-            <span className={`px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[10px] border ${tagCls} shrink-0`}>
+            <span className={`px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[11px] border ${tagCls} shrink-0`}>
               {groupLogic} Group {depth > 0 && `(L${depth + 1})`}
             </span>
           </div>
@@ -357,7 +357,7 @@ export function ConditionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-warning/40 space-y-2 text-xs transition-all min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-warning/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
@@ -369,7 +369,7 @@ export function ConditionNodeEditor({
             >
               {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
             </button>
-            <span className="w-5 h-5 rounded-full bg-warning-soft text-warning-soft-foreground font-bold text-[10px] flex items-center justify-center border border-warning/40 shrink-0">
+            <span className="w-5 h-5 rounded-full bg-warning-soft text-warning-soft-foreground font-bold text-[11px] flex items-center justify-center border border-warning/40 shrink-0">
               C{index + 1}
             </span>
             <div className="flex items-center gap-1.5 min-w-0">
@@ -392,7 +392,7 @@ export function ConditionNodeEditor({
           <>
             <div className="font-mono text-[11px]">
               <div>
-                <label className="block text-[10px] font-sans text-muted mb-1">Select Trigger</label>
+                <label className="block text-[11px] font-sans text-muted mb-1">Select Trigger</label>
                 <select
                   value={cond.trigger_id || ''}
                   onChange={e => onUpdate({ ...cond, type: 'triggered_by', trigger_id: e.target.value })}
@@ -422,7 +422,7 @@ export function ConditionNodeEditor({
                   {matchedTrig.name?.trim() || matchedTrig.source_command_name || matchedTrig.can_id}
                 </span>
                 {matchedTrig.option_label && !(matchedTrig.name || '').toLowerCase().includes(matchedTrig.option_label.toLowerCase()) && (
-                  <span className="px-1.5 py-0.2 rounded bg-surface-tertiary text-foreground border border-border text-[10px]">
+                  <span className="px-1.5 py-0.2 rounded bg-surface-tertiary text-foreground border border-border text-[11px]">
                     {matchedTrig.option_label}
                   </span>
                 )}
@@ -439,7 +439,7 @@ export function ConditionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-accent/40 space-y-2 text-xs transition-all min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-accent/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
@@ -451,7 +451,7 @@ export function ConditionNodeEditor({
             >
               {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
             </button>
-            <span className="w-5 h-5 rounded-full bg-accent-soft text-accent-soft-foreground font-bold text-[10px] flex items-center justify-center border border-accent/40 shrink-0">
+            <span className="w-5 h-5 rounded-full bg-accent-soft text-accent-soft-foreground font-bold text-[11px] flex items-center justify-center border border-accent/40 shrink-0">
               C{index + 1}
             </span>
             <div className="flex items-center gap-1.5 min-w-0">
@@ -474,7 +474,7 @@ export function ConditionNodeEditor({
           <>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[10px] font-sans text-muted mb-1">Start Time (24h)</label>
+                <label className="block text-[11px] font-sans text-muted mb-1">Start Time (24h)</label>
                 <input
                   type="time"
                   value={cond.start_time || ''}
@@ -483,7 +483,7 @@ export function ConditionNodeEditor({
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-sans text-muted mb-1">End Time (24h)</label>
+                <label className="block text-[11px] font-sans text-muted mb-1">End Time (24h)</label>
                 <input
                   type="time"
                   value={cond.end_time || ''}
@@ -509,7 +509,7 @@ export function ConditionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-accent/40 space-y-2 text-xs transition-all min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-accent/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
@@ -521,7 +521,7 @@ export function ConditionNodeEditor({
             >
               {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
             </button>
-            <span className="w-5 h-5 rounded-full bg-accent-soft text-accent-soft-foreground font-bold text-[10px] flex items-center justify-center border border-accent/40 shrink-0">
+            <span className="w-5 h-5 rounded-full bg-accent-soft text-accent-soft-foreground font-bold text-[11px] flex items-center justify-center border border-accent/40 shrink-0">
               C{index + 1}
             </span>
             <div className="flex items-center gap-1.5 min-w-0">
@@ -544,7 +544,7 @@ export function ConditionNodeEditor({
           <div className="space-y-2 pt-2 border-t border-separator">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-[10px] font-sans text-muted mb-1">Check</label>
+                <label className="block text-[11px] font-sans text-muted mb-1">Check</label>
                 <select
                   value={prop}
                   onChange={e => onUpdate({ ...cond, device_property: e.target.value })}
@@ -562,12 +562,12 @@ export function ConditionNodeEditor({
               {prop === 'wifi_ssid' && (
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[10px] font-sans text-muted">Network name</label>
+                    <label className="block text-[11px] font-sans text-muted">Network name</label>
                     {liveWifiStatus?.sta_connected && (
                       <button
                         type="button"
                         onClick={() => onUpdate({ ...cond, target_string: liveWifiStatus.sta_ssid })}
-                        className="text-[10px] text-accent hover:underline font-mono flex items-center gap-0.5 cursor-pointer"
+                        className="text-[11px] text-accent hover:underline font-mono flex items-center gap-0.5 cursor-pointer"
                         title="Use the current network name"
                       >
                         📍 Use '{liveWifiStatus.sta_ssid}'
@@ -596,7 +596,7 @@ export function ConditionNodeEditor({
 
               {prop === 'wifi_connected' && (
                 <div>
-                  <label className="block text-[10px] font-sans text-muted mb-1">Expected status</label>
+                  <label className="block text-[11px] font-sans text-muted mb-1">Expected status</label>
                   <select
                     value={cond.target_bool !== false ? 'true' : 'false'}
                     onChange={e => onUpdate({ ...cond, target_bool: e.target.value === 'true' })}
@@ -611,7 +611,7 @@ export function ConditionNodeEditor({
               {prop === 'wifi_rssi' && (
                 <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] font-sans text-muted mb-1">Network name (optional)</label>
+                    <label className="block text-[11px] font-sans text-muted mb-1">Network name (optional)</label>
                     <input
                       type="text"
                       value={cond.target_string || ''}
@@ -622,12 +622,12 @@ export function ConditionNodeEditor({
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="block text-[10px] font-sans text-muted">Signal strength threshold</label>
+                      <label className="block text-[11px] font-sans text-muted">Signal strength threshold</label>
                       {liveWifiStatus?.sta_connected && (
                         <button
                           type="button"
                           onClick={() => onUpdate({ ...cond, target_rssi: liveWifiStatus.sta_rssi })}
-                          className="text-[10px] text-accent hover:underline font-mono flex items-center gap-0.5 cursor-pointer"
+                          className="text-[11px] text-accent hover:underline font-mono flex items-center gap-0.5 cursor-pointer"
                           title="Use the current Wi-Fi signal"
                         >
                           📍 Use {liveWifiStatus.sta_rssi} dBm
@@ -652,7 +652,7 @@ export function ConditionNodeEditor({
                         onCommit={val => onUpdate({ ...cond, target_rssi: val })}
                         className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-accent font-mono font-bold text-center"
                       />
-                      <span className="text-[10px] text-muted shrink-0">dBm</span>
+                      <span className="text-[11px] text-muted shrink-0">dBm</span>
                     </div>
                   </div>
                 </div>
@@ -660,7 +660,7 @@ export function ConditionNodeEditor({
 
               {prop === 'wifi_mode' && (
                 <div>
-                  <label className="block text-[10px] font-sans text-muted mb-1">Expected mode</label>
+                  <label className="block text-[11px] font-sans text-muted mb-1">Expected mode</label>
                   <select
                     value={cond.target_string || 'ap'}
                     onChange={e => onUpdate({ ...cond, target_string: e.target.value })}
@@ -675,7 +675,7 @@ export function ConditionNodeEditor({
 
               {prop === 'ap_client_connected' && (
                 <div>
-                  <label className="block text-[10px] font-sans text-muted mb-1">Client address (MAC, optional)</label>
+                  <label className="block text-[11px] font-sans text-muted mb-1">Client address (MAC, optional)</label>
                   <input
                     type="text"
                     value={cond.target_string || ''}
@@ -689,7 +689,7 @@ export function ConditionNodeEditor({
               {prop === 'ap_client_rssi' && (
                 <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] font-sans text-muted mb-1">Client address (MAC) filter</label>
+                    <label className="block text-[11px] font-sans text-muted mb-1">Client address (MAC) filter</label>
                     <input
                       type="text"
                       value={cond.target_string || ''}
@@ -699,7 +699,7 @@ export function ConditionNodeEditor({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-sans text-muted mb-1">Distance threshold</label>
+                    <label className="block text-[11px] font-sans text-muted mb-1">Distance threshold</label>
                     <div className="flex items-center gap-1">
                       <select
                         value={cond.operator || 'greater_than'}
@@ -718,7 +718,7 @@ export function ConditionNodeEditor({
                         onCommit={val => onUpdate({ ...cond, target_rssi: val })}
                         className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-accent font-mono font-bold text-center"
                       />
-                      <span className="text-[10px] text-muted shrink-0">dBm</span>
+                      <span className="text-[11px] text-muted shrink-0">dBm</span>
                     </div>
                   </div>
                 </div>
@@ -729,7 +729,7 @@ export function ConditionNodeEditor({
             {(prop === 'wifi_connected' || prop === 'wifi_ssid') && (
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-separator font-mono text-[11px] flex-wrap">
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-sans text-muted">Signal filter (optional):</span>
+                  <span className="text-[11px] font-sans text-muted">Signal filter (optional):</span>
                   <DraftNumberInput
                     integer
                     min={-120}
@@ -740,14 +740,14 @@ export function ConditionNodeEditor({
                     placeholder="0 = ignore, e.g. -65"
                     className="w-20 bg-surface-tertiary border border-border rounded px-2 py-0.5 text-accent font-mono font-bold text-center text-[11px]"
                   />
-                  <span className="text-[10px] text-muted font-mono">dBm</span>
-                  <span className="text-[10px] text-muted font-sans hidden sm:inline">(0 = check connection only)</span>
+                  <span className="text-[11px] text-muted font-mono">dBm</span>
+                  <span className="text-[11px] text-muted font-sans hidden sm:inline">(0 = check connection only)</span>
                 </div>
                 {liveWifiStatus?.sta_connected && (
                   <button
                     type="button"
                     onClick={() => onUpdate({ ...cond, target_rssi: liveWifiStatus.sta_rssi })}
-                    className="px-2 py-0.5 rounded bg-accent-soft hover:bg-accent/20 text-accent-soft-foreground border border-accent/30 text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
+                    className="px-2 py-0.5 rounded bg-accent-soft hover:bg-accent/20 text-accent-soft-foreground border border-accent/30 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
                     title="Use the current Wi-Fi signal"
                   >
                     📍 Use current ({liveWifiStatus.sta_rssi} dBm)
@@ -760,21 +760,21 @@ export function ConditionNodeEditor({
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-separator font-mono text-[11px] flex-wrap">
               <div className="flex items-center gap-1.5">
                 <Wifi className="w-3.5 h-3.5 text-accent shrink-0" />
-                <span className="text-[10px] font-sans text-muted">Live Wi-Fi status:</span>
+                <span className="text-[11px] font-sans text-muted">Live Wi-Fi status:</span>
                 {liveWifiStatus?.sta_connected ? (
-                  <span className="px-1.5 py-0.5 rounded bg-accent-soft text-accent-soft-foreground border border-accent/30 font-bold flex items-center gap-1 text-[10px]">
+                  <span className="px-1.5 py-0.5 rounded bg-accent-soft text-accent-soft-foreground border border-accent/30 font-bold flex items-center gap-1 text-[11px]">
                     <Signal className="w-3 h-3 text-accent animate-pulse" />
                     {liveWifiStatus.sta_rssi} dBm ({liveWifiStatus.sta_ssid})
                   </span>
                 ) : (
-                  <span className="text-muted text-[10px]">Disconnected</span>
+                  <span className="text-muted text-[11px]">Disconnected</span>
                 )}
               </div>
               {liveWifiStatus?.sta_connected && prop === 'wifi_rssi' && (
                 <button
                   type="button"
                   onClick={() => onUpdate({ ...cond, target_rssi: liveWifiStatus.sta_rssi })}
-                  className="px-2 py-0.5 rounded bg-accent-soft hover:bg-accent/20 text-accent-soft-foreground border border-accent/30 text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
+                  className="px-2 py-0.5 rounded bg-accent-soft hover:bg-accent/20 text-accent-soft-foreground border border-accent/30 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
                   title="Use the current Wi-Fi signal as the threshold"
                 >
                   📍 Use current ({liveWifiStatus.sta_rssi} dBm)
@@ -808,7 +808,7 @@ export function ConditionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-purple-500/40 space-y-2 text-xs transition-all min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-violet/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
@@ -820,11 +820,11 @@ export function ConditionNodeEditor({
             >
               {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
             </button>
-            <span className="w-5 h-5 rounded-full bg-purple-500/15 text-purple-600 dark:text-purple-400 font-bold text-[10px] flex items-center justify-center border border-purple-500/40 shrink-0">
+            <span className="w-5 h-5 rounded-full bg-violet-soft text-violet-soft-foreground font-bold text-[11px] flex items-center justify-center border border-violet/40 shrink-0">
               C{index + 1}
             </span>
             <div className="flex items-center gap-1.5 min-w-0">
-              <Bluetooth className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+              <Bluetooth className="w-3.5 h-3.5 text-violet-soft-foreground shrink-0" />
               <span className="font-semibold text-foreground truncate">
                 {isPaakMode ? 'Phone auto lock and unlock' : 'Bluetooth presence'}
               </span>
@@ -845,7 +845,7 @@ export function ConditionNodeEditor({
           <div className="space-y-2 pt-2 border-t border-separator">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-[11px] items-end">
               <div className="flex flex-col justify-end">
-                <label className="block text-[10px] font-sans text-muted mb-1">Check Target</label>
+                <label className="block text-[11px] font-sans text-muted mb-1">Check Target</label>
                 <select
                   value={currentMode}
                   onChange={e => {
@@ -878,7 +878,7 @@ export function ConditionNodeEditor({
                       });
                     }
                   }}
-                  className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-purple-600 dark:text-purple-400 font-sans box-border"
+                  className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-violet-soft-foreground font-sans box-border"
                 >
                   <option value="paak_phone">Phone auto lock and unlock</option>
                   <option value="phone_beacon">Phone beacon or key fob</option>
@@ -887,7 +887,7 @@ export function ConditionNodeEditor({
               </div>
 
               <div className="flex flex-col justify-end">
-                <label className="block text-[10px] font-sans text-muted mb-1">Expected State</label>
+                <label className="block text-[11px] font-sans text-muted mb-1">Expected State</label>
                 {currentMode === 'paak_phone' ? (
                   <select
                     value={cond.target_bool !== false && cond.device_property !== 'away' && cond.device_property !== 'paak_away' ? 'true' : 'false'}
@@ -1007,7 +1007,7 @@ export function ConditionNodeEditor({
               return (
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-separator font-mono text-[11px] flex-wrap">
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-sans text-muted">Minimum signal:</span>
+                    <span className="text-[11px] font-sans text-muted">Minimum signal:</span>
                     <DraftNumberInput
                       integer
                       min={-120}
@@ -1016,25 +1016,25 @@ export function ConditionNodeEditor({
                       value={cond.target_rssi ?? 0}
                       onCommit={val => onUpdate({ ...cond, target_rssi: val })}
                       placeholder="0 = ignore, -70 = in car"
-                      className="w-20 bg-surface-tertiary border border-border rounded px-2 py-0.5 text-purple-600 dark:text-purple-400 font-mono font-bold text-center text-[11px]"
+                      className="w-20 bg-surface-tertiary border border-border rounded px-2 py-0.5 text-violet-soft-foreground font-mono font-bold text-center text-[11px]"
                     />
-                    <span className="text-[10px] text-muted font-mono">dBm</span>
+                    <span className="text-[11px] text-muted font-mono">dBm</span>
                     {cond.target_bool === false || cond.device_property === 'away' ? (
-                      <span className="text-[10px] text-warning font-sans hidden sm:inline">(Not used when checking away)</span>
+                      <span className="text-[11px] text-warning font-sans hidden sm:inline">(Not used when checking away)</span>
                     ) : liveRssi !== undefined && liveRssi !== 0 ? (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30 text-[10px] font-bold">
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-soft text-violet-soft-foreground border border-violet/30 text-[11px] font-bold">
                         <Signal className="w-3 h-3 animate-pulse" />
                         Live: {liveRssi} dBm
                       </span>
                     ) : (
-                      <span className="text-[10px] text-muted font-sans hidden sm:inline">(0 = check presence only)</span>
+                      <span className="text-[11px] text-muted font-sans hidden sm:inline">(0 = check presence only)</span>
                     )}
                   </div>
                   {liveRssi !== undefined && liveRssi !== 0 && (
                     <button
                       type="button"
                       onClick={() => onUpdate({ ...cond, target_rssi: liveRssi })}
-                      className="px-2 py-0.5 rounded bg-purple-500/15 hover:bg-purple-500/25 text-purple-600 dark:text-purple-400 border border-purple-500/30 text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
+                      className="px-2 py-0.5 rounded bg-violet-soft hover:bg-violet-soft-hover text-violet-soft-foreground border border-violet/30 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
                       title="Use the current signal as the threshold"
                     >
                       📍 Use current ({liveRssi} dBm)
@@ -1061,7 +1061,7 @@ export function ConditionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-accent/40 space-y-2 text-xs transition-all min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-accent/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
@@ -1073,7 +1073,7 @@ export function ConditionNodeEditor({
             >
               {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
             </button>
-            <span className="w-5 h-5 rounded-full bg-accent-soft text-accent-soft-foreground font-bold text-[10px] flex items-center justify-center border border-accent/40 shrink-0">
+            <span className="w-5 h-5 rounded-full bg-accent-soft text-accent-soft-foreground font-bold text-[11px] flex items-center justify-center border border-accent/40 shrink-0">
               C{index + 1}
             </span>
             <div className="flex items-center gap-1.5 min-w-0">
@@ -1201,7 +1201,7 @@ export function ConditionNodeEditor({
   return (
     <div
       {...cardDragProps}
-      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border space-y-2.5 text-xs transition-all shadow-sm min-w-0 overflow-hidden ${
+      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border space-y-2.5 text-xs transition shadow-sm min-w-0 overflow-hidden ${
         readAvailability && !readAvailability.available
           ? 'border-warning/60'
           : 'border-border hover:border-border-secondary'
@@ -1218,7 +1218,7 @@ export function ConditionNodeEditor({
           >
             {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
           </button>
-          <span className="w-5 h-5 rounded-full bg-accent-soft text-accent-soft-foreground font-bold text-[10px] flex items-center justify-center border border-accent/40 shrink-0">
+          <span className="w-5 h-5 rounded-full bg-accent-soft text-accent-soft-foreground font-bold text-[11px] flex items-center justify-center border border-accent/40 shrink-0">
             C{index + 1}
           </span>
           <span className="font-semibold text-foreground text-xs sm:text-sm tracking-tight truncate">{conditionName}</span>
@@ -1275,7 +1275,7 @@ export function ConditionNodeEditor({
             <button
               type="button"
               onClick={onNavigateToSettings}
-              className="px-2 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-warning/45 text-[10px] font-semibold cursor-pointer transition shrink-0"
+              className="px-2 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-warning/45 text-[11px] font-semibold cursor-pointer transition shrink-0"
             >
               Bus wiring settings
             </button>
@@ -1361,7 +1361,7 @@ export function ConditionNodeEditor({
                           } py-1.5 rounded-lg text-xs font-medium transition flex items-center justify-center gap-1.5 border cursor-pointer text-center relative ${pillStyle}`}
                         >
                           {isMulti && (
-                            <span className={`w-3.5 h-3.5 rounded flex items-center justify-center border text-[9px] shrink-0 ${
+                            <span className={`w-3.5 h-3.5 rounded flex items-center justify-center border text-[11px] shrink-0 ${
                               isSelected ? 'bg-accent border-accent text-accent-foreground font-bold' : 'border-border bg-surface-secondary text-transparent'
                             }`}>
                               ✓
@@ -1396,7 +1396,7 @@ export function ConditionNodeEditor({
         <div className={`space-y-3 ${hasOptions || isRangeEntity ? 'pt-2.5 border-t border-separator' : ''}`}>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 font-mono text-[11px]">
             <div className="col-span-1">
-              <label className="block text-[10px] font-sans text-muted">CAN ID</label>
+              <label className="block text-[11px] font-sans text-muted">CAN ID</label>
               <input
                 type="text"
                 value={effectiveCondCanId}
@@ -1406,7 +1406,7 @@ export function ConditionNodeEditor({
               />
             </div>
             <div className="col-span-1">
-              <label className="block text-[10px] font-sans text-muted">Bus</label>
+              <label className="block text-[11px] font-sans text-muted">Bus</label>
               <select
                 value={effectiveCondBus}
                 onChange={e => onUpdate({ ...cond, bus: parseInt(e.target.value) || 0 })}
@@ -1417,7 +1417,7 @@ export function ConditionNodeEditor({
               </select>
             </div>
             <div className="col-span-1">
-              <label className="block text-[10px] font-sans text-muted">Byte</label>
+              <label className="block text-[11px] font-sans text-muted">Byte</label>
               <input
                 type="text"
                 value={dKey}
@@ -1434,7 +1434,7 @@ export function ConditionNodeEditor({
               />
             </div>
             <div className="col-span-1">
-              <label className="block text-[10px] font-sans text-muted">Mask</label>
+              <label className="block text-[11px] font-sans text-muted">Mask</label>
               <input
                 type="text"
                 value={maskVal}
@@ -1450,7 +1450,7 @@ export function ConditionNodeEditor({
               />
             </div>
             <div className="col-span-1">
-              <label className="block text-[10px] font-sans text-muted">Operator</label>
+              <label className="block text-[11px] font-sans text-muted">Operator</label>
               <select
                 value={opVal}
                 onChange={e => {
@@ -1471,7 +1471,7 @@ export function ConditionNodeEditor({
               </select>
             </div>
             <div className="col-span-2 sm:col-span-1">
-              <label className="block text-[10px] font-sans text-muted">Target Value</label>
+              <label className="block text-[11px] font-sans text-muted">Target Value</label>
               <input
                 type="text"
                 value={targetVal}

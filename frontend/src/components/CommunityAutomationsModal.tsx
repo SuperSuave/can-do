@@ -204,7 +204,7 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                     <ModalHeading className="text-base sm:text-lg font-bold text-foreground truncate">
                       Community Automations
                     </ModalHeading>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold tracking-wide uppercase bg-accent-soft text-accent-soft-foreground border border-accent/30">
                       {communityList.length} Verified
                     </span>
                   </div>
@@ -246,7 +246,7 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Browse Library</span>
-                  <Badge size="sm" variant="secondary" className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-surface-secondary text-foreground border border-border">
+                  <Badge size="sm" variant="secondary" className="ml-1 px-1.5 py-0.2 rounded-full text-[11px] bg-surface-secondary text-foreground border border-border">
                     {filteredList.length}
                   </Badge>
                   <Tabs.Indicator className="h-0.5 bg-accent bottom-0 rounded-full" />
@@ -353,7 +353,7 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                     return (
                       <div
                         key={item.id}
-                        className={`p-4 rounded-xl border flex flex-col justify-between transition-all duration-200 ${
+                        className={`p-4 rounded-xl border flex flex-col justify-between transition duration-200 ${
                           isJustInstalled
                             ? 'bg-success-soft border-success/50 shadow-md'
                             : isBlocked
@@ -365,11 +365,11 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                           {/* Top Badges */}
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <Badge size="sm" color="accent" variant="soft" className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                              <Badge size="sm" color="accent" variant="soft" className="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-accent-soft text-accent-soft-foreground border border-accent/30">
                                 {item.category || 'General'}
                               </Badge>
                               {compat.status === 'ready' && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-success-soft text-success border border-success/35">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-success-soft text-success border border-success/35">
                                   <CheckCircle2 className="w-3 h-3 shrink-0" />
                                   <span>Ready</span>
                                 </span>
@@ -402,7 +402,7 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                                   (reason.kind === 'bus' ||
                                     reason.kind === 'mitm_required' ||
                                     reason.kind === 'mitm_recommended');
-                                const chipCls = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border transition ${
+                                const chipCls = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border transition ${
                                   reason.severity === 'blocked'
                                     ? 'bg-warning-soft text-warning-soft-foreground border-warning/45'
                                     : 'bg-warning-soft/60 text-warning-soft-foreground border-warning/30'
@@ -455,7 +455,7 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
 
                         {/* Action Bar */}
                         <div className="pt-3 mt-3 flex items-center justify-between gap-2 border-t border-separator">
-                          <Chip size="sm" variant="secondary" className="flex items-center gap-1 text-[10px] text-muted font-mono bg-surface-tertiary border border-border">
+                          <Chip size="sm" variant="secondary" className="flex items-center gap-1 text-[11px] text-muted font-mono bg-surface-tertiary border border-border">
                             <Car className="w-3 h-3 mr-1" />
                             <span>{(item.tags || ['all_egmp']).join(', ')}</span>
                           </Chip>

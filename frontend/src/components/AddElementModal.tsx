@@ -171,7 +171,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
           title: 'Phone auto lock and unlock',
           desc: 'Start when a paired phone comes near the car or moves away',
           icon: Bluetooth,
-          color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
+          color: 'text-violet-soft-foreground bg-violet-soft border-violet/40',
           create: (): AutomationTrigger => ({
             id: `trig_paak_${Date.now().toString(36)}`,
             source: 'ble',
@@ -186,7 +186,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
           title: 'Bluetooth Presence / Proximity',
           desc: 'Trigger when your phone, Bluetooth key fob, or paired device enters or exits range',
           icon: Bluetooth,
-          color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
+          color: 'text-violet-soft-foreground bg-violet-soft border-violet/40',
           create: (): AutomationTrigger => ({
             id: `trig_ble_${Date.now().toString(36)}`,
             source: 'ble',
@@ -308,7 +308,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
           title: 'Phone auto lock and unlock state',
           desc: 'Check whether a paired phone is near the car or away',
           icon: Bluetooth,
-          color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
+          color: 'text-violet-soft-foreground bg-violet-soft border-violet/40',
           create: (): AutomationCondition => ({
             id: `cond_paak_${Date.now().toString(36)}`,
             type: 'paak',
@@ -323,7 +323,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
           title: 'Bluetooth presence or distance',
           desc: 'Check whether a phone beacon, key fob, or paired device is present or in range',
           icon: Bluetooth,
-          color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
+          color: 'text-violet-soft-foreground bg-violet-soft border-violet/40',
           create: (): AutomationCondition => ({
             id: `cond_ble_pres_${Date.now().toString(36)}`,
             type: 'ble_presence',
@@ -339,7 +339,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
           title: 'AND block (all must match)',
           desc: 'Group conditions. All of them must be true.',
           icon: Code,
-          color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
+          color: 'text-violet-soft-foreground bg-violet-soft border-violet/40',
           create: (): AutomationCondition => ({
             id: `cond_and_${Date.now().toString(36)}`,
             logic: 'and',
@@ -394,7 +394,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
         title: 'Choose (first match)',
         desc: 'Run the first branch whose condition matches.',
         icon: Split,
-        color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
+        color: 'text-violet-soft-foreground bg-violet-soft border-violet/40',
         create: (): AutomationAction => ({
           id: `act_choose_${Date.now().toString(36)}`,
           type: 'choose',
@@ -407,7 +407,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
         title: 'Wait (condition or delay)',
         desc: 'Pause until a button or condition is met, or wait for a set time.',
         icon: Clock,
-        color: 'text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/40',
+        color: 'text-violet-soft-foreground bg-violet-soft border-violet/40',
         create: (): AutomationAction => ({
           id: `act_wait_${Date.now().toString(36)}`,
           type: 'wait_for',
@@ -647,7 +647,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
     >
       <div
         onClick={e => e.stopPropagation()}
-        className={`relative w-full max-w-2xl bg-overlay text-overlay-foreground border border-border rounded-2xl shadow-overlay overflow-hidden flex flex-col max-h-[88vh] transition-all duration-200 ease-out transform ${isOpen ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 translate-y-3'
+        className={`relative w-full max-w-2xl bg-overlay text-overlay-foreground border border-border rounded-2xl shadow-overlay overflow-hidden flex flex-col max-h-[88vh] transition duration-200 ease-out transform ${isOpen ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 translate-y-3'
           }`}
       >
         {/* Header */}
@@ -656,7 +656,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
             <h3 className="text-sm font-bold text-foreground leading-snug">
               {target.title || defaultTitle}
             </h3>
-            <p className="text-[11px] text-muted">
+            <p className="text-xs text-muted">
               {target.contextHint || 'Pick a block or a vehicle command.'}
             </p>
           </div>
@@ -793,12 +793,12 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                             <ChevronRight className="w-3.5 h-3.5 text-muted group-hover:text-accent transition shrink-0" />
                           )}
                         </div>
-                        <p className="text-[11px] text-muted line-clamp-2 leading-relaxed">
+                        <p className="text-xs text-muted line-clamp-2 leading-relaxed">
                           {block.desc}
                         </p>
                         {isDimmed && avail?.dimmedReason && (
                           <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-warning-soft/75 text-warning-soft-foreground border border-warning/40">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-warning-soft/75 text-warning-soft-foreground border border-warning/40">
                               <AlertTriangle className="w-2.5 h-2.5 text-warning shrink-0" />
                               <span>{avail.dimmedReason}</span>
                             </span>
@@ -806,7 +806,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                               <button
                                 type="button"
                                 onClick={handleGoToBusSettings}
-                                className="text-[10px] font-semibold text-accent hover:underline cursor-pointer"
+                                className="text-[11px] font-semibold text-accent hover:underline cursor-pointer"
                               >
                                 Bus wiring settings
                               </button>
@@ -815,7 +815,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                         )}
                         {!isDimmed && avail?.warningBadge && (
                           <div className="pt-0.5">
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-warning-soft/55 text-warning-soft-foreground border border-warning/35">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-warning-soft/55 text-warning-soft-foreground border border-warning/35">
                               <span>{avail.warningBadge}</span>
                             </span>
                           </div>
@@ -869,11 +869,11 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                               <span className="text-xs font-bold text-foreground truncate">
                                 {cmd.name || cmd.ha_metadata?.name || cmd.id}
                               </span>
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-tertiary text-muted font-mono border border-border">
+                              <span className="text-[11px] px-1.5 py-0.5 rounded bg-surface-tertiary text-muted font-mono border border-border">
                                 {cmd.category}
                               </span>
                               <span
-                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${
                                   isRoleWired
                                     ? 'bg-surface-tertiary text-foreground border-border'
                                     : 'bg-warning-soft/60 text-warning-soft-foreground border-warning/40'
@@ -887,18 +887,18 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                                 <span>{busLabel}</span>
                               </span>
                               {isRoleBlocked && roleDimmedReason && (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-warning-soft/75 text-warning-soft-foreground border border-warning/45">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-warning-soft/75 text-warning-soft-foreground border border-warning/45">
                                   <AlertTriangle className="w-2.5 h-2.5 text-warning shrink-0" />
                                   <span>{roleDimmedReason}</span>
                                 </span>
                               )}
                               {!isRoleBlocked && isActionTarget && avail.warningBadge && (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-warning-soft/55 text-warning-soft-foreground border border-warning/35">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-warning-soft/55 text-warning-soft-foreground border border-warning/35">
                                   <span>{avail.warningBadge}</span>
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-2 text-[10px] text-muted font-mono mt-0.5">
+                            <div className="flex items-center gap-2 text-[11px] text-muted font-mono mt-0.5">
                               {(cmd.state_can_id || cmd.network?.state_can_id) && (
                                 <span>Reads: {cmd.state_can_id || cmd.network?.state_can_id}</span>
                               )}
@@ -936,14 +936,14 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                         {/* Direct Option/State selection */}
                         {hasOptions && (
                           <div className={`pt-2 border-t border-separator flex items-center gap-1.5 flex-wrap ${isRoleBlocked ? 'pointer-events-none' : ''}`}>
-                            <span className="text-[10px] text-muted font-medium">Or pick a state:</span>
+                            <span className="text-[11px] text-muted font-medium">Or pick a state:</span>
                             {cmd.options!.map((opt, optIdx) => (
                               <button
                                 key={optIdx}
                                 type="button"
                                 disabled={isRoleBlocked}
                                 onClick={() => handleSelectCatalogItem(cmd, opt)}
-                                className="px-2 py-0.5 rounded text-[10px] font-mono text-accent bg-surface-tertiary hover:bg-accent-soft hover:text-accent-soft-foreground border border-border hover:border-accent/40 transition"
+                                className="px-2 py-0.5 rounded text-[11px] font-mono text-accent bg-surface-tertiary hover:bg-accent-soft hover:text-accent-soft-foreground border border-border hover:border-accent/40 transition"
                               >
                                 {opt.label}
                               </button>

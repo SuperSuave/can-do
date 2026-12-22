@@ -181,7 +181,7 @@ export function TriggerNodeEditor({
 
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <span className="text-[10px] font-sans font-medium text-muted uppercase tracking-wider">
+        <span className="text-[11px] font-sans font-medium text-muted uppercase tracking-wider">
           Press Count
         </span>
         <div className="grid grid-cols-3 gap-1.5 flex-1 sm:flex-initial sm:min-w-[300px]">
@@ -283,7 +283,7 @@ export function TriggerNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-3.5 rounded-xl bg-surface-secondary border border-border space-y-2.5 text-xs transition-all ${dragClass}`}
+        className={`p-3.5 rounded-xl bg-surface-secondary border border-border space-y-2.5 text-xs transition ${dragClass}`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -313,7 +313,7 @@ export function TriggerNodeEditor({
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-[10px] font-sans text-muted mb-1">Trigger Name</label>
+                <label className="block text-[11px] font-sans text-muted mb-1">Trigger Name</label>
                 <input
                   type="text"
                   value={trig.name || ''}
@@ -324,7 +324,7 @@ export function TriggerNodeEditor({
               </div>
 
               <div>
-                <label className="block text-[10px] font-sans text-muted mb-1">Target Time (24h)</label>
+                <label className="block text-[11px] font-sans text-muted mb-1">Target Time (24h)</label>
                 <input
                   type="time"
                   value={trig.time || ''}
@@ -352,7 +352,7 @@ export function TriggerNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-3.5 rounded-xl bg-surface-secondary border border-accent/40 space-y-2.5 text-xs shadow-sm transition-all ${dragClass}`}
+        className={`p-3.5 rounded-xl bg-surface-secondary border border-accent/40 space-y-2.5 text-xs shadow-sm transition ${dragClass}`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -409,7 +409,7 @@ export function TriggerNodeEditor({
               <button
                 type="button"
                 onClick={() => onToggleLearn('ble')}
-                className="text-[10px] font-semibold text-accent hover:underline shrink-0 cursor-pointer"
+                className="text-[11px] font-semibold text-accent hover:underline shrink-0 cursor-pointer"
               >
                 Cancel
               </button>
@@ -427,7 +427,7 @@ export function TriggerNodeEditor({
           <div className="space-y-2.5">
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 font-mono text-[11px] items-end">
               <div className="flex flex-col justify-end">
-                <label className="block text-[10px] font-sans text-muted mb-1">Trigger Name</label>
+                <label className="block text-[11px] font-sans text-muted mb-1">Trigger Name</label>
                 <input
                   type="text"
                   value={trig.name || ''}
@@ -493,7 +493,7 @@ export function TriggerNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-3.5 rounded-xl bg-surface-secondary border border-purple-500/40 space-y-2.5 text-xs shadow-sm transition-all ${dragClass}`}
+        className={`p-3.5 rounded-xl bg-surface-secondary border border-violet/40 space-y-2.5 text-xs shadow-sm transition ${dragClass}`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -505,7 +505,7 @@ export function TriggerNodeEditor({
             >
               {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
             </button>
-            <div className="flex items-center gap-1.5 text-purple-600 dark:text-purple-400 font-semibold min-w-0">
+            <div className="flex items-center gap-1.5 text-violet-soft-foreground font-semibold min-w-0">
               <Bluetooth className="w-3.5 h-3.5 shrink-0" />
               <span className="text-foreground truncate">
                 {trig.name || (isPaakMode ? 'Phone auto lock and unlock' : 'Presence / distance')}
@@ -525,18 +525,18 @@ export function TriggerNodeEditor({
           <div className="space-y-2.5">
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 font-mono text-[11px] items-end">
               <div className="flex flex-col justify-end">
-                <label className="block text-[10px] font-sans text-muted mb-1">Trigger Name</label>
+                <label className="block text-[11px] font-sans text-muted mb-1">Trigger Name</label>
                 <input
                   type="text"
                   value={trig.name || ''}
                   onChange={e => onUpdate({ ...trig, name: e.target.value })}
                   placeholder={isPaakMode ? 'Phone auto lock and unlock' : 'Presence / distance'}
-                  className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-foreground font-sans text-[11px] box-border focus:outline-none focus:border-purple-500"
+                  className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-foreground font-sans text-[11px] box-border focus:outline-none focus:border-violet"
                 />
               </div>
 
               <div className="flex flex-col justify-end">
-                <label className="block text-[10px] font-sans text-muted mb-1">Tracking target</label>
+                <label className="block text-[11px] font-sans text-muted mb-1">Tracking target</label>
                 <select
                   value={currentMode}
                   onChange={e => {
@@ -568,7 +568,7 @@ export function TriggerNodeEditor({
                       });
                     }
                   }}
-                  className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-purple-600 dark:text-purple-400 font-sans box-border"
+                  className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-violet-soft-foreground font-sans box-border"
                 >
                   <option value="paak_phone">Phone auto lock and unlock</option>
                   <option value="phone_beacon">Bluetooth beacon</option>
@@ -577,12 +577,12 @@ export function TriggerNodeEditor({
               </div>
 
               <div className="flex flex-col justify-end">
-                <label className="block text-[10px] font-sans text-muted mb-1">Trigger event</label>
+                <label className="block text-[11px] font-sans text-muted mb-1">Trigger event</label>
                 {currentMode === 'paak_phone' ? (
                   <select
                     value={trig.ble_event || 'present'}
                     onChange={e => onUpdate({ ...trig, ble_event: e.target.value })}
-                    className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-purple-600 dark:text-purple-400 font-sans box-border"
+                    className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-violet-soft-foreground font-sans box-border"
                   >
                     <option value="present">Approach (Near)</option>
                     <option value="away">Walk-Away (Away)</option>
@@ -592,7 +592,7 @@ export function TriggerNodeEditor({
                   <select
                     value={trig.ble_event || 'present'}
                     onChange={e => onUpdate({ ...trig, ble_event: e.target.value })}
-                    className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-purple-600 dark:text-purple-400 font-sans box-border"
+                    className="w-full h-8 bg-surface-tertiary border border-border rounded px-2 text-violet-soft-foreground font-sans box-border"
                   >
                     <option value="present">Present</option>
                     <option value="away">Away</option>
@@ -672,7 +672,7 @@ export function TriggerNodeEditor({
               return (
                 <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-surface-tertiary border border-border">
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-sans text-muted">
+                    <span className="text-[11px] font-sans text-muted">
                       {isPaakMode ? 'Signal override:' : 'Distance threshold:'}
                     </span>
                     <DraftNumberInput
@@ -683,16 +683,16 @@ export function TriggerNodeEditor({
                       value={trig.target_rssi ?? (isPaakMode ? 0 : -70)}
                       onCommit={val => onUpdate({ ...trig, target_rssi: val })}
                       placeholder={isPaakMode ? '0' : '-70'}
-                      className="w-20 bg-surface-secondary border border-border rounded px-2 py-0.5 text-purple-600 dark:text-purple-400 font-mono font-bold text-center text-[11px]"
+                      className="w-20 bg-surface-secondary border border-border rounded px-2 py-0.5 text-violet-soft-foreground font-mono font-bold text-center text-[11px]"
                     />
-                    <span className="text-[10px] font-mono text-muted">dBm</span>
+                    <span className="text-[11px] font-mono text-muted">dBm</span>
                     {isPaakMode && (trig.target_rssi ?? 0) === 0 && (
-                      <span className="text-[10px] font-sans text-muted hidden sm:inline">
+                      <span className="text-[11px] font-sans text-muted hidden sm:inline">
                         (0 = use the phone&apos;s saved distance level)
                       </span>
                     )}
                     {liveRssi !== undefined && liveRssi !== 0 && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30 text-[10px] font-bold">
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-violet-soft text-violet-soft-foreground border border-violet/30 text-[11px] font-bold">
                         <Signal className="w-3 h-3 animate-pulse" />
                         Live: {liveRssi} dBm
                       </span>
@@ -703,19 +703,19 @@ export function TriggerNodeEditor({
                       <button
                         type="button"
                         onClick={() => onUpdate({ ...trig, target_rssi: liveRssi })}
-                        className="px-2 py-0.5 text-[10px] font-sans rounded bg-purple-500/15 hover:bg-purple-500/25 text-purple-600 dark:text-purple-400 border border-purple-500/30 font-bold transition flex items-center gap-1 cursor-pointer"
+                        className="px-2 py-0.5 text-[11px] font-sans rounded bg-violet-soft hover:bg-violet-soft-hover text-violet-soft-foreground border border-violet/30 font-bold transition flex items-center gap-1 cursor-pointer"
                         title="Use the current signal as the threshold"
                       >
                         📍 Use current ({liveRssi} dBm)
                       </button>
                     )}
-                    <span className="text-[10px] font-sans text-muted">Presets:</span>
+                    <span className="text-[11px] font-sans text-muted">Presets:</span>
                     <button
                       type="button"
                       onClick={() => onUpdate({ ...trig, target_rssi: -60 })}
-                      className={`px-2 py-0.5 text-[10px] font-sans rounded border transition ${
+                      className={`px-2 py-0.5 text-[11px] font-sans rounded border transition ${
                         (trig.target_rssi ?? -70) === -60
-                          ? 'bg-purple-500 text-white border-purple-500'
+                          ? 'bg-violet text-white border-violet'
                           : 'bg-surface-secondary text-muted border-border hover:text-foreground'
                       }`}
                     >
@@ -724,9 +724,9 @@ export function TriggerNodeEditor({
                     <button
                       type="button"
                       onClick={() => onUpdate({ ...trig, target_rssi: -75 })}
-                      className={`px-2 py-0.5 text-[10px] font-sans rounded border transition ${
+                      className={`px-2 py-0.5 text-[11px] font-sans rounded border transition ${
                         (trig.target_rssi ?? -70) === -75
-                          ? 'bg-purple-500 text-white border-purple-500'
+                          ? 'bg-violet text-white border-violet'
                           : 'bg-surface-secondary text-muted border-border hover:text-foreground'
                       }`}
                     >
@@ -735,9 +735,9 @@ export function TriggerNodeEditor({
                     <button
                       type="button"
                       onClick={() => onUpdate({ ...trig, target_rssi: -85 })}
-                      className={`px-2 py-0.5 text-[10px] font-sans rounded border transition ${
+                      className={`px-2 py-0.5 text-[11px] font-sans rounded border transition ${
                         (trig.target_rssi ?? -70) === -85
-                          ? 'bg-purple-500 text-white border-purple-500'
+                          ? 'bg-violet text-white border-violet'
                           : 'bg-surface-secondary text-muted border-border hover:text-foreground'
                       }`}
                     >
@@ -763,7 +763,7 @@ export function TriggerNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-3.5 rounded-xl bg-surface-secondary border border-accent/40 space-y-2.5 text-xs shadow-sm transition-all ${dragClass}`}
+        className={`p-3.5 rounded-xl bg-surface-secondary border border-accent/40 space-y-2.5 text-xs shadow-sm transition ${dragClass}`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -793,7 +793,7 @@ export function TriggerNodeEditor({
           <>
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 font-mono text-[11px]">
             <div>
-              <label className="block text-[10px] font-sans text-muted mb-1">Trigger Name</label>
+              <label className="block text-[11px] font-sans text-muted mb-1">Trigger Name</label>
               <input
                 type="text"
                 value={trig.name || ''}
@@ -804,7 +804,7 @@ export function TriggerNodeEditor({
             </div>
 
             <div>
-              <label className="block text-[10px] font-sans text-muted mb-1">Wi-Fi Event</label>
+              <label className="block text-[11px] font-sans text-muted mb-1">Wi-Fi Event</label>
               <select
                 value={trig.wifi_event || 'ap_client_connected'}
                 onChange={e => onUpdate({ ...trig, wifi_event: e.target.value })}
@@ -821,12 +821,12 @@ export function TriggerNodeEditor({
               <>
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[10px] font-sans text-muted">Network SSID Filter</label>
+                    <label className="text-[11px] font-sans text-muted">Network SSID Filter</label>
                     {liveWifiStatus?.sta_connected && liveWifiStatus.sta_ssid && (
                       <button
                         type="button"
                         onClick={() => onUpdate({ ...trig, ssid: liveWifiStatus.sta_ssid })}
-                        className="text-[9px] text-accent hover:underline cursor-pointer"
+                        className="text-[11px] text-accent hover:underline cursor-pointer"
                         title="Set to currently connected SSID"
                       >
                         Use Current ({liveWifiStatus.sta_ssid})
@@ -842,7 +842,7 @@ export function TriggerNodeEditor({
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-sans text-muted mb-1">Minimum Wi-Fi signal (dBm)</label>
+                  <label className="block text-[11px] font-sans text-muted mb-1">Minimum Wi-Fi signal (dBm)</label>
                   <div className="flex items-center gap-1.5">
                     <DraftNumberInput
                       integer
@@ -858,7 +858,7 @@ export function TriggerNodeEditor({
                       <button
                         type="button"
                         onClick={() => onUpdate({ ...trig, target_rssi: liveWifiStatus.sta_rssi })}
-                        className="shrink-0 px-2 py-1 bg-accent-soft hover:bg-accent/20 text-accent-soft-foreground border border-accent/30 rounded text-[10px] font-sans font-bold transition flex items-center gap-1 cursor-pointer"
+                        className="shrink-0 px-2 py-1 bg-accent-soft hover:bg-accent/20 text-accent-soft-foreground border border-accent/30 rounded text-[11px] font-sans font-bold transition flex items-center gap-1 cursor-pointer"
                         title="Use the current Wi-Fi signal"
                       >
                         <Signal className="w-3 h-3 text-accent" />
@@ -866,12 +866,12 @@ export function TriggerNodeEditor({
                       </button>
                     )}
                   </div>
-                  <span className="text-[9px] text-muted font-sans block mt-0.5">0 = trigger on any signal level</span>
+                  <span className="text-[11px] text-muted font-sans block mt-0.5">0 = trigger on any signal level</span>
                 </div>
               </>
             ) : trig.wifi_event === 'wifi_disconnected' ? (
               <div className="sm:col-span-2">
-                <label className="block text-[10px] font-sans text-muted mb-1">Network name filter (optional)</label>
+                <label className="block text-[11px] font-sans text-muted mb-1">Network name filter (optional)</label>
                 <input
                   type="text"
                   value={trig.ssid || ''}
@@ -883,7 +883,7 @@ export function TriggerNodeEditor({
             ) : (
               <>
                 <div>
-                  <label className="block text-[10px] font-sans text-muted mb-1">Client address filter (optional)</label>
+                  <label className="block text-[11px] font-sans text-muted mb-1">Client address filter (optional)</label>
                   <input
                     type="text"
                     value={trig.client_mac || ''}
@@ -893,7 +893,7 @@ export function TriggerNodeEditor({
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-sans text-muted mb-1">Distance signal threshold (dBm)</label>
+                  <label className="block text-[11px] font-sans text-muted mb-1">Distance signal threshold (dBm)</label>
                   <DraftNumberInput
                     integer
                     min={-120}
@@ -904,7 +904,7 @@ export function TriggerNodeEditor({
                     placeholder="0 = any, e.g. -60 for close"
                     className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-foreground font-mono"
                   />
-                  <span className="text-[9px] text-muted font-sans block mt-0.5">0 = trigger on any signal level</span>
+                  <span className="text-[11px] text-muted font-sans block mt-0.5">0 = trigger on any signal level</span>
                 </div>
               </>
             )}
@@ -957,7 +957,7 @@ export function TriggerNodeEditor({
   return (
     <div
       {...cardDragProps}
-      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border space-y-2.5 text-xs transition-all shadow-sm min-w-0 overflow-hidden ${
+      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border space-y-2.5 text-xs transition shadow-sm min-w-0 overflow-hidden ${
         readAvailability && !readAvailability.available
           ? 'border-warning/60'
           : 'border-border hover:border-border-secondary'
@@ -1039,7 +1039,7 @@ export function TriggerNodeEditor({
             <button
               type="button"
               onClick={onNavigateToSettings}
-              className="px-2 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-warning/45 text-[10px] font-semibold cursor-pointer transition shrink-0"
+              className="px-2 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-warning/45 text-[11px] font-semibold cursor-pointer transition shrink-0"
             >
               Bus wiring settings
             </button>
@@ -1059,7 +1059,7 @@ export function TriggerNodeEditor({
             <button
               type="button"
               onClick={() => onToggleLearn('can')}
-              className="text-[10px] font-semibold text-warning hover:underline shrink-0 cursor-pointer"
+              className="text-[11px] font-semibold text-warning hover:underline shrink-0 cursor-pointer"
             >
               Cancel
             </button>
@@ -1188,7 +1188,7 @@ export function TriggerNodeEditor({
         <div className={`space-y-3 ${hasOptions ? 'pt-2.5 border-t border-separator' : ''}`}>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
             <div className="col-span-2">
-              <label className="block text-[10px] font-sans text-muted">Trigger Name</label>
+              <label className="block text-[11px] font-sans text-muted">Trigger Name</label>
               <input
                 type="text"
                 value={trig.name || ''}
@@ -1198,7 +1198,7 @@ export function TriggerNodeEditor({
               />
             </div>
             <div>
-              <label className="block text-[10px] font-sans text-muted">CAN ID</label>
+              <label className="block text-[11px] font-sans text-muted">CAN ID</label>
               <input
                 type="text"
                 value={effectiveTrigCanId}
@@ -1208,7 +1208,7 @@ export function TriggerNodeEditor({
               />
             </div>
             <div>
-              <label className="block text-[10px] font-sans text-muted">Bus</label>
+              <label className="block text-[11px] font-sans text-muted">Bus</label>
               <select
                 value={effectiveTrigBus}
                 onChange={e => onUpdate({ ...trig, bus: parseInt(e.target.value) || 0 })}
@@ -1222,7 +1222,7 @@ export function TriggerNodeEditor({
 
           <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
             <div>
-              <label className="block text-[10px] font-sans text-muted">Target Match (1-based D1..D8)</label>
+              <label className="block text-[11px] font-sans text-muted">Target Match (1-based D1..D8)</label>
               <DraftPayloadInput
                 value={effectiveTrigMatch}
                 allowNegated
@@ -1238,7 +1238,7 @@ export function TriggerNodeEditor({
               />
             </div>
             <div>
-              <label className="block text-[10px] font-sans text-muted">Byte Transition (Byte, Mask, From, To)</label>
+              <label className="block text-[11px] font-sans text-muted">Byte Transition (Byte, Mask, From, To)</label>
               <div className="flex items-center gap-1">
                 <input
                   type="text"

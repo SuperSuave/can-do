@@ -201,7 +201,7 @@ export const AutomationImportModal: React.FC<AutomationImportModalProps> = ({
             }}
             onDragLeave={() => setDragOver(false)}
             onDrop={handleDrop}
-            className={`border-2 border-dashed rounded-xl p-5 text-center transition-all ${
+            className={`border-2 border-dashed rounded-xl p-5 text-center transition ${
               dragOver
                 ? 'border-accent bg-accent-soft'
                 : 'border-border hover:border-border-secondary bg-surface-secondary'
@@ -283,7 +283,7 @@ export const AutomationImportModal: React.FC<AutomationImportModalProps> = ({
                   </span>
                 </div>
                 {parsedSettings?.vehicle_model && (
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-tertiary text-foreground border border-border">
+                  <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-surface-tertiary text-foreground border border-border">
                     Vehicle: {parsedSettings.vehicle_model}
                   </span>
                 )}
@@ -302,7 +302,7 @@ export const AutomationImportModal: React.FC<AutomationImportModalProps> = ({
                         {rule.name || `Rule #${idx + 1}`}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 text-[10px] text-muted flex-shrink-0 font-mono">
+                    <div className="flex items-center gap-2 text-[11px] text-muted flex-shrink-0 font-mono">
                       <span>{rule.triggers?.length || 0} trig</span>
                       <span>·</span>
                       <span>{rule.conditions?.length || 0} cond</span>

@@ -337,7 +337,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                         <Checkbox.Content className="flex items-center gap-2 flex-1 min-w-0">
                           <span className="font-semibold text-foreground truncate">{cmd.name}</span>
                           <span className="font-mono text-[11px] text-muted">({cmd.id})</span>
-                          <span className="text-[10px] ml-auto px-2 py-0.5 rounded-full bg-surface text-muted border border-border shrink-0">
+                          <span className="text-[11px] ml-auto px-2 py-0.5 rounded-full bg-surface text-muted border border-border shrink-0">
                             {cmd.category}
                           </span>
                         </Checkbox.Content>
@@ -491,14 +491,14 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                         {cat.commands.slice(0, 4).map(c => (
                           <span
                             key={c.id}
-                            className="px-2 py-0.5 rounded-full bg-surface-tertiary text-muted border border-border text-[10px] font-mono truncate max-w-[140px]"
+                            className="px-2 py-0.5 rounded-full bg-surface-tertiary text-muted border border-border text-[11px] font-mono truncate max-w-[140px]"
                             title={c.name}
                           >
                             {c.name}
                           </span>
                         ))}
                         {cat.commands.length > 4 && (
-                          <span className="text-[10px] text-muted px-1 py-0.5">
+                          <span className="text-[11px] text-muted px-1 py-0.5">
                             +{cat.commands.length - 4} more
                           </span>
                         )}

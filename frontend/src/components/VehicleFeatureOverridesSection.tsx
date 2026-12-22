@@ -98,7 +98,7 @@ export const VehicleFeatureOverridesSection: React.FC<VehicleFeatureOverridesSec
             Customize equipped features
           </span>
           {diff.hasChanges && (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-accent-soft text-accent-soft-foreground border border-accent/30 shrink-0">
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-accent-soft text-accent-soft-foreground border border-accent/30 shrink-0">
               {diff.added.length + diff.removed.length} customized
             </span>
           )}
@@ -165,7 +165,7 @@ export const VehicleFeatureOverridesSection: React.FC<VehicleFeatureOverridesSec
                         {feat.label}
                       </div>
                       {feat.description && (
-                        <div className="text-[10px] text-muted truncate">
+                        <div className="text-[11px] text-muted truncate">
                           {feat.description}
                         </div>
                       )}
@@ -173,12 +173,12 @@ export const VehicleFeatureOverridesSection: React.FC<VehicleFeatureOverridesSec
                   </Checkbox>
 
                   {isAdded && (
-                    <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-success-soft text-success border border-success/40 shrink-0">
+                    <span className="px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-success-soft text-success border border-success/40 shrink-0">
                       +Added
                     </span>
                   )}
                   {isRemoved && (
-                    <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-warning-soft text-warning-soft-foreground border border-warning/40 shrink-0">
+                    <span className="px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-warning-soft text-warning-soft-foreground border border-warning/40 shrink-0">
                       -Removed
                     </span>
                   )}

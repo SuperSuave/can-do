@@ -616,7 +616,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
       {/* Action Notification Banner */}
       {notice && (
         <div
-          className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all ${
+          className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between transition ${
             notice.type === 'success'
               ? 'bg-success-soft border-success/40 text-success-soft-foreground'
               : notice.type === 'error'
@@ -647,7 +647,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
           {status?.gatt?.enabled && (
             <div className="text-[11px] text-muted mt-1.5 flex items-center justify-between">
               <span>Phone pairing</span>
-              <span className={`font-mono text-[10px] font-semibold ${
+              <span className={`font-mono text-[11px] font-semibold ${
                 status.gatt.pairing_mode
                   ? 'text-warning'
                   : status.gatt.advertising
@@ -716,13 +716,13 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
               <button
                 type="button"
                 onClick={() => handleCreateAutomationForDevice(connectedDev)}
-                className="text-purple-600 dark:text-purple-300 bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 rounded px-1.5 py-0.5 text-[10px] font-semibold transition flex items-center gap-1 cursor-pointer"
+                className="text-violet-soft-foreground bg-violet-soft hover:bg-violet-soft-hover border border-violet/40 rounded px-1.5 py-0.5 text-[11px] font-semibold transition flex items-center gap-1 cursor-pointer"
                 title="Create a rule that starts from this controller or keypad"
               >
                 + Rule ({connectedDev.rssi || -75} dBm)
               </button>
             ) : (
-              <span className="text-accent font-mono text-[10px]">Home Assistant ready</span>
+              <span className="text-accent font-mono text-[11px]">Home Assistant ready</span>
             )}
           </div>
         </div>
@@ -738,22 +738,22 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                 <span>Phone app</span>
                 {status?.gatt?.enabled ? (
                   status.gatt.pairing_mode ? (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-warning-soft text-warning-soft-foreground border border-warning/40 inline-flex items-center gap-1">
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-warning-soft text-warning-soft-foreground border border-warning/40 inline-flex items-center gap-1">
                       <Clock className="w-3 h-3" aria-hidden="true" />
                       {pairingSecondsLeft > 0 ? `PAIRING ${formatCountdown(pairingSecondsLeft)}` : 'PAIRING OPEN'}
                     </span>
                   ) : (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-success-soft text-success-soft-foreground border border-success/40">
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-success-soft text-success-soft-foreground border border-success/40">
                       {status.gatt.advertising ? 'READY FOR PHONE' : 'WAITING'}
                     </span>
                   )
                 ) : (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-surface-tertiary text-muted border-border">
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-surface-tertiary text-muted border-border">
                     NOT AVAILABLE
                   </span>
                 )}
               </h3>
-              <p className="text-[11px] text-muted mt-0.5">
+              <p className="text-xs text-muted mt-0.5">
                 Pair your phone to control the car, set up Wi-Fi, and lock or unlock as you walk away.
               </p>
             </div>
@@ -801,7 +801,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                     : 'Pairing is open for the first phone'}
                 </span>
               </div>
-              <p className="text-[11px] opacity-90">
+              <p className="text-xs opacity-90">
                 Open the CAN Do app on your phone and tap Connect. Pairing closes by itself when done.
               </p>
             </div>
@@ -834,7 +834,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
               Paired Phones ({status?.gatt?.enrolled_phones?.length || 0})
             </h4>
             {status?.gatt?.connected_phones && status.gatt.connected_phones.some(c => c.authenticated) && (
-              <span className="text-[10px] font-mono text-success font-semibold">
+              <span className="text-[11px] font-mono text-success font-semibold">
                 {status.gatt.connected_phones.filter(c => c.authenticated).length} connected
               </span>
             )}
@@ -860,7 +860,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                 return (
                   <li
                     key={phone.phone_id}
-                    className={`p-3.5 rounded-xl border transition-all space-y-3 ${
+                    className={`p-3.5 rounded-xl border transition space-y-3 ${
                       liveConn
                         ? 'bg-surface-secondary border-success/40'
                         : 'bg-surface-secondary border-border'
@@ -870,11 +870,11 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                       <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-xs font-bold text-foreground truncate">{phone.name}</span>
-                          <span className="text-[10px] font-mono text-muted">{phone.phone_id}</span>
+                          <span className="text-[11px] font-mono text-muted">{phone.phone_id}</span>
 
                           {/* Connection badge */}
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono border inline-flex items-center gap-1 ${
+                            className={`px-1.5 py-0.5 rounded text-[11px] font-bold font-mono border inline-flex items-center gap-1 ${
                               liveConn
                                 ? 'bg-success-soft text-success-soft-foreground border-success/40'
                                 : 'bg-surface-tertiary text-muted border-border'
@@ -893,7 +893,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                           {/* PaaK state badge */}
                           {phone.paak_enabled ? (
                             <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono border ${
+                              className={`px-1.5 py-0.5 rounded text-[11px] font-bold font-mono border ${
                                 paakState === 'near'
                                   ? 'bg-success-soft text-success-soft-foreground border-success/40'
                                   : paakState === 'far'
@@ -904,23 +904,23 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                               Phone auto lock and unlock: {paakState.toUpperCase()}
                             </span>
                           ) : (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-surface-tertiary text-muted border border-border">
+                            <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-surface-tertiary text-muted border border-border">
                               Phone auto lock and unlock OFF
                             </span>
                           )}
 
                           {phone.paak_enabled && (phone.auto_lock ?? true) && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                            <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-accent-soft text-accent-soft-foreground border border-accent/30">
                               Auto-Lock
                             </span>
                           )}
                           {phone.paak_enabled && phone.auto_unlock && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                            <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-accent-soft text-accent-soft-foreground border border-accent/30">
                               Auto-Unlock
                             </span>
                           )}
                           {phone.driver_profile && phone.driver_profile !== 'none' && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-success-soft text-success-soft-foreground border border-success/30">
+                            <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-success-soft text-success-soft-foreground border border-success/30">
                               {phone.driver_profile === 'driver_1'
                                 ? 'Driver 1'
                                 : phone.driver_profile === 'driver_2'
@@ -937,7 +937,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                               <span>{liveRssiValid ? `${liveConn.rssi} dBm` : 'Signal pending'}</span>
                             </span>
                           ) : null}
-                          <span className="font-mono text-[10px]">
+                          <span className="font-mono text-[11px]">
                             Near at ≥ {phone.enter_rssi} dBm • Far at ≤ {phone.exit_rssi} dBm • Wait {phone.exit_timeout_s}s
                           </span>
                         </div>
@@ -1002,7 +1002,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                       >
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                           <div>
-                            <label htmlFor={`phone-name-${phone.phone_id}`} className="block text-[10px] font-semibold text-muted mb-1">
+                            <label htmlFor={`phone-name-${phone.phone_id}`} className="block text-[11px] font-semibold text-muted mb-1">
                               Phone Name
                             </label>
                             <input
@@ -1018,14 +1018,14 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
 
                           <div>
                             <div className="flex items-center justify-between mb-1">
-                              <label htmlFor={`phone-enter-${phone.phone_id}`} className="block text-[10px] font-semibold text-muted">
+                              <label htmlFor={`phone-enter-${phone.phone_id}`} className="block text-[11px] font-semibold text-muted">
                                 Near signal (-95 to -35 dBm)
                               </label>
                               {liveRssiValid && (
                                 <button
                                   type="button"
                                   onClick={() => setEditEnterRssi(Math.max(-95, Math.min(-35, liveConn.rssi)))}
-                                  className="text-[10px] text-accent hover:opacity-80 underline font-mono cursor-pointer"
+                                  className="text-[11px] text-accent hover:opacity-80 underline font-mono cursor-pointer"
                                 >
                                   Use {liveConn.rssi}
                                 </button>
@@ -1045,7 +1045,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                           </div>
 
                           <div>
-                            <label htmlFor={`phone-exit-${phone.phone_id}`} className="block text-[10px] font-semibold text-muted mb-1">
+                            <label htmlFor={`phone-exit-${phone.phone_id}`} className="block text-[11px] font-semibold text-muted mb-1">
                               Far signal (-100 to -45 dBm)
                             </label>
                             <DraftNumberInput
@@ -1064,7 +1064,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                           </div>
 
                           <div>
-                            <label htmlFor={`phone-timeout-${phone.phone_id}`} className="block text-[10px] font-semibold text-muted mb-1">
+                            <label htmlFor={`phone-timeout-${phone.phone_id}`} className="block text-[11px] font-semibold text-muted mb-1">
                               Far timeout (3–120s)
                             </label>
                             <DraftNumberInput
@@ -1169,7 +1169,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                           </fieldset>
 
                           <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
-                            <p className="text-[11px] text-muted">
+                            <p className="text-xs text-muted">
                               Turn either off to lock or unlock with rules, beacons, or Home Assistant.
                             </p>
 
@@ -1209,7 +1209,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
               <Search className="w-4 h-4 text-accent" />
               Find Bluetooth controllers
             </h2>
-            <p className="text-[11px] text-muted mt-0.5">
+            <p className="text-xs text-muted mt-0.5">
               Put your steering wheel button, keyboard, or phone in pairing mode, then scan
             </p>
           </div>
@@ -1233,7 +1233,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
               return (
                 <div
                   key={device.address}
-                  className={`p-3 rounded-xl border flex items-center justify-between transition-all ${
+                  className={`p-3 rounded-xl border flex items-center justify-between transition ${
                     isCurrent
                       ? 'bg-accent-soft border-accent/50 shadow-sm'
                       : 'bg-surface-secondary border-border hover:border-border-secondary'
@@ -1246,13 +1246,13 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                       </span>
                       {getSignalIcon(device.rssi)}
                     </div>
-                    <div className="text-[10px] font-mono text-muted mt-0.5">
+                    <div className="text-[11px] font-mono text-muted mt-0.5">
                       {device.address} • {device.rssi} dBm
                     </div>
                   </div>
 
                   {isCurrent ? (
-                    <span className="px-2 py-0.5 rounded bg-success-soft text-success-soft-foreground text-[10px] font-semibold border border-success/40">
+                    <span className="px-2 py-0.5 rounded bg-success-soft text-success-soft-foreground text-[11px] font-semibold border border-success/40">
                       Connected
                     </span>
                   ) : (
@@ -1286,7 +1286,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
               <Zap className="w-4 h-4 text-warning" />
               Test buttons
             </h2>
-            <p className="text-[11px] text-muted mt-0.5">
+            <p className="text-xs text-muted mt-0.5">
               Press a button on your remote or click a button below to test your rules
             </p>
           </div>
@@ -1294,7 +1294,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
 
         {/* Media / Shutter Buttons */}
         <div className="space-y-1.5">
-          <span className="text-[10px] font-semibold text-muted uppercase tracking-wider">
+          <span className="text-[11px] font-semibold text-muted uppercase tracking-wider">
             Media and steering buttons
           </span>
           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
@@ -1306,21 +1306,21 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                   <button
                     type="button"
                     onClick={() => handleTestEvent(btn.id, 'press')}
-                    className={`p-2.5 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    className={`p-2.5 rounded-xl border text-center flex flex-col items-center justify-center gap-1.5 transition cursor-pointer ${
                       isPressed
                         ? 'bg-accent text-accent-foreground border-accent scale-95 shadow-md ring-2 ring-focus/50'
                         : 'bg-surface-secondary text-foreground hover:bg-default-hover border-border'
                     }`}
                   >
                     <Icon className={`w-4 h-4 ${isPressed ? 'text-accent-foreground' : 'text-accent'}`} />
-                    <span className="text-[10px] font-semibold leading-tight line-clamp-1">{btn.label}</span>
+                    <span className="text-[11px] font-semibold leading-tight line-clamp-1">{btn.label}</span>
                   </button>
 
                   {onSelectTriggerForAutomation && (
                     <button
                       type="button"
                       onClick={() => handleCreateAutomationForButton(btn.id)}
-                      className="text-[9px] text-muted hover:text-accent text-center transition"
+                      className="text-[11px] text-muted hover:text-accent text-center transition"
                       title="Use in automation rule"
                     >
                       + Rule
@@ -1334,7 +1334,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
 
         {/* Macro Keypad (1 - 9) */}
         <div className="space-y-1.5 pt-4 border-t border-separator">
-          <span className="text-[10px] font-semibold text-muted uppercase tracking-wider">
+          <span className="text-[11px] font-semibold text-muted uppercase tracking-wider">
             Keypad (keys 1–9)
           </span>
           <div className="grid grid-cols-3 sm:grid-cols-9 gap-2">
@@ -1345,7 +1345,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                   <button
                     type="button"
                     onClick={() => handleTestEvent(btn.id, 'press')}
-                    className={`py-2 px-1 rounded-xl border text-center font-mono font-bold text-sm transition-all cursor-pointer ${
+                    className={`py-2 px-1 rounded-xl border text-center font-mono font-bold text-sm transition cursor-pointer ${
                       isPressed
                         ? 'bg-warning text-warning-foreground border-warning scale-95 shadow-md ring-2 ring-warning/50'
                         : 'bg-surface-secondary text-foreground hover:bg-default-hover border-border'
@@ -1357,7 +1357,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                     <button
                       type="button"
                       onClick={() => handleCreateAutomationForButton(btn.id)}
-                      className="text-[9px] text-muted hover:text-warning text-center transition"
+                      className="text-[11px] text-muted hover:text-warning text-center transition"
                     >
                       + Rule
                     </button>
@@ -1370,15 +1370,15 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
       </div>
 
       {/* BLE Beacon & Phone Proximity Manager Card */}
-      <div className="can-do-card p-4 sm:p-5 space-y-4 !border-purple-500/35">
+      <div className="can-do-card p-4 sm:p-5 space-y-4 !border-violet/35">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-separator pb-4">
           <div className="flex items-center gap-2">
-            <Radio className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+            <Radio className="w-5 h-5 text-violet-soft-foreground" />
             <div>
               <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
                 Bluetooth beacons and key fobs
               </h2>
-              <p className="text-[11px] text-muted mt-0.5">
+              <p className="text-xs text-muted mt-0.5">
                 Start rules when your phone or Bluetooth key fob comes close to the car or moves away. No pairing needed.
               </p>
             </div>
@@ -1408,19 +1408,19 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
           return (
             <div className="p-3.5 rounded-xl bg-surface-secondary border border-border space-y-3">
               <div className="flex items-center justify-between flex-wrap gap-2">
-                <span className="text-xs font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider block">
+                <span className="text-xs font-bold text-violet-soft-foreground uppercase tracking-wider block">
                   Add or track a phone or key fob
                 </span>
                 {liveHeardRssi !== undefined && liveHeardRssi !== 0 && (
-                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/40 animate-pulse">
-                    <Signal className="w-3 h-3 text-purple-600 dark:text-purple-400" />
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-violet-soft text-violet-soft-foreground border border-violet/40 animate-pulse">
+                    <Signal className="w-3 h-3 text-violet-soft-foreground" />
                     Live signal: {liveHeardRssi} dBm
                   </span>
                 )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
                 <div>
-                  <label className="block text-[10px] text-muted mb-1">Name</label>
+                  <label className="block text-[11px] text-muted mb-1">Name</label>
                   <input
                     type="text"
                     value={beaconName}
@@ -1430,7 +1430,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-[10px] text-muted mb-1">
+                  <label className="block text-[11px] text-muted mb-1">
                     Beacon ID (UUID) for a phone, or address (MAC) for a key fob
                   </label>
                   <input
@@ -1443,12 +1443,12 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[10px] text-muted">Near threshold (signal)</label>
+                    <label className="block text-[11px] text-muted">Near threshold (signal)</label>
                     {liveHeardRssi !== undefined && liveHeardRssi !== 0 && (
                       <button
                         type="button"
                         onClick={() => setBeaconEnterRssi(liveHeardRssi)}
-                        className="text-[10px] text-purple-600 dark:text-purple-400 hover:opacity-80 underline font-mono flex items-center gap-0.5 cursor-pointer"
+                        className="text-[11px] text-violet-soft-foreground hover:opacity-80 underline font-mono flex items-center gap-0.5 cursor-pointer"
                         title="Use the current signal"
                       >
                         📍 Use {liveHeardRssi} dBm
@@ -1469,7 +1469,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                       type="button"
                       onClick={handleAddBeacon}
                       disabled={savingBeacon}
-                      className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs whitespace-nowrap transition cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg bg-violet hover:bg-violet/90 text-violet-foreground font-bold text-xs whitespace-nowrap transition cursor-pointer"
                     >
                       {savingBeacon ? 'Saving...' : 'Add'}
                     </button>
@@ -1479,14 +1479,14 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
 
               {/* Stand-and-Calibrate Banner */}
               {liveHeardRssi !== undefined && liveHeardRssi !== 0 && (
-                <div className="p-2.5 rounded-lg bg-purple-500/15 border border-purple-500/40 flex items-center justify-between gap-3 text-xs">
+                <div className="p-2.5 rounded-lg bg-violet-soft border border-violet/40 flex items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-2 min-w-0">
-                    <Signal className="w-4 h-4 text-purple-600 dark:text-purple-400 animate-pulse shrink-0" />
+                    <Signal className="w-4 h-4 text-violet-soft-foreground animate-pulse shrink-0" />
                     <div>
                       <div className="text-purple-700 dark:text-purple-200 font-semibold text-[11px]">
                         Signal strength: <strong className="font-mono text-foreground text-xs">{liveHeardRssi} dBm</strong>
                       </div>
-                      <div className="text-[10px] text-muted">
+                      <div className="text-[11px] text-muted">
                         Stand where the rule should start, then click Use current.
                       </div>
                     </div>
@@ -1494,7 +1494,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                   <button
                     type="button"
                     onClick={() => setBeaconEnterRssi(liveHeardRssi)}
-                    className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 active:scale-95 text-white font-bold text-xs shrink-0 transition flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-violet hover:bg-violet/90 active:scale-95 text-violet-foreground font-bold text-xs shrink-0 transition flex items-center gap-1.5 shadow-sm cursor-pointer"
                   >
                     <span>📍 Use current</span>
                     <span className="font-mono text-[11px] opacity-90">({liveHeardRssi} dBm)</span>
@@ -1521,7 +1521,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-foreground truncate">{tgt.name}</span>
-                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono border ${
+                      <span className={`px-1.5 py-0.5 rounded text-[11px] font-bold font-mono border ${
                         tgt.is_present
                           ? 'bg-success-soft text-success-soft-foreground border-success/40'
                           : 'bg-surface-tertiary text-muted border-border'
@@ -1532,7 +1532,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                     <div className="text-[11px] font-mono text-muted truncate">
                       {tgt.uuid ? `UUID: ${tgt.uuid}` : `MAC: ${tgt.mac}`}
                     </div>
-                    <div className="text-[10px] text-muted flex items-center gap-2 flex-wrap">
+                    <div className="text-[11px] text-muted flex items-center gap-2 flex-wrap">
                       <span>Near at: {tgt.enter_rssi} dBm</span>
                       {tgt.rssi && tgt.rssi !== -100 ? (
                         <span className={`font-bold flex items-center gap-1 font-mono ${
@@ -1551,7 +1551,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                       <button
                         type="button"
                         onClick={() => handleCalibrateBeacon(tgt, tgt.rssi!)}
-                        className="px-2 py-1 rounded bg-purple-500/15 hover:bg-purple-500/25 text-purple-600 dark:text-purple-300 border border-purple-500/40 text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
+                        className="px-2 py-1 rounded bg-violet-soft hover:bg-violet-soft-hover text-violet-soft-foreground border border-violet/40 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
                         title="Set the near level from the current signal"
                       >
                         📍 Use current ({tgt.rssi} dBm)
@@ -1561,7 +1561,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                       <button
                         type="button"
                         onClick={() => handleCreateAutomationForBeacon(tgt)}
-                        className="px-2 py-1 rounded bg-surface-tertiary hover:bg-default-hover text-purple-600 dark:text-purple-400 border border-border text-[11px] font-semibold transition"
+                        className="px-2 py-1 rounded bg-surface-tertiary hover:bg-default-hover text-violet-soft-foreground border border-border text-[11px] font-semibold transition"
                         title="Create a rule for this beacon"
                       >
                         + Rule
@@ -1584,9 +1584,9 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
 
         {/* Recently Discovered Beacons In Range */}
         {status?.discovered_beacons && status.discovered_beacons.length > 0 && (
-          <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/35 space-y-2">
-            <span className="text-[11px] font-bold text-purple-600 dark:text-purple-400 flex items-center gap-1.5">
-              <Signal className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+          <div className="p-3 rounded-xl bg-violet-soft border border-violet/35 space-y-2">
+            <span className="text-[11px] font-bold text-violet-soft-foreground flex items-center gap-1.5">
+              <Signal className="w-3.5 h-3.5 text-violet-soft-foreground" />
               Nearby beacons (click Track):
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
@@ -1594,8 +1594,8 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                 <div key={idx} className="p-2 rounded bg-surface-secondary border border-border flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-foreground text-[11px] truncate">{b.uuid}</div>
-                    <div className="text-muted text-[10px] flex items-center gap-1.5">
-                      <span className="text-purple-600 dark:text-purple-400 font-bold">Signal: {b.rssi} dBm</span>
+                    <div className="text-muted text-[11px] flex items-center gap-1.5">
+                      <span className="text-violet-soft-foreground font-bold">Signal: {b.rssi} dBm</span>
                       {b.major ? <span>• Major: {b.major}</span> : null}
                     </div>
                   </div>
@@ -1604,7 +1604,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                       <button
                         type="button"
                         onClick={() => handleCreateAutomationForDiscoveredBeacon(b)}
-                        className="px-2 py-1 rounded bg-surface-tertiary hover:bg-default-hover text-purple-600 dark:text-purple-400 border border-border font-sans text-[10px] font-bold transition cursor-pointer"
+                        className="px-2 py-1 rounded bg-surface-tertiary hover:bg-default-hover text-violet-soft-foreground border border-border font-sans text-[11px] font-bold transition cursor-pointer"
                         title="Create a rule for this beacon"
                       >
                         + Rule
@@ -1617,11 +1617,11 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                         setBeaconName(b.major ? `iBeacon ${b.major}` : 'Phone Beacon');
                         if (b.rssi) setBeaconEnterRssi(b.rssi);
                       }}
-                      className="px-2 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white font-sans text-[10px] font-bold shrink-0 transition flex items-center gap-1 cursor-pointer"
+                      className="px-2 py-1 rounded bg-violet hover:bg-violet/90 text-violet-foreground font-sans text-[11px] font-bold shrink-0 transition flex items-center gap-1 cursor-pointer"
                       title={`Track with the current signal (${b.rssi} dBm)`}
                     >
                       <span>Track</span>
-                      <span className="opacity-90 font-mono text-[9px]">({b.rssi} dBm)</span>
+                      <span className="opacity-90 font-mono text-[11px]">({b.rssi} dBm)</span>
                     </button>
                   </div>
                 </div>
@@ -1642,7 +1642,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
             <button
               type="button"
               onClick={handleClearLog}
-              className="text-[10px] text-muted hover:text-danger transition inline-flex items-center gap-1 font-medium"
+              className="text-[11px] text-muted hover:text-danger transition inline-flex items-center gap-1 font-medium"
               aria-label="Clear button history"
             >
               <Trash2 className="w-3 h-3" />
@@ -1660,11 +1660,11 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                 <div key={idx} className="flex items-center justify-between text-[11px] p-1 rounded hover:bg-surface-tertiary">
                   <div className="flex items-center gap-2">
                     <span className="text-accent font-bold">{evt.button_name}</span>
-                    <span className="px-1 py-0.2 rounded bg-surface-tertiary text-foreground border border-border text-[10px]">
+                    <span className="px-1 py-0.2 rounded bg-surface-tertiary text-foreground border border-border text-[11px]">
                       {evt.action}
                     </span>
                   </div>
-                  <span className="text-muted text-[10px]">
+                  <span className="text-muted text-[11px]">
                     {evt.timestamp_ms
                       ? evt.timestamp_ms > 1000000000000
                         ? new Date(evt.timestamp_ms).toLocaleTimeString()

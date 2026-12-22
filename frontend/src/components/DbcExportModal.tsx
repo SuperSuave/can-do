@@ -114,7 +114,7 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
                 <div>
                   <div className="flex items-center gap-2">
                     <ModalHeading className="text-base font-bold text-foreground">Export CAN DBC file</ModalHeading>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-accent-soft text-accent-soft-foreground font-mono border border-accent/30">
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-accent-soft text-accent-soft-foreground font-mono border border-accent/30">
                       Standard .dbc format
                     </span>
                   </div>
@@ -312,7 +312,7 @@ export const DbcExportModal: React.FC<DbcExportModalProps> = ({
 
                 <div className="p-3.5 rounded-xl bg-surface-secondary border border-border space-y-1.5">
                   <strong className="text-foreground block font-semibold">4. Python / cantools</strong>
-                  <p className="font-mono text-[11px] text-accent">
+                  <p className="font-mono text-xs text-accent">
                     import cantools<br />
                     db = cantools.database.load_file('catalog.dbc')<br />
                     db.decode_message(0x448, b'\x00\x00\x00\x00\x00\x10\x00\x00')

@@ -202,7 +202,7 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
           )}
           <span>Numeric Range Comparator</span>
           {net?.min !== undefined && net?.max !== undefined && (
-            <span className="text-[10px] text-muted font-mono">
+            <span className="text-[11px] text-muted font-mono">
               ({net.min} to {net.max} {nativeUnit})
             </span>
           )}
@@ -239,7 +239,7 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
       {/* Main Comparator Control: Operator + Value Input + Steppers */}
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
         <div className="sm:col-span-5">
-          <label className="block text-[10px] font-sans text-muted mb-1">Operator</label>
+          <label className="block text-[11px] font-sans text-muted mb-1">Operator</label>
           <select
             value={currentOp}
             onChange={e => updateNumericThreshold(currentPhys, e.target.value)}
@@ -255,7 +255,7 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
         </div>
 
         <div className="sm:col-span-7">
-          <label className="block text-[10px] font-sans text-muted mb-1">
+          <label className="block text-[11px] font-sans text-muted mb-1">
             Threshold Value ({isTemperature ? displayTempUnit : nativeUnit})
           </label>
           <div className="flex items-center gap-1.5">
@@ -297,7 +297,7 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
       {/* Interactive Range Slider when catalog bounds are defined */}
       {sliderMin !== undefined && sliderMax !== undefined && (
         <div className="flex items-center gap-2 pt-0.5">
-          <span className="text-[10px] font-mono text-muted shrink-0">
+          <span className="text-[11px] font-mono text-muted shrink-0">
             {sliderMin}{isTemperature ? displayTempUnit : nativeUnit}
           </span>
           <input
@@ -315,7 +315,7 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
             aria-label="Numeric Range Threshold Slider"
             className="flex-1 accent-accent cursor-pointer h-1.5 rounded-lg"
           />
-          <span className="text-[10px] font-mono text-muted shrink-0">
+          <span className="text-[11px] font-mono text-muted shrink-0">
             {sliderMax}{isTemperature ? displayTempUnit : nativeUnit}
           </span>
         </div>
@@ -332,7 +332,7 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
               <button
                 type="button"
                 onClick={() => updateNumericThreshold(liveInfo.physValue!, currentOp)}
-                className="ml-1 text-[10px] text-accent hover:underline font-mono flex items-center gap-0.5 cursor-pointer"
+                className="ml-1 text-[11px] text-accent hover:underline font-mono flex items-center gap-0.5 cursor-pointer"
                 title="Populate threshold with current vehicle live state"
               >
                 📍 Use Current
@@ -340,13 +340,13 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
             )}
           </div>
         ) : (
-          <div className="text-[10px] text-muted flex items-center gap-1">
+          <div className="text-[11px] text-muted flex items-center gap-1">
             <Activity className="w-3 h-3 text-muted" />
             <span>Waiting for CAN data for {stateCanId}</span>
           </div>
         )}
 
-        <div className="text-[10px] font-mono text-muted/80 ml-auto">
+        <div className="text-[11px] font-mono text-muted/80 ml-auto">
           ⚙️ Frame {stateCanId} · {stateByte} {currentOp} 0x{rawVal.toString(16).toUpperCase().padStart(2, '0')} ({rawVal})
         </div>
       </div>

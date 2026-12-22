@@ -77,7 +77,7 @@ export const ExportDropdown: React.FC<ExportDropdownProps> = ({
       {isOpen && (
         <div className="absolute right-0 mt-1.5 w-72 rounded-xl border border-border bg-overlay text-overlay-foreground shadow-overlay z-50 overflow-hidden py-1 animate-in fade-in zoom-in-95 duration-100">
           <div className="px-3 py-2 border-b border-separator bg-surface-secondary/60">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
+            <p className="text-xs font-bold uppercase tracking-wider text-muted">
               Export Catalog
             </p>
           </div>
@@ -98,11 +98,11 @@ export const ExportDropdown: React.FC<ExportDropdownProps> = ({
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-foreground group-hover:text-success transition flex items-center gap-1.5">
                   <span>Download catalog (.json)</span>
-                  <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-surface-tertiary text-muted">
+                  <span className="text-[11px] font-mono px-1.5 py-0.2 rounded bg-surface-tertiary text-muted">
                     Instant
                   </span>
                 </div>
-                <p className="text-[11px] text-muted leading-snug mt-0.5">
+                <p className="text-xs text-muted leading-snug mt-0.5">
                   Full CAN Do hub catalog with vehicles, masks & options
                 </p>
               </div>
@@ -123,11 +123,11 @@ export const ExportDropdown: React.FC<ExportDropdownProps> = ({
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-foreground group-hover:text-accent transition flex items-center gap-1.5">
                   <span>DBC file (.dbc)</span>
-                  <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                  <span className="text-[11px] font-mono px-1.5 py-0.2 rounded bg-accent-soft text-accent-soft-foreground border border-accent/30">
                     Standard
                   </span>
                 </div>
-                <p className="text-[11px] text-muted leading-snug mt-0.5">
+                <p className="text-xs text-muted leading-snug mt-0.5">
                   For SavvyCAN, comma.ai / opendbc, Wireshark & cantools
                 </p>
               </div>

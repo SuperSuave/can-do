@@ -435,11 +435,11 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               </Select.Trigger>
               <Select.Popover className="min-w-[var(--trigger-width)] bg-overlay border border-border rounded-lg shadow-overlay z-50 p-1 max-h-60 overflow-y-auto">
                 <ListBox className="outline-none space-y-0.5">
-                  <ListBoxItem id="all" textValue={`All Makes (${catalog.vehicles.length} models)`} className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none">
+                  <ListBoxItem id="all" textValue={`All Makes (${catalog.vehicles.length} models)`} className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary data-[focused=true]:bg-surface-secondary data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-focus text-overlay-foreground cursor-pointer outline-none">
                     All Makes ({catalog.vehicles.length} models)
                   </ListBoxItem>
                   {availableMakes.filter(m => m !== 'all').map(m => (
-                    <ListBoxItem key={m} id={m} textValue={m} className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none">
+                    <ListBoxItem key={m} id={m} textValue={m} className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary data-[focused=true]:bg-surface-secondary data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-focus text-overlay-foreground cursor-pointer outline-none">
                       {m}
                     </ListBoxItem>
                   ))}
@@ -469,12 +469,12 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                   <ListBoxItem
                     id="all"
                     textValue={selectedMake !== 'all' ? `All ${selectedMake} Models (${availableModels.length})` : `All Models (${availableModels.length})`}
-                    className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none"
+                    className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary data-[focused=true]:bg-surface-secondary data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-focus text-overlay-foreground cursor-pointer outline-none"
                   >
                     {selectedMake !== 'all' ? `All ${selectedMake} Models (${availableModels.length})` : `All Models (${availableModels.length})`}
                   </ListBoxItem>
                   {availableModels.map(model => (
-                    <ListBoxItem key={model} id={model} textValue={model} className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none">
+                    <ListBoxItem key={model} id={model} textValue={model} className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary data-[focused=true]:bg-surface-secondary data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-focus text-overlay-foreground cursor-pointer outline-none">
                       {model}
                     </ListBoxItem>
                   ))}
@@ -492,7 +492,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               className="w-full min-w-0"
             >
               <Select.Trigger
-                className={`w-full max-w-full px-3 py-2 rounded-[8px] bg-surface-secondary border focus:outline-none transition min-w-0 text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
+                className={`w-full max-w-full px-3 py-2 rounded-[8px] bg-surface-secondary border focus:outline-none focus-visible:ring-2 focus-visible:ring-focus transition min-w-0 text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
                   selectedVehicleId !== 'all'
                     ? 'border-accent text-accent font-semibold'
                     : 'border-border text-foreground focus:border-accent'
@@ -512,7 +512,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                           ? `Any ${selectedMake} Trim (${availableTrims.length})`
                           : `Any Specific Trim (${catalog.vehicles.length})`
                     }
-                    className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none"
+                    className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary data-[focused=true]:bg-surface-secondary data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-focus text-overlay-foreground cursor-pointer outline-none"
                   >
                     {selectedModel !== 'all'
                       ? `Any ${selectedModel} Trim (${availableTrims.length})`
@@ -525,7 +525,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                       ? `${v.trim} [${v.region.toUpperCase()}]`
                       : `${v.make !== selectedMake ? `${v.make} ` : ''}${v.model} (${v.trim}) [${v.region.toUpperCase()}]`;
                     return (
-                      <ListBoxItem key={v.id} id={v.id} textValue={label} className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none">
+                      <ListBoxItem key={v.id} id={v.id} textValue={label} className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary data-[focused=true]:bg-surface-secondary data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-focus text-overlay-foreground cursor-pointer outline-none">
                         {label}
                       </ListBoxItem>
                     );
@@ -553,19 +553,19 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               </Select.Trigger>
               <Select.Popover className="min-w-[var(--trigger-width)] bg-overlay border border-border rounded-lg shadow-overlay z-50 p-1 max-h-60 overflow-y-auto">
                 <ListBox className="outline-none space-y-0.5">
-                  <ListBoxItem id="all" textValue="All Regions" className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none">
+                  <ListBoxItem id="all" textValue="All Regions" className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary data-[focused=true]:bg-surface-secondary data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-focus text-overlay-foreground cursor-pointer outline-none">
                     All Regions
                   </ListBoxItem>
-                  <ListBoxItem id="us" textValue="United States (us)" className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none">
+                  <ListBoxItem id="us" textValue="United States (us)" className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary data-[focused=true]:bg-surface-secondary data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-focus text-overlay-foreground cursor-pointer outline-none">
                     United States (us)
                   </ListBoxItem>
-                  <ListBoxItem id="eu" textValue="Europe (eu)" className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none">
+                  <ListBoxItem id="eu" textValue="Europe (eu)" className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary data-[focused=true]:bg-surface-secondary data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-focus text-overlay-foreground cursor-pointer outline-none">
                     Europe (eu)
                   </ListBoxItem>
-                  <ListBoxItem id="kr" textValue="Korea (kr)" className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none">
+                  <ListBoxItem id="kr" textValue="Korea (kr)" className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary data-[focused=true]:bg-surface-secondary data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-focus text-overlay-foreground cursor-pointer outline-none">
                     Korea (kr)
                   </ListBoxItem>
-                  <ListBoxItem id="global" textValue="Global" className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none">
+                  <ListBoxItem id="global" textValue="Global" className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary data-[focused=true]:bg-surface-secondary data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-focus text-overlay-foreground cursor-pointer outline-none">
                     Global
                   </ListBoxItem>
                 </ListBox>
@@ -582,7 +582,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               className="w-full min-w-0"
             >
               <Select.Trigger
-                className={`w-full max-w-full px-3 py-2 rounded-[8px] bg-surface-secondary border focus:outline-none transition min-w-0 text-xs flex items-center justify-between gap-1.5 cursor-pointer ${selectedFeature !== 'all'
+                className={`w-full max-w-full px-3 py-2 rounded-[8px] bg-surface-secondary border focus:outline-none focus-visible:ring-2 focus-visible:ring-focus transition min-w-0 text-xs flex items-center justify-between gap-1.5 cursor-pointer ${selectedFeature !== 'all'
                   ? 'border-success text-success font-semibold'
                   : 'border-border text-foreground focus:border-accent'
                   }`}
@@ -595,7 +595,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                   <ListBoxItem
                     id="all"
                     textValue={`All Equipment Features (${featuresWithCommands.length})`}
-                    className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none"
+                    className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary data-[focused=true]:bg-surface-secondary data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-focus text-overlay-foreground cursor-pointer outline-none"
                   >
                     All Equipment Features ({featuresWithCommands.length})
                   </ListBoxItem>
@@ -603,7 +603,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                     const count = featureCommandCounts[feat] || 0;
                     const label = `${feat} (${count} ${count === 1 ? 'cmd' : 'cmds'})`;
                     return (
-                      <ListBoxItem key={feat} id={feat} textValue={label} className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none">
+                      <ListBoxItem key={feat} id={feat} textValue={label} className="px-2.5 py-1.5 text-xs rounded hover:bg-surface-secondary data-[focused=true]:bg-surface-secondary data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-focus text-overlay-foreground cursor-pointer outline-none">
                         {label}
                       </ListBoxItem>
                     );
@@ -625,7 +625,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               <button
                 type="button"
                 onClick={() => onRoleChange('all')}
-                className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   selectedRole === 'all'
                     ? 'bg-segment border border-border shadow-sm text-segment-foreground'
                     : 'text-muted hover:text-foreground hover:bg-surface-secondary/50 border border-transparent'
@@ -637,7 +637,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               <button
                 type="button"
                 onClick={() => onRoleChange('trigger')}
-                className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   selectedRole === 'trigger'
                     ? 'bg-segment border border-border shadow-sm text-warning font-bold'
                     : 'text-muted hover:text-warning hover:bg-surface-secondary/50 border border-transparent'
@@ -649,7 +649,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               <button
                 type="button"
                 onClick={() => onRoleChange('condition')}
-                className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   selectedRole === 'condition'
                     ? 'bg-segment border border-border shadow-sm text-accent font-bold'
                     : 'text-muted hover:text-accent hover:bg-surface-secondary/50 border border-transparent'
@@ -661,7 +661,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               <button
                 type="button"
                 onClick={() => onRoleChange('action')}
-                className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   selectedRole === 'action'
                     ? 'bg-segment border border-border shadow-sm text-success font-bold'
                     : 'text-muted hover:text-success hover:bg-surface-secondary/50 border border-transparent'
@@ -683,7 +683,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                 className="w-full min-w-0"
               >
                 <Select.Trigger
-                  className={`w-full h-9 px-3 rounded-xl bg-default border focus:outline-none focus:border-focus text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer transition hover:border-accent/40 ${
+                  className={`w-full h-9 px-3 rounded-xl bg-default border focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus:border-focus text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer transition hover:border-accent/40 ${
                     selectedBus !== 'all'
                       ? 'border-accent text-accent font-semibold bg-accent-soft/20'
                       : 'border-border text-foreground'
@@ -738,7 +738,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                 aria-label="Filter by category"
                 className="w-full min-w-0"
               >
-                <Select.Trigger className="w-full h-9 px-3 rounded-xl bg-default border border-border text-foreground focus:outline-none focus:border-focus text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer transition hover:border-accent/40">
+                <Select.Trigger className="w-full h-9 px-3 rounded-xl bg-default border border-border text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus:border-focus text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer transition hover:border-accent/40">
                   <Select.Value className="truncate text-xs text-left" />
                   <Select.Indicator className="w-3.5 h-3.5 text-muted shrink-0" />
                 </Select.Trigger>
@@ -859,7 +859,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                             </div>
                             <span className="truncate">{subcat}</span>
                           </div>
-                          <span className="text-[10px] font-mono text-muted shrink-0 ml-2">
+                          <span className="text-[11px] font-mono text-muted shrink-0 ml-2">
                             ({count})
                           </span>
                         </button>
@@ -877,7 +877,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                   type="button"
                   onClick={() => onViewModeChange('grid')}
                   aria-label="Standard Grid View"
-                  className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                     viewMode === 'grid'
                       ? 'bg-segment border border-border shadow-sm text-segment-foreground'
                       : 'text-muted hover:text-foreground hover:bg-surface-secondary/50 border border-transparent'
@@ -891,7 +891,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                   type="button"
                   onClick={() => onViewModeChange('grouped')}
                   aria-label="Group commands by subsystem & function"
-                  className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                     viewMode === 'grouped'
                       ? 'bg-segment border border-border shadow-sm text-segment-foreground'
                       : 'text-muted hover:text-foreground hover:bg-surface-secondary/50 border border-transparent'
@@ -937,7 +937,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
             <SearchField.SearchIcon className="w-4 h-4 text-muted mr-2 shrink-0" />
             <SearchField.Input
               placeholder="Search by name, ID, CAN ID, contributor (@handle), or data byte..."
-              className="w-full bg-transparent text-xs text-field-foreground placeholder:text-field-placeholder focus:outline-none"
+              className="w-full bg-transparent text-xs text-field-foreground placeholder:text-field-placeholder focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             />
             {search && (
               <SearchField.ClearButton

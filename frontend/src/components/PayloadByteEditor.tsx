@@ -190,7 +190,7 @@ export const PayloadByteEditor: React.FC<PayloadByteEditorProps> = ({
             placeholder="e.g. * * * * * F8 * *"
             className="w-full px-3 py-2 rounded-lg bg-surface-tertiary border border-border font-mono text-sm text-accent focus:outline-none focus:border-focus"
           />
-          <p className="text-[10px] text-muted">
+          <p className="text-xs text-muted">
             Enter space-separated hex bytes or wildcards (<code className="text-warning">*</code>).
           </p>
         </div>
@@ -200,7 +200,7 @@ export const PayloadByteEditor: React.FC<PayloadByteEditorProps> = ({
             const hasValue = token.trim() !== '' && token.trim() !== '*';
             return (
               <div key={idx} className="flex flex-col items-center gap-1 min-w-0">
-                <span className="text-[10px] font-mono font-bold text-accent">
+                <span className="text-[11px] font-mono font-bold text-accent">
                   D{idx + 1}
                 </span>
                 <input

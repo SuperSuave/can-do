@@ -24,6 +24,8 @@ import {
   getCommandMitmBus
 } from '../utils/busTopology';
 import { PayloadByteVisualizer } from './PayloadByteVisualizer';
+import { getAutomationQueueKey } from '../utils/catalogUtils';
+export { getAutomationQueueKey };
 import { validateCommand } from '../utils/canValidator';
 import { exportCommandToDbcSnippet } from '../utils/dbcConverter';
 import { formatCommandAsCanCapture } from '../utils/canCaptureParser';
@@ -67,17 +69,6 @@ interface CommandDetailModalProps {
   mitmBridgeEnabled?: boolean;
 }
 
-export const getAutomationQueueKey = (
-  commandId: string,
-  role?: CommandRole,
-  option?: CommandOption
-): string => {
-  const optKey = option
-    ? `${option.label ?? ''}#${option.state_value ?? ''}`
-    : '';
-  return `${commandId}::${role || 'auto'}::${optKey}`;
-};
-
 const ROLE_META: { role: CommandRole; letter: string; label: string; className: string }[] = [
   { role: 'trigger', letter: 'T', label: 'Trigger', className: 'trig-pill' },
   { role: 'condition', letter: 'C', label: 'Condition', className: 'cond-pill' },
@@ -103,7 +94,7 @@ const RoleSummaryPill: React.FC<{ roles?: CommandRole[]; size?: 'sm' | 'md' }> =
         <span
           key={item.role}
           title={item.label}
-          className={`inline-flex items-center justify-center rounded-full font-bold uppercase leading-none ${item.className} ${size === 'md' ? 'w-5 h-5 text-[11px]' : 'w-4 h-4 text-[10px]'
+          className={`inline-flex items-center justify-center rounded-full font-bold uppercase leading-none ${item.className} ${size === 'md' ? 'w-5 h-5 text-[11px]' : 'w-4 h-4 text-[11px]'
             }`}
         >
           {item.letter}
@@ -574,7 +565,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                         {testedVehicles.length > 0 && (
                           <div className="text-xs text-success-soft-foreground bg-success-soft px-3 py-2 rounded-lg border border-success/40 flex items-center gap-2 flex-wrap">
                             <Car className="w-3.5 h-3.5 text-success shrink-0" />
-                            <span className="text-[10px] uppercase font-bold tracking-wider text-success shrink-0">Tested on:</span>
+                            <span className="text-[11px] uppercase font-bold tracking-wider text-success shrink-0">Tested on:</span>
                             <span className="font-medium">{testedVehicles.join(' • ')}</span>
                           </div>
                         )}
@@ -595,7 +586,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                         CAN bus and wiring
                       </h4>
                       {availability.warningBadge && (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-warning-soft text-warning-soft-foreground border border-warning/35">
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-warning-soft text-warning-soft-foreground border border-warning/35">
                           {availability.warningBadge}
                         </span>
                       )}
@@ -603,7 +594,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                       <div className="space-y-1">
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
                           Reads from CAN buses
                         </div>
                         {availability.rxBuses.length > 0 ? (
@@ -622,7 +613,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                                 >
                                   <span className={`w-1.5 h-1.5 rounded-full ${wired ? 'bg-success' : 'bg-warning'}`} />
                                   <span>{getBusLabel(busId, true)}</span>
-                                  <span className="font-sans text-[10px] opacity-80">
+                                  <span className="font-sans text-[11px] opacity-80">
                                     {wired ? `(CAN ${port})` : '(Not connected)'}
                                   </span>
                                 </span>
@@ -635,7 +626,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                       </div>
 
                       <div className="space-y-1">
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
                           Sends to CAN buses
                         </div>
                         {availability.txBuses.length > 0 ? (
@@ -655,9 +646,9 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                                   <span className={`w-1.5 h-1.5 rounded-full ${wired ? 'bg-success' : 'bg-warning'}`} />
                                   <span>{getBusLabel(busId, true)}</span>
                                   {idx === 0 && availability.txBuses.length > 1 && (
-                                    <span className="font-sans text-[9px] font-bold uppercase opacity-80">Primary</span>
+                                    <span className="font-sans text-[11px] font-bold uppercase opacity-80">Primary</span>
                                   )}
-                                  <span className="font-sans text-[10px] opacity-80">
+                                  <span className="font-sans text-[11px] opacity-80">
                                     {wired ? `(CAN ${port})` : '(Not connected)'}
                                   </span>
                                 </span>
@@ -690,7 +681,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                           </span>
                         </div>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
                             availability.mitmSatisfied
                               ? 'bg-success-soft/60 text-success-soft-foreground border-success/40'
                               : availability.mitmRequirement === 'required'
@@ -765,7 +756,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                                   <div className="flex items-center gap-1.5 flex-wrap">
                                     <span className="font-semibold">{opt.label}</span>
                                     {opt.requires_feature && (
-                                      <span className="px-1.5 py-0.5 rounded text-[10px] bg-accent-soft border border-accent/30 text-accent-soft-foreground font-mono">
+                                      <span className="px-1.5 py-0.5 rounded text-[11px] bg-accent-soft border border-accent/30 text-accent-soft-foreground font-mono">
                                         needs: {opt.requires_feature}
                                       </span>
                                     )}
@@ -795,7 +786,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                                         {opt.steps.map((st, sidx) => (
                                           <span
                                             key={sidx}
-                                            className="bg-success-soft border border-success/30 text-success-soft-foreground px-1.5 py-0.5 rounded text-[10px]"
+                                            className="bg-success-soft border border-success/30 text-success-soft-foreground px-1.5 py-0.5 rounded text-[11px]"
                                           >
                                             {formatPayloadDisplay(st.payload)}{' '}
                                             {st.repeat ? (
@@ -805,7 +796,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                                         ))}
                                       </div>
                                       {opt.from_payload && (
-                                        <span className="text-[10px] text-muted font-sans">
+                                        <span className="text-[11px] text-muted font-sans">
                                           Trigger: <span className="font-mono text-warning">{formatPayloadDisplay(opt.from_payload)}</span>
                                         </span>
                                       )}
@@ -835,7 +826,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                                 </Table.Cell>
                                 <Table.Cell className="p-3 text-center">
                                   {opt.default ? (
-                                    <span className="px-2 py-0.5 rounded text-[10px] font-sans font-bold uppercase bg-accent-soft text-accent-soft-foreground border border-accent/40">
+                                    <span className="px-2 py-0.5 rounded text-[11px] font-sans font-bold uppercase bg-accent-soft text-accent-soft-foreground border border-accent/40">
                                       Default
                                     </span>
                                   ) : (
@@ -933,7 +924,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                             className="flex items-center justify-between p-2.5 rounded-lg bg-surface-secondary border border-border text-xs"
                           >
                             <div className="flex items-center gap-3">
-                              <span className="w-5 h-5 rounded-full bg-surface-tertiary flex items-center justify-center text-[10px] font-mono text-muted border border-border">
+                              <span className="w-5 h-5 rounded-full bg-surface-tertiary flex items-center justify-center text-[11px] font-mono text-muted border border-border">
                                 {idx + 1}
                               </span>
                               <span className="font-mono text-accent">{formatPayloadDisplay(step.payload)}</span>
@@ -1070,17 +1061,17 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                                 ({v.trim})
                               </span>
                             </div>
-                            <div className="text-[10px] text-muted font-mono">
+                            <div className="text-[11px] text-muted font-mono">
                               {v.id} • Region: {v.region}
                             </div>
                           </div>
                           <div>
                             {isCompatible ? (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-success-soft text-success-soft-foreground border border-success/40">
+                              <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-success-soft text-success-soft-foreground border border-success/40">
                                 Supported
                               </span>
                             ) : (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-surface-tertiary text-muted border border-border">
+                              <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-surface-tertiary text-muted border border-border">
                                 Not supported
                               </span>
                             )}
@@ -1237,26 +1228,26 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                   {/* Entity Overview Pills */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                     <div className="p-2.5 rounded-lg bg-surface-secondary border border-border">
-                      <div className="text-muted text-[10.5px] mb-0.5">Domain</div>
+                      <div className="text-muted text-[11px] mb-0.5">Domain</div>
                       <div className="font-mono font-bold text-accent truncate">
                         {command.ha_domain || 'sensor'}
                       </div>
                     </div>
                     <div className="p-2.5 rounded-lg bg-surface-secondary border border-border">
-                      <div className="text-muted text-[10.5px] mb-0.5">Icon</div>
+                      <div className="text-muted text-[11px] mb-0.5">Icon</div>
                       <div className="flex items-center gap-1.5 font-mono text-accent truncate">
                         <MdiIcon icon={command.ha_metadata?.icon || command.icon || command.mdi} className="w-3.5 h-3.5 text-accent shrink-0" />
                         <span className="truncate">{command.ha_metadata?.icon || command.icon || command.mdi || 'mdi:car-info'}</span>
                       </div>
                     </div>
                     <div className="p-2.5 rounded-lg bg-surface-secondary border border-border">
-                      <div className="text-muted text-[10.5px] mb-0.5">Entity ID</div>
+                      <div className="text-muted text-[11px] mb-0.5">Entity ID</div>
                       <div className="font-mono text-foreground truncate text-[11px]">
                         {command.ha_domain || 'sensor'}.can_do_{command.id}
                       </div>
                     </div>
                     <div className="p-2.5 rounded-lg bg-surface-secondary border border-border">
-                      <div className="text-muted text-[10.5px] mb-0.5">Device type</div>
+                      <div className="text-muted text-[11px] mb-0.5">Device type</div>
                       <div className="font-mono text-success truncate">
                         {command.device_class || 'None'}
                       </div>
@@ -1273,7 +1264,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                       How these fields work
                     </div>
                     <p>
-                      • <strong className="text-foreground">ha_domain</strong>: Picks the Home Assistant type. Use <code className="text-warning font-mono">notify</code> for screen popups and toasts, <code className="text-purple-600 dark:text-purple-400 font-mono">event</code> for button presses, <code className="text-accent font-mono">binary_sensor</code> for two-state status, and <code className="text-success font-mono">switch</code> for controls.
+                      • <strong className="text-foreground">ha_domain</strong>: Picks the Home Assistant type. Use <code className="text-warning font-mono">notify</code> for screen popups and toasts, <code className="text-violet-soft-foreground font-mono">event</code> for button presses, <code className="text-accent font-mono">binary_sensor</code> for two-state status, and <code className="text-success font-mono">switch</code> for controls.
                     </p>
                     <p>
                       • <strong className="text-foreground">icon / mdi</strong>: Sets the icon (for example, <code className="text-accent font-mono">{command.icon || command.mdi || 'mdi:steering'}</code>) shown in Home Assistant dashboards and mobile apps.

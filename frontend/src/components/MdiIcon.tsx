@@ -166,10 +166,10 @@ export function getHaDomainBadgeStyle(domain?: string): {
       };
     case 'event':
       return {
-        bg: 'bg-purple-500/15',
-        text: 'text-purple-600 dark:text-purple-400',
-        border: 'border-purple-500/30',
-        dot: 'bg-purple-500'
+        bg: 'bg-violet-soft',
+        text: 'text-violet-soft-foreground',
+        border: 'border-violet/30',
+        dot: 'bg-violet'
       };
     case 'binary_sensor':
       return {
@@ -208,10 +208,10 @@ export function getHaDomainBadgeStyle(domain?: string): {
       };
     case 'select':
       return {
-        bg: 'bg-purple-500/15',
-        text: 'text-purple-600 dark:text-purple-400',
-        border: 'border-purple-500/30',
-        dot: 'bg-purple-500'
+        bg: 'bg-violet-soft',
+        text: 'text-violet-soft-foreground',
+        border: 'border-violet/30',
+        dot: 'bg-violet'
       };
     case 'lock':
       return {

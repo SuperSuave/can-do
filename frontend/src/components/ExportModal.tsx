@@ -194,7 +194,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <div>
                   <div className="flex items-center gap-2">
                     <ModalHeading className="text-base font-bold text-foreground">Export CAN Catalog</ModalHeading>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-accent-soft text-accent-soft-foreground font-mono border border-accent/30">
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-accent-soft text-accent-soft-foreground font-mono border border-accent/30">
                       {catalog.can_do_version || 'Loading...'}
                     </span>
                   </div>
@@ -238,7 +238,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   >
                     <FileCode className="w-3.5 h-3.5 text-accent" />
                     <span>DBC file (.dbc)</span>
-                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                    <span className="text-[11px] px-1.5 py-0.2 rounded bg-accent-soft text-accent-soft-foreground border border-accent/30">
                       SavvyCAN / comma
                     </span>
                     <Tabs.Indicator className="rounded-lg bg-accent-soft border border-accent/50 shadow-sm" />
@@ -254,7 +254,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   >
                     <FileJson className="w-3.5 h-3.5 text-success" />
                     <span>CAN Do catalog (.json)</span>
-                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-success-soft text-success-soft-foreground border border-success/30">
+                    <span className="text-[11px] px-1.5 py-0.2 rounded bg-success-soft text-success-soft-foreground border border-success/30">
                       Full catalog
                     </span>
                     <Tabs.Indicator className="rounded-lg bg-success-soft border border-success/50 shadow-sm" />

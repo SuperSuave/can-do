@@ -8,7 +8,7 @@
  *   // resolved.network and resolved.options now reflect the correct variant.
  */
 
-import { Command, CommandMitmConfig, CommandNetwork, CommandOption, Vehicle, ByteMap, Catalog } from '../types/catalog';
+import { Command, CommandMitmConfig, CommandNetwork, CommandOption, CommandRole, Vehicle, ByteMap, Catalog } from '../types/catalog';
 
 /**
  * Normalize a byte identifier (e.g. 'D2', 'd2', '2', 2) to canonical 1-based 'D1'..'D8'.
@@ -797,3 +797,14 @@ export function formatCommandForCatalog(cmd: Command): Command {
 
   return result as Command;
 }
+
+export const getAutomationQueueKey = (
+  commandId: string,
+  role?: CommandRole,
+  option?: CommandOption
+): string => {
+  const optKey = option
+    ? `${option.label ?? ''}#${option.state_value ?? ''}`
+    : '';
+  return `${commandId}::${role || 'auto'}::${optKey}`;
+};

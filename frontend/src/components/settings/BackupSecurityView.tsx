@@ -89,7 +89,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
                 <Car className="w-3.5 h-3.5 text-muted shrink-0" />
                 <span>Dashboard Preview & Bench Simulation</span>
               </div>
-              <p className="text-[11px] text-muted mt-0.5">
+              <p className="text-xs text-muted mt-0.5">
                 Show sample EV6 data on the dashboard when offline. This stops when live CAN data arrives.
               </p>
             </div>
@@ -126,7 +126,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
                   <Sparkles className="w-3.5 h-3.5 text-muted shrink-0" />
                   <span>Setup guide</span>
                 </div>
-                <p className="text-[11px] text-muted mt-0.5">
+                <p className="text-xs text-muted mt-0.5">
                   Open the setup guide again for vehicle, units, CAN wiring, and Wi-Fi.
                 </p>
               </div>
@@ -149,7 +149,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
                 <Download className="w-3.5 h-3.5 text-muted shrink-0" />
                 <span>Session logs</span>
               </div>
-              <p className="text-[11px] text-muted mt-0.5">
+              <p className="text-xs text-muted mt-0.5">
                 Download the WebSocket and system log messages from this browser session as a text file.
               </p>
             </div>
@@ -171,7 +171,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
                 <RotateCcw className="w-3.5 h-3.5 text-warning shrink-0" />
                 <span>Restart device</span>
               </div>
-              <p className="text-[11px] text-muted mt-0.5">
+              <p className="text-xs text-muted mt-0.5">
                 Restarts the device and reconnects Wi-Fi, MQTT, and CAN.
               </p>
             </div>

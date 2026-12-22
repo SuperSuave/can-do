@@ -300,7 +300,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
           {options.map((opt, idx) => (
             <div
               key={idx}
-              className={`p-4 rounded-[12px] bg-surface-secondary border transition-all ${opt.default
+              className={`p-4 rounded-[12px] bg-surface-secondary border transition ${opt.default
                 ? 'border-accent/60 shadow-sm'
                 : 'border-border'
                 } space-y-3.5`}
@@ -315,12 +315,12 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                     {opt.label || `State #${idx + 1}`}
                   </span>
                   {opt.state_value !== undefined && opt.state_value !== '' && (
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-tertiary text-accent border border-border shrink-0">
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-surface-tertiary text-accent border border-border shrink-0">
                       Code: {opt.state_value}
                     </span>
                   )}
                   {opt.default && (
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-accent-soft text-accent-soft-foreground border border-accent/40 shrink-0">
+                    <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-accent-soft text-accent-soft-foreground border border-accent/40 shrink-0">
                       Default
                     </span>
                   )}
@@ -405,7 +405,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                 <div className="sm:col-span-3">
                   <label className="block text-[11px] font-semibold text-muted mb-1 flex items-center justify-between">
                     <span>Value or code</span>
-                    <span className="text-[10px] font-normal text-muted">Hex or Number</span>
+                    <span className="text-[11px] font-normal text-muted">Hex or Number</span>
                   </label>
                   <input
                     type="text"
@@ -471,7 +471,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                     <span className="text-[11px] font-bold uppercase tracking-wider text-accent">
                       Read bytes for this state:
                     </span>
-                    <span className="text-[10px] text-muted">
+                    <span className="text-[11px] text-muted">
                       (Bytes seen on {stateCanId || 'the CAN ID'} when in this state)
                     </span>
                   </div>
@@ -503,7 +503,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                         : '+ Optional send bytes or trigger change'}
                     </span>
                     {(opt.to_payload || opt.payload || (opt.steps && opt.steps.length > 0)) && (
-                      <span className="text-[10px] font-mono text-success-soft-foreground bg-success-soft px-1.5 py-0.2 rounded border border-success/40">
+                      <span className="text-[11px] font-mono text-success-soft-foreground bg-success-soft px-1.5 py-0.2 rounded border border-success/40">
                         {opt.steps ? `${opt.steps.length} steps` : formatPayloadDisplay(opt.to_payload || opt.payload)}
                       </span>
                     )}
@@ -525,7 +525,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                             <Sliders className="w-3.5 h-3.5 text-success" />
                             Send bytes and trigger change
                           </span>
-                          <p className="text-[10px] text-muted mt-0.5">
+                          <p className="text-xs text-muted mt-0.5">
                             Set the CAN messages to send when this button or state changes.
                           </p>
                         </div>
@@ -563,7 +563,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                             <ListOrdered className="w-3.5 h-3.5 text-success shrink-0" />
                             <span>Multi-step sequence</span>
                             {opt.steps && opt.steps.length > 0 && (
-                              <span className="text-[10px] font-mono px-1 rounded bg-success text-success-foreground font-bold shrink-0">
+                              <span className="text-[11px] font-mono px-1 rounded bg-success text-success-foreground font-bold shrink-0">
                                 {opt.steps.length}
                               </span>
                             )}
@@ -610,7 +610,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                           </div>
 
                           <div className="flex items-center justify-between pt-1">
-                            <span className="text-[10px] text-muted">
+                            <span className="text-[11px] text-muted">
                               For buttons that need several messages in a row, switch to Multi-step sequence.
                             </span>
                             <button
@@ -675,7 +675,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                 <span className="font-semibold text-accent flex items-center gap-1.5">
                                   <FileText className="w-3.5 h-3.5" /> Paste raw message steps (CAN ID, bytes, repeats, delays)
                                 </span>
-                                <span className="text-[10px] text-muted">e.g. 0x4F1: 00 C0 ... × 5 (500 ms dwell) or Delay 500ms</span>
+                                <span className="text-[11px] text-muted">e.g. 0x4F1: 00 C0 ... × 5 (500 ms dwell) or Delay 500ms</span>
                               </div>
                               <textarea
                                 rows={4}
@@ -685,7 +685,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                 className="w-full font-mono text-xs p-2 rounded bg-surface-tertiary border border-border text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
                               />
                               <div className="flex items-center justify-between text-xs">
-                                <span className="text-[10px] text-muted">
+                                <span className="text-[11px] text-muted">
                                   Reads CAN IDs (0x4F1), repeats, pause times, and delay steps.
                                 </span>
                                 <div className="flex items-center gap-2">
@@ -744,7 +744,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                     >
                                       <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
                                         <div className="flex items-center gap-2">
-                                          <span className="w-5 h-5 rounded-full bg-warning text-warning-foreground text-[10px] font-mono font-bold flex items-center justify-center shrink-0">
+                                          <span className="w-5 h-5 rounded-full bg-warning text-warning-foreground text-[11px] font-mono font-bold flex items-center justify-center shrink-0">
                                             <Clock className="w-3 h-3" />
                                           </span>
                                           <span className="font-semibold text-warning-soft-foreground">
@@ -819,19 +819,19 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                   >
                                     <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
                                       <div className="flex items-center gap-2">
-                                        <span className="w-5 h-5 rounded-full bg-success-soft border border-success/40 text-success text-[10px] font-mono font-bold flex items-center justify-center shrink-0">
+                                        <span className="w-5 h-5 rounded-full bg-success-soft border border-success/40 text-success text-[11px] font-mono font-bold flex items-center justify-center shrink-0">
                                           {sIdx + 1}
                                         </span>
                                         <span className="font-semibold text-foreground">
                                           Message step #{sIdx + 1}
                                         </span>
                                         {step.can_id && (
-                                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-accent-soft text-accent-soft-foreground border border-accent/30 font-bold">
+                                          <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-accent-soft text-accent-soft-foreground border border-accent/30 font-bold">
                                             Sends: {step.can_id}
                                           </span>
                                         )}
                                         {step.delay_ms && step.delay_ms > 0 && (
-                                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/40 font-bold">
+                                          <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-violet-soft text-violet-soft-foreground border border-violet/40 font-bold">
                                             +{step.delay_ms} ms pause
                                           </span>
                                         )}
@@ -875,7 +875,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                             aria-label={`Step ${sIdx + 1} repeat count`}
                                             className="w-12 px-1 py-0.5 rounded bg-surface-tertiary border border-border font-mono text-xs text-warning text-center font-bold focus:outline-none focus:border-focus"
                                           />
-                                          <span className="text-[10px] text-muted">x</span>
+                                          <span className="text-[11px] text-muted">x</span>
                                         </div>
 
                                         {/* Dwell Delay */}
@@ -890,9 +890,9 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                               handleUpdateOptionStep(idx, sIdx, { delay_ms })
                                             }
                                             aria-label={`Step ${sIdx + 1} pause (ms)`}
-                                            className="w-16 px-1.5 py-0.5 rounded bg-surface-tertiary border border-border font-mono text-xs text-purple-600 dark:text-purple-400 text-center font-bold focus:outline-none focus:border-focus"
+                                            className="w-16 px-1.5 py-0.5 rounded bg-surface-tertiary border border-border font-mono text-xs text-violet-soft-foreground text-center font-bold focus:outline-none focus:border-focus"
                                           />
-                                          <span className="text-[10px] text-muted">ms</span>
+                                          <span className="text-[11px] text-muted">ms</span>
                                         </div>
 
                                         <div className="h-4 w-[1px] bg-separator mx-0.5"></div>
@@ -1053,7 +1053,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                     </Table.Cell>
                     <Table.Cell className="p-2.5 text-right">
                       {opt.default ? (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-sans font-bold uppercase bg-accent-soft text-accent-soft-foreground border border-accent/40">
+                        <span className="px-2 py-0.5 rounded text-[11px] font-sans font-bold uppercase bg-accent-soft text-accent-soft-foreground border border-accent/40">
                           Default
                         </span>
                       ) : (

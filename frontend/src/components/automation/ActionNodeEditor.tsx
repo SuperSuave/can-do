@@ -229,7 +229,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
           <Navigation className="w-3.5 h-3.5 text-accent" />
           <span>HUD and cluster directions</span>
         </span>
-        <div className="flex items-center gap-2 text-[10px] font-mono text-muted">
+        <div className="flex items-center gap-2 text-[11px] font-mono text-muted">
           {navMode === 'clear' ? (
             <span className="text-warning font-semibold">Action: clear HUD directions</span>
           ) : (
@@ -244,7 +244,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
       {/* Operation Mode Selector */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
         <div>
-          <label className="block text-[10px] text-muted mb-1">HUD action</label>
+          <label className="block text-[11px] text-muted mb-1">HUD action</label>
           <select
             value={navMode}
             onChange={e => {
@@ -262,7 +262,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
           <>
             {/* Maneuver Icon */}
             <div>
-              <label className="block text-[10px] text-muted mb-1">Turn arrow</label>
+              <label className="block text-[11px] text-muted mb-1">Turn arrow</label>
               <select
                 value={act.icon ?? 1}
                 onChange={e => onUpdate({ ...act, icon: parseInt(e.target.value, 10) })}
@@ -279,8 +279,8 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
             {/* Street / Banner Label (UTF-8 ISO-TP) */}
             <div className="sm:col-span-2">
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-[10px] text-muted">Street or alert text</label>
-                <span className="text-[9px] font-mono text-muted">{(act.street || '').length}/32</span>
+                <label className="block text-[11px] text-muted">Street or alert text</label>
+                <span className="text-[11px] font-mono text-muted">{(act.street || '').length}/32</span>
               </div>
               <input
                 type="text"
@@ -302,8 +302,8 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
             {/* Distance with Imperial/Metric Unit Switcher */}
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-[10px] text-muted">Distance to turn</label>
-                <span className="text-[9px] font-mono text-accent">
+                <label className="block text-[11px] text-muted">Distance to turn</label>
+                <span className="text-[11px] font-mono text-accent">
                   {distUnit === 'ft' || distUnit === 'mi'
                     ? `${distanceMeters} m`
                     : `${Math.round(distanceMeters * 3.28084)} ft`}
@@ -321,7 +321,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
                 <select
                   value={distUnit}
                   onChange={e => setDistUnit(e.target.value as any)}
-                  className="bg-surface-secondary border border-border rounded px-1.5 py-1 text-[10px] text-accent font-mono shrink-0"
+                  className="bg-surface-secondary border border-border rounded px-1.5 py-1 text-[11px] text-accent font-mono shrink-0"
                   title="Distance unit (ft/mi or m/km)"
                 >
                   <option value="ft">ft</option>
@@ -335,8 +335,8 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
             {/* Countdown Bar Graph (0-8 bars) */}
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-[10px] text-muted">Countdown bars</label>
-                <span className="text-[9px] font-mono text-accent">
+                <label className="block text-[11px] text-muted">Countdown bars</label>
+                <span className="text-[11px] font-mono text-accent">
                   {bars === 0 ? 'Off' : `${bars}/8 bars`}
                 </span>
               </div>
@@ -356,7 +356,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
 
             {/* Turn Angle */}
             <div>
-              <label htmlFor={turnAngleId} className="block text-[10px] text-muted mb-1">
+              <label htmlFor={turnAngleId} className="block text-[11px] text-muted mb-1">
                 Turn angle (°)
               </label>
               <DraftNumberInput
@@ -398,7 +398,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
 
               {hasLaneGuidance && (
                 <div className="flex items-center gap-1.5 text-[11px]">
-                  <span className="text-[10px] text-muted">Number of lanes:</span>
+                  <span className="text-[11px] text-muted">Number of lanes:</span>
                   <select
                     value={numLanes}
                     onChange={e => handleLaneCountChange(parseInt(e.target.value, 10))}
@@ -427,17 +427,17 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
                   return (
                     <div
                       key={idx}
-                      className={`p-1.5 rounded-lg border flex flex-col items-center gap-1 text-[10px] transition ${
+                      className={`p-1.5 rounded-lg border flex flex-col items-center gap-1 text-[11px] transition ${
                         isRec
                           ? 'bg-accent/15 border-accent text-accent shadow-sm'
                           : 'bg-surface-secondary/70 border-border text-muted'
                       }`}
                     >
-                      <span className="font-mono text-[9px] uppercase">Lane {idx + 1}</span>
+                      <span className="font-mono text-[11px] uppercase">Lane {idx + 1}</span>
                       <select
                         value={dirVal}
                         onChange={e => updateLaneDirection(idx, parseInt(e.target.value, 10))}
-                        className="w-full bg-surface-tertiary border border-border rounded px-1 py-0.5 text-center text-foreground font-mono text-[10px]"
+                        className="w-full bg-surface-tertiary border border-border rounded px-1 py-0.5 text-center text-foreground font-mono text-[11px]"
                       >
                         {LANE_ARROW_OPTIONS.map(opt => (
                           <option key={opt.value} value={opt.value}>
@@ -448,7 +448,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
                       <button
                         type="button"
                         onClick={() => toggleLaneRecommended(idx)}
-                        className={`w-full py-0.5 px-1 rounded text-[9px] font-bold border transition ${
+                        className={`w-full py-0.5 px-1 rounded text-[11px] font-bold border transition ${
                           isRec
                             ? 'bg-accent text-white border-accent'
                             : 'bg-surface-tertiary text-muted border-border hover:text-foreground'
@@ -518,12 +518,12 @@ const ClimateTargetActionConfig: React.FC<ClimateTargetActionConfigProps> = ({ a
       {/* Target Temperature (°C / °F) */}
       <div className="sm:col-span-2 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <label htmlFor={tempInputId} className="text-[10px] text-muted font-medium">
+          <label htmlFor={tempInputId} className="text-[11px] text-muted font-medium">
             Target Temperature
           </label>
           <div className="flex items-center gap-2">
-            <span className="text-[10px] text-accent font-mono">{secondaryTempLabel}</span>
-            <div className="flex items-center rounded bg-surface-secondary border border-border p-0.5 text-[10px] font-bold">
+            <span className="text-[11px] text-accent font-mono">{secondaryTempLabel}</span>
+            <div className="flex items-center rounded bg-surface-secondary border border-border p-0.5 text-[11px] font-bold">
               <button
                 type="button"
                 onClick={() => setTempUnit('°C')}
@@ -574,7 +574,7 @@ const ClimateTargetActionConfig: React.FC<ClimateTargetActionConfigProps> = ({ a
               onCommit={val => handleDisplayTempChange(val)}
               className="w-full bg-surface-secondary border border-border rounded px-2 py-1 text-accent font-mono font-bold text-xs"
             />
-            <span className="text-muted font-sans text-[10px]">{tempUnit}</span>
+            <span className="text-muted font-sans text-[11px]">{tempUnit}</span>
           </div>
         </div>
       </div>
@@ -582,7 +582,7 @@ const ClimateTargetActionConfig: React.FC<ClimateTargetActionConfigProps> = ({ a
       {/* Duration & Front Windshield Defrost */}
       <div className="space-y-2.5">
         <div>
-          <label htmlFor={durationInputId} className="block text-[10px] text-muted mb-1 font-medium">
+          <label htmlFor={durationInputId} className="block text-[11px] text-muted mb-1 font-medium">
             Duration (Minutes)
           </label>
           <DraftNumberInput
@@ -811,14 +811,14 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
           <span>Change states in a cycle</span>
         </span>
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[10px] px-2 py-0.5 rounded bg-surface-secondary border border-border font-mono text-muted">
+          <span className="text-[11px] px-2 py-0.5 rounded bg-surface-secondary border border-border font-mono text-muted">
             <span className="text-foreground font-semibold">
               {liveCurrentState ? `Live: ${liveCurrentState}` : `Start: ${activeStates[0] || '--'}`}
             </span>
             <span className="mx-1 text-warning">➔</span>
             <span className="text-warning font-bold">{previewTargetState}</span>
           </span>
-          <span className="text-[10px] text-muted font-mono">
+          <span className="text-[11px] text-muted font-mono">
             {isPingPong
               ? 'Ping-Pong ⇄ (Bounce)'
               : `${isReverse ? 'Reverse ◀' : 'Forward ▶'} · ${wrap ? 'Wrap: ON ↺' : 'Clamp: ON ⇥'}`}
@@ -831,11 +831,11 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
         {/* Catalog Entity Selector */}
         <div>
           <div className="flex items-center justify-between mb-1">
-            <label className="block text-[10px] text-muted">Catalog item</label>
+            <label className="block text-[11px] text-muted">Catalog item</label>
             <button
               type="button"
               onClick={() => setShowAllEntities(v => !v)}
-              className="text-[9px] text-accent hover:underline font-mono"
+              className="text-[11px] text-accent hover:underline font-mono"
               title="Toggle between state-readable multi-option entities and all catalog entities"
             >
               {showAllEntities ? 'Only state items' : `Show all (${allMultiOptionCommands.length})`}
@@ -873,7 +873,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
                 <button
                   type="button"
                   onClick={() => setCustomEntityMode(false)}
-                  className="px-1.5 py-1 text-[10px] rounded bg-surface-secondary border border-border text-muted hover:text-foreground shrink-0"
+                  className="px-1.5 py-1 text-[11px] rounded bg-surface-secondary border border-border text-muted hover:text-foreground shrink-0"
                   title="Pick from Catalog"
                 >
                   Catalog
@@ -885,7 +885,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
 
         {/* Step Mode / Direction */}
         <div>
-          <label className="block text-[10px] text-muted mb-1">Step Mode / Direction</label>
+          <label className="block text-[11px] text-muted mb-1">Step Mode / Direction</label>
           <select
             value={direction}
             onChange={e => {
@@ -902,9 +902,9 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
 
         {/* End Behavior (Wrap vs Clamp vs Ping-Pong Bounce) */}
         <div>
-          <label className="block text-[10px] text-muted mb-1">End of Sequence Behavior</label>
+          <label className="block text-[11px] text-muted mb-1">End of Sequence Behavior</label>
           {isPingPong ? (
-            <div className="w-full bg-surface-secondary/60 border border-warning/30 rounded px-2 py-1 text-warning font-mono text-[10px] flex items-center gap-1.5">
+            <div className="w-full bg-surface-secondary/60 border border-warning/30 rounded px-2 py-1 text-warning font-mono text-[11px] flex items-center gap-1.5">
               <ArrowLeftRight className="w-3 h-3 shrink-0" />
               <span className="truncate">Bounces at both ends</span>
             </div>
@@ -926,7 +926,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
 
         {/* Fallback State Dropdown (When Car Is Outside Sequence) */}
         <div>
-          <label className="block text-[10px] text-muted mb-1">If Outside Sequence (Fallback)</label>
+          <label className="block text-[11px] text-muted mb-1">If Outside Sequence (Fallback)</label>
           <select
             value={act.fallback_state || '__first__'}
             onChange={e => onUpdate({ ...act, fallback_state: e.target.value })}
@@ -944,7 +944,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
       </div>
 
       {isSelectedCmdWriteOnly && (
-        <div className="p-2 rounded bg-warning/10 border border-warning/30 text-[10px] text-warning flex items-center gap-1.5">
+        <div className="p-2 rounded bg-warning/10 border border-warning/30 text-[11px] text-warning flex items-center gap-1.5">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
           <span>
             This entity has no CAN state feedback (<code className="font-mono">state_can_id</code> / option <code className="font-mono">match</code>), so the ESP32 cannot read its current state from the bus. Pick a state-aware entity for true step cycling.
@@ -955,21 +955,21 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
       {/* Available Catalog Options Pool (Click to Toggle Include/Exclude) */}
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="text-[10px] text-muted">
+          <label className="text-[11px] text-muted">
             1. Toggle States to Include ({activeStates.length} of {catalogOptionLabels.length} selected):
           </label>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={selectAllCatalogChips}
-              className="px-2 py-0.5 rounded text-[10px] bg-surface-secondary border border-border text-muted hover:text-foreground transition"
+              className="px-2 py-0.5 rounded text-[11px] bg-surface-secondary border border-border text-muted hover:text-foreground transition"
             >
               Reset All States
             </button>
             <button
               type="button"
               onClick={reverseChipOrder}
-              className="px-2 py-0.5 rounded text-[10px] bg-surface-secondary border border-border text-warning hover:border-warning transition flex items-center gap-1"
+              className="px-2 py-0.5 rounded text-[11px] bg-surface-secondary border border-border text-warning hover:border-warning transition flex items-center gap-1"
               title="Reverse the order of the active cycle sequence"
             >
               <ArrowLeftRight className="w-3 h-3" />
@@ -1001,7 +1001,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
                 {isSelected ? <Check className="w-3 h-3 shrink-0" /> : <Plus className="w-3 h-3 shrink-0" />}
                 <span>{label}</span>
                 {isSelected && (
-                  <span className="ml-0.5 px-1 rounded bg-warning/30 text-[9px] font-mono font-bold">
+                  <span className="ml-0.5 px-1 rounded bg-warning/30 text-[11px] font-mono font-bold">
                     #{selectedIdx + 1}
                   </span>
                 )}
@@ -1014,7 +1014,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
       {/* Draggable + Reorderable Cycle Sequence Strip */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
-          <label className="text-[10px] text-muted">
+          <label className="text-[11px] text-muted">
             2. Cycle Sequence Order (Drag chips or use ◀ / ▶ to reorder):
           </label>
           {customEntityMode && (
@@ -1030,12 +1030,12 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
                   }
                 }}
                 placeholder="Add custom state..."
-                className="bg-surface-secondary border border-border rounded px-2 py-0.5 text-[10px] text-foreground w-32"
+                className="bg-surface-secondary border border-border rounded px-2 py-0.5 text-[11px] text-foreground w-32"
               />
               <button
                 type="button"
                 onClick={handleAddCustomChip}
-                className="px-1.5 py-0.5 rounded bg-warning/20 border border-warning/50 text-warning text-[10px] font-bold"
+                className="px-1.5 py-0.5 rounded bg-warning/20 border border-warning/50 text-warning text-[11px] font-bold"
               >
                 + Add
               </button>
@@ -1134,7 +1134,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
                   }`}
                 >
                   <GripVertical className="w-3 h-3 text-muted group-hover:text-warning shrink-0" />
-                  <span className="text-[9px] font-mono text-muted">{idx + 1}.</span>
+                  <span className="text-[11px] font-mono text-muted">{idx + 1}.</span>
                   <span>{stateLabel}</span>
 
                   <div className="flex items-center gap-0.5 ml-1">
@@ -1185,7 +1185,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
           })}
 
           <span
-            className="ml-1 px-1.5 py-0.5 rounded bg-warning/15 border border-warning/30 text-[10px] font-mono text-warning"
+            className="ml-1 px-1.5 py-0.5 rounded bg-warning/15 border border-warning/30 text-[11px] font-mono text-warning"
             title={
               isPingPong
                 ? 'Ping-Pong mode bounces back and forth at the first and last chips'
@@ -1220,7 +1220,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
           {act.show_popup !== false && (
             <>
               <div className="sm:col-span-6 flex items-center gap-1.5">
-                <span className="text-[10px] text-muted shrink-0" title="Supports {state} and {entity} placeholders">
+                <span className="text-[11px] text-muted shrink-0" title="Supports {state} and {entity} placeholders">
                   Popup text prefix:
                 </span>
                 <input
@@ -1233,7 +1233,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
                   }`}
                 />
                 <span
-                  className={`text-[9px] font-mono shrink-0 ${
+                  className={`text-[11px] font-mono shrink-0 ${
                     popupLengthCheck.overLimit.length > 0
                       ? 'text-danger font-bold'
                       : popupLengthCheck.maxEntry.totalChars >= 45
@@ -1249,7 +1249,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
                 <select
                   value={act.level || 'info'}
                   onChange={e => onUpdate({ ...act, level: e.target.value as any })}
-                  className="w-full bg-surface-secondary border border-border rounded px-1.5 py-0.5 text-[10px] text-foreground"
+                  className="w-full bg-surface-secondary border border-border rounded px-1.5 py-0.5 text-[11px] text-foreground"
                   title="Message type"
                 >
                   <option value="info">Info</option>
@@ -1262,7 +1262,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
         </div>
 
         {act.show_popup !== false && popupLengthCheck.overLimit.length > 0 && (
-          <div className="p-2 rounded bg-danger/10 border border-danger/40 text-[10px] text-danger flex items-start gap-1.5">
+          <div className="p-2 rounded bg-danger/10 border border-danger/40 text-[11px] text-danger flex items-start gap-1.5">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <span>
               Message is longer than {CLUSTER_POPUP_MAX_CODE_UNITS} characters (including the 2-character icon) for{' '}
@@ -1502,7 +1502,7 @@ const NumericActionRangeControl: React.FC<NumericActionRangeControlProps> = ({
           )}
           <span>Target Setpoint</span>
           {net?.min !== undefined && net?.max !== undefined && (
-            <span className="text-[10px] text-muted font-mono">
+            <span className="text-[11px] text-muted font-mono">
               ({net.min} to {net.max} {nativeUnit})
             </span>
           )}
@@ -1548,7 +1548,7 @@ const NumericActionRangeControl: React.FC<NumericActionRangeControlProps> = ({
 
         {sliderMin !== undefined && sliderMax !== undefined && (
           <div className="flex-1 flex items-center gap-2 min-w-[140px]">
-            <span className="text-[10px] font-mono text-muted shrink-0">
+            <span className="text-[11px] font-mono text-muted shrink-0">
               {sliderMin}{activeUnit}
             </span>
             <input
@@ -1564,7 +1564,7 @@ const NumericActionRangeControl: React.FC<NumericActionRangeControlProps> = ({
               aria-label="Action Target Setpoint Slider"
               className="flex-1 accent-success cursor-pointer h-1.5 rounded-lg"
             />
-            <span className="text-[10px] font-mono text-muted shrink-0">
+            <span className="text-[11px] font-mono text-muted shrink-0">
               {sliderMax}{activeUnit}
             </span>
           </div>
@@ -1605,7 +1605,7 @@ const NumericActionRangeControl: React.FC<NumericActionRangeControlProps> = ({
               <button
                 type="button"
                 onClick={() => updateActionSetpoint(liveInfo.physValue!)}
-                className="ml-1 text-[10px] text-success hover:underline font-mono cursor-pointer"
+                className="ml-1 text-[11px] text-success hover:underline font-mono cursor-pointer"
                 title="Set action setpoint to current vehicle value"
               >
                 Use Current
@@ -1613,13 +1613,13 @@ const NumericActionRangeControl: React.FC<NumericActionRangeControlProps> = ({
             )}
           </div>
         ) : (
-          <div className="text-[10px] text-muted flex items-center gap-1">
+          <div className="text-[11px] text-muted flex items-center gap-1">
             <Activity className="w-3 h-3 text-muted" />
             <span>Sends a CAN message on trigger</span>
           </div>
         )}
 
-        <div className="text-[10px] font-mono text-muted/80 ml-auto">
+        <div className="text-[11px] font-mono text-muted/80 ml-auto">
           Sends {effectiveCanId || net?.action_can_id || '0x000'} · {actionByte} = {hexByte} ({rawVal})
         </div>
       </div>
@@ -1863,7 +1863,7 @@ export function ActionNodeEditor({
           title="Manual Trigger: Test this individual action now"
         >
           <Play className={`w-3 h-3 ${testFiring ? 'fill-current' : 'fill-success text-success'}`} />
-          <span className="text-[10px] font-bold hidden sm:inline">Test</span>
+          <span className="text-[11px] font-bold hidden sm:inline">Test</span>
         </button>
       )}
       {onMoveUp && (
@@ -1949,7 +1949,7 @@ export function ActionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2.5 sm:p-3 rounded-xl border border-accent/40 bg-accent-soft/30 space-y-3 text-xs transition-all min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2.5 sm:p-3 rounded-xl border border-accent/40 bg-accent-soft/30 space-y-3 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -1963,13 +1963,13 @@ export function ActionNodeEditor({
             >
               {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
             </button>
-            <span className="px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[10px] bg-accent-soft text-accent-soft-foreground border border-accent/40 flex items-center gap-1 min-w-0">
+            <span className="px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[11px] bg-accent-soft text-accent-soft-foreground border border-accent/40 flex items-center gap-1 min-w-0">
               <GitFork className="w-3 h-3 shrink-0" />
               <span className="truncate">IF - THEN - ELSE</span> {depth > 0 && `(L${depth + 1})`}
             </span>
             {ifGateEval.state === 'valid' && (
               <span
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-success-soft text-success-soft-foreground border border-success/40"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-success-soft text-success-soft-foreground border border-success/40"
                 title={ifGateEval.reason || 'IF condition evaluates TRUE based on live telemetry'}
               >
                 <Check className="w-3 h-3 text-success shrink-0" />
@@ -1978,7 +1978,7 @@ export function ActionNodeEditor({
             )}
             {ifGateEval.state === 'invalid' && (
               <span
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-warning-soft text-warning-soft-foreground border border-warning/40"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-warning-soft text-warning-soft-foreground border border-warning/40"
                 title={ifGateEval.reason || 'IF condition evaluates FALSE based on live telemetry'}
               >
                 <X className="w-3 h-3 text-warning shrink-0" />
@@ -1987,7 +1987,7 @@ export function ActionNodeEditor({
             )}
             {ifGateEval.state === 'always' && (
               <span
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-surface-secondary text-muted border border-border"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium bg-surface-secondary text-muted border border-border"
                 title={ifGateEval.reason}
               >
                 <span>Always → THEN</span>
@@ -2097,7 +2097,7 @@ export function ActionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2 sm:p-3 rounded-xl border border-purple-500/40 bg-purple-500/5 space-y-3 text-xs transition-all min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2 sm:p-3 rounded-xl border border-violet/40 bg-violet-soft/50 space-y-3 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -2109,7 +2109,7 @@ export function ActionNodeEditor({
             >
               {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
             </button>
-            <span className="px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[10px] bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/40 flex items-center gap-1 min-w-0">
+            <span className="px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[11px] bg-violet-soft text-violet-soft-foreground border border-violet/40 flex items-center gap-1 min-w-0">
               <Split className="w-3 h-3 shrink-0" />
               <span className="truncate">CHOOSE (Sequential Branching)</span> {depth > 0 && `(L${depth + 1})`}
             </span>
@@ -2157,9 +2157,9 @@ export function ActionNodeEditor({
                 const isBranchDragging = branchDragIdx === chIdx;
                 const isBranchDragOver = branchDragOverIdx === chIdx && branchDragIdx !== chIdx;
                 const branchDragClass = isBranchDragging
-                  ? 'opacity-50 ring-1 ring-purple-500/60'
+                  ? 'opacity-50 ring-1 ring-violet/60'
                   : isBranchDragOver
-                  ? 'ring-2 ring-purple-500 border-purple-500 bg-purple-500/10'
+                  ? 'ring-2 ring-violet border-violet bg-violet-soft'
                   : '';
 
                 return (
@@ -2207,7 +2207,7 @@ export function ActionNodeEditor({
                       setBranchDragOverIdx(null);
                     }}
                     onPointerUp={() => setArmedBranchIdx(null)}
-                    className={`p-2 sm:p-2.5 rounded-lg bg-surface-secondary border border-border space-y-2 transition-all min-w-0 overflow-hidden ${branchDragClass}`}
+                    className={`p-2 sm:p-2.5 rounded-lg bg-surface-secondary border border-border space-y-2 transition min-w-0 overflow-hidden ${branchDragClass}`}
                   >
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-1.5 flex-1 min-w-0">
@@ -2233,7 +2233,7 @@ export function ActionNodeEditor({
                         >
                           {isBranchCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
                         </button>
-                        <span className="w-5 h-5 rounded-full bg-purple-500/15 text-purple-600 dark:text-purple-400 font-bold text-[10px] flex items-center justify-center border border-purple-500/40 shrink-0">
+                        <span className="w-5 h-5 rounded-full bg-violet-soft text-violet-soft-foreground font-bold text-[11px] flex items-center justify-center border border-violet/40 shrink-0">
                           #{chIdx + 1}
                         </span>
                         <input
@@ -2245,7 +2245,7 @@ export function ActionNodeEditor({
                             onUpdate({ ...act, choices });
                           }}
                           placeholder={`Branch #${chIdx + 1} (e.g. Low Heat ➔ Med Heat)`}
-                          className="bg-surface-tertiary border border-border rounded px-2 py-0.5 text-foreground text-xs font-semibold focus:outline-none focus:border-purple-500 flex-1 min-w-0 truncate"
+                          className="bg-surface-tertiary border border-border rounded px-2 py-0.5 text-foreground text-xs font-semibold focus:outline-none focus:border-violet flex-1 min-w-0 truncate"
                         />
                       </div>
 
@@ -2271,7 +2271,7 @@ export function ActionNodeEditor({
                         <button
                           type="button"
                           onClick={duplicateBranch}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-surface-tertiary hover:bg-default-hover text-accent border border-border hover:border-accent transition shrink-0 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-surface-tertiary hover:bg-default-hover text-accent border border-border hover:border-accent transition shrink-0 cursor-pointer"
                           title="Duplicate this branch and all its conditions & sequence actions"
                         >
                           <Copy className="w-3 h-3" />
@@ -2280,7 +2280,7 @@ export function ActionNodeEditor({
                         <button
                           type="button"
                           onClick={copyBranch}
-                          className="p-1 text-muted hover:text-purple-500 transition shrink-0 cursor-pointer"
+                          className="p-1 text-muted hover:text-violet transition shrink-0 cursor-pointer"
                           title="Copy branch to universal clipboard"
                         >
                           <ClipboardCopy className="w-3 h-3" />
@@ -2396,7 +2396,7 @@ export function ActionNodeEditor({
                       }
                     })();
                   }}
-                  className="ha-section-paste-btn bg-purple-500/15 hover:bg-purple-500/25 text-purple-600 dark:text-purple-400 border border-purple-500/40"
+                  className="ha-section-paste-btn bg-violet-soft hover:bg-violet-soft-hover text-violet-soft-foreground border border-violet/40"
                   title={`Paste copied choice branch "${clipboard.label}"`}
                 >
                   <ClipboardPaste className="w-3.5 h-3.5" />
@@ -2468,7 +2468,7 @@ export function ActionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2 sm:p-3 rounded-xl border border-purple-500/40 bg-purple-500/5 space-y-3 text-xs transition-all min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2 sm:p-3 rounded-xl border border-violet/40 bg-violet-soft/50 space-y-3 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -2480,7 +2480,7 @@ export function ActionNodeEditor({
             >
               {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
             </button>
-            <span className="px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[10px] bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/40 flex items-center gap-1 min-w-0">
+            <span className="px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[11px] bg-violet-soft text-violet-soft-foreground border border-violet/40 flex items-center gap-1 min-w-0">
               <Clock className="w-3 h-3 shrink-0" />
               <span className="truncate">WAIT (Condition or Delay)</span>
             </span>
@@ -2538,7 +2538,7 @@ export function ActionNodeEditor({
                     }`}
                   >
                     <span>Fixed Delay Duration</span>
-                    <Tabs.Indicator className="rounded bg-purple-600 shadow-sm" />
+                    <Tabs.Indicator className="rounded bg-violet shadow-sm" />
                   </Tabs.Tab>
 
                   <Tabs.Tab
@@ -2550,7 +2550,7 @@ export function ActionNodeEditor({
                     }`}
                   >
                     <span>Wait For Condition / Button Press</span>
-                    <Tabs.Indicator className="rounded bg-purple-600 shadow-sm" />
+                    <Tabs.Indicator className="rounded bg-violet shadow-sm" />
                   </Tabs.Tab>
                 </Tabs.List>
               </Tabs.ListContainer>
@@ -2560,7 +2560,7 @@ export function ActionNodeEditor({
               <div className="space-y-2">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px] items-end">
                   <div className="flex flex-col justify-end">
-                    <label className="block text-[10px] font-sans text-muted mb-1">Delay Duration Value</label>
+                    <label className="block text-[11px] font-sans text-muted mb-1">Delay Duration Value</label>
                     <DraftNumberInput
                       min={0}
                       step="any"
@@ -2572,11 +2572,11 @@ export function ActionNodeEditor({
                         onUpdate({ ...act, type: 'delay', delay_ms: total, ms: total });
                       }}
                       placeholder="0"
-                      className="w-full h-8 bg-surface-secondary border border-border rounded px-2.5 text-foreground font-mono text-xs focus:outline-none focus:border-purple-500 box-border"
+                      className="w-full h-8 bg-surface-secondary border border-border rounded px-2.5 text-foreground font-mono text-xs focus:outline-none focus:border-violet box-border"
                     />
                   </div>
                   <div className="flex flex-col justify-end">
-                    <label className="block text-[10px] font-sans text-muted mb-1">Duration Unit</label>
+                    <label className="block text-[11px] font-sans text-muted mb-1">Duration Unit</label>
                     <select
                       value={defaultUnit}
                       onChange={e => {
@@ -2585,7 +2585,7 @@ export function ActionNodeEditor({
                         const total = Math.round(displayVal * newFactor);
                         onUpdate({ ...act, type: 'delay', delay_ms: total, ms: total });
                       }}
-                      className="w-full h-8 bg-surface-secondary border border-border rounded px-2 text-purple-600 dark:text-purple-400 font-sans text-xs focus:outline-none focus:border-purple-500 box-border"
+                      className="w-full h-8 bg-surface-secondary border border-border rounded px-2 text-violet-soft-foreground font-sans text-xs focus:outline-none focus:border-violet box-border"
                     >
                       <option value="ms">Milliseconds (ms)</option>
                       <option value="s">Seconds (s)</option>
@@ -2596,7 +2596,7 @@ export function ActionNodeEditor({
                 </div>
 
                 {/* Quick Presets */}
-                <div className="flex items-center gap-1.5 flex-wrap pt-1 font-mono text-[10px]">
+                <div className="flex items-center gap-1.5 flex-wrap pt-1 font-mono text-[11px]">
                   <span className="text-muted font-sans">Quick Presets:</span>
                   {[
                     { label: '250ms', val: 250 },
@@ -2612,7 +2612,7 @@ export function ActionNodeEditor({
                       onClick={() => onUpdate({ ...act, type: 'delay', delay_ms: p.val, ms: p.val })}
                       className={`px-2 py-0.5 rounded border transition ${
                         currentTotalMs === p.val
-                          ? 'bg-purple-600 text-white border-purple-500 font-bold'
+                          ? 'bg-violet text-violet-foreground border-violet font-bold'
                           : 'bg-surface-tertiary text-foreground/85 border-border hover:text-foreground hover:bg-default-hover'
                       }`}
                     >
@@ -2630,7 +2630,7 @@ export function ActionNodeEditor({
               <div className="space-y-3 min-w-0">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px] items-end">
                   <div className="flex flex-col justify-end">
-                    <label className="block text-[10px] font-sans text-muted mb-1">Timeout (ms)</label>
+                    <label className="block text-[11px] font-sans text-muted mb-1">Timeout (ms)</label>
                     <DraftNumberInput
                       integer
                       min={0}
@@ -2642,7 +2642,7 @@ export function ActionNodeEditor({
                     />
                   </div>
                   <div className="flex flex-col justify-end">
-                    <label className="block text-[10px] font-sans text-muted mb-1">Check Interval (ms)</label>
+                    <label className="block text-[11px] font-sans text-muted mb-1">Check Interval (ms)</label>
                     <DraftNumberInput
                       integer
                       min={1}
@@ -2701,7 +2701,7 @@ export function ActionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2.5 sm:p-3 rounded-xl border border-warning/40 bg-warning-soft/20 space-y-3 text-xs transition-all min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2.5 sm:p-3 rounded-xl border border-warning/40 bg-warning-soft/20 space-y-3 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -2713,7 +2713,7 @@ export function ActionNodeEditor({
             >
               {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
             </button>
-            <span className="px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[10px] bg-warning-soft text-warning-soft-foreground border border-warning/40 flex items-center gap-1 min-w-0">
+            <span className="px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[11px] bg-warning-soft text-warning-soft-foreground border border-warning/40 flex items-center gap-1 min-w-0">
               <Repeat className="w-3 h-3 shrink-0" />
               <span className="truncate">REPEAT UNTIL (Loop)</span> {depth > 0 && `(L${depth + 1})`}
             </span>
@@ -2733,7 +2733,7 @@ export function ActionNodeEditor({
           <div className="space-y-3 min-w-0">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px] items-end">
               <div className="flex flex-col justify-end">
-                <label className="block text-[10px] font-sans text-muted mb-1">Loop Interval (ms)</label>
+                <label className="block text-[11px] font-sans text-muted mb-1">Loop Interval (ms)</label>
                 <DraftNumberInput
                   integer
                   min={20}
@@ -2746,8 +2746,8 @@ export function ActionNodeEditor({
               </div>
               <div className="flex flex-col justify-end">
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-[10px] font-sans text-muted">Safety Timeout (ms)</label>
-                  <span className="text-[9px] text-muted font-mono">
+                  <label className="block text-[11px] font-sans text-muted">Safety Timeout (ms)</label>
+                  <span className="text-[11px] text-muted font-mono">
                     {safetyTimeoutMs >= 1000 ? `${(safetyTimeoutMs / 1000).toFixed(1)}s max` : `${safetyTimeoutMs}ms`}
                   </span>
                 </div>
@@ -2901,7 +2901,7 @@ export function ActionNodeEditor({
           return (
             <div
               key={k}
-              className={`flex flex-col items-center justify-center py-1 px-0.5 rounded border text-[10px] font-mono transition-colors ${
+              className={`flex flex-col items-center justify-center py-1 px-0.5 rounded border text-[11px] font-mono transition-colors ${
                 isNonZero
                   ? 'bg-success-soft border-success/50 text-success-soft-foreground font-bold shadow-sm'
                   : hasVal
@@ -2910,7 +2910,7 @@ export function ActionNodeEditor({
               }`}
               title={`Byte ${k}: ${val || '*'}`}
             >
-              <span className="text-[8px] text-muted leading-none mb-0.5">{k}</span>
+              <span className="text-[11px] text-muted leading-none mb-0.5">{k}</span>
               <span className="leading-none">{val || '*'}</span>
             </div>
           );
@@ -2922,7 +2922,7 @@ export function ActionNodeEditor({
   return (
     <div
       {...cardDragProps}
-      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border space-y-2.5 text-xs transition-all shadow-sm min-w-0 overflow-hidden ${
+      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border space-y-2.5 text-xs transition shadow-sm min-w-0 overflow-hidden ${
         actionAvailability && !actionAvailability.available
           ? 'border-warning/60'
           : 'border-border hover:border-border-secondary'
@@ -2939,12 +2939,12 @@ export function ActionNodeEditor({
           >
             {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
           </button>
-          <span className="w-5 h-5 rounded-full bg-success-soft text-success-soft-foreground font-bold text-[10px] flex items-center justify-center border border-success/40 shrink-0">
+          <span className="w-5 h-5 rounded-full bg-success-soft text-success-soft-foreground font-bold text-[11px] flex items-center justify-center border border-success/40 shrink-0">
             A{index + 1}
           </span>
           <span className="font-semibold text-foreground text-xs sm:text-sm tracking-tight truncate">{actionName}</span>
           {actionAvailability?.available && actionAvailability.warningBadge && (
-            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-warning-soft/60 text-warning-soft-foreground border border-warning/35 shrink-0">
+            <span className="px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-warning-soft/60 text-warning-soft-foreground border border-warning/35 shrink-0">
               {actionAvailability.warningBadge}
             </span>
           )}
@@ -2984,7 +2984,7 @@ export function ActionNodeEditor({
             <button
               type="button"
               onClick={onNavigateToSettings}
-              className="px-2 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-warning/45 text-[10px] font-semibold cursor-pointer transition shrink-0"
+              className="px-2 py-1 rounded-md bg-warning/20 hover:bg-warning/30 border border-warning/45 text-[11px] font-semibold cursor-pointer transition shrink-0"
             >
               Bus wiring settings
             </button>
@@ -3006,7 +3006,7 @@ export function ActionNodeEditor({
         const matchedEffect = findMatchingEffectForAction(catalogCmd, act);
         return (
           <div className="space-y-1.5 pt-0.5">
-            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-accent">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-accent">
               <Sparkles className="w-3 h-3 text-accent shrink-0" />
               <span>Quick animations</span>
             </div>
@@ -3111,14 +3111,14 @@ export function ActionNodeEditor({
       {isCanTxAction && catalogCmd && !hasPills && !hasEffects && !isRangeEntity && !showAdvanced && (
         <div className="p-2.5 rounded-lg bg-surface-tertiary/60 border border-border flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="px-2 py-0.5 rounded bg-success-soft text-success-soft-foreground border border-success/40 font-semibold text-[10px] uppercase tracking-wider shrink-0">
+            <span className="px-2 py-0.5 rounded bg-success-soft text-success-soft-foreground border border-success/40 font-semibold text-[11px] uppercase tracking-wider shrink-0">
               {catalogCmd.ha_metadata?.domain || 'Command'}
             </span>
             <span className="text-foreground/90 font-medium truncate">
               {act.popup_message || catalogCmd.popup_message || catalogCmd.ha_metadata?.name || catalogCmd.name}
             </span>
           </div>
-          <div className="flex items-center gap-2 text-[10px] text-muted font-mono shrink-0">
+          <div className="flex items-center gap-2 text-[11px] text-muted font-mono shrink-0">
             {effectiveCanId && <span>Sends {formatCanId(effectiveCanId)}</span>}
             {effectiveSteps && effectiveSteps.length > 1 && (
               <span>· {effectiveSteps.length} steps</span>
@@ -3136,7 +3136,7 @@ export function ActionNodeEditor({
         <div className={`space-y-3 ${hasCompactCatalogView ? 'pt-2.5 border-t border-separator' : ''}`}>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 font-mono text-[11px]">
             <div>
-              <label className="block text-[10px] font-sans text-muted">Action type</label>
+              <label className="block text-[11px] font-sans text-muted">Action type</label>
               <select
                 value={
                   act.type === 'webhook'
@@ -3302,7 +3302,7 @@ export function ActionNodeEditor({
             {act.type === 'precondition' && (
               <>
                 <div>
-                  <label className="block text-[10px] font-sans text-muted">Operation</label>
+                  <label className="block text-[11px] font-sans text-muted">Operation</label>
                   <select
                     value={act.precon_action || 'start'}
                     onChange={e => onUpdate({ ...act, precon_action: e.target.value as any })}
@@ -3314,7 +3314,7 @@ export function ActionNodeEditor({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-sans text-muted">Mode</label>
+                  <label className="block text-[11px] font-sans text-muted">Mode</label>
                   <select
                     value={act.precon_mode || 'persistent'}
                     onChange={e => onUpdate({ ...act, precon_mode: e.target.value as any })}
@@ -3339,7 +3339,7 @@ export function ActionNodeEditor({
               return (
                 <>
                   <div>
-                    <label className="block text-[10px] font-sans text-muted">Message level</label>
+                    <label className="block text-[11px] font-sans text-muted">Message level</label>
                     <select
                       value={act.level || 'info'}
                       onChange={e => onUpdate({ ...act, level: e.target.value as any })}
@@ -3352,9 +3352,9 @@ export function ActionNodeEditor({
                   </div>
                   <div className="sm:col-span-2">
                     <div className="flex items-center justify-between">
-                      <label className="block text-[10px] font-sans text-muted">Message text</label>
+                      <label className="block text-[11px] font-sans text-muted">Message text</label>
                       <span
-                        className={`text-[9px] font-mono ${
+                        className={`text-[11px] font-mono ${
                           isOverClusterLimit
                             ? 'text-danger font-bold'
                             : totalToastChars >= 45
@@ -3377,7 +3377,7 @@ export function ActionNodeEditor({
                       }`}
                     />
                     {isOverClusterLimit && (
-                      <p className="text-[10px] font-sans text-danger mt-1">
+                      <p className="text-xs font-sans text-danger mt-1">
                         Message is {totalToastChars}/{CLUSTER_POPUP_MAX_CODE_UNITS} characters (including the 2-character icon). The device drops messages over {CLUSTER_POPUP_MAX_CODE_UNITS} characters — shorten to {CLUSTER_POPUP_MAX_TEXT_CODE_UNITS} or less.
                       </p>
                     )}
@@ -3398,7 +3398,7 @@ export function ActionNodeEditor({
             {isCanTx && !hasMultipleSteps && (
               <>
                 <div>
-                  <label className="block text-[10px] font-sans text-muted">Send CAN ID</label>
+                  <label className="block text-[11px] font-sans text-muted">Send CAN ID</label>
                   <input
                     type="text"
                     value={effectiveCanId}
@@ -3408,7 +3408,7 @@ export function ActionNodeEditor({
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-sans text-muted">Bus</label>
+                  <label className="block text-[11px] font-sans text-muted">Bus</label>
                   <select
                     value={effectiveBus}
                     onChange={e => onUpdate({ ...act, bus: parseInt(e.target.value) || 0, type: 'can_tx' })}
@@ -3419,7 +3419,7 @@ export function ActionNodeEditor({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-sans text-muted">Repeat × Delay</label>
+                  <label className="block text-[11px] font-sans text-muted">Repeat × Delay</label>
                   <div className="flex items-center gap-1">
                     <DraftNumberInput
                       integer
@@ -3450,7 +3450,7 @@ export function ActionNodeEditor({
           {isCanTx && !hasMultipleSteps && (
             <div className="space-y-2 font-mono text-[11px]">
               <div>
-                <label className="block text-[10px] font-sans text-muted">Data bytes (D1–D8)</label>
+                <label className="block text-[11px] font-sans text-muted">Data bytes (D1–D8)</label>
                 <DraftPayloadInput
                   value={effectivePayload}
                   onCommit={(compiled, rawText) => {
@@ -3489,7 +3489,7 @@ export function ActionNodeEditor({
                       steps: [currentStep, secondStep]
                     });
                   }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-surface-tertiary hover:bg-default-hover text-foreground border border-border transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-surface-tertiary hover:bg-default-hover text-foreground border border-border transition cursor-pointer"
                 >
                   <Plus className="w-3 h-3 text-success" />
                   <span>Add step (use a sequence)</span>
@@ -3507,7 +3507,7 @@ export function ActionNodeEditor({
                     <Layers className="w-3.5 h-3.5 text-success" />
                     Message steps ({effectiveSteps!.length})
                   </span>
-                  <span className="text-[10px] text-muted font-sans">Messages are sent in order</span>
+                  <span className="text-[11px] text-muted font-sans">Messages are sent in order</span>
                 </div>
                 <button
                   type="button"
@@ -3525,7 +3525,7 @@ export function ActionNodeEditor({
                       steps: [...effectiveSteps!, newStep]
                     });
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-success-soft text-success-soft-foreground border border-success/40 hover:bg-success/20 transition cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-success-soft text-success-soft-foreground border border-success/40 hover:bg-success/20 transition cursor-pointer"
                 >
                   <Plus className="w-3 h-3" />
                   <span>Add Step</span>
@@ -3604,7 +3604,7 @@ export function ActionNodeEditor({
                     <div key={sIdx} className="p-2.5 rounded-lg bg-surface-tertiary border border-border space-y-2">
                       <div className="flex items-center justify-between text-xs">
                         <div className="flex items-center gap-1.5">
-                          <span className="w-5 h-5 rounded-full bg-success-soft text-success-soft-foreground font-bold text-[10px] flex items-center justify-center border border-success/40">
+                          <span className="w-5 h-5 rounded-full bg-success-soft text-success-soft-foreground font-bold text-[11px] flex items-center justify-center border border-success/40">
                             {sIdx + 1}
                           </span>
                           <span className="font-semibold text-foreground text-[11px] font-sans">Step {sIdx + 1} of {effectiveSteps!.length}</span>
@@ -3641,7 +3641,7 @@ export function ActionNodeEditor({
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-[11px]">
                         <div>
-                          <label className="block text-[10px] font-sans text-muted">Send CAN ID</label>
+                          <label className="block text-[11px] font-sans text-muted">Send CAN ID</label>
                           <input
                             type="text"
                             value={step.can_id || ''}
@@ -3651,7 +3651,7 @@ export function ActionNodeEditor({
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] font-sans text-muted">Bus</label>
+                          <label className="block text-[11px] font-sans text-muted">Bus</label>
                           <select
                             value={step.bus ?? 0}
                             onChange={e => updateStep({ bus: parseInt(e.target.value) || 0 })}
@@ -3662,7 +3662,7 @@ export function ActionNodeEditor({
                           </select>
                         </div>
                         <div>
-                          <label className="block text-[10px] font-sans text-muted">Repeat × Delay</label>
+                          <label className="block text-[11px] font-sans text-muted">Repeat × Delay</label>
                           <div className="flex items-center gap-1">
                             <DraftNumberInput
                               integer
@@ -3689,7 +3689,7 @@ export function ActionNodeEditor({
                       </div>
 
                       <div className="space-y-1 font-mono text-[11px]">
-                        <label className="block text-[10px] font-sans text-muted">Step {sIdx + 1} Payload (1-based D1..D8)</label>
+                        <label className="block text-[11px] font-sans text-muted">Step {sIdx + 1} Payload (1-based D1..D8)</label>
                         <DraftPayloadInput
                           value={step.payload}
                           onCommit={(compiled, rawText) => {

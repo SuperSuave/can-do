@@ -118,12 +118,12 @@ export const PrePushValidationModal: React.FC<PrePushValidationModalProps> = ({
                             {ruleName}
                           </span>
                           {ruleErrors > 0 && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-danger-soft text-danger border border-danger/30 shrink-0">
+                            <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-danger-soft text-danger border border-danger/30 shrink-0">
                               {ruleErrors} err
                             </span>
                           )}
                           {ruleWarnings > 0 && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-warning-soft text-warning border border-warning/30 shrink-0">
+                            <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-warning-soft text-warning border border-warning/30 shrink-0">
                               {ruleWarnings} warn
                             </span>
                           )}
@@ -153,7 +153,7 @@ export const PrePushValidationModal: React.FC<PrePushValidationModalProps> = ({
                             <div className="min-w-0 flex-1 space-y-0.5">
                               <div className="flex items-center gap-1.5">
                                 <span
-                                  className={`text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded ${
+                                  className={`text-[11px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded ${
                                     issue.type === 'error'
                                       ? 'bg-danger-soft/70 text-danger'
                                       : 'bg-warning-soft/70 text-warning'
@@ -162,7 +162,7 @@ export const PrePushValidationModal: React.FC<PrePushValidationModalProps> = ({
                                   {SECTION_LABELS[issue.section]}
                                 </span>
                                 {issue.field && (
-                                  <span className="text-[10px] font-mono text-muted">
+                                  <span className="text-[11px] font-mono text-muted">
                                     {issue.field}
                                   </span>
                                 )}
@@ -181,7 +181,7 @@ export const PrePushValidationModal: React.FC<PrePushValidationModalProps> = ({
             </ModalBody>
 
             <ModalFooter className="px-5 py-3.5 border-t border-separator bg-surface flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11px] text-muted">
+              <p className="text-xs text-muted">
                 {hasErrors
                   ? 'Errors can stop some rules or steps from running on the device.'
                   : 'Warnings are for information only. The rules will still run on the device.'}

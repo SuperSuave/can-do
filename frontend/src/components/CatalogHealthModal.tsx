@@ -124,7 +124,7 @@ Shared / Multiplexed CAN Frames: ${sharedCanIds.length}
                     size="sm"
                     color={report.errors.length === 0 ? 'success' : 'danger'}
                     variant="soft"
-                    className="font-bold text-[10.5px]"
+                    className="font-bold text-[11px]"
                   >
                     {report.errors.length === 0 ? '0 errors' : `${report.errors.length} errors`}
                   </Chip>
@@ -132,14 +132,14 @@ Shared / Multiplexed CAN Frames: ${sharedCanIds.length}
                     size="sm"
                     color={report.warnings.length === 0 ? 'success' : 'warning'}
                     variant="soft"
-                    className="font-medium text-[10.5px]"
+                    className="font-medium text-[11px]"
                   >
                     {report.warnings.length} warnings
                   </Chip>
                   <Chip
                     size="sm"
                     variant="secondary"
-                    className="font-mono text-[10.5px]"
+                    className="font-mono text-[11px]"
                   >
                     {catalog.commands.length} commands checked
                   </Chip>
@@ -162,25 +162,25 @@ Shared / Multiplexed CAN Frames: ${sharedCanIds.length}
           <div className="grid grid-cols-4 gap-2 text-center">
             <div className="p-2.5 rounded-[12px] bg-surface-secondary border border-border flex flex-col items-center gap-1">
               <div className="text-base font-bold text-foreground">{report.roleCounts.trigger}</div>
-              <Badge size="sm" color="warning" variant="soft" className="text-[10px] font-semibold uppercase">
+              <Badge size="sm" color="warning" variant="soft" className="text-[11px] font-semibold uppercase">
                 Triggers
               </Badge>
             </div>
             <div className="p-2.5 rounded-[12px] bg-surface-secondary border border-border flex flex-col items-center gap-1">
               <div className="text-base font-bold text-foreground">{report.roleCounts.condition}</div>
-              <Badge size="sm" color="accent" variant="soft" className="text-[10px] font-semibold uppercase">
+              <Badge size="sm" color="accent" variant="soft" className="text-[11px] font-semibold uppercase">
                 Conditions
               </Badge>
             </div>
             <div className="p-2.5 rounded-[12px] bg-surface-secondary border border-border flex flex-col items-center gap-1">
               <div className="text-base font-bold text-foreground">{report.roleCounts.action}</div>
-              <Badge size="sm" color="success" variant="soft" className="text-[10px] font-semibold uppercase">
+              <Badge size="sm" color="success" variant="soft" className="text-[11px] font-semibold uppercase">
                 Actions
               </Badge>
             </div>
             <div className="p-2.5 rounded-[12px] bg-surface-secondary border border-border flex flex-col items-center gap-1">
               <div className="text-base font-bold text-foreground">{catalog.vehicles.length}</div>
-              <Badge size="sm" variant="secondary" className="text-[10px] font-semibold uppercase bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/40">
+              <Badge size="sm" variant="secondary" className="text-[11px] font-semibold uppercase bg-violet-soft text-violet-soft-foreground border border-violet/40">
                 Vehicles
               </Badge>
             </div>
@@ -231,7 +231,7 @@ Shared / Multiplexed CAN Frames: ${sharedCanIds.length}
                   <Badge
                     size="sm"
                     variant="secondary"
-                    className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-surface-tertiary text-muted border border-border shrink-0"
+                    className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-surface-tertiary text-muted border border-border shrink-0"
                   >
                     {cmdNames.length} commands
                   </Badge>
@@ -268,7 +268,7 @@ Shared / Multiplexed CAN Frames: ${sharedCanIds.length}
                 })}
               </div>
               {unusedFeatures.length > 0 && (
-                <p className="text-[11px] text-muted pt-1">
+                <p className="text-xs text-muted pt-1">
                   Features with no commands: {unusedFeatures.join(', ')}. You can add new CAN triggers or actions for these.
                 </p>
               )}

@@ -92,8 +92,17 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-pressed={isSelectMode ? isCheckedForDelete : isSelected}
       onClick={handleClick}
-      className={`relative z-10 p-2.5 rounded-xl cursor-pointer border text-left flex items-start justify-between gap-2.5 transition-all duration-150 select-none ${
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          handleClick();
+        }
+      }}
+      className={`relative z-10 p-2.5 rounded-xl cursor-pointer border text-left flex items-start justify-between gap-2.5 transition-colors duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
         isRecentlyFired
           ? 'bg-success-soft/30 border-success ring-2 ring-success/40 shadow-sm text-foreground'
           : isSelected
@@ -138,15 +147,15 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 text-[10px] text-muted font-mono mt-0.5 flex-wrap">
+          <div className="flex items-center gap-1.5 text-[11px] text-muted font-mono mt-0.5 flex-wrap">
             {rule.category && (
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-surface-tertiary text-accent border border-border font-sans text-[9px] font-medium truncate max-w-[110px]">
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-surface-tertiary text-accent border border-border font-sans text-[11px] font-medium truncate max-w-[110px]">
                 <Tag className="w-2.5 h-2.5 flex-shrink-0" />
                 <span className="truncate">{rule.category}</span>
               </span>
             )}
             {rule.ha_expose && (
-              <span className="px-1 py-0.2 rounded bg-warning-soft text-warning-soft-foreground border border-warning/30 text-[9px]">
+              <span className="px-1 py-0.2 rounded bg-warning-soft text-warning-soft-foreground border border-warning/30 text-[11px]">
                 HA
               </span>
             )}
@@ -160,7 +169,7 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
             ) : null}
             {lastRanText && (
               <span
-                className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-sans font-semibold border transition-colors ${
+                className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[11px] font-sans font-semibold border transition-colors ${
                   isRecentlyFired
                     ? 'bg-success text-white border-success'
                     : 'bg-success-soft/80 text-success border-success/30'
@@ -183,7 +192,7 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
             {compatibility && (
               compatibility.status === 'ready' ? (
                 <span
-                  className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-success-soft/80 text-success border border-success/30 font-sans text-[9px] font-semibold"
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-success-soft/80 text-success border border-success/30 font-sans text-[11px] font-semibold"
                   title="All needed buses, in-line bridge settings, and car features are ready"
                 >
                   <CheckCircle2 className="w-2.5 h-2.5 flex-shrink-0" />
@@ -191,7 +200,7 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
                 </span>
               ) : (
                 <span
-                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded font-sans text-[9px] font-semibold border max-w-[165px] ${
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded font-sans text-[11px] font-semibold border max-w-[165px] ${
                     compatibility.status === 'blocked'
                       ? 'bg-warning-soft text-warning-soft-foreground border-warning/45'
                       : 'bg-warning-soft/60 text-warning-soft-foreground border-warning/30'
@@ -226,7 +235,7 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
                   <span
                     key={chip.key}
                     title={chip.tooltip}
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-sans font-medium leading-none max-w-[185px] ${chipClass}`}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[11px] font-sans font-medium leading-none max-w-[185px] ${chipClass}`}
                   >
                     {chip.status === 'pass' ? (
                       <CheckCircle2 className="w-2.5 h-2.5 flex-shrink-0" />
@@ -247,7 +256,7 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
                 <button
                   type="button"
                   onClick={() => setExpandedConds(true)}
-                  className="px-1.5 py-0.5 rounded-md border border-border bg-surface-tertiary hover:bg-default-hover text-[9px] font-sans font-semibold text-muted hover:text-foreground leading-none cursor-pointer"
+                  className="px-1.5 py-0.5 rounded-md border border-border bg-surface-tertiary hover:bg-default-hover text-[11px] font-sans font-semibold text-muted hover:text-foreground leading-none cursor-pointer"
                   title="Show condition details"
                 >
                   +{hiddenChipCount} more
@@ -258,7 +267,7 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
                 <button
                   type="button"
                   onClick={() => setExpandedConds(false)}
-                  className="px-1.5 py-0.5 rounded-md border border-border bg-surface-tertiary hover:bg-default-hover text-[9px] font-sans font-medium text-muted hover:text-foreground leading-none cursor-pointer"
+                  className="px-1.5 py-0.5 rounded-md border border-border bg-surface-tertiary hover:bg-default-hover text-[11px] font-sans font-medium text-muted hover:text-foreground leading-none cursor-pointer"
                 >
                   Less
                 </button>

@@ -246,12 +246,12 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
               <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
                 <span>CAN {port}</span>
                 {sideBadge && (
-                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-accent-soft text-accent border border-accent/30">
+                  <span className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-accent-soft text-accent border border-accent/30">
                     {sideBadge}
                   </span>
                 )}
               </div>
-              <div className="text-[10px] text-muted truncate">
+              <div className="text-[11px] text-muted truncate">
                 {status?.driver
                   ? status.driver.toUpperCase()
                   : port === 0
@@ -267,7 +267,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
                 size="sm"
                 variant="soft"
                 color="warning"
-                className="text-[10px] font-semibold h-5 px-2"
+                className="text-[11px] font-semibold h-5 px-2"
               >
                 Classic 500k
               </Chip>
@@ -277,7 +277,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
                 size="sm"
                 variant="soft"
                 color="success"
-                className="text-[10px] font-semibold h-5 px-2"
+                className="text-[11px] font-semibold h-5 px-2"
               >
                 CAN FD Ready
               </Chip>
@@ -287,7 +287,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
                 size="sm"
                 variant="soft"
                 color="default"
-                className="text-[10px] font-medium h-5 px-2 text-muted"
+                className="text-[11px] font-medium h-5 px-2 text-muted"
               >
                 Offline Preview
               </Chip>
@@ -315,7 +315,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
                     {selectedBus === 'none' ? NONE_BUS_OPTION.label : getBusLabel(selectedBus)}
                   </span>
                   {selectedDef?.isFd && (
-                    <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-accent-soft text-accent border border-accent/30 shrink-0">
+                    <span className="px-1.5 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-accent-soft text-accent border border-accent/30 shrink-0">
                       FD
                     </span>
                   )}
@@ -334,32 +334,32 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
                     id={item.id}
                     textValue={`${item.label} ${item.notes}`}
                     isDisabled={isBlockedFd}
-                    className={`px-2.5 py-2 rounded-lg text-xs transition outline-none flex items-center justify-between gap-2 ${
+                    className={`px-2.5 py-2 rounded-lg text-xs transition-colors outline-none flex items-center justify-between gap-2 ${
                       isBlockedFd
                         ? 'opacity-45 cursor-not-allowed text-muted'
-                        : 'cursor-pointer hover:bg-surface-secondary data-[selected=true]:bg-accent-soft/70 data-[selected=true]:text-foreground'
+                        : 'cursor-pointer hover:bg-surface-secondary data-[focused=true]:bg-surface-secondary data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-focus data-[selected=true]:bg-accent-soft/70 data-[selected=true]:text-foreground'
                     }`}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span className="font-semibold truncate">{item.label}</span>
                         {item.isFd && !isBlockedFd && (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-accent-soft text-accent border border-accent/30 shrink-0">
+                          <span className="px-1.5 py-0.2 rounded text-[11px] font-bold uppercase tracking-wider bg-accent-soft text-accent border border-accent/30 shrink-0">
                             FD
                           </span>
                         )}
                       </div>
-                      <div className="text-[10px] text-muted truncate">{item.notes}</div>
+                      <div className="text-[11px] text-muted truncate">{item.notes}</div>
                     </div>
 
                     {isBlockedFd ? (
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-warning-soft text-warning-soft-foreground border border-warning/30 whitespace-nowrap shrink-0">
+                      <span className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-warning-soft text-warning-soft-foreground border border-warning/30 whitespace-nowrap shrink-0">
                         CAN FD · Use CAN 1
                       </span>
                     ) : item.group === 'classic' ? (
-                      <span className="text-[10px] font-mono text-muted shrink-0">500k</span>
+                      <span className="text-[11px] font-mono text-muted shrink-0">500k</span>
                     ) : item.group === 'fd' ? (
-                      <span className="text-[10px] font-mono text-accent shrink-0">500k/2M</span>
+                      <span className="text-[11px] font-mono text-accent shrink-0">500k/2M</span>
                     ) : null}
                   </ListBoxItem>
                 );
@@ -391,22 +391,22 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
             )}
           </div>
         ) : isTwaiClassicOnly ? (
-          <p className="text-[10px] text-muted leading-relaxed">
+          <p className="text-xs text-muted leading-relaxed">
             This port supports Classic 500k buses only (<span className="font-mono">M/B/I/D-CAN</span>). Use CAN 1 for CAN FD buses.
           </p>
         ) : isOfflinePreview && isFdBus(selectedBus) ? (
-          <p className="text-[10px] text-accent/90 leading-relaxed flex items-start gap-1.5">
+          <p className="text-xs text-accent/90 leading-relaxed flex items-start gap-1.5">
             <Zap className="w-3 h-3 shrink-0 mt-0.5" />
             <span>
               You selected a <strong>CAN FD</strong> bus in offline preview. Make sure CAN {port} has a CAN FD transceiver (for example, MCP2518FD on CAN 1).
             </span>
           </p>
         ) : isOfflinePreview ? (
-          <p className="text-[10px] text-muted leading-relaxed">
+          <p className="text-xs text-muted leading-relaxed">
             Offline preview: you can select all 8 E-GMP buses. Buses marked <span className="font-semibold text-accent">FD</span> need a port that supports CAN FD.
           </p>
         ) : (
-          <p className="text-[10px] text-muted leading-relaxed">
+          <p className="text-xs text-muted leading-relaxed">
             {selectedDef
               ? `Automatic speed: ${selectedDef.defaultPhyLabel} (${selectedDef.notes}).`
               : 'Port not connected. Select a bus when it is wired.'}
@@ -434,11 +434,11 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-foreground flex items-center gap-1.5 flex-wrap">
                     <span>In-line bridge (MITM) active</span>
-                    <Chip size="sm" variant="soft" color="accent" className="text-[10px] h-5 px-2 font-mono">
+                    <Chip size="sm" variant="soft" color="accent" className="text-[11px] h-5 px-2 font-mono">
                       {getBusLabel(topology.can0, true)}
                     </Chip>
                   </div>
-                  <p className="text-[11px] text-muted">
+                  <p className="text-xs text-muted">
                     CAN Do forwards and filters messages between CAN 0 and CAN 1.
                   </p>
                 </div>
@@ -494,7 +494,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
                   <div className="text-xs font-bold text-foreground">
                     Both ports are on {getBusLabel(topology.can0, true)}. Turn on the in-line bridge (MITM)?
                   </div>
-                  <p className="text-[11px] text-muted leading-relaxed">
+                  <p className="text-xs text-muted leading-relaxed">
                     The in-line bridge reads and filters messages between the two ports. It turns on actions that need it, such as HUD turn-by-turn, and reduces message collisions.
                   </p>
                 </div>
@@ -511,7 +511,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
             </div>
 
             {mitmLockedBySniffer && (
-              <p className="text-[11px] text-warning font-medium">
+              <p className="text-xs text-warning font-medium">
                 Turn off the live sniffer before you turn on the bridge.
               </p>
             )}
@@ -550,7 +550,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
             <Activity className="w-4 h-4 text-accent shrink-0 mt-0.5" />
             <div className="min-w-0">
               <div className="text-xs font-bold text-foreground">Check bus wiring</div>
-              <p className="text-[11px] text-muted leading-relaxed">
+              <p className="text-xs text-muted leading-relaxed">
                 Reads live CAN messages on CAN 0 and CAN 1 for 5 seconds and compares them with known bus data. It sends nothing.
               </p>
             </div>
@@ -624,11 +624,11 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
                       <div className="text-[11px] font-bold text-foreground leading-snug">
                         {res.headline}
                       </div>
-                      <p className="text-[10px] text-muted leading-relaxed">{res.detail}</p>
+                      <p className="text-xs text-muted leading-relaxed">{res.detail}</p>
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                    <span className="text-[10px] font-mono text-muted">
+                    <span className="text-[11px] font-mono text-muted">
                       {res.totalRecentIds > 0
                         ? `${res.totalRecentIds} ID${res.totalRecentIds !== 1 ? 's' : ''} · ${res.recentFrames} frames / ${Math.round(verificationReport.windowMs / 1000)}s`
                         : `0 frames / ${Math.round(verificationReport.windowMs / 1000)}s`}
@@ -639,7 +639,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
                         variant="secondary"
                         isDisabled={saving}
                         onPress={() => handlePortChange(res.port, res.detectedBus!)}
-                        className="h-6 px-2 text-[10px] font-semibold"
+                        className="h-6 px-2 text-[11px] font-semibold"
                       >
                         Switch CAN {res.port} to {getBusLabel(res.detectedBus, true)}
                       </Button>

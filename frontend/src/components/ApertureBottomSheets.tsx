@@ -212,7 +212,7 @@ export const WindowsBottomSheet: React.FC<WindowsBottomSheetProps> = ({
             );
           })}
         </div>
-        <p className="text-[11px] text-muted">
+        <p className="text-xs text-muted">
           Saved automatically for press-and-hold on the dashboard button.
         </p>
       </div>
@@ -374,7 +374,7 @@ export const SunroofBottomSheet: React.FC<SunroofBottomSheetProps> = ({
           );
         })}
       </div>
-      <p className="text-[11px] text-muted">
+      <p className="text-xs text-muted">
         Saved automatically for press-and-hold on the dashboard button.
       </p>
     </div>

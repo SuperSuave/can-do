@@ -496,7 +496,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
               Monitored signals
             </span>
             {isCustomized && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-accent/15 text-accent font-semibold border border-accent/25">
+              <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-accent/15 text-accent font-semibold border border-accent/25">
                 Customized
               </span>
             )}
@@ -635,6 +635,9 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
               >
                 {/* Category Header Row */}
                 <div
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={isCatExpanded}
                   onClick={() => {
                     setExpandedCategories((prev) => {
                       const next = new Set(prev);
@@ -646,7 +649,21 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                       return next;
                     });
                   }}
-                  className="flex items-center justify-between p-3 cursor-pointer select-none hover:bg-surface-secondary/50 transition-colors"
+                  onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      setExpandedCategories((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(cat.name)) {
+                          next.delete(cat.name);
+                        } else {
+                          next.add(cat.name);
+                        }
+                        return next;
+                      });
+                    }
+                  }}
+                  className="flex items-center justify-between p-3 cursor-pointer select-none hover:bg-surface-secondary/50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span className="text-muted hover:text-foreground transition">
@@ -701,6 +718,9 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                         <div key={subcat.name} className="overflow-hidden">
                           {/* Subcategory Row */}
                           <div
+                            role="button"
+                            tabIndex={0}
+                            aria-expanded={isSubExpanded}
                             onClick={() => {
                               setExpandedSubcategories((prev) => {
                                 const next = new Set(prev);
@@ -712,7 +732,21 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                                 return next;
                               });
                             }}
-                            className="flex items-center justify-between py-2 px-3 pl-8 cursor-pointer select-none hover:bg-surface-secondary/70 transition-colors"
+                            onKeyDown={(e) => {
+                              if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                                e.preventDefault();
+                                setExpandedSubcategories((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(subcatKey)) {
+                                    next.delete(subcatKey);
+                                  } else {
+                                    next.add(subcatKey);
+                                  }
+                                  return next;
+                                });
+                              }
+                            }}
+                            className="flex items-center justify-between py-2 px-3 pl-8 cursor-pointer select-none hover:bg-surface-secondary/70 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <span className="text-muted hover:text-foreground transition">
@@ -735,7 +769,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                               </span>
                             </div>
 
-                            <span className="text-[10px] font-mono text-muted">
+                            <span className="text-[11px] font-mono text-muted">
                               <span className={subSelectedCount > 0 ? 'text-accent font-semibold' : ''}>
                                 {subSelectedCount}
                               </span>
@@ -753,8 +787,17 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                                 return (
                                   <div
                                     key={cmd.id}
+                                    role="button"
+                                    tabIndex={0}
+                                    aria-pressed={isSelected}
                                     onClick={() => handleToggleCommand(cmd.id)}
-                                    className="flex items-center justify-between py-1 px-2 rounded-lg hover:bg-surface-secondary/80 cursor-pointer select-none transition-colors"
+                                    onKeyDown={(e) => {
+                                      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                                        e.preventDefault();
+                                        handleToggleCommand(cmd.id);
+                                      }
+                                    }}
+                                    className="flex items-center justify-between py-1 px-2 rounded-lg hover:bg-surface-secondary/80 cursor-pointer select-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
                                   >
                                     <div className="flex items-center gap-2.5 min-w-0">
                                       <TriStateCheckbox
@@ -769,12 +812,12 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
 
                                     <div className="flex items-center gap-2 shrink-0">
                                       {isBusActive && (
-                                        <span className="inline-flex items-center gap-1 text-[10px] text-success font-medium">
+                                        <span className="inline-flex items-center gap-1 text-[11px] text-success font-medium">
                                           <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
                                           <span className="hidden sm:inline">Active</span>
                                         </span>
                                       )}
-                                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-surface border border-border text-foreground">
+                                      <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-surface border border-border text-foreground">
                                         {cmd.canId}
                                       </span>
                                     </div>

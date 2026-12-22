@@ -182,7 +182,7 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                         className="w-16 bg-surface-tertiary border border-border rounded px-1.5 py-1 text-foreground font-mono text-xs focus:outline-none focus:border-accent text-right"
                       />
                     </div>
-                    <p className="text-[11px] text-muted">
+                    <p className="text-xs text-muted">
                       {triggerMode === 'sequence'
                         ? `Each trigger must happen within ${triggerWindowSec}s of the previous one in list order.`
                         : `All triggers must either be active or have fired within ${triggerWindowSec}s of each other.`}
