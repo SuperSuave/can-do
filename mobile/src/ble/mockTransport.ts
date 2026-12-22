@@ -191,6 +191,76 @@ export const MOCK_DEFAULT_CATALOG: CatalogSummaryEntity[] = [
     controllable: true,
     options: ['Auto Defrost Off', 'Auto Defrost On'],
   },
+  {
+    id: 'ac_charging_limit',
+    name: 'AC Charging Limit',
+    category: 'High Voltage & Charging',
+    domain: 'select',
+    controllable: true,
+    options: ['50%', '60%', '70%', '80%', '90%', '100%'],
+  },
+  {
+    id: 'cond_charging',
+    name: 'Vehicle Plugged In / EV Charging Status',
+    category: 'High Voltage & Charging',
+    domain: 'sensor',
+    controllable: false,
+    options: ['Charging In Progress', 'Not Charging / Disconnected'],
+  },
+  {
+    id: 'ev_charge_type_active',
+    name: 'EV Charging Power Type & Source',
+    category: 'High Voltage & Charging',
+    domain: 'sensor',
+    controllable: false,
+    options: [
+      'Standard AC Charging (Level 2)',
+      'DC Fast Charging (CCS / 800V)',
+      'Not Charging / Disconnected',
+    ],
+  },
+  {
+    id: 'ev_charging_power',
+    name: 'Live EV Charging Power',
+    category: 'High Voltage & Charging',
+    domain: 'sensor',
+    controllable: false,
+  },
+  {
+    id: 'remaining_charge_time_ac',
+    name: 'AC Normal Charge Remaining Time',
+    category: 'High Voltage & Charging',
+    domain: 'sensor',
+    controllable: false,
+  },
+  {
+    id: 'remaining_charge_time_dc',
+    name: 'DC Fast Charge Remaining Time',
+    category: 'High Voltage & Charging',
+    domain: 'sensor',
+    controllable: false,
+  },
+  {
+    id: 'vehicle_gear_state',
+    name: 'Gear Shift State',
+    category: 'Vehicle State & Telematics',
+    domain: 'sensor',
+    controllable: false,
+    options: ['P', 'D', 'N', 'R'],
+  },
+  {
+    id: 'cluster_vehicle_speed',
+    name: 'Cluster Vehicle Speed',
+    category: 'Vehicle State & Telematics',
+    domain: 'sensor',
+    controllable: false,
+    options: [
+      'Vehicle Stopped (0 kph)',
+      'Vehicle In Motion (> 0 kph)',
+      'City Speed (> 40 kph / ~25 mph)',
+      'Highway Speed (> 100 kph / ~62 mph)',
+    ],
+  },
 ];
 
 const MOCK_WIFI_APS: WifiScanAp[] = [
@@ -275,6 +345,14 @@ export class MockBleTransport implements BleTransport {
     drivers_seat_comfort: 'Off',
     passengers_seat_comfort: 'Off',
     climate_rear_defrost: 'Defroster & Mirrors Off',
+    vehicle_gear_state: 'P',
+    cluster_vehicle_speed: 'Vehicle Stopped (0 kph)',
+    cond_charging: 'Not Charging / Disconnected',
+    ev_charge_type_active: 'Not Charging / Disconnected',
+    ev_charging_power: '0 kW',
+    remaining_charge_time_ac: 'Under 30 Minutes',
+    remaining_charge_time_dc: 'Under 10 Minutes (Near 80%)',
+    ac_charging_limit: '80%',
   };
 
   constructor(options: MockBleOptions = {}) {

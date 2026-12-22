@@ -51,6 +51,7 @@ export class LanWsRemoteClient implements RemoteTransportClient {
   private entityStates: Record<string, string> = {};
   private stateListeners = new Set<RemoteStateListener>();
   private statusListeners = new Set<RemoteStatusListener>();
+  private metaListeners = new Set<(meta: RemoteDeviceMeta) => void>();
 
   constructor(opts: LanWsRemoteClientOptions) {
     this.rawBaseUrl = opts.baseUrl.trim();
@@ -78,6 +79,17 @@ export class LanWsRemoteClient implements RemoteTransportClient {
 
   getDeviceMeta(): RemoteDeviceMeta | null {
     return this.meta ? { ...this.meta } : null;
+  }
+
+  private emitMeta(): void {
+    if (!this.meta) return;
+    for (const cb of this.metaListeners) {
+      try {
+        cb({ ...this.meta });
+      } catch {
+        // Ignore subscriber errors
+      }
+    }
   }
 
   private emitStatus(): void {
@@ -154,6 +166,7 @@ export class LanWsRemoteClient implements RemoteTransportClient {
         ...(can0 ? { can0 } : {}),
         ...(can1 ? { can1 } : {}),
       };
+      this.emitMeta();
 
       const nextStates: Record<string, string> = {};
       if (Array.isArray(statesData)) {
@@ -314,6 +327,13 @@ export class LanWsRemoteClient implements RemoteTransportClient {
     this.statusListeners.add(cb);
     return () => {
       this.statusListeners.delete(cb);
+    };
+  }
+
+  onDeviceMetaChange(cb: (meta: RemoteDeviceMeta) => void): () => void {
+    this.metaListeners.add(cb);
+    return () => {
+      this.metaListeners.delete(cb);
     };
   }
 }

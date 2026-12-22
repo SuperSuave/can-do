@@ -1,14 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Activity,
+  BatteryCharging,
   BatteryWarning,
   Bluetooth,
+  CalendarClock,
   Car,
   ChevronRight,
   Cloud,
+  CloudDownload,
   Globe,
+  HeartPulse,
   KeyRound,
   LayoutGrid,
   LogOut,
+  MapPin,
   Radio,
   RefreshCw,
   Settings,
@@ -18,18 +24,29 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { vehicles as catalogVehicles } from 'virtual:can-do-vehicles';
+import { formatAgeShort } from '@frontend/utils/freshness';
 import {
   VehicleDashboard,
+  type DashboardCommandResult,
   type DashboardExternalTransport,
 } from '@frontend/components/VehicleDashboard';
 import type { SystemStatusSnapshot } from '@frontend/utils/systemStatus';
+import { ACTIVITY_STATUS_LABELS, type ActivityEntry } from '../ble/activityLog';
+import type { DepartureSchedule } from '../ble/departureSchedules';
+import type { HealthReportInput } from '../ble/healthReport';
+import { pickFindMyCarCommand, type ParkedLocation } from '../ble/parkedLocation';
 import type { CanDoBleClient, PingResult } from '../ble/client';
 import type { MockBleTransport } from '../ble/mockTransport';
 import type { DrivingExtrasNativeStatus } from '../ble/drivingExtras';
 import type { PaakBackgroundStatus } from '../ble/paakBackground';
 import type { QuickAccessCapabilities, QuickTileId } from '../ble/quickAccess';
 import type { CatalogSummaryEntity, DeviceInfo, Vehicle } from '../ble/protocol';
-import type { DrivingExtrasSettings, PaakSettings, RemoteAccessSettings } from '../ble/storage';
+import type {
+  ChargingStatusSettings,
+  DrivingExtrasSettings,
+  PaakSettings,
+  RemoteAccessSettings,
+} from '../ble/storage';
 import type { AbrpRelayStats } from '../driving/abrpRelay';
 import type { RemoteConnectionStatus } from '../remote/types';
 import {
@@ -39,7 +56,14 @@ import {
   openExternalWebUi,
 } from '../data/dashboardConfig';
 import { triggerHoldHaptic } from '../ble/feedback';
+import { ActivityLogModal } from './ActivityLogModal';
+import { ChargingStatusModal } from './ChargingStatusModal';
+import { DepartureSchedulesModal } from './DepartureSchedulesModal';
 import { DrivingExtrasModal } from './DrivingExtrasModal';
+import { FindMyCarModal } from './FindMyCarModal';
+import { FirmwareUpdateModal } from './FirmwareUpdateModal';
+import { GarageModal, type GarageEntry } from './GarageModal';
+import { HealthCheckModal, type HealthTestResult } from './HealthCheckModal';
 import { ModalDialog } from './ModalDialog';
 import { PaakCalibrationWizard } from './PaakCalibrationWizard';
 import { PaakSettingsModal } from './PaakSettingsModal';
@@ -76,8 +100,28 @@ interface DashboardProps {
   pingInfo: PingResult | null;
   syncing: boolean;
   disconnected: boolean;
-  sendCommand: (entity: string, command: string) => Promise<boolean>;
+  lastStateUpdateMs: number | null;
+  activityLog: ActivityEntry[];
+  chargingSettings: ChargingStatusSettings;
+  schedules: DepartureSchedule[];
+  findMyCarEnabled: boolean;
+  findMyCarLocation: ParkedLocation | null;
+  garageEntries: GarageEntry[];
+  sendCommand: (
+    entity: string,
+    command: string,
+    description?: string
+  ) => Promise<boolean | DashboardCommandResult>;
   subscribeStates: (cb: (entity: string, value: string) => void) => () => void;
+  onClearActivity: () => void;
+  onUpdateChargingSettings: (patch: Partial<ChargingStatusSettings>) => Promise<void>;
+  onChangeSchedules: (next: DepartureSchedule[]) => Promise<void>;
+  onRunScheduleNow: (schedule: DepartureSchedule) => Promise<{ ok: boolean; message: string }>;
+  onToggleFindMyCar: (enabled: boolean) => Promise<void>;
+  onDeleteParkedLocation: () => Promise<void>;
+  onFlashLights: () => Promise<{ ok: boolean; message: string }>;
+  onSwitchGarageDevice: (deviceId: string) => Promise<{ ok: boolean; message: string }>;
+  onRunHealthTest: () => Promise<HealthTestResult>;
   onRefresh: () => void;
   onReconnect: () => void;
   onSwitchToRemote: () => void;
@@ -179,8 +223,24 @@ export function Dashboard({
   pingInfo,
   syncing,
   disconnected,
+  lastStateUpdateMs,
+  activityLog,
+  chargingSettings,
+  schedules,
+  findMyCarEnabled,
+  findMyCarLocation,
+  garageEntries,
   sendCommand,
   subscribeStates,
+  onClearActivity,
+  onUpdateChargingSettings,
+  onChangeSchedules,
+  onRunScheduleNow,
+  onToggleFindMyCar,
+  onDeleteParkedLocation,
+  onFlashLights,
+  onSwitchGarageDevice,
+  onRunHealthTest,
   onRefresh,
   onReconnect,
   onSwitchToRemote,
@@ -204,6 +264,15 @@ export function Dashboard({
   const [calibrationOpen, setCalibrationOpen] = useState(false);
   const [quickAccessOpen, setQuickAccessOpen] = useState(false);
   const [drivingExtrasOpen, setDrivingExtrasOpen] = useState(false);
+  const [chargingOpen, setChargingOpen] = useState(false);
+  const [schedulesOpen, setSchedulesOpen] = useState(false);
+  const [findMyCarOpen, setFindMyCarOpen] = useState(false);
+  const [garageOpen, setGarageOpen] = useState(false);
+  const [healthOpen, setHealthOpen] = useState(false);
+  const [firmwareOpen, setFirmwareOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [healthTesting, setHealthTesting] = useState(false);
+  const [healthTestResult, setHealthTestResult] = useState<HealthTestResult | null>(null);
 
   const webUiUrl = useMemo(() => buildWebUiUrl(deviceInfo), [deviceInfo]);
 
@@ -318,6 +387,78 @@ export function Dashboard({
   const paakSettingsHint = paakSettings.enabled
     ? `On · Unlock ≥ ${paakSettings.enterRssi} dBm · Lock ≤ ${paakSettings.exitRssi} dBm · ${paakSettings.exitTimeoutS}s`
     : 'Off';
+
+  const lastActivity = activityLog[0] ?? null;
+  const activitySubtitle = lastActivity
+    ? `${lastActivity.label} · ${ACTIVITY_STATUS_LABELS[lastActivity.status] ?? lastActivity.status}`
+    : 'Confirmed commands & failures';
+  const enabledScheduleCount = schedules.filter((s) => s.enabled).length;
+  const schedulesSubtitle =
+    schedules.length === 0
+      ? 'Pre-warm or cool before you leave'
+      : enabledScheduleCount === 0
+        ? `${schedules.length} saved · all off`
+        : `${enabledScheduleCount} of ${schedules.length} active`;
+  const findMyCarSubtitle = findMyCarEnabled
+    ? findMyCarLocation
+      ? `Parked ${formatAgeShort(findMyCarLocation.parkedAtMs)}`
+      : 'On · no spot saved yet'
+    : 'Off · opt-in parking spot';
+  const garageSubtitle =
+    garageEntries.length > 1 ? `${garageEntries.length} cars · tap to switch` : '1 car saved';
+  const flashAvailable = useMemo(() => Boolean(pickFindMyCarCommand(catalog)), [catalog]);
+
+  const healthInput = useMemo<HealthReportInput>(
+    () => ({
+      transportMode,
+      transportConnected,
+      blePing: pingInfo,
+      disconnected,
+      bgStatus,
+      paakEnabled: paakSettings.enabled,
+      paakDriverProfile: paakSettings.driverProfile,
+      quickAccessPlatform: quickAccessCaps.platform,
+      notificationAccessGranted: drivingNativeStatus.notificationAccessGranted,
+      remoteReady,
+      remoteMode: remoteSettings.mode,
+      remoteStatus: remoteStatus
+        ? {
+            connected: remoteStatus.connected,
+            deviceOnline: remoteStatus.deviceOnline,
+            error: remoteStatus.error,
+          }
+        : null,
+      firmware: deviceInfo.fw,
+      catalogVersion: catalogVersion || deviceInfo.cat_ver,
+      wifi: deviceInfo.wifi,
+      ip: deviceInfo.ip,
+      can0: deviceInfo.can0,
+      can1: deviceInfo.can1,
+      lastUpdatedAtMs: lastStateUpdateMs,
+    }),
+    [
+      transportMode,
+      transportConnected,
+      pingInfo,
+      disconnected,
+      bgStatus,
+      paakSettings.enabled,
+      paakSettings.driverProfile,
+      quickAccessCaps.platform,
+      drivingNativeStatus.notificationAccessGranted,
+      remoteReady,
+      remoteSettings.mode,
+      remoteStatus,
+      deviceInfo.fw,
+      deviceInfo.cat_ver,
+      deviceInfo.wifi,
+      deviceInfo.ip,
+      deviceInfo.can0,
+      deviceInfo.can1,
+      catalogVersion,
+      lastStateUpdateMs,
+    ]
+  );
 
   return (
     <div className="min-h-dvh flex flex-col px-4 safe-top safe-bottom max-w-3xl mx-auto pb-8">
@@ -521,6 +662,7 @@ export function Dashboard({
           systemStatus={systemStatus}
           canTopology={canTopology}
           externalTransport={activeTransport}
+          lastUpdatedAtMs={lastStateUpdateMs}
           onNavigateToSettings={() => onOpenWizard('wifi')}
           onHoldFeedback={(phase) => {
             void triggerHoldHaptic(phase, paakSettings.hapticFeedback);
@@ -628,6 +770,16 @@ export function Dashboard({
                 onClick={() => setPaakModalOpen(true)}
               />
               <SettingsRow
+                icon={<BatteryCharging className="h-4 w-4" />}
+                label="Charging status"
+                hint={
+                  chargingSettings.enabled
+                    ? 'On · ongoing status & finish alert'
+                    : 'Off'
+                }
+                onClick={() => setChargingOpen(true)}
+              />
+              <SettingsRow
                 icon={<SlidersHorizontal className="h-4 w-4" />}
                 label="Calibrate lock signal"
                 hint={
@@ -658,6 +810,18 @@ export function Dashboard({
                 hint={drivingSubtitle}
                 onClick={() => setDrivingExtrasOpen(true)}
               />
+              <SettingsRow
+                icon={<CalendarClock className="h-4 w-4" />}
+                label="Departure schedules"
+                hint={schedulesSubtitle}
+                onClick={() => setSchedulesOpen(true)}
+              />
+              <SettingsRow
+                icon={<MapPin className="h-4 w-4" />}
+                label="Find my car"
+                hint={findMyCarSubtitle}
+                onClick={() => setFindMyCarOpen(true)}
+              />
               {webUiUrl ? (
                 <SettingsRow
                   icon={<Wifi className="h-4 w-4" />}
@@ -678,6 +842,32 @@ export function Dashboard({
 
           <div>
             <p className="mobile-section-label">Connection</p>
+            <div className="mobile-list mb-3">
+              <SettingsRow
+                icon={<HeartPulse className="h-4 w-4" />}
+                label="Connection health"
+                hint="Bluetooth, phone key, remote link & wiring"
+                onClick={() => setHealthOpen(true)}
+              />
+              <SettingsRow
+                icon={<CloudDownload className="h-4 w-4" />}
+                label="Firmware update"
+                hint={`Installed ${deviceInfo.fw} · tap to check`}
+                onClick={() => setFirmwareOpen(true)}
+              />
+              <SettingsRow
+                icon={<Car className="h-4 w-4" />}
+                label="My garage"
+                hint={garageSubtitle}
+                onClick={() => setGarageOpen(true)}
+              />
+              <SettingsRow
+                icon={<Activity className="h-4 w-4" />}
+                label="Recent activity"
+                hint={activitySubtitle}
+                onClick={() => setActivityOpen(true)}
+              />
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -755,6 +945,87 @@ export function Dashboard({
         onTestClusterPopup={onTestClusterPopup}
         onSendAbrpNow={onSendAbrpNow}
         onClose={() => setDrivingExtrasOpen(false)}
+      />
+
+      <ChargingStatusModal
+        open={chargingOpen}
+        enabled={chargingSettings.enabled}
+        notifyComplete={chargingSettings.notifyComplete}
+        platform={quickAccessCaps.platform}
+        onToggleEnabled={(enabled) => void onUpdateChargingSettings({ enabled })}
+        onToggleNotifyComplete={(notifyComplete) => void onUpdateChargingSettings({ notifyComplete })}
+        onClose={() => setChargingOpen(false)}
+      />
+
+      <DepartureSchedulesModal
+        open={schedulesOpen}
+        schedules={schedules}
+        unitSystem={unitSystem}
+        connected={transportConnected}
+        onChange={(next) => void onChangeSchedules(next)}
+        onRunNow={onRunScheduleNow}
+        onClose={() => setSchedulesOpen(false)}
+      />
+
+      <FindMyCarModal
+        open={findMyCarOpen}
+        enabled={findMyCarEnabled}
+        location={findMyCarLocation}
+        flashAvailable={flashAvailable}
+        onToggleEnabled={(enabled) => void onToggleFindMyCar(enabled)}
+        onFlashLights={onFlashLights}
+        onDelete={() => void onDeleteParkedLocation()}
+        onClose={() => setFindMyCarOpen(false)}
+      />
+
+      <GarageModal
+        open={garageOpen}
+        entries={garageEntries}
+        onSwitch={onSwitchGarageDevice}
+        onClose={() => setGarageOpen(false)}
+      />
+
+      <HealthCheckModal
+        open={healthOpen}
+        input={healthInput}
+        testing={healthTesting}
+        testResult={healthTestResult}
+        onRunTest={() => {
+          if (healthTesting) return;
+          setHealthTesting(true);
+          setHealthTestResult(null);
+          void onRunHealthTest()
+            .then((res) => setHealthTestResult(res))
+            .catch((err) =>
+              setHealthTestResult({
+                ok: false,
+                message: err instanceof Error ? err.message : 'Health test failed.',
+                atMs: Date.now(),
+              })
+            )
+            .finally(() => setHealthTesting(false));
+        }}
+        onClose={() => setHealthOpen(false)}
+      />
+
+      <FirmwareUpdateModal
+        open={firmwareOpen}
+        deviceInfo={{
+          id: deviceInfo.id,
+          fw: deviceInfo.fw,
+          cat_ver: catalogVersion || deviceInfo.cat_ver,
+          ip: deviceInfo.ip,
+        }}
+        webUiUrl={webUiUrl}
+        onOpenWebUi={(url) => void openExternalWebUi(url)}
+        onClose={() => setFirmwareOpen(false)}
+      />
+
+      <ActivityLogModal
+        open={activityOpen}
+        entries={activityLog}
+        onClear={onClearActivity}
+        onClose={() => setActivityOpen(false)}
       />
     </div>
   );

@@ -214,6 +214,12 @@ export interface CatalogSummaryEntity {
   domain: string;
   controllable: boolean;
   options?: string[];
+  /** Explicit RX logical buses reported by newer firmware (omitted on older firmware). */
+  rx_buses?: string[];
+  /** Explicit TX logical buses reported by newer firmware (omitted on older firmware). */
+  tx_buses?: string[];
+  /** Vehicle feature gate (e.g. "sunroof") reported by newer firmware. */
+  requires_feature?: string;
 }
 
 export type CatalogNotifyMessage =

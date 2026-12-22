@@ -1,10 +1,42 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import { getDrivingBlockReason, isDrivingUnsafe } from '@frontend/utils/drivingSafety';
 import { loadRemoteClimateSettings } from '@frontend/utils/remoteClimateConfig';
 import { catalogVersion as bundledCatalogVersion, vehicles as catalogVehicles } from 'virtual:can-do-vehicles';
 import { CanDoBleClient, type PingResult } from './ble/client';
+import {
+  MAX_ACTIVITY_ENTRIES,
+  appendActivityEntry,
+  createActivityEntry,
+  getConfirmationTarget,
+  isCommandConfirmed,
+  updateActivityEntry,
+  type ActivityEntry,
+  type ActivitySource,
+} from './ble/activityLog';
 import { CapacitorBleTransport } from './ble/capacitorTransport';
+import {
+  buildChargingStatusSnapshot,
+  shouldNotifyChargingComplete,
+  type ChargingStatusSnapshot,
+} from './ble/chargingStatus';
+import { ChargingStatusBridge } from './ble/chargingStatusBridge';
+import {
+  buildDepartureCommands,
+  filterSchedulesForDevice,
+  findDueSchedules,
+  type DepartureSchedule,
+} from './ble/departureSchedules';
+import {
+  isVehicleMovingForLocation,
+  isVehicleParkedForLocation,
+  parseGearState,
+  parseSpeedKph,
+  pickFindMyCarCommand,
+  type ParkedLocation,
+} from './ble/parkedLocation';
+import { buildLastKnownSnapshot, summarizeSnapshot } from './ble/snapshots';
 import { DrivingExtrasBridge, type DrivingExtrasNativeStatus } from './ble/drivingExtras';
 import {
   ensureNotificationPermission,
@@ -40,8 +72,10 @@ import {
   type MobileSettings,
   type PaakSettings,
   type RemoteAccessSettings,
+  type ChargingStatusSettings,
 } from './ble/storage';
 import { Dashboard } from './components/Dashboard';
+import type { GarageEntry } from './components/GarageModal';
 import { DeviceScanner } from './components/DeviceScanner';
 import { RemoteAccessModal } from './components/RemoteAccessModal';
 import { SetupWizard, type WizardStep } from './components/SetupWizard';
@@ -59,10 +93,46 @@ import {
   buildFallbackRemoteCatalog,
   isRemoteConfigReady,
   type RemoteConnectionStatus,
+  type RemoteDeviceMeta,
   type RemoteTransportClient,
 } from './remote/types';
 
 type Screen = 'scanner' | 'wizard' | 'dashboard';
+
+const CONFIRMATION_TIMEOUT_MS = 8_000;
+
+function humanizeEntity(entity: string): string {
+  return entity
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function quickActionLabel(action: QuickAccessActionId): string {
+  switch (action) {
+    case 'lock':
+      return 'Lock doors';
+    case 'unlock':
+      return 'Unlock doors';
+    case 'toggle_lock':
+      return 'Toggle door locks';
+    case 'climate_start':
+      return 'Start remote climate';
+    case 'climate_stop':
+      return 'Stop remote climate';
+    case 'toggle_climate':
+      return 'Toggle remote climate';
+    case 'precon_start':
+      return 'Start battery preconditioning';
+    case 'precon_stop':
+      return 'Stop battery preconditioning';
+    case 'toggle_precon':
+      return 'Toggle battery preconditioning';
+    case 'comfort_warmers':
+      return 'Seat warmers and wheel heat';
+    default:
+      return 'Quick action';
+  }
+}
 
 const MOCK_PRE_ENROLLED_PHONE = {
   phoneId: 'a1b2c3d4e5f6',
@@ -149,6 +219,11 @@ export function App() {
   const [abrpStats, setAbrpStats] = useState<AbrpRelayStats>(() => abrpRelayRef.current.getStats());
   const latestGpsRef = useRef<AbrpGpsFix | null>(null);
 
+  const [lastUpdateMs, setLastUpdateMs] = useState<number | null>(null);
+  const [activityLog, setActivityLog] = useState<ActivityEntry[]>([]);
+  const [garageEntries, setGarageEntries] = useState<GarageEntry[]>([]);
+  const [garageRevision, setGarageRevision] = useState(0);
+
   const activeBleIdRef = useRef<string | null>(null);
   const settingsRef = useRef<MobileSettings>(DEFAULT_MOBILE_SETTINGS);
   const screenRef = useRef<Screen>('scanner');
@@ -160,6 +235,20 @@ export function App() {
   const pendingDeepLinkActionRef = useRef<QuickAccessActionId | null>(null);
   const lastDoorLockRef = useRef<'locked' | 'unlocked' | null>(null);
   const vehicleTitleRef = useRef<string>('E-GMP Vehicle');
+  const lastUpdateMsRef = useRef<number | null>(null);
+  const activityLogRef = useRef<ActivityEntry[]>([]);
+  const activityDeviceIdRef = useRef<string>('');
+  const catalogRef = useRef<CatalogSummaryEntity[]>([]);
+  const catalogVersionRef = useRef<string>('');
+  const lastSnapshotSaveAtRef = useRef<number>(0);
+  const chargingSnapshotRef = useRef<ChargingStatusSnapshot | null>(null);
+  const chargingBridgeRef = useRef<{ sig: string; atMs: number }>({ sig: '', atMs: 0 });
+  const findMyCarGpsRef = useRef<{ lat: number; lon: number; accuracyM?: number } | null>(null);
+  const findMyCarParkCapturedRef = useRef<boolean>(false);
+  const findMyCarLastGearRef = useRef<string | null>(null);
+
+  catalogRef.current = catalog;
+  catalogVersionRef.current = catalogVersion;
 
   const selectedVehicle = useMemo(
     () => catalogVehicles.find((v) => v.id === settings.vehicleId) ?? catalogVehicles[0],
@@ -190,6 +279,254 @@ export function App() {
       : 'E-GMP Vehicle';
   }, [selectedVehicle]);
 
+  useEffect(() => {
+    const id = deviceInfo?.id;
+    if (!id) return;
+    let cancelled = false;
+    void (async () => {
+      const stored = await appStoreRef.current.getActivityLog(id);
+      if (cancelled) return;
+      // Keep entries logged while the stored log was loading, then add stored history.
+      const current = activityDeviceIdRef.current === id ? activityLogRef.current : stored;
+      const currentIds = new Set(current.map((e) => e.id));
+      const merged = [...current, ...stored.filter((e) => !currentIds.has(e.id))]
+        .sort((a, b) => b.atMs - a.atMs)
+        .slice(0, MAX_ACTIVITY_ENTRIES);
+      activityDeviceIdRef.current = id;
+      activityLogRef.current = merged;
+      setActivityLog(merged);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [deviceInfo?.id]);
+
+  const markLiveUpdate = useCallback(() => {
+    const now = Date.now();
+    lastUpdateMsRef.current = now;
+    setLastUpdateMs(now);
+  }, []);
+
+  /** Driving context from live telemetry, used to block unsafe commands from any source. */
+  const getDrivingContext = useCallback(() => {
+    const states = entityStatesRef.current;
+    return {
+      gear: parseGearState(states.vehicle_gear_state ?? states.gear_shifter_dial ?? states.selected_gear) ?? '',
+      speedKph: parseSpeedKph(states.cluster_vehicle_speed ?? states.vehicle_speed) ?? 0,
+    };
+  }, []);
+
+  const saveSnapshot = useCallback(
+    (info: DeviceInfo | null, states: Record<string, string>, force = false) => {
+      if (!info?.id) return;
+      const now = Date.now();
+      if (!force && now - lastSnapshotSaveAtRef.current < 5000) return;
+      lastSnapshotSaveAtRef.current = now;
+      const snap = buildLastKnownSnapshot({
+        deviceId: info.id,
+        updatedAtMs: now,
+        states,
+        allowedIds: DASHBOARD_SYNC_ENTITY_IDS,
+        firmware: info.fw,
+        catalogVersion: catalogVersionRef.current || info.cat_ver,
+      });
+      void appStoreRef.current
+        .setLastSnapshot(info.id, snap)
+        .then(() => setGarageRevision((r) => r + 1));
+    },
+    []
+  );
+
+  const pushActivityEntry = useCallback((entry: ActivityEntry) => {
+    activityLogRef.current = appendActivityEntry(activityLogRef.current, entry).slice(
+      0,
+      MAX_ACTIVITY_ENTRIES
+    );
+    setActivityLog(activityLogRef.current);
+    const deviceId = deviceInfoRef.current?.id || activityDeviceIdRef.current || 'unknown';
+    void appStoreRef.current.setActivityLog(deviceId, activityLogRef.current);
+  }, []);
+
+  const updateActivity = useCallback((id: string, patch: Partial<ActivityEntry>) => {
+    activityLogRef.current = updateActivityEntry(activityLogRef.current, id, patch);
+    setActivityLog(activityLogRef.current);
+    const deviceId = deviceInfoRef.current?.id || activityDeviceIdRef.current || 'unknown';
+    void appStoreRef.current.setActivityLog(deviceId, activityLogRef.current);
+  }, []);
+
+  const sendTrackedCommand = useCallback(
+    async (
+      entity: string,
+      command: string,
+      label?: string,
+      sourceOverride?: ActivitySource
+    ): Promise<{ ok: boolean; confirmation?: Promise<'confirmed' | 'unconfirmed'> }> => {
+      const activeRemote = transportModeRef.current !== 'ble' ? remoteClientRef.current : null;
+      const client = clientRef.current;
+      const source: ActivitySource =
+        sourceOverride ?? (activeRemote ? 'remote' : 'phone');
+      const entryLabel = (label && label.trim()) || humanizeEntity(entity);
+      const beforeStates = { ...entityStatesRef.current };
+      const connected = activeRemote
+        ? activeRemote.connected &&
+          (transportModeRef.current !== 'mqtt' || activeRemote.deviceOnline)
+        : client.isAuthenticated;
+      const entry = createActivityEntry({
+        label: entryLabel,
+        entity,
+        command,
+        source,
+        status: 'sending',
+      });
+      pushActivityEntry(entry);
+      const driveBlock = getDrivingBlockReason(entity, command, getDrivingContext());
+      if (driveBlock) {
+        updateActivity(entry.id, {
+          status: 'failed',
+          detail: driveBlock,
+          doneAtMs: Date.now(),
+        });
+        return { ok: false };
+      }
+      if (!connected) {
+        updateActivity(entry.id, {
+          status: 'failed',
+          detail: 'Not connected',
+          doneAtMs: Date.now(),
+        });
+        return { ok: false };
+      }
+      let ok = false;
+      try {
+        ok = activeRemote
+          ? await activeRemote.sendCommand(entity, command)
+          : await client.sendCommand(entity, command);
+      } catch {
+        ok = false;
+      }
+      if (!ok) {
+        updateActivity(entry.id, {
+          status: 'failed',
+          detail: 'The car link did not accept the command',
+          doneAtMs: Date.now(),
+        });
+        return { ok: false };
+      }
+      updateActivity(entry.id, { status: 'acked' });
+      const target = getConfirmationTarget(entity);
+      const confirmation = new Promise<'confirmed' | 'unconfirmed'>((resolve) => {
+        const startedAt = Date.now();
+        let finished = false;
+        let timer: ReturnType<typeof setInterval> | null = null;
+        const finish = (state: 'confirmed' | 'unconfirmed') => {
+          if (finished) return;
+          finished = true;
+          if (timer) clearInterval(timer);
+          resolve(state);
+          updateActivity(entry.id, {
+            status: state,
+            detail:
+              state === 'confirmed'
+                ? 'Car state confirmed'
+                : 'No state change from the car',
+            doneAtMs: Date.now(),
+          });
+        };
+        const check = () => {
+          const after = entityStatesRef.current[target.stateEntity];
+          if (
+            after !== undefined &&
+            isCommandConfirmed(entity, command, beforeStates[target.stateEntity], after)
+          ) {
+            finish('confirmed');
+          } else if (Date.now() - startedAt >= CONFIRMATION_TIMEOUT_MS) {
+            finish('unconfirmed');
+          }
+        };
+        timer = setInterval(check, 250);
+        check();
+      });
+      return { ok: true, confirmation };
+    },
+    [getDrivingContext, pushActivityEntry, updateActivity]
+  );
+
+  const handleChargingUpdate = useCallback(
+    (info: DeviceInfo | null, states: Record<string, string>) => {
+      const snap = buildChargingStatusSnapshot(states);
+      const prev = chargingSnapshotRef.current;
+      chargingSnapshotRef.current = snap;
+      if (!info) return;
+      const cfg = settingsRef.current.chargingStatus;
+      if (cfg.enabled) {
+        if (snap.charging) {
+          // Throttle native bridge calls: only send when shown values change or every 30 s.
+          const sig = `${snap.socPercent ?? ''}|${snap.powerKw ?? ''}|${snap.minutesRemaining ?? ''}|${snap.chargeType ?? ''}|${vehicleTitleRef.current}|${settingsRef.current.unitSystem}`;
+          const last = chargingBridgeRef.current;
+          const now = Date.now();
+          if (sig !== last.sig || now - last.atMs > 30_000) {
+            chargingBridgeRef.current = { sig, atMs: now };
+            void ChargingStatusBridge.update(snap, {
+              vehicleTitle: vehicleTitleRef.current,
+              unitSystem: settingsRef.current.unitSystem,
+            });
+          }
+        } else if (prev?.charging) {
+          chargingBridgeRef.current = { sig: '', atMs: 0 };
+          void ChargingStatusBridge.clear();
+        }
+      } else if (prev?.charging) {
+        chargingBridgeRef.current = { sig: '', atMs: 0 };
+        void ChargingStatusBridge.clear();
+      }
+      if (cfg.notifyComplete && shouldNotifyChargingComplete(prev, snap)) {
+        void ChargingStatusBridge.notifyChargingComplete({
+          vehicleTitle: vehicleTitleRef.current,
+          socPercent: snap.socPercent,
+        });
+      }
+    },
+    []
+  );
+
+  const handleParkedLocationUpdate = useCallback(
+    (info: DeviceInfo | null, states: Record<string, string>) => {
+      const gear = parseGearState(
+        states.vehicle_gear_state ?? states.gear_shifter_dial ?? states.selected_gear
+      );
+      const speed = parseSpeedKph(states.cluster_vehicle_speed ?? states.vehicle_speed);
+      const parked = isVehicleParkedForLocation({ gear, speedKph: speed });
+      const moving = isVehicleMovingForLocation({ gear, speedKph: speed });
+      if (moving) findMyCarParkCapturedRef.current = false;
+      const prevGear = findMyCarLastGearRef.current;
+      if (gear !== null) findMyCarLastGearRef.current = gear;
+      if (!info || !settingsRef.current.findMyCarEnabled) return;
+      if (!parked || findMyCarParkCapturedRef.current) return;
+      const gps = findMyCarGpsRef.current;
+      if (!gps) return;
+      const existing = settingsRef.current.parkedLocations[info.id];
+      const enteredPark = prevGear !== null && prevGear !== 'P';
+      if (existing && !enteredPark) return;
+      findMyCarParkCapturedRef.current = true;
+      const loc: ParkedLocation = {
+        lat: gps.lat,
+        lon: gps.lon,
+        ...(typeof gps.accuracyM === 'number' && Number.isFinite(gps.accuracyM)
+          ? { accuracyM: gps.accuracyM }
+          : {}),
+        parkedAtMs: Date.now(),
+      };
+      const nextLocations = { ...settingsRef.current.parkedLocations, [info.id]: loc };
+      void appStoreRef.current
+        .saveSettings({ parkedLocations: nextLocations })
+        .then((saved) => {
+          settingsRef.current = saved;
+          setSettings(saved);
+        });
+    },
+    []
+  );
+
   const syncQuickAccessSnapshot = useCallback(
     (info: DeviceInfo | null, states: Record<string, string>) => {
       if (!info) return;
@@ -208,6 +545,10 @@ export function App() {
 
   const handleLiveTelemetryUpdate = useCallback(
     (info: DeviceInfo | null, changedEntity: string | null, allStates: Record<string, string>) => {
+      markLiveUpdate();
+      if (info) saveSnapshot(info, allStates);
+      handleChargingUpdate(info, allStates);
+      handleParkedLocationUpdate(info, allStates);
       if (!changedEntity || QUICK_ACCESS_STATE_ENTITY_SET.has(changedEntity)) {
         syncQuickAccessSnapshot(info, allStates);
       }
@@ -224,7 +565,13 @@ export function App() {
         void abrpRelayRef.current.updateTelemetry(allStates, latestGpsRef.current);
       }
     },
-    [syncQuickAccessSnapshot]
+    [
+      syncQuickAccessSnapshot,
+      markLiveUpdate,
+      saveSnapshot,
+      handleChargingUpdate,
+      handleParkedLocationUpdate,
+    ]
   );
 
   const executeQuickActionInForeground = useCallback(
@@ -256,20 +603,25 @@ export function App() {
       if (!target) {
         return { ok: false, message: 'Unknown action' };
       }
-      const ok = activeRemote
-        ? await activeRemote.sendCommand(target.entity, target.command)
-        : await client.sendCommand(target.entity, target.command);
+      const sendRes = await sendTrackedCommand(
+        target.entity,
+        target.command,
+        quickActionLabel(action),
+        'widget'
+      );
+      const ok = sendRes.ok;
       if (ok) {
         syncQuickAccessSnapshot(activeRemote ? deviceInfoRef.current : client.currentDeviceInfo, entityStatesRef.current);
       }
       return { ok, message: ok ? 'Command sent' : 'Command rejected' };
     },
-    [syncQuickAccessSnapshot]
+    [sendTrackedCommand, syncQuickAccessSnapshot]
   );
 
   const disconnectRemote = useCallback(async () => {
     const existing = remoteClientRef.current;
     remoteClientRef.current = null;
+    void ChargingStatusBridge.clear();
     if (existing) {
       await existing.disconnect();
     }
@@ -306,9 +658,34 @@ export function App() {
           });
         }
 
+        const applyRemoteMeta = (meta: RemoteDeviceMeta) => {
+          const prev = deviceInfoRef.current;
+          if (!prev) return;
+          const next: DeviceInfo = {
+            ...prev,
+            ...(meta.fw && meta.fw !== 'MQTT' && meta.fw !== 'LAN' ? { fw: meta.fw } : {}),
+            ...(meta.catVer ? { cat_ver: meta.catVer } : {}),
+            ...(typeof meta.vbat === 'number' && meta.vbat > 0 ? { vbat: meta.vbat } : {}),
+            ...(meta.can0 ? { can0: meta.can0 } : {}),
+            ...(meta.can1 ? { can1: meta.can1 } : {}),
+          };
+          const changed =
+            next.fw !== prev.fw ||
+            next.cat_ver !== prev.cat_ver ||
+            next.vbat !== prev.vbat ||
+            next.can0 !== prev.can0 ||
+            next.can1 !== prev.can1;
+          if (changed) {
+            deviceInfoRef.current = next;
+            setDeviceInfo(next);
+          }
+        };
+
         remoteClient.onStatusChange((st) => {
           setRemoteStatus(st);
+          if (!st.connected) void ChargingStatusBridge.clear();
         });
+        remoteClient.onDeviceMetaChange?.((meta) => applyRemoteMeta(meta));
         remoteClient.onStateUpdate((entity, value, all) => {
           entityStatesRef.current = all;
           setEntityStates(all);
@@ -328,7 +705,10 @@ export function App() {
         const meta = remoteClient.getDeviceMeta();
         const resolvedDeviceId =
           meta?.deviceId || cfg.deviceId || deviceInfoRef.current?.id || settingsRef.current.lastDeviceId || 'can_do';
-        const cachedCat = await appStoreRef.current.getCatalogCache(resolvedDeviceId, 'dashboard');
+        const [cachedCat, savedSnap] = await Promise.all([
+          appStoreRef.current.getCatalogCache(resolvedDeviceId, 'dashboard'),
+          appStoreRef.current.getLastSnapshot(resolvedDeviceId),
+        ]);
         const nextCatalog = cachedCat?.entities.length ? cachedCat.entities : buildFallbackRemoteCatalog();
         const nextCatVer = cachedCat?.version || meta?.catVer || 'remote';
 
@@ -348,9 +728,16 @@ export function App() {
           ...(meta?.can1 ? { can1: meta.can1 } : {}),
         };
 
-        const initialStates = remoteClient.getStates();
+        const liveStates = remoteClient.getStates();
+        const initialStates = { ...(savedSnap?.states ?? {}), ...liveStates };
+        const initialUpdateMs =
+          Object.keys(liveStates).length > 0 ? Date.now() : (savedSnap?.updatedAtMs ?? null);
+        lastUpdateMsRef.current = initialUpdateMs;
+        setLastUpdateMs(initialUpdateMs);
         deviceInfoRef.current = synthesizedInfo;
         setDeviceInfo(synthesizedInfo);
+        const latestMeta = remoteClient.getDeviceMeta();
+        if (latestMeta) applyRemoteMeta(latestMeta);
         setCatalog(nextCatalog);
         setCatalogVersion(nextCatVer);
         setCatalogFromCache(Boolean(cachedCat));
@@ -360,6 +747,7 @@ export function App() {
         setDisconnected(false);
         setSettingsOpen(false);
         setWizardSkipSetup(false);
+        setGarageRevision((r) => r + 1);
         setScreen('dashboard');
         handleLiveTelemetryUpdate(synthesizedInfo, null, initialStates);
         void QuickAccessBridge.setForegroundConnected(true);
@@ -372,12 +760,12 @@ export function App() {
     [disconnectRemote, handleLiveTelemetryUpdate]
   );
 
-  const sendActiveCommand = useCallback(async (entity: string, command: string): Promise<boolean> => {
-    if (transportModeRef.current !== 'ble' && remoteClientRef.current) {
-      return remoteClientRef.current.sendCommand(entity, command);
-    }
-    return clientRef.current.sendCommand(entity, command);
-  }, []);
+  const sendActiveCommand = useCallback(
+    async (entity: string, command: string, description?: string) => {
+      return sendTrackedCommand(entity, command, description);
+    },
+    [sendTrackedCommand]
+  );
 
   const subscribeActiveStates = useCallback((cb: (entity: string, value: string) => void): (() => void) => {
     const unsubBle = clientRef.current.onStateUpdate((e, v) => {
@@ -514,6 +902,7 @@ export function App() {
         states = await client.syncState(DASHBOARD_SYNC_ENTITY_IDS);
         entityStatesRef.current = states;
         setEntityStates(states);
+        markLiveUpdate();
       } catch {
         // Keep any states already received and continue hydrating metadata
       }
@@ -521,6 +910,7 @@ export function App() {
       let info = client.currentDeviceInfo;
       try {
         info = await client.readDeviceInfo();
+        deviceInfoRef.current = info;
         setDeviceInfo(info);
       } catch {
         // Keep last known device info
@@ -579,6 +969,9 @@ export function App() {
         // Non-fatal: dashboard continues rendering live states
       }
 
+      saveSnapshot(info, entityStatesRef.current, true);
+      setGarageRevision((r) => r + 1);
+
       const pending = pendingDeepLinkActionRef.current;
       if (pending) {
         pendingDeepLinkActionRef.current = null;
@@ -587,7 +980,396 @@ export function App() {
     } finally {
       setSyncing(false);
     }
-  }, [executeQuickActionInForeground, handleLiveTelemetryUpdate]);
+  }, [executeQuickActionInForeground, handleLiveTelemetryUpdate, markLiveUpdate, saveSnapshot]);
+
+  const handleClearActivity = useCallback(() => {
+    activityLogRef.current = [];
+    setActivityLog([]);
+    const deviceId = activityDeviceIdRef.current || deviceInfoRef.current?.id || 'unknown';
+    void appStoreRef.current.setActivityLog(deviceId, []);
+  }, []);
+
+  const handleUpdateChargingSettings = useCallback(
+    async (patch: Partial<ChargingStatusSettings>) => {
+      const nextCfg = { ...settingsRef.current.chargingStatus, ...patch };
+      const saved = await appStoreRef.current.saveSettings({ chargingStatus: nextCfg });
+      settingsRef.current = saved;
+      setSettings(saved);
+      if (!saved.chargingStatus.enabled) {
+        void ChargingStatusBridge.clear();
+      } else if (chargingSnapshotRef.current?.charging) {
+        void ChargingStatusBridge.update(chargingSnapshotRef.current, {
+          vehicleTitle: vehicleTitleRef.current,
+          unitSystem: saved.unitSystem,
+        });
+      }
+    },
+    []
+  );
+
+  const handleToggleFindMyCar = useCallback(async (enabled: boolean) => {
+    const saved = await appStoreRef.current.saveSettings({ findMyCarEnabled: enabled });
+    settingsRef.current = saved;
+    setSettings(saved);
+    if (enabled) {
+      findMyCarParkCapturedRef.current = false;
+    } else {
+      findMyCarGpsRef.current = null;
+    }
+  }, []);
+
+  const handleDeleteParkedLocation = useCallback(async () => {
+    const deviceId = deviceInfoRef.current?.id;
+    if (!deviceId) return;
+    const next = { ...settingsRef.current.parkedLocations };
+    delete next[deviceId];
+    const saved = await appStoreRef.current.saveSettings({ parkedLocations: next });
+    settingsRef.current = saved;
+    setSettings(saved);
+    // Do not re-capture the deleted spot until the car moves or the user turns the feature back on.
+    findMyCarParkCapturedRef.current = true;
+  }, []);
+
+  const handleFlashLights = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
+    const pick = pickFindMyCarCommand(catalogRef.current);
+    if (!pick) return { ok: false, message: 'This car does not report a lights flash command.' };
+    const res = await sendTrackedCommand(pick.entity, pick.command, 'Flash lights');
+    return res.ok
+      ? { ok: true, message: 'Lights flash sent.' }
+      : { ok: false, message: 'Could not send the lights command. Check the connection.' };
+  }, [sendTrackedCommand]);
+
+  const handleChangeSchedules = useCallback(async (nextSchedules: DepartureSchedule[]) => {
+    const currentId = deviceInfoRef.current?.id;
+    const existing = settingsRef.current.schedules;
+    // The modal only edits the current car's list; keep schedules saved for other cars.
+    const others = currentId ? existing.filter((s) => s.deviceId && s.deviceId !== currentId) : [];
+    const mine = currentId
+      ? nextSchedules.map((s) => ({ ...s, deviceId: currentId }))
+      : nextSchedules;
+    const saved = await appStoreRef.current.saveSettings({ schedules: [...others, ...mine] });
+    settingsRef.current = saved;
+    setSettings(saved);
+  }, []);
+
+  const runScheduleNow = useCallback(
+    async (schedule: DepartureSchedule): Promise<{ ok: boolean; message: string }> => {
+      const activeRemote = transportModeRef.current !== 'ble' ? remoteClientRef.current : null;
+      const client = clientRef.current;
+      const connected = activeRemote
+        ? activeRemote.connected &&
+          (transportModeRef.current !== 'mqtt' || activeRemote.deviceOnline)
+        : client.isAuthenticated;
+      if (!connected) return { ok: false, message: 'Not connected. Connect Bluetooth or Remote first.' };
+      const currentId = deviceInfoRef.current?.id;
+      if (schedule.deviceId && currentId && schedule.deviceId !== currentId) {
+        return { ok: false, message: 'This schedule belongs to another car.' };
+      }
+      if (isDrivingUnsafe(getDrivingContext())) {
+        return { ok: false, message: 'Schedules are paused while the car is driving.' };
+      }
+      const commands = buildDepartureCommands(schedule);
+      if (commands.length === 0) return { ok: false, message: 'This schedule has no actions.' };
+      let sent = 0;
+      for (const c of commands) {
+        const res = await sendTrackedCommand(c.entity, c.command, c.label, 'schedule');
+        if (res.ok) sent += 1;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      if (sent === 0) return { ok: false, message: 'The car did not accept the schedule actions.' };
+      return {
+        ok: true,
+        message:
+          sent === commands.length
+            ? `${schedule.label || 'Departure'} started.`
+            : `Sent ${sent} of ${commands.length} actions.`,
+      };
+    },
+    [getDrivingContext, sendTrackedCommand]
+  );
+
+  const runDueSchedules = useCallback(async () => {
+    const s = settingsRef.current;
+    const currentId = deviceInfoRef.current?.id;
+    if (!currentId || s.schedules.length === 0) return;
+    if (isDrivingUnsafe(getDrivingContext())) return;
+    const due = findDueSchedules(
+      filterSchedulesForDevice(s.schedules, currentId),
+      Date.now(),
+      s.scheduleRuns
+    );
+    if (due.length === 0) return;
+    const activeRemote = transportModeRef.current !== 'ble' ? remoteClientRef.current : null;
+    const client = clientRef.current;
+    const connected = activeRemote
+      ? activeRemote.connected &&
+        (transportModeRef.current !== 'mqtt' || activeRemote.deviceOnline)
+      : client.isAuthenticated;
+    if (!connected) return;
+    for (const item of due) {
+      const res = await runScheduleNow(item.schedule);
+      if (!res.ok) continue;
+      const ids = new Set(settingsRef.current.schedules.map((x) => x.id));
+      const nextRuns: Record<string, string> = {};
+      for (const [k, v] of Object.entries(settingsRef.current.scheduleRuns)) {
+        if (ids.has(k)) nextRuns[k] = v;
+      }
+      nextRuns[item.schedule.id] = item.occurrenceKey;
+      const saved = await appStoreRef.current.saveSettings({ scheduleRuns: nextRuns });
+      settingsRef.current = saved;
+      setSettings(saved);
+    }
+  }, [getDrivingContext, runScheduleNow]);
+
+  const handleRunHealthTest = useCallback(async (): Promise<{
+    ok: boolean;
+    message: string;
+    atMs: number;
+  }> => {
+    const startedAtMs = Date.now();
+    if (transportModeRef.current !== 'ble') {
+      const rc = remoteClientRef.current;
+      if (!rc?.connected) {
+        return { ok: false, message: 'Remote link is not connected.', atMs: startedAtMs };
+      }
+      try {
+        const states = await rc.refreshStates();
+        entityStatesRef.current = states;
+        setEntityStates(states);
+        markLiveUpdate();
+        saveSnapshot(deviceInfoRef.current, states, true);
+        const meta = rc.getDeviceMeta();
+        return {
+          ok: true,
+          message: `Remote link OK · ${Object.keys(states).length} live values${
+            meta?.fw ? ` · firmware ${meta.fw}` : ''
+          }`,
+          atMs: Date.now(),
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          message: err instanceof Error ? err.message : 'Remote link test failed.',
+          atMs: Date.now(),
+        };
+      }
+    }
+    const client = clientRef.current;
+    if (!client.isAuthenticated) {
+      return { ok: false, message: 'Bluetooth is not connected.', atMs: startedAtMs };
+    }
+    try {
+      if (!client.isInteractive) await client.upgradeToInteractive();
+      const ping = await client.ping();
+      setPingInfo(ping);
+      const info = await client.readDeviceInfo().catch(() => client.currentDeviceInfo);
+      if (info) {
+        deviceInfoRef.current = info;
+        setDeviceInfo(info);
+      }
+      const states = await client.syncState(DASHBOARD_SYNC_ENTITY_IDS).catch(() => null);
+      if (states) {
+        entityStatesRef.current = states;
+        setEntityStates(states);
+      }
+      markLiveUpdate();
+      saveSnapshot(info, states ?? entityStatesRef.current, true);
+      return {
+        ok: true,
+        message: `Bluetooth OK · signal ${ping.rssi} dBm · phone key ${ping.paak}`,
+        atMs: Date.now(),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : 'Bluetooth test failed.',
+        atMs: Date.now(),
+      };
+    }
+  }, [markLiveUpdate, saveSnapshot]);
+
+  const handleSwitchGarageDevice = useCallback(
+    async (targetDeviceId: string): Promise<{ ok: boolean; message: string }> => {
+      if (deviceInfoRef.current?.id === targetDeviceId) {
+        return { ok: true, message: 'Already connected' };
+      }
+      const cred = await credStoreRef.current.get(targetDeviceId);
+      if (!cred?.bleDeviceId) {
+        return {
+          ok: false,
+          message: 'This car has no saved Bluetooth address. Pair it again to switch.',
+        };
+      }
+      setSettingsOpen(false);
+      setWizardSkipSetup(false);
+      await disconnectRemote();
+      setTransportMode('ble');
+      transportModeRef.current = 'ble';
+      try {
+        await clientRef.current.disconnect();
+      } catch {
+        // Ignore
+      }
+      try {
+        const res = await clientRef.current.connect(cred.bleDeviceId);
+        activeBleIdRef.current = cred.bleDeviceId;
+        deviceInfoRef.current = res.deviceInfo;
+        setDeviceInfo(res.deviceInfo);
+        setAuthenticated(res.authenticated);
+        setPairingOpen(res.pairingOpen);
+        setDisconnected(false);
+        findMyCarParkCapturedRef.current = false;
+        findMyCarLastGearRef.current = null;
+        chargingSnapshotRef.current = null;
+        chargingBridgeRef.current = { sig: '', atMs: 0 };
+        void ChargingStatusBridge.clear();
+        if (activityDeviceIdRef.current !== res.deviceInfo.id) {
+          activityDeviceIdRef.current = res.deviceInfo.id;
+          activityLogRef.current = [];
+          setActivityLog([]);
+        }
+        const loaded = await appStoreRef.current.getSettings();
+        const savedVehicle = loaded.garageVehicles?.[res.deviceInfo.id]?.vehicleId;
+        const targetVehicle =
+          savedVehicle && catalogVehicles.some((v) => v.id === savedVehicle)
+            ? savedVehicle
+            : loaded.vehicleId;
+        const saved = await appStoreRef.current.saveSettings({
+          vehicleId: targetVehicle,
+          garageVehicles: {
+            ...loaded.garageVehicles,
+            [res.deviceInfo.id]: {
+              ...(loaded.garageVehicles?.[res.deviceInfo.id] ?? {}),
+              vehicleId: targetVehicle,
+            },
+          },
+        });
+        settingsRef.current = saved;
+        setSettings(saved);
+        const snap = await appStoreRef.current.getLastSnapshot(res.deviceInfo.id);
+        const merged = {
+          ...(snap?.states ?? {}),
+          ...(res.authenticated ? clientRef.current.currentStates : {}),
+        };
+        entityStatesRef.current = merged;
+        setEntityStates(merged);
+        const initialMs = res.authenticated ? (snap?.updatedAtMs ?? null) : null;
+        lastUpdateMsRef.current = initialMs;
+        setLastUpdateMs(initialMs);
+        setGarageRevision((r) => r + 1);
+        if (res.authenticated) {
+          void syncNativePaakConfig(res.deviceInfo.id, cred.bleDeviceId, saved.paak);
+          setScreen('dashboard');
+          await hydrateDashboard();
+        } else {
+          setWizardSkipSetup(!res.deviceInfo.unprov);
+          setWizardStartStep('pair');
+          setScreen('wizard');
+        }
+        return { ok: true, message: 'Switched car' };
+      } catch {
+        return { ok: false, message: 'Could not reach this car. Move closer and try again.' };
+      }
+    },
+    [disconnectRemote, hydrateDashboard, syncNativePaakConfig]
+  );
+
+  useEffect(() => {
+    const tick = () => {
+      void runDueSchedules();
+    };
+    const timer = setInterval(tick, 30_000);
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    tick();
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [runDueSchedules]);
+
+  useEffect(() => {
+    if (!settings.findMyCarEnabled) {
+      findMyCarGpsRef.current = null;
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    const savePos = (pos: GeolocationPosition) => {
+      const acc = pos.coords.accuracy;
+      findMyCarGpsRef.current = {
+        lat: pos.coords.latitude,
+        lon: pos.coords.longitude,
+        ...(typeof acc === 'number' && Number.isFinite(acc) ? { accuracyM: acc } : {}),
+      };
+    };
+    const watchId = navigator.geolocation.watchPosition(savePos, () => {}, {
+      enableHighAccuracy: true,
+      maximumAge: 15_000,
+      timeout: 20_000,
+    });
+    navigator.geolocation.getCurrentPosition(savePos, () => {}, {
+      enableHighAccuracy: true,
+      maximumAge: 30_000,
+      timeout: 15_000,
+    });
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [settings.findMyCarEnabled]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const ids = [...new Set([...savedDeviceIds, ...(deviceInfo?.id ? [deviceInfo.id] : [])])];
+      const entries: GarageEntry[] = [];
+      for (const id of ids) {
+        const [cred, snap] = await Promise.all([
+          credStoreRef.current.get(id),
+          appStoreRef.current.getLastSnapshot(id),
+        ]);
+        const vehicleIdFor =
+          settings.garageVehicles[id]?.vehicleId ??
+          (deviceInfo?.id === id ? settings.vehicleId : undefined);
+        const v = catalogVehicles.find((x) => x.id === vehicleIdFor);
+        const vehicleTitle = v
+          ? v.make === 'Universal'
+            ? v.name
+            : `${v.make} ${v.model}`
+          : deviceInfo?.id === id
+            ? 'Current car'
+            : 'Vehicle not set';
+        entries.push({
+          deviceId: id,
+          bleDeviceId: cred?.bleDeviceId ?? '',
+          label: settings.garageVehicles[id]?.label || vehicleTitle,
+          vehicleTitle,
+          vehicleTrim: v?.trim,
+          isCurrent: deviceInfo?.id === id,
+          statusText: snap ? summarizeSnapshot(snap) : 'No saved status yet',
+          updatedAtMs: snap?.updatedAtMs ?? null,
+          pairedAt: cred?.pairedAt,
+        });
+      }
+      entries.sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent));
+      if (!cancelled) setGarageEntries(entries);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    savedDeviceIds,
+    settings.garageVehicles,
+    settings.vehicleId,
+    deviceInfo?.id,
+    garageRevision,
+  ]);
+
+  const deviceSchedules = useMemo(
+    () => filterSchedulesForDevice(settings.schedules, deviceInfo?.id),
+    [settings.schedules, deviceInfo?.id]
+  );
 
   const startScan = useCallback(async () => {
     const client = clientRef.current;
@@ -635,6 +1417,7 @@ export function App() {
     });
     const unsubDisconnect = client.onDisconnect(() => {
       setDisconnected(true);
+      saveSnapshot(client.currentDeviceInfo ?? deviceInfoRef.current, entityStatesRef.current, true);
       void QuickAccessBridge.setForegroundConnected(false);
       // Automatic BLE -> Remote fallback when enabled and currently on Dashboard
       const rCfg = settingsRef.current.remote;
@@ -745,6 +1528,9 @@ export function App() {
           const info = clientRef.current.currentDeviceInfo;
           const paakCfg = settingsRef.current.paak;
           const drivingCfg = settingsRef.current.driving;
+          if (isActive) {
+            void runDueSchedules();
+          }
 
           // Remote (MQTT / LAN) mode: keep remote session intact without touching local BLE
           if (transportModeRef.current !== 'ble') {
@@ -838,6 +1624,8 @@ export function App() {
     handleLiveTelemetryUpdate,
     hydrateDashboard,
     isNative,
+    runDueSchedules,
+    saveSnapshot,
     startScan,
     syncNativePaakConfig,
     syncQuickAccessSnapshot,
@@ -861,11 +1649,56 @@ export function App() {
         setDisconnected(false);
 
         const loadedSettings = await appStoreRef.current.getSettings();
-        setSettings(loadedSettings);
+        let effectiveSettings = loadedSettings;
         if (res.authenticated) {
-          void syncNativePaakConfig(res.deviceInfo.id, dev.bleDeviceId, loadedSettings.paak);
+          findMyCarParkCapturedRef.current = false;
+          findMyCarLastGearRef.current = null;
+          chargingSnapshotRef.current = null;
+          chargingBridgeRef.current = { sig: '', atMs: 0 };
+          void ChargingStatusBridge.clear();
+          if (activityDeviceIdRef.current !== res.deviceInfo.id) {
+            activityDeviceIdRef.current = res.deviceInfo.id;
+            activityLogRef.current = [];
+            setActivityLog([]);
+          }
+          const savedVehicle = loadedSettings.garageVehicles?.[res.deviceInfo.id]?.vehicleId;
+          const targetVehicle =
+            savedVehicle && catalogVehicles.some((v) => v.id === savedVehicle)
+              ? savedVehicle
+              : loadedSettings.vehicleId;
+          if (
+            targetVehicle !== loadedSettings.vehicleId ||
+            !loadedSettings.garageVehicles?.[res.deviceInfo.id]
+          ) {
+            effectiveSettings = await appStoreRef.current.saveSettings({
+              vehicleId: targetVehicle,
+              garageVehicles: {
+                ...loadedSettings.garageVehicles,
+                [res.deviceInfo.id]: {
+                  ...(loadedSettings.garageVehicles?.[res.deviceInfo.id] ?? {}),
+                  vehicleId: targetVehicle,
+                },
+              },
+            });
+          }
+          const snap = await appStoreRef.current.getLastSnapshot(res.deviceInfo.id);
+          const merged = {
+            ...(snap?.states ?? {}),
+            ...clientRef.current.currentStates,
+          };
+          entityStatesRef.current = merged;
+          setEntityStates(merged);
+          const initialMs = snap?.updatedAtMs ?? null;
+          lastUpdateMsRef.current = initialMs;
+          setLastUpdateMs(initialMs);
         }
-        const alreadyOnboarded = loadedSettings.onboardingCompletedDevices.includes(res.deviceInfo.id);
+        settingsRef.current = effectiveSettings;
+        setSettings(effectiveSettings);
+        setGarageRevision((r) => r + 1);
+        if (res.authenticated) {
+          void syncNativePaakConfig(res.deviceInfo.id, dev.bleDeviceId, effectiveSettings.paak);
+        }
+        const alreadyOnboarded = effectiveSettings.onboardingCompletedDevices.includes(res.deviceInfo.id);
 
         if (!res.authenticated) {
           // A new phone on a set-up dongle only needs phone pairing; skip Wi-Fi and vehicle setup.
@@ -880,8 +1713,9 @@ export function App() {
           setWizardSkipSetup(false);
           if (!alreadyOnboarded) {
             const next = await appStoreRef.current.saveSettings({
-              onboardingCompletedDevices: [...loadedSettings.onboardingCompletedDevices, res.deviceInfo.id],
+              onboardingCompletedDevices: [...effectiveSettings.onboardingCompletedDevices, res.deviceInfo.id],
             });
+            settingsRef.current = next;
             setSettings(next);
           }
           setScreen('dashboard');
@@ -1045,8 +1879,17 @@ export function App() {
           const next = await appStoreRef.current.saveSettings({
             vehicleId,
             onboardingCompletedDevices: [...completed],
+            garageVehicles: {
+              ...settings.garageVehicles,
+              [deviceInfo.id]: {
+                ...(settings.garageVehicles[deviceInfo.id] ?? {}),
+                vehicleId,
+              },
+            },
           });
+          settingsRef.current = next;
           setSettings(next);
+          setGarageRevision((r) => r + 1);
           setWizardStartStep(undefined);
           setWizardSkipSetup(false);
           setScreen('dashboard');
@@ -1076,7 +1919,10 @@ export function App() {
   const transportConnected =
     transportMode === 'ble'
       ? !disconnected && clientRef.current.isAuthenticated
-      : Boolean(remoteStatus?.connected ?? remoteClientRef.current?.connected);
+      : remoteStatus
+        ? remoteStatus.connected && (transportMode !== 'mqtt' || remoteStatus.deviceOnline)
+        : Boolean(remoteClientRef.current?.connected) &&
+          (transportMode !== 'mqtt' || Boolean(remoteClientRef.current?.deviceOnline));
 
   const remoteModal = (
     <RemoteAccessModal
@@ -1125,8 +1971,24 @@ export function App() {
           pingInfo={pingInfo}
           syncing={syncing}
           disconnected={disconnected}
+          lastStateUpdateMs={lastUpdateMs}
+          activityLog={activityLog}
+          chargingSettings={settings.chargingStatus}
+          schedules={deviceSchedules}
+          findMyCarEnabled={settings.findMyCarEnabled}
+          findMyCarLocation={deviceInfo ? settings.parkedLocations[deviceInfo.id] ?? null : null}
+          garageEntries={garageEntries}
           sendCommand={sendActiveCommand}
           subscribeStates={subscribeActiveStates}
+          onClearActivity={handleClearActivity}
+          onUpdateChargingSettings={handleUpdateChargingSettings}
+          onChangeSchedules={handleChangeSchedules}
+          onRunScheduleNow={runScheduleNow}
+          onToggleFindMyCar={handleToggleFindMyCar}
+          onDeleteParkedLocation={handleDeleteParkedLocation}
+          onFlashLights={handleFlashLights}
+          onSwitchGarageDevice={handleSwitchGarageDevice}
+          onRunHealthTest={handleRunHealthTest}
           onRefresh={() => {
             if (transportMode !== 'ble' && remoteClientRef.current) {
               setSyncing(true);
@@ -1135,6 +1997,8 @@ export function App() {
                 .then((states) => {
                   entityStatesRef.current = states;
                   setEntityStates(states);
+                  markLiveUpdate();
+                  saveSnapshot(deviceInfoRef.current, states, true);
                   syncQuickAccessSnapshot(deviceInfo, states);
                 })
                 .finally(() => setSyncing(false));
@@ -1154,6 +2018,8 @@ export function App() {
           onDisconnect={async () => {
             setSettingsOpen(false);
             setWizardSkipSetup(false);
+            saveSnapshot(deviceInfoRef.current, entityStatesRef.current, true);
+            void ChargingStatusBridge.clear();
             await QuickAccessBridge.setForegroundConnected(false);
             await disconnectRemote();
             await PaakBackgroundBridge.stop();
@@ -1161,6 +2027,7 @@ export function App() {
             setTransportMode('ble');
             setDeviceInfo(null);
             setAuthenticated(false);
+            setLastUpdateMs(null);
             setScreen('scanner');
             await startScan();
           }}

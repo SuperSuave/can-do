@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/ble/protocol.test.ts src/ble/client.test.ts src/ble/quickAccess.test.ts src/remote/remoteTransports.test.ts src/driving/drivingExtras.test.ts",
+    "test": "tsx --test src/ble/protocol.test.ts src/ble/client.test.ts src/ble/quickAccess.test.ts src/remote/remoteTransports.test.ts src/driving/drivingExtras.test.ts src/data/dashboardConfig.test.ts src/ble/chargingStatus.test.ts src/ble/healthReport.test.ts src/ble/firmwareUpdates.test.ts src/ble/departureSchedules.test.ts src/ble/parkedLocation.test.ts src/ble/activityAndSnapshots.test.ts",
     "cap:sync": "cap sync",
     "cap:add:android": "cap add android",
     "cap:add:ios": "cap add ios"

@@ -59,3 +59,18 @@ Then enable Background PaaK in Xcode:
 1. Copy [`ios-paak/PaakBackgroundManager.swift`](ios-paak/PaakBackgroundManager.swift) and [`ios-paak/PaakBackgroundPlugin.swift`](ios-paak/PaakBackgroundPlugin.swift) into the `App` target in `mobile/ios/App/App/`.
 2. Merge the keys from [`ios-paak/Info.plist.paak.xml`](ios-paak/Info.plist.paak.xml) into `mobile/ios/App/App/Info.plist` (`UIBackgroundModes` → `bluetooth-central`, `NSBluetoothAlwaysUsageDescription`, `NSLocalNetworkUsageDescription`).
 3. In `AppDelegate.swift`, register `PaakBackgroundPlugin` (or instantiate `PaakBackgroundManager.shared` in `application(_:didFinishLaunchingWithOptions:)` so CoreBluetooth state restoration runs immediately on background launch).
+
+## Charging Status Outside the App
+
+Turn on **Charging status** in Companion settings to show an ongoing status card with charge level, charging power, and time to finish while the car is charging. An optional finish alert is sent when charging stops after it was active. Both are off by default and update from live app telemetry, so the app must see the car state (Bluetooth or Remote link) and keep running; if the phone pauses the app in the background, updates wait until the app runs again.
+
+- **Android**: `ChargingStatusPlugin` is already registered in `MainActivity.java`. It posts an ongoing notification with a progress bar and uses the `POST_NOTIFICATIONS` permission.
+- **iOS**: Live Activity (Lock Screen + Dynamic Island, iOS 16.2+) needs manual Xcode setup. Copy the Swift files from [`ios-charging/`](ios-charging/README.md) and follow that README.
+
+## Companion Feature Notes
+
+- **Departure schedules** are saved per car and run inside the app (timer + app foreground tick) while the Bluetooth or Remote link is connected. They are not stored on the dongle as automations, so keep the app open at the scheduled time. Schedules pause while the car is driving.
+- **Find my car** is opt-in. The phone location is saved when the car is parked, stored only on the phone, and can be deleted at any time. The map uses OpenStreetMap; the lights flash command is offered only when the catalog provides one.
+- **Firmware update** checks the latest GitHub release and compares it with the device firmware and catalog version. Phone-side install needs the device to be reachable on the local network.
+- **Driving-safe mode** blocks unlock and open commands while the car is in Drive or Reverse, or moving at 5 kph (3 mph) or more. Lock, close, and climate stop commands stay available.
+- **Offline state** shows the last known values with their age and turns off commands until the link is back.

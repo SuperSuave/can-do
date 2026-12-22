@@ -91,6 +91,12 @@ import {
   type WindowPreset,
 } from '../utils/apertureControls';
 import {
+  drivingSafetyLabel,
+  getDrivingBlockReason,
+  type DrivingContext,
+} from '../utils/drivingSafety';
+import { formatUpdatedAgo } from '../utils/freshness';
+import {
   FrontWindowsIcon,
   SunroofBottomSheet,
   SunroofBottomSheetFooter,
@@ -110,6 +116,7 @@ import {
   Lock,
   Unlock,
   AlertTriangle,
+  Info,
   Sun,
   CheckCircle2,
   Link2,
@@ -139,10 +146,24 @@ import {
   HeatedWheelIcon
 } from './AirflowIcons';
 
+export type CommandConfirmationState = 'confirmed' | 'unconfirmed';
+
+export const OFFLINE_COMMAND_REASON = 'Offline — reconnect to send commands';
+
+export interface DashboardCommandResult {
+  ok: boolean;
+  /** Resolves when the car state confirms the command, or times out as unconfirmed. */
+  confirmation?: Promise<CommandConfirmationState>;
+}
+
 export interface DashboardExternalTransport {
   connected: boolean;
   label?: string;
-  sendCommand: (entity: string, command: string) => Promise<boolean>;
+  sendCommand: (
+    entity: string,
+    command: string,
+    description?: string
+  ) => Promise<boolean | DashboardCommandResult>;
   subscribeStates: (cb: (entity: string, state: string) => void) => () => void;
   initialStates?: Record<string, string>;
   disableLanPolling?: boolean;
@@ -170,6 +191,8 @@ export interface VehicleDashboardProps {
   onNavigateToPowerSettings?: () => void;
   externalTransport?: DashboardExternalTransport;
   onHoldFeedback?: (phase: HoldFeedbackPhase) => void;
+  /** Time of the last live state update. Used to show an honest offline age. */
+  lastUpdatedAtMs?: number | null;
 }
 
 // Seat comfort level
@@ -394,6 +417,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   onNavigateToPowerSettings,
   externalTransport,
   onHoldFeedback,
+  lastUpdatedAtMs = null,
 }) => {
   // 0. Model Architecture
   const [selectedModel, setSelectedModel] = useState<EgmpModel>(() => detectEgmpModel(activeVehicle));
@@ -653,6 +677,11 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       triggerNotice(avail.dimmedReason || 'Requires M-CAN + I-CAN', 'error');
       return;
     }
+    const driveBlock = getDrivingBlockReason('remote_climate_tmu', 'start', drivingContextRef.current);
+    if (driveBlock) {
+      triggerNotice(driveBlock, 'error');
+      return;
+    }
 
     const hasHeatedWheel = equippedFeatures.has('heated_wheel');
     const cfg = sanitizeRemoteClimateSettings(
@@ -744,6 +773,12 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       triggerNotice(avail.dimmedReason || 'Requires M-CAN', 'error');
       return;
     }
+    const label = resolveWindowCommandLabel(pos);
+    const driveBlock = getDrivingBlockReason('front_windows', label, drivingContextRef.current);
+    if (driveBlock) {
+      triggerNotice(driveBlock, 'error');
+      return;
+    }
     driverWindowRef.current = pos;
     passengerWindowRef.current = pos;
     setDriverWindow(pos);
@@ -751,7 +786,6 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     syncHold('front_windows', pos, 4500);
     syncHold('driver_window', pos, 4500);
     syncHold('passenger_window', pos, 4500);
-    const label = resolveWindowCommandLabel(pos);
     const desc =
       pos === 'closed'
         ? 'Closing Both Front Windows'
@@ -765,10 +799,15 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       triggerNotice(avail.dimmedReason || 'Requires M-CAN', 'error');
       return;
     }
+    const label = resolveWindowCommandLabel(pos);
+    const driveBlock = getDrivingBlockReason('driver_window', label, drivingContextRef.current);
+    if (driveBlock) {
+      triggerNotice(driveBlock, 'error');
+      return;
+    }
     driverWindowRef.current = pos;
     setDriverWindow(pos);
     syncHold('driver_window', pos, 4500);
-    const label = resolveWindowCommandLabel(pos);
     dispatchCommand('driver_window', label, `Driver Window: ${label}`, 0, 'driver_window');
   };
 
@@ -778,10 +817,15 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       triggerNotice(avail.dimmedReason || 'Requires M-CAN', 'error');
       return;
     }
+    const label = resolveWindowCommandLabel(pos);
+    const driveBlock = getDrivingBlockReason('passenger_window', label, drivingContextRef.current);
+    if (driveBlock) {
+      triggerNotice(driveBlock, 'error');
+      return;
+    }
     passengerWindowRef.current = pos;
     setPassengerWindow(pos);
     syncHold('passenger_window', pos, 4500);
-    const label = resolveWindowCommandLabel(pos);
     dispatchCommand('passenger_window', label, `Passenger Window: ${label}`, 0, 'passenger_window');
   };
 
@@ -796,10 +840,15 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       triggerNotice(avail.dimmedReason || 'Requires M-CAN', 'error');
       return;
     }
+    const label = resolveSunroofCommandLabel(pos);
+    const driveBlock = getDrivingBlockReason('sunroof', label, drivingContextRef.current);
+    if (driveBlock) {
+      triggerNotice(driveBlock, 'error');
+      return;
+    }
     sunroofStateRef.current = pos;
     setSunroofState(pos);
     syncHold('sunroof', pos, 4500);
-    const label = resolveSunroofCommandLabel(pos);
     const desc = pos === 'closed' ? 'Closing Sunroof' : `Sunroof: ${label}`;
     dispatchCommand('sunroof', label, desc, 0, 'sunroof');
   };
@@ -928,14 +977,25 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   }, [activeOverlay, hvacPower, activeRemoteSession]);
   const [hasReceivedFrames, setHasReceivedFrames] = useState<boolean>(false);
   const [speedKph, setSpeedKph] = useState<number>(0);
+  const drivingContextRef = useRef<DrivingContext>({ gear: 'P', speedKph: 0, ignitionOn: false });
+  drivingContextRef.current = { gear, speedKph, ignitionOn: powerStateOn || evSystemReady };
+  const drivingSafetyText = drivingSafetyLabel(drivingContextRef.current);
   const [connectedDevice, setConnectedDevice] = useState<boolean>(() => deviceWs.getConnected());
   const [remoteMqttStatus, setRemoteMqttStatus] = useState<RemoteMqttSnapshot>(() => remoteMqtt.getSnapshot());
   const [remoteMqttModalOpen, setRemoteMqttModalOpen] = useState<boolean>(false);
   const remoteMqttActive = remoteMqttStatus.brokerConnected;
   const externalTransportRef = useRef(externalTransport);
   externalTransportRef.current = externalTransport;
+  const externalOffline = externalTransport !== undefined && !externalTransport.connected;
+  const [offlineNowMs, setOfflineNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    if (!externalOffline) return;
+    setOfflineNowMs(Date.now());
+    const id = setInterval(() => setOfflineNowMs(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, [externalOffline]);
   const isLiveConnected = Boolean(externalTransport?.connected) || connectedDevice || remoteMqttActive;
-  const [feedbackNotice, setFeedbackNotice] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+  const [feedbackNotice, setFeedbackNotice] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null);
   const appliedDemoRef = useRef<boolean>(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const commandTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -1089,7 +1149,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   }, [catalog]);
 
   // Temporary feedback toast
-  const triggerNotice = (msg: string, type: 'success' | 'error' = 'success') => {
+  const triggerNotice = (msg: string, type: 'success' | 'error' | 'info' = 'success') => {
     if (noticeTimerRef.current) {
       clearTimeout(noticeTimerRef.current);
     }
@@ -1097,7 +1157,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     noticeTimerRef.current = setTimeout(() => {
       noticeTimerRef.current = null;
       setFeedbackNotice(null);
-    }, type === 'error' ? 4000 : 2800);
+    }, type === 'error' ? 4000 : type === 'info' ? 1800 : 2800);
   };
 
   // Bench preview helper for telemetry-only cockpit items that have no CAN TX actuator
@@ -1150,6 +1210,15 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   };
 
   const applyChargePortOpen = (next: boolean) => {
+    const driveBlock = getDrivingBlockReason(
+      'charge_port_door',
+      next ? 'Opened / Open' : 'Closed / Shut',
+      drivingContextRef.current
+    );
+    if (driveBlock) {
+      triggerNotice(driveBlock, 'error');
+      return;
+    }
     chargePortOpenRef.current = next;
     setChargePortOpen(next);
     syncHold('charge_port_door', String(next));
@@ -1200,22 +1269,27 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
         ? ['remote_climate_tmu', 'remote_climate']
         : [entityId];
     const matchedCmd = cmds.find(c => aliasIds.includes(c.id));
-    return getCommandAvailability(matchedCmd, canTopology, mitmBridgeEnabled, equippedFeatures);
+    const base = getCommandAvailability(matchedCmd, canTopology, mitmBridgeEnabled, equippedFeatures);
+    const ext = externalTransportRef.current;
+    if (ext && !ext.connected && base.available) {
+      return { ...base, available: false, dimmedReason: OFFLINE_COMMAND_REASON };
+    }
+    return base;
   };
 
-  const doorLocksAvail = useMemo(() => getEntityAvailability('door_locks'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const remoteClimateAvail = useMemo(() => getEntityAvailability('remote_climate_tmu'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const trunkAvail = useMemo(() => getEntityAvailability('trunk'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const chargePortAvail = useMemo(() => getEntityAvailability('charge_port_door'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const frontWindowsAvail = useMemo(() => getEntityAvailability('front_windows'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const driverWindowAvail = useMemo(() => getEntityAvailability('driver_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const passengerWindowAvail = useMemo(() => getEntityAvailability('passenger_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const sunroofAvail = useMemo(() => getEntityAvailability('sunroof'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const sunroofBlindAvail = useMemo(() => getEntityAvailability('sunroof_blind'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const driverTempAvail = useMemo(() => getEntityAvailability('climate_driver_temp'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const acChargeAvail = useMemo(() => getEntityAvailability('ac_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const dcChargeAvail = useMemo(() => getEntityAvailability('dc_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const acCurrentLimitAvail = useMemo(() => getEntityAvailability('ac_charging_current_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const doorLocksAvail = useMemo(() => getEntityAvailability('door_locks'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const remoteClimateAvail = useMemo(() => getEntityAvailability('remote_climate_tmu'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const trunkAvail = useMemo(() => getEntityAvailability('trunk'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const chargePortAvail = useMemo(() => getEntityAvailability('charge_port_door'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const frontWindowsAvail = useMemo(() => getEntityAvailability('front_windows'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const driverWindowAvail = useMemo(() => getEntityAvailability('driver_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const passengerWindowAvail = useMemo(() => getEntityAvailability('passenger_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const sunroofAvail = useMemo(() => getEntityAvailability('sunroof'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const sunroofBlindAvail = useMemo(() => getEntityAvailability('sunroof_blind'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const driverTempAvail = useMemo(() => getEntityAvailability('climate_driver_temp'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const acChargeAvail = useMemo(() => getEntityAvailability('ac_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const dcChargeAvail = useMemo(() => getEntityAvailability('dc_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const acCurrentLimitAvail = useMemo(() => getEntityAvailability('ac_charging_current_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
 
   const dockVisibility = useMemo(
     () =>
@@ -1274,11 +1348,12 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     }
     return `${Math.round(distanceToEmptyKm)} km`;
   }, [distanceToEmptyKm, unitSystem]);
-  const ambientBrightnessAvail = useMemo(() => getEntityAvailability('ambient_light_brightness'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
-  const ambientColorAvail = useMemo(() => getEntityAvailability('ambient_light_colors'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures]);
+  const ambientBrightnessAvail = useMemo(() => getEntityAvailability('ambient_light_brightness'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const ambientColorAvail = useMemo(() => getEntityAvailability('ambient_light_colors'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
 
   const renderAvailabilityPill = (avail: CommandAvailability, compact = false) => {
     if (!avail.available && avail.dimmedReason) {
+      const pillReason = avail.dimmedReason === OFFLINE_COMMAND_REASON ? 'Offline' : avail.dimmedReason;
       const pillClasses = `inline-flex items-center gap-1 rounded-full border font-semibold transition ${
         compact ? 'px-1.5 py-0.5 text-[11px] leading-tight' : 'px-2 py-0.5 text-[11px]'
       } bg-warning-soft/70 text-warning-soft-foreground border-warning/45 ${
@@ -1297,14 +1372,14 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
             title={`${avail.dimmedReason} — click to configure CAN bus wiring`}
           >
             <AlertTriangle className="w-2.5 h-2.5 shrink-0 text-warning" />
-            <span className="truncate max-w-[160px]">{avail.dimmedReason}</span>
+            <span className="truncate max-w-[160px]">{pillReason}</span>
           </button>
         );
       }
       return (
         <span className={pillClasses} title={avail.dimmedReason}>
           <AlertTriangle className="w-2.5 h-2.5 shrink-0 text-warning" />
-          <span className="truncate max-w-[160px]">{avail.dimmedReason}</span>
+          <span className="truncate max-w-[160px]">{pillReason}</span>
         </span>
       );
     }
@@ -1334,6 +1409,24 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     holdKey?: string,
     onFailed?: () => void
   ) => {
+    const activeHoldKey = holdKey || entity;
+
+    // Driving-safe mode: block commands that can unlock or open the car while moving.
+    const driveBlock = getDrivingBlockReason(entity, cmd, drivingContextRef.current);
+    if (driveBlock) {
+      optimisticHoldRef.current.clearHold(activeHoldKey);
+      onFailed?.();
+      triggerNotice(driveBlock, 'error');
+      return;
+    }
+
+    if (externalOffline) {
+      optimisticHoldRef.current.clearHold(activeHoldKey);
+      onFailed?.();
+      triggerNotice(OFFLINE_COMMAND_REASON, 'error');
+      return;
+    }
+
     const avail = getEntityAvailability(entity);
     if (!avail.available) {
       onFailed?.();
@@ -1347,7 +1440,6 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       catalogRef.current,
       activeVehicleRef.current
     );
-    const activeHoldKey = holdKey || entity;
     optimisticHoldRef.current.extendHold(activeHoldKey, 1800);
 
     if (!connectedDeviceRef.current) {
@@ -1363,16 +1455,39 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       optimisticHoldRef.current.extendHold(activeHoldKey, 1800);
 
       const ext = externalTransportRef.current;
+      if (ext && !ext.connected) {
+        optimisticHoldRef.current.clearHold(activeHoldKey);
+        onFailed?.();
+        triggerNotice(OFFLINE_COMMAND_REASON, 'error');
+        return;
+      }
       if (ext?.connected) {
+        triggerNotice(`${fallbackDesc} · Sending…`, 'info');
         try {
-          const ok = await ext.sendCommand(requestPayload.entity, requestPayload.command);
+          const result = await ext.sendCommand(requestPayload.entity, requestPayload.command, fallbackDesc);
+          const ok = typeof result === 'boolean' ? result : result.ok;
           if (!ok) {
             optimisticHoldRef.current.clearHold(activeHoldKey);
             onFailed?.();
             triggerNotice(`Command failed: ${fallbackDesc}`, 'error');
             return;
           }
-          triggerNotice(fallbackDesc, 'success');
+          const confirmation = typeof result === 'boolean' ? undefined : result.confirmation;
+          if (confirmation) {
+            let confirmationState: CommandConfirmationState = 'unconfirmed';
+            try {
+              confirmationState = await confirmation;
+            } catch {
+              confirmationState = 'unconfirmed';
+            }
+            if (confirmationState === 'confirmed') {
+              triggerNotice(`${fallbackDesc} · Confirmed`, 'success');
+            } else {
+              triggerNotice(`${fallbackDesc} · Sent · No response from car`, 'error');
+            }
+            return;
+          }
+          triggerNotice(`${fallbackDesc} · Sent`, 'success');
         } catch (err: any) {
           optimisticHoldRef.current.clearHold(activeHoldKey);
           onFailed?.();
@@ -2136,6 +2251,15 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   };
 
   const applyTrunkOpen = (next: boolean) => {
+    const driveBlock = getDrivingBlockReason(
+      'trunk',
+      next ? 'Opened / Open' : 'Closed / Shut',
+      drivingContextRef.current
+    );
+    if (driveBlock) {
+      triggerNotice(driveBlock, 'error');
+      return;
+    }
     trunkOpenRef.current = next;
     setTrunkOpen(next);
     syncHold('trunk', String(next));
@@ -2150,6 +2274,11 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
   const requestTrunkClose = () => {
     if (!trunkOpenRef.current || trunkClosingRef.current) return;
+    const driveBlock = getDrivingBlockReason('trunk', 'Closed / Shut', drivingContextRef.current);
+    if (driveBlock) {
+      triggerNotice(driveBlock, 'error');
+      return;
+    }
     if (!trunkRemoteCloseAllowed) {
       triggerNotice('Close the liftgate by hand to allow auto lock');
       return;
@@ -2170,6 +2299,11 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   };
 
   const applyDoorLocks = (next: boolean) => {
+    const driveBlock = getDrivingBlockReason('door_locks', next ? 'lock' : 'unlock', drivingContextRef.current);
+    if (driveBlock) {
+      triggerNotice(driveBlock, 'error');
+      return;
+    }
     lockedRef.current = next;
     setLocked(next);
     syncHold('door_locks', String(next));
@@ -2399,16 +2533,43 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   return (
     <div id="vehicle-live-dashboard" className="space-y-5 select-none animate-fadeIn">
 
+      {/* Offline banner: honest last-known state when the external link is down */}
+      {externalOffline && (
+        <div
+          role="status"
+          data-testid="dashboard-offline-banner"
+          className="max-w-3xl mx-auto flex items-start gap-2.5 rounded-2xl border px-3.5 py-2.5 text-xs"
+          style={{
+            backgroundColor: 'color-mix(in oklch, var(--warning) 10%, transparent)',
+            borderColor: 'color-mix(in oklch, var(--warning) 32%, transparent)',
+          }}
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+          <div className="min-w-0">
+            <p className="font-semibold leading-snug">
+              Offline · {formatUpdatedAgo(lastUpdatedAtMs, offlineNowMs)}
+            </p>
+            <p className="leading-snug" style={{ color: 'var(--muted)' }}>
+              Showing last known values. Commands are off until you reconnect.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Toast Notice */}
       {feedbackNotice && (
         <div
           className={`fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl bg-overlay text-overlay-foreground text-xs shadow-overlay animate-slideUp border ${feedbackNotice.type === 'error'
             ? 'border-danger/60 text-danger'
-            : 'border-accent/40'
+            : feedbackNotice.type === 'info'
+              ? 'border-border text-muted'
+              : 'border-accent/40'
             }`}
         >
           {feedbackNotice.type === 'error' ? (
             <AlertTriangle className="w-4 h-4 text-danger shrink-0" />
+          ) : feedbackNotice.type === 'info' ? (
+            <Info className="w-4 h-4 text-muted shrink-0" />
           ) : (
             <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />
           )}
@@ -2417,7 +2578,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       )}
 
       {/* Rivian-Style Main Cockpit Canvas */}
-      <div className="max-w-3xl mx-auto space-y-4">
+      <div className={`max-w-3xl mx-auto space-y-4 transition-opacity ${externalOffline ? 'opacity-60 saturate-50' : ''}`}>
         <div className="space-y-4">
           {/* HERO VEHICLE STAGE & QUICK ACTIONS CARD */}
           <Card
@@ -2544,6 +2705,19 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   <span className="font-mono tabular-nums text-foreground">
                     {unitSystem === 'metric' ? `${speedKph} km/h` : `${speedMph} MPH`}
                   </span>
+                  {drivingSafetyText && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        data-testid="driving-safety-pill"
+                        className="inline-flex items-center gap-1 rounded-full border border-warning/45 bg-warning-soft/70 px-2 py-0.5 text-[11px] font-semibold text-warning-soft-foreground"
+                        title="Unlock and open controls are limited while the car is moving"
+                      >
+                        <AlertTriangle className="w-3 h-3 shrink-0 text-warning" />
+                        {drivingSafetyText}
+                      </span>
+                    </>
+                  )}
                   <span aria-hidden="true">·</span>
                   <span className={locked ? 'text-foreground' : 'text-warning font-semibold'}>
                     {locked ? 'Secured' : 'Unlocked'}

@@ -1,27 +1,52 @@
 import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
-import type { CanPortBusId, Catalog, Command, Vehicle } from '@frontend/types/catalog';
+import type { CanPortBusId, Catalog, Command, Vehicle, VehicleBusId } from '@frontend/types/catalog';
 import { normalizeCanTopology, type CanTopologyConfig } from '@frontend/types/settings';
 import { isVehicleBusId } from '@frontend/utils/busTopology';
 import type { CatalogSummaryEntity, DeviceInfo } from '../ble/protocol';
+
+function collectValidBuses(raw: unknown): VehicleBusId[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<VehicleBusId>();
+  for (const item of raw) {
+    if (typeof item === 'string' && isVehicleBusId(item)) {
+      seen.add(item.toLowerCase() as VehicleBusId);
+    }
+  }
+  return [...seen];
+}
 
 export function buildCatalogFromSummary(
   version: string,
   vehicles: Vehicle[],
   summary: CatalogSummaryEntity[]
 ): Catalog {
-  const commands: Command[] = summary.map((ent) => ({
-    id: ent.id,
-    name: ent.name || ent.id,
-    category: ent.category || 'General',
-    roles: ent.controllable ? ['action', 'trigger'] : ['trigger'],
-    ha_metadata: {
+  const commands: Command[] = summary.map((ent) => {
+    const rxBuses = collectValidBuses(ent.rx_buses);
+    const txBuses = collectValidBuses(ent.tx_buses);
+    const hasBusMetadata = rxBuses.length > 0 || txBuses.length > 0;
+    return {
+      id: ent.id,
       name: ent.name || ent.id,
-      domain: ent.domain || undefined,
-    },
-    ha_domain: ent.domain || undefined,
-    options: (ent.options ?? []).map((label) => ({ label })),
-  }));
+      category: ent.category || 'General',
+      roles: ent.controllable ? ['action', 'trigger'] : ['trigger'],
+      ha_metadata: {
+        name: ent.name || ent.id,
+        domain: ent.domain || undefined,
+      },
+      ha_domain: ent.domain || undefined,
+      options: (ent.options ?? []).map((label) => ({ label })),
+      ...(ent.requires_feature ? { requires_feature: ent.requires_feature } : {}),
+      ...(hasBusMetadata
+        ? {
+            network: {
+              ...(rxBuses.length > 0 ? { rx_buses: rxBuses } : {}),
+              ...(txBuses.length > 0 ? { tx_buses: txBuses } : {}),
+            },
+          }
+        : {}),
+    };
+  });
 
   return {
     can_do_version: version || 'unknown',

@@ -60,6 +60,8 @@ export class MqttRemoteClient implements RemoteTransportClient {
   private entityStates: Record<string, string> = {};
   private stateListeners = new Set<RemoteStateListener>();
   private statusListeners = new Set<RemoteStatusListener>();
+  private metaListeners = new Set<(meta: RemoteDeviceMeta) => void>();
+  private meta: RemoteDeviceMeta | null = null;
 
   constructor(opts: MqttRemoteClientOptions) {
     this.brokerUrl = opts.brokerUrl.trim();
@@ -86,6 +88,7 @@ export class MqttRemoteClient implements RemoteTransportClient {
 
   getDeviceMeta(): RemoteDeviceMeta | null {
     if (!this.deviceId) return null;
+    if (this.meta) return { ...this.meta };
     return {
       deviceId: this.deviceId,
       fw: 'MQTT',
@@ -94,6 +97,57 @@ export class MqttRemoteClient implements RemoteTransportClient {
       ip: '',
       mdns: '',
     };
+  }
+
+  private emitMeta(): void {
+    const meta = this.getDeviceMeta();
+    if (!meta) return;
+    for (const cb of this.metaListeners) {
+      try {
+        cb({ ...meta });
+      } catch {
+        // Ignore subscriber errors
+      }
+    }
+  }
+
+  /** Merges firmware / CAN wiring / battery fields from status JSON into device metadata. */
+  private applyMetaPatch(patch: Record<string, unknown>): void {
+    const pickBus = (value: unknown): string | undefined =>
+      typeof value === 'string' && value.trim() ? value.trim() : undefined;
+    const can0 = pickBus(patch.can0);
+    const can1 = pickBus(patch.can1);
+    const fw =
+      (typeof patch.fw === 'string' && patch.fw.trim()) ||
+      (typeof patch.firmware === 'string' && patch.firmware.trim()) ||
+      undefined;
+    const catVerRaw =
+      (typeof patch.cat_ver === 'string' && patch.cat_ver.trim()) ||
+      (typeof patch.catVer === 'string' && patch.catVer.trim()) ||
+      undefined;
+    const vbatRaw = patch.vbat ?? patch.vbat_volts;
+    const vbat = typeof vbatRaw === 'number' && Number.isFinite(vbatRaw) ? vbatRaw : undefined;
+    const deviceIdRaw = typeof patch.device_id === 'string' && patch.device_id.trim() ? patch.device_id.trim() : undefined;
+
+    const base: RemoteDeviceMeta = this.meta ?? {
+      deviceId: this.deviceId,
+      fw: 'MQTT',
+      catVer: '',
+      vbat: 0,
+      ip: '',
+      mdns: '',
+    };
+    const next: RemoteDeviceMeta = {
+      ...base,
+      ...(deviceIdRaw ? { deviceId: deviceIdRaw } : {}),
+      ...(fw ? { fw } : {}),
+      ...(catVerRaw ? { catVer: catVerRaw } : {}),
+      ...(vbat !== undefined ? { vbat } : {}),
+      ...(can0 ? { can0 } : {}),
+      ...(can1 ? { can1 } : {}),
+    };
+    this.meta = next;
+    this.emitMeta();
   }
 
   private emitStatus(): void {
@@ -130,6 +184,7 @@ export class MqttRemoteClient implements RemoteTransportClient {
 
     const stateFilter = `${this.prefix}/${this.deviceId}/state/+`;
     const statusTopic = `${this.prefix}/${this.deviceId}/status`;
+    const infoTopic = `${this.prefix}/${this.deviceId}/status/info`;
     const statePrefix = `${this.prefix}/${this.deviceId}/state/`;
 
     const clientId = `cando_mobile_${Math.random().toString(16).slice(2, 10)}`;
@@ -162,7 +217,7 @@ export class MqttRemoteClient implements RemoteTransportClient {
         this.isConnected = true;
         this.isConnecting = false;
         this.lastError = null;
-        client.subscribe([stateFilter, statusTopic], { qos: 0 }, (err?: Error | null) => {
+        client.subscribe([stateFilter, statusTopic, infoTopic], { qos: 0 }, (err?: Error | null) => {
           if (err && !settled) {
             settled = true;
             clearTimeout(timer);
@@ -182,8 +237,35 @@ export class MqttRemoteClient implements RemoteTransportClient {
 
       client.on('message', (topic: string, payload: Uint8Array | string) => {
         const text = typeof payload === 'string' ? payload : new TextDecoder().decode(payload);
+        if (topic === infoTopic) {
+          try {
+            const info = JSON.parse(text) as Record<string, unknown>;
+            this.applyMetaPatch(info);
+          } catch {
+            // Ignore malformed status info payloads
+          }
+          return;
+        }
         if (topic === statusTopic) {
-          this.isDeviceOnline = text.trim().toLowerCase() === 'online';
+          const trimmed = text.trim();
+          if (trimmed.startsWith('{')) {
+            try {
+              const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+              if (typeof parsed.online === 'boolean') {
+                this.isDeviceOnline = parsed.online;
+              } else if (typeof parsed.state === 'string') {
+                this.isDeviceOnline = parsed.state.toLowerCase() === 'online';
+              } else if (typeof parsed.status === 'string') {
+                this.isDeviceOnline = parsed.status.toLowerCase() === 'online';
+              }
+              this.applyMetaPatch(parsed);
+              this.emitStatus();
+              return;
+            } catch {
+              // Fall through to plain text handling
+            }
+          }
+          this.isDeviceOnline = trimmed.toLowerCase() === 'online';
           this.emitStatus();
           return;
         }
@@ -231,6 +313,7 @@ export class MqttRemoteClient implements RemoteTransportClient {
     this.isConnected = false;
     this.isConnecting = false;
     this.isDeviceOnline = false;
+    this.meta = null;
     if (active) {
       try {
         active.removeAllListeners?.();
@@ -274,6 +357,13 @@ export class MqttRemoteClient implements RemoteTransportClient {
     this.statusListeners.add(cb);
     return () => {
       this.statusListeners.delete(cb);
+    };
+  }
+
+  onDeviceMetaChange(cb: (meta: RemoteDeviceMeta) => void): () => void {
+    this.metaListeners.add(cb);
+    return () => {
+      this.metaListeners.delete(cb);
     };
   }
 }
