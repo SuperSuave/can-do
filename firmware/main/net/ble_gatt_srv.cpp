@@ -122,6 +122,7 @@ struct EnrolledPhone {
     int enter_rssi = PAAK_DEFAULT_ENTER_RSSI;
     int exit_rssi = PAAK_DEFAULT_EXIT_RSSI;
     int exit_timeout_s = PAAK_DEFAULT_EXIT_S;
+    uint8_t driver_profile = 0; // 0=none, 1=Guest, 2=Driver 1, 3=Driver 2
 };
 
 struct GattSession {
@@ -225,6 +226,18 @@ static std::atomic<int>  s_gatt_interactive_clients{0};
 static std::atomic<uint32_t> s_last_paak_auto_lock_ms{0};
 static std::atomic<uint32_t> s_last_manual_lock_ms{0};
 
+// Driver Profile auto-switch (Bus 0 0x434 IAU_16_200ms pre-Confirm window)
+static constexpr uint32_t PROFILE_STARTUP_WINDOW_MS   = 25000U;
+static constexpr uint32_t PROFILE_FRESH_4D8_MS        = 15000U;
+static constexpr int8_t   PROFILE_SWITCH_HYSTERESIS_DB = 4;
+static std::atomic<bool>     s_any_phone_has_profile{false};
+static std::atomic<uint32_t> s_profile_eval_due_ms{0};
+static std::atomic<uint8_t>  s_profile_applied_id{0};
+static std::atomic<int8_t>   s_profile_applied_rssi{-100};
+static std::atomic<bool>     s_profile_window_open{true};
+static std::atomic<uint32_t> s_profile_power_on_ms{0};
+static std::atomic<uint32_t> s_last_4d8_profile_ms{0};
+
 static bool s_pairing_mode = false;
 static uint32_t s_pairing_deadline_ms = 0; // 0 = indefinite (first-boot unprovisioned)
 static uint32_t s_last_info_refresh_ms = 0;
@@ -305,6 +318,61 @@ static const char* paak_state_str(PaakState st) {
     }
 }
 
+static const char* driver_profile_to_str(uint8_t profile) {
+    switch (profile) {
+        case 1: return "guest";
+        case 2: return "driver_1";
+        case 3: return "driver_2";
+        default: return "none";
+    }
+}
+
+static const char* driver_profile_to_entity_option(uint8_t profile) {
+    switch (profile) {
+        case 1: return "Guest";
+        case 2: return "Driver 1";
+        case 3: return "Driver 2";
+        default: return nullptr;
+    }
+}
+
+static bool parse_driver_profile_json(cJSON* item, uint8_t& out) {
+    if (!item) return false;
+    if (cJSON_IsNumber(item)) {
+        int v = item->valueint;
+        out = (v >= 0 && v <= 3) ? static_cast<uint8_t>(v) : 0;
+        return true;
+    }
+    if (cJSON_IsString(item) && item->valuestring) {
+        const char* s = item->valuestring;
+        if (strcasecmp(s, "guest") == 0) { out = 1; return true; }
+        if (strcasecmp(s, "driver_1") == 0 || strcasecmp(s, "driver 1") == 0 || strcmp(s, "1") == 0) { out = 2; return true; }
+        if (strcasecmp(s, "driver_2") == 0 || strcasecmp(s, "driver 2") == 0 || strcmp(s, "2") == 0) { out = 3; return true; }
+        if (strcasecmp(s, "none") == 0 || strcasecmp(s, "off") == 0 || s[0] == '\0' || strcmp(s, "0") == 0) { out = 0; return true; }
+    }
+    return false;
+}
+
+static void recompute_any_phone_profile_locked(void) {
+    bool any = false;
+    for (const auto& p : s_enrolled_phones) {
+        if (p.driver_profile >= 1 && p.driver_profile <= 3) {
+            any = true;
+            break;
+        }
+    }
+    s_any_phone_has_profile.store(any, std::memory_order_relaxed);
+}
+
+static void schedule_driver_profile_eval(uint32_t delay_ms) {
+    if (!s_any_phone_has_profile.load(std::memory_order_relaxed)) return;
+    if (!s_profile_window_open.load(std::memory_order_relaxed)) return;
+    uint32_t due = now_ms() + delay_ms;
+    if (due == 0) due = 1U;
+    s_profile_eval_due_ms.store(due, std::memory_order_relaxed);
+    ble_mgr_wake_worker();
+}
+
 static EnrolledPhone* find_enrolled_locked(const std::string& phone_id) {
     for (auto& p : s_enrolled_phones) {
         if (p.phone_id == phone_id) return &p;
@@ -356,8 +424,13 @@ static void load_enrolled_phones(void) {
         ep.exit_rssi = cJSON_IsNumber(xr) ? std::clamp(xr->valueint, -100, -45) : PAAK_DEFAULT_EXIT_RSSI;
         cJSON* xt = cJSON_GetObjectItem(item, "exit_timeout_s");
         ep.exit_timeout_s = cJSON_IsNumber(xt) ? std::clamp(xt->valueint, 3, 120) : PAAK_DEFAULT_EXIT_S;
+        uint8_t dp_val = 0;
+        if (parse_driver_profile_json(cJSON_GetObjectItem(item, "driver_profile"), dp_val)) {
+            ep.driver_profile = dp_val;
+        }
         s_enrolled_phones.push_back(std::move(ep));
     }
+    recompute_any_phone_profile_locked();
     cJSON_Delete(arr);
     ESP_LOGI(TAG, "Loaded %zu enrolled GATT phone(s) from NVS", s_enrolled_phones.size());
 }
@@ -378,6 +451,7 @@ static void persist_enrolled_phones(void) {
             cJSON_AddNumberToObject(obj, "enter_rssi", p.enter_rssi);
             cJSON_AddNumberToObject(obj, "exit_rssi", p.exit_rssi);
             cJSON_AddNumberToObject(obj, "exit_timeout_s", p.exit_timeout_s);
+            cJSON_AddStringToObject(obj, "driver_profile", driver_profile_to_str(p.driver_profile));
             cJSON_AddItemToArray(arr, obj);
         }
     }
@@ -1675,6 +1749,7 @@ static void handle_provision_write(const GattRxItem& item) {
             cJSON_AddNumberToObject(resp, "enter_rssi", snap.enter_rssi);
             cJSON_AddNumberToObject(resp, "exit_rssi", snap.exit_rssi);
             cJSON_AddNumberToObject(resp, "exit_timeout_s", snap.exit_timeout_s);
+            cJSON_AddStringToObject(resp, "driver_profile", driver_profile_to_str(snap.driver_profile));
             char* printed = cJSON_PrintUnformatted(resp);
             cJSON_Delete(resp);
             if (printed) {
@@ -1735,10 +1810,16 @@ static void handle_provision_write(const GattRxItem& item) {
         if (cJSON_IsNumber(xr)) { exit_val = xr->valueint; exit_ptr = &exit_val; }
         cJSON* xt = cJSON_GetObjectItem(root, "exit_timeout_s");
         if (cJSON_IsNumber(xt)) { timeout_val = xt->valueint; timeout_ptr = &timeout_val; }
+
+        uint8_t profile_val = 0;
+        const uint8_t* profile_ptr = nullptr;
+        if (parse_driver_profile_json(cJSON_GetObjectItem(root, "driver_profile"), profile_val)) {
+            profile_ptr = &profile_val;
+        }
         cJSON_Delete(root);
 
         bool ok = ble_gatt_srv_update_phone(target_pid, name_ptr, paak_ptr, enter_ptr, exit_ptr, timeout_ptr,
-                                            auto_lock_ptr, auto_unlock_ptr);
+                                            auto_lock_ptr, auto_unlock_ptr, profile_ptr);
         if (!ok) {
             char buf[96];
             snprintf(buf, sizeof(buf), "{\"t\":\"paak_err\",\"id\":%d,\"reason\":\"phone_not_found\"}", req_id);
@@ -1769,6 +1850,7 @@ static void handle_provision_write(const GattRxItem& item) {
                 cJSON_AddNumberToObject(resp, "enter_rssi", snap.enter_rssi);
                 cJSON_AddNumberToObject(resp, "exit_rssi", snap.exit_rssi);
                 cJSON_AddNumberToObject(resp, "exit_timeout_s", snap.exit_timeout_s);
+                cJSON_AddStringToObject(resp, "driver_profile", driver_profile_to_str(snap.driver_profile));
                 char* printed = cJSON_PrintUnformatted(resp);
                 cJSON_Delete(resp);
                 if (printed) {
@@ -2229,6 +2311,7 @@ static void service_sessions_and_paak(uint32_t ts) {
         bool paak_enabled;
         bool auto_lock;
         bool auto_unlock;
+        uint8_t driver_profile;
         int enter_rssi;
         int exit_rssi;
         int exit_timeout_s;
@@ -2243,6 +2326,8 @@ static void service_sessions_and_paak(uint32_t ts) {
             if (!s.in_use || !s.authenticated) continue;
             EnrolledPhone* ep = find_enrolled_locked(std::string(s.phone_id));
             const bool paak_en = ep ? ep->paak_enabled : false;
+            const uint8_t dp = ep ? ep->driver_profile : 0;
+            const bool track_rssi = paak_en || (dp >= 1 && dp <= 3);
             const uint32_t poll_ms = (standby && s.paak_state == PaakState::CONNECTED_FAR && !s.state_subscribed)
                 ? PAAK_POLL_STANDBY_MS
                 : PAAK_POLL_FAST_MS;
@@ -2256,11 +2341,11 @@ static void service_sessions_and_paak(uint32_t ts) {
                 param_updates.push_back({s.conn_handle, desired});
             }
 
-            if (paak_en && (s.last_rssi_poll_ms == 0 || (ts - s.last_rssi_poll_ms) >= poll_ms)) {
+            if (track_rssi && ep && (s.last_rssi_poll_ms == 0 || (ts - s.last_rssi_poll_ms) >= poll_ms)) {
                 s.last_rssi_poll_ms = ts;
                 poll_targets.push_back({
                     s.conn_handle, std::string(s.phone_id), std::string(s.phone_name), paak_en,
-                    ep->auto_lock, ep->auto_unlock,
+                    ep->auto_lock, ep->auto_unlock, dp,
                     ep->enter_rssi, ep->exit_rssi, ep->exit_timeout_s,
                     s.state_subscribed, s.paak_state, s.conn_profile
                 });
@@ -2279,6 +2364,7 @@ static void service_sessions_and_paak(uint32_t ts) {
         }
     }
 
+    bool trigger_profile_eval = false;
     for (const auto& pt : poll_targets) {
         int8_t raw_rssi = -100;
         if (ble_gap_conn_rssi(pt.handle, &raw_rssi) != 0) {
@@ -2289,11 +2375,22 @@ static void service_sessions_and_paak(uint32_t ts) {
         GattSession* s = find_session_locked(pt.handle);
         if (!s || !s->authenticated || pt.phone_id != s->phone_id) continue;
 
+        const bool had_rssi = s->has_rssi;
         s->last_rssi = raw_rssi;
         s->smoothed_rssi = s->has_rssi ? (0.35f * static_cast<float>(raw_rssi) + 0.65f * s->smoothed_rssi)
                                        : static_cast<float>(raw_rssi);
         s->has_rssi = true;
         const int8_t smooth_i8 = static_cast<int8_t>(std::lround(s->smoothed_rssi));
+
+        if (!had_rssi && pt.driver_profile >= 1 && pt.driver_profile <= 3 &&
+            s_profile_window_open.load(std::memory_order_relaxed) &&
+            s_profile_applied_id.load(std::memory_order_relaxed) == 0) {
+            trigger_profile_eval = true;
+        }
+
+        if (!pt.paak_enabled) {
+            continue;
+        }
 
         if (s->paak_state == PaakState::CONNECTED_FAR) {
             if (smooth_i8 >= pt.enter_rssi) {
@@ -2305,6 +2402,9 @@ static void service_sessions_and_paak(uint32_t ts) {
                     ESP_LOGI(TAG, "[PaaK] '%s' (%s) NEAR (rssi=%d >= %d)",
                              s->phone_name, s->phone_id, (int)smooth_i8, pt.enter_rssi);
                     paak_events.push_back({s->phone_id, "present", smooth_i8, s->phone_name, pt.auto_lock, pt.auto_unlock});
+                    if (pt.driver_profile >= 1 && pt.driver_profile <= 3) {
+                        trigger_profile_eval = true;
+                    }
                 }
             } else {
                 s->enter_consec_count = 0;
@@ -2336,6 +2436,112 @@ static void service_sessions_and_paak(uint32_t ts) {
         handle_paak_auto_lock_unlock(ev);
         can_engine_on_ble_device_event(ev.phone_id, ev.event, ev.rssi, ev.phone_name, true);
     }
+
+    if (trigger_profile_eval && s_profile_window_open.load(std::memory_order_relaxed)) {
+        const std::string door_locks = can_engine_get_entity_state("door_locks");
+        const std::string doors_status = can_engine_get_entity_state("doors_status");
+        const bool unlocked = (door_locks == "Unlocked / Unlock" || strcasecmp(door_locks.c_str(), "unlocked") == 0);
+        const bool any_door_open = (!doors_status.empty() && doors_status != "All Doors Closed");
+        if (unlocked || any_door_open) {
+            schedule_driver_profile_eval(300U);
+        }
+    }
+}
+
+// Closest-phone automatic Driver Profile selector (Bus 0 0x434 IAU_16_200ms).
+// MUST be called from ble_worker_task with NO mutex held.
+static void service_driver_profile_auto_switch(uint32_t ts) {
+    if (!s_any_phone_has_profile.load(std::memory_order_relaxed)) return;
+
+    const uint32_t pwr_ms = s_profile_power_on_ms.load(std::memory_order_relaxed);
+    if (pwr_ms != 0 && (ts - pwr_ms) >= PROFILE_STARTUP_WINDOW_MS) {
+        s_profile_window_open.store(false, std::memory_order_relaxed);
+        s_profile_eval_due_ms.store(0, std::memory_order_relaxed);
+        return;
+    }
+
+    if (!s_profile_window_open.load(std::memory_order_relaxed)) return;
+
+    const uint32_t due = s_profile_eval_due_ms.load(std::memory_order_relaxed);
+    if (due == 0 || static_cast<int32_t>(ts - due) < 0) return;
+    s_profile_eval_due_ms.store(0, std::memory_order_relaxed);
+
+    // Never switch profiles while driving or in Drive/Reverse
+    if (is_state_in_motion(can_engine_get_entity_state("cluster_vehicle_speed"))) {
+        s_profile_window_open.store(false, std::memory_order_relaxed);
+        return;
+    }
+    uint8_t gear_frame[8] = {};
+    if (get_cached_can_frame(0x036, gear_frame, nullptr, CAN_BUS_0, true)) {
+        const uint8_t gear = gear_frame[4] & 0x0F;
+        if (gear == 0x05 || gear == 0x07) {
+            s_profile_window_open.store(false, std::memory_order_relaxed);
+            return;
+        }
+    }
+
+    // Pick the physically closest authenticated phone (highest smoothed RSSI) with an assigned profile
+    uint8_t best_profile = 0;
+    int8_t best_rssi = -127;
+    std::string best_phone_id;
+    std::string best_phone_name;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        for (const auto& s : s_sessions) {
+            if (!s.in_use || !s.authenticated || !s.has_rssi) continue;
+            EnrolledPhone* ep = find_enrolled_locked(std::string(s.phone_id));
+            if (!ep || ep->driver_profile < 1 || ep->driver_profile > 3) continue;
+
+            const int8_t smooth_i8 = static_cast<int8_t>(std::lround(s.smoothed_rssi));
+            const int min_rssi = std::min(ep->exit_rssi, -85);
+            if (smooth_i8 < min_rssi) continue;
+
+            if (best_profile == 0 || smooth_i8 > best_rssi) {
+                best_profile = ep->driver_profile;
+                best_rssi = smooth_i8;
+                best_phone_id = s.phone_id;
+                best_phone_name = s.phone_name;
+            }
+        }
+    }
+
+    if (best_profile == 0) return;
+
+    const uint8_t prev_id = s_profile_applied_id.load(std::memory_order_relaxed);
+    const int8_t prev_rssi = s_profile_applied_rssi.load(std::memory_order_relaxed);
+    if (prev_id != 0) {
+        if (best_profile == prev_id) {
+            if (best_rssi > prev_rssi) {
+                s_profile_applied_rssi.store(best_rssi, std::memory_order_relaxed);
+            }
+            return;
+        }
+        if (best_rssi < static_cast<int8_t>(prev_rssi + PROFILE_SWITCH_HYSTERESIS_DB)) {
+            ESP_LOGD(TAG, "[Profile] Keeping profile %u (rssi=%d); '%s' (%u, rssi=%d) within %ddB hysteresis",
+                     (unsigned)prev_id, (int)prev_rssi, best_phone_name.c_str(),
+                     (unsigned)best_profile, (int)best_rssi, (int)PROFILE_SWITCH_HYSTERESIS_DB);
+            return;
+        }
+    }
+
+    const char* target_opt = driver_profile_to_entity_option(best_profile);
+    if (!target_opt) return;
+
+    const uint32_t last_4d8 = s_last_4d8_profile_ms.load(std::memory_order_relaxed);
+    if (last_4d8 != 0 && (ts - last_4d8) < PROFILE_FRESH_4D8_MS &&
+        can_engine_get_entity_state("driver_profile") == target_opt) {
+        s_profile_applied_id.store(best_profile, std::memory_order_relaxed);
+        s_profile_applied_rssi.store(best_rssi, std::memory_order_relaxed);
+        ESP_LOGI(TAG, "[Profile] Closest phone '%s' (rssi=%d dBm) already matches active '%s'",
+                 best_phone_name.c_str(), (int)best_rssi, target_opt);
+        return;
+    }
+
+    s_profile_applied_id.store(best_profile, std::memory_order_relaxed);
+    s_profile_applied_rssi.store(best_rssi, std::memory_order_relaxed);
+    ESP_LOGI(TAG, "[Profile] Auto-switching to '%s' for closest phone '%s' (%s, rssi=%d dBm)",
+             target_opt, best_phone_name.c_str(), best_phone_id.c_str(), (int)best_rssi);
+    queue_entity_command("driver_profile", target_opt);
 }
 
 static void flush_pending_state_updates(uint32_t ts) {
@@ -2519,6 +2725,9 @@ void ble_gatt_srv_tick(void) {
     // 2. Service auth timeouts, PaaK RSSI hysteresis & adaptive conn params
     service_sessions_and_paak(ts);
 
+    // 2a. Service closest-phone automatic Driver Profile switching (pre-Confirm window)
+    service_driver_profile_auto_switch(ts);
+
     // 2b. Service async Wi-Fi scan completion & Wi-Fi connection status notifications
     service_provisioning(ts);
 
@@ -2564,12 +2773,39 @@ void ble_gatt_srv_shutdown(void) {
 
 void ble_gatt_srv_on_state_change(const std::string& entity_id, const std::string& state) {
     // Track manual door locks (lock-free) so auto-unlock honors a short anti-bounce cooldown
-    if (entity_id == "door_locks" &&
-        (state == "Locked / Lock" || strcasecmp(state.c_str(), "locked") == 0)) {
-        const uint32_t ts = now_ms();
-        const uint32_t last_auto = s_last_paak_auto_lock_ms.load(std::memory_order_relaxed);
-        if (last_auto == 0 || (ts - last_auto) > 4000U) {
-            s_last_manual_lock_ms.store(ts, std::memory_order_relaxed);
+    // and drive pre-Confirm closest-phone Driver Profile auto-switching.
+    if (entity_id == "door_locks") {
+        if (state == "Locked / Lock" || strcasecmp(state.c_str(), "locked") == 0) {
+            const uint32_t ts = now_ms();
+            const uint32_t last_auto = s_last_paak_auto_lock_ms.load(std::memory_order_relaxed);
+            if (last_auto == 0 || (ts - last_auto) > 4000U) {
+                s_last_manual_lock_ms.store(ts, std::memory_order_relaxed);
+            }
+            s_profile_applied_id.store(0, std::memory_order_relaxed);
+            s_profile_applied_rssi.store(-100, std::memory_order_relaxed);
+            s_profile_window_open.store(true, std::memory_order_relaxed);
+            s_profile_eval_due_ms.store(0, std::memory_order_relaxed);
+        } else if (state == "Unlocked / Unlock" || strcasecmp(state.c_str(), "unlocked") == 0) {
+            schedule_driver_profile_eval(1500U);
+        }
+    } else if (entity_id == "driver_profile") {
+        uint32_t ts = now_ms();
+        s_last_4d8_profile_ms.store(ts == 0 ? 1U : ts, std::memory_order_relaxed);
+    } else if (entity_id == "power_state") {
+        if (state == "Ignition OFF / Asleep") {
+            s_profile_applied_id.store(0, std::memory_order_relaxed);
+            s_profile_applied_rssi.store(-100, std::memory_order_relaxed);
+            s_profile_window_open.store(true, std::memory_order_relaxed);
+            s_profile_power_on_ms.store(0, std::memory_order_relaxed);
+            s_profile_eval_due_ms.store(0, std::memory_order_relaxed);
+        } else if (s_profile_power_on_ms.load(std::memory_order_relaxed) == 0) {
+            uint32_t ts = now_ms();
+            s_profile_power_on_ms.store(ts == 0 ? 1U : ts, std::memory_order_relaxed);
+            schedule_driver_profile_eval(1000U);
+        }
+    } else if (entity_id == "doors_status") {
+        if (state.find("Driver Door Open") != std::string::npos) {
+            schedule_driver_profile_eval(500U);
         }
     }
 
@@ -2618,7 +2854,8 @@ bool ble_gatt_srv_update_phone(const std::string& phone_id,
                                const int* exit_rssi,
                                const int* exit_timeout_s,
                                const bool* auto_lock,
-                               const bool* auto_unlock) {
+                               const bool* auto_unlock,
+                               const uint8_t* driver_profile) {
     bool found = false;
     {
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
@@ -2631,11 +2868,13 @@ bool ble_gatt_srv_update_phone(const std::string& phone_id,
             if (enter_rssi) ep->enter_rssi = std::clamp(*enter_rssi, -95, -35);
             if (exit_rssi) ep->exit_rssi = std::clamp(*exit_rssi, -100, -45);
             if (exit_timeout_s) ep->exit_timeout_s = std::clamp(*exit_timeout_s, 3, 120);
+            if (driver_profile) ep->driver_profile = (*driver_profile <= 3) ? *driver_profile : 0;
             for (auto& s : s_sessions) {
                 if (s.in_use && phone_id == s.phone_id) {
                     copy_cstr(s.phone_name, sizeof(s.phone_name), ep->name);
                 }
             }
+            recompute_any_phone_profile_locked();
             found = true;
         }
     }
@@ -2718,6 +2957,7 @@ bool ble_gatt_srv_delete_phone(const std::string& phone_id) {
             }
         }
         recompute_subscriber_counts_locked();
+        recompute_any_phone_profile_locked();
     }
 
     if (!removed) return false;
@@ -2772,6 +3012,8 @@ cJSON* ble_gatt_srv_build_status_json(void) {
             cJSON_AddNumberToObject(itm, "rssi", s.last_rssi);
             cJSON_AddStringToObject(itm, "paak_state", paak_state_str(s.paak_state));
             cJSON_AddBoolToObject(itm, "state_subscribed", s.state_subscribed);
+            EnrolledPhone* ep = find_enrolled_locked(std::string(s.phone_id));
+            cJSON_AddStringToObject(itm, "driver_profile", driver_profile_to_str(ep ? ep->driver_profile : 0));
             cJSON_AddItemToArray(conns, itm);
         }
         cJSON_AddItemToObject(obj, "connected_phones", conns);
@@ -2790,6 +3032,7 @@ cJSON* ble_gatt_srv_build_status_json(void) {
             cJSON_AddNumberToObject(itm, "enter_rssi", p.enter_rssi);
             cJSON_AddNumberToObject(itm, "exit_rssi", p.exit_rssi);
             cJSON_AddNumberToObject(itm, "exit_timeout_s", p.exit_timeout_s);
+            cJSON_AddStringToObject(itm, "driver_profile", driver_profile_to_str(p.driver_profile));
             cJSON_AddItemToArray(enrolled, itm);
         }
         cJSON_AddItemToObject(obj, "enrolled_phones", enrolled);
@@ -2830,9 +3073,10 @@ bool ble_gatt_srv_update_phone(const std::string& phone_id,
                                const int* exit_rssi,
                                const int* exit_timeout_s,
                                const bool* auto_lock,
-                               const bool* auto_unlock) {
+                               const bool* auto_unlock,
+                               const uint8_t* driver_profile) {
     (void)phone_id; (void)name; (void)paak_enabled; (void)enter_rssi; (void)exit_rssi; (void)exit_timeout_s;
-    (void)auto_lock; (void)auto_unlock;
+    (void)auto_lock; (void)auto_unlock; (void)driver_profile;
     return false;
 }
 bool ble_gatt_srv_delete_phone(const std::string& phone_id) { (void)phone_id; return false; }

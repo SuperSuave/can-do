@@ -256,11 +256,25 @@ test('setPaakConfig writes calibrated RSSI thresholds via PROVISION (set_paak) a
   assert.equal(updated.exitRssi, -78);
   assert.equal(updated.exitTimeoutS, 12);
 
-  // Toggle autoLock / autoUnlock independently
-  const toggled = await client.setPaakConfig({ autoLock: false, autoUnlock: true });
+  // Toggle autoLock / autoUnlock and assign a driver profile independently
+  const toggled = await client.setPaakConfig({
+    autoLock: false,
+    autoUnlock: true,
+    driverProfile: 'driver_1',
+  });
   assert.equal(toggled.autoLock, false);
   assert.equal(toggled.autoUnlock, true);
+  assert.equal(toggled.driverProfile, 'driver_1');
   assert.equal(toggled.paakEnabled, true);
+
+  // Verify getPaakConfig reads back the persisted driver profile
+  const fetched = await client.getPaakConfig();
+  assert.equal(fetched.driverProfile, 'driver_1');
+  assert.equal(fetched.autoUnlock, true);
+
+  // Switch driver profile to driver_2
+  const switched = await client.setPaakConfig({ driverProfile: 'driver_2' });
+  assert.equal(switched.driverProfile, 'driver_2');
 
   transport.setSimulatedRssi(-56);
   assert.equal((await client.ping()).paak, 'near');

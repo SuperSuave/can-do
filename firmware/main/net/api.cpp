@@ -5007,8 +5007,25 @@ static esp_err_t api_ble_gatt_phones_post_handler(httpd_req_t *req) {
             cJSON *xt = cJSON_GetObjectItem(root, "exit_timeout_s");
             if (xt && cJSON_IsNumber(xt)) { timeout_val = xt->valueint; timeout_ptr = &timeout_val; }
 
+            uint8_t profile_val = 0;
+            const uint8_t *profile_ptr = nullptr;
+            cJSON *dp = cJSON_GetObjectItem(root, "driver_profile");
+            if (dp) {
+                if (cJSON_IsNumber(dp)) {
+                    int v = dp->valueint;
+                    profile_val = (v >= 0 && v <= 3) ? static_cast<uint8_t>(v) : 0;
+                    profile_ptr = &profile_val;
+                } else if (cJSON_IsString(dp) && dp->valuestring) {
+                    const char *s = dp->valuestring;
+                    if (strcasecmp(s, "guest") == 0) { profile_val = 1; profile_ptr = &profile_val; }
+                    else if (strcasecmp(s, "driver_1") == 0 || strcasecmp(s, "driver 1") == 0 || strcmp(s, "1") == 0) { profile_val = 2; profile_ptr = &profile_val; }
+                    else if (strcasecmp(s, "driver_2") == 0 || strcasecmp(s, "driver 2") == 0 || strcmp(s, "2") == 0) { profile_val = 3; profile_ptr = &profile_val; }
+                    else if (strcasecmp(s, "none") == 0 || strcasecmp(s, "off") == 0 || s[0] == '\0' || strcmp(s, "0") == 0) { profile_val = 0; profile_ptr = &profile_val; }
+                }
+            }
+
             bool ok = ble_gatt_srv_update_phone(phone_id, name_ptr, paak_ptr, enter_ptr, exit_ptr, timeout_ptr,
-                                                auto_lock_ptr, auto_unlock_ptr);
+                                                auto_lock_ptr, auto_unlock_ptr, profile_ptr);
             cJSON_Delete(root);
             if (ok) {
                 httpd_resp_sendstr(req, "{\"status\":\"ok\"}");

@@ -1603,6 +1603,11 @@ bool parse_action_step(cJSON* a_item, ActionStep& step, int depth) {
             step.repeat = static_cast<uint8_t>(clamped);
         }
 
+        cJSON* dlc_item = cJSON_GetObjectItem(a_item, "dlc");
+        if (cJSON_IsNumber(dlc_item)) {
+            step.dlc = static_cast<uint8_t>(clamp_u32(dlc_item, 0, 8, 8));
+        }
+
         cJSON* del = cJSON_GetObjectItem(a_item, "delay_ms");
         if (!del) del = cJSON_GetObjectItem(a_item, "dwell_ms");
         if (!del) del = cJSON_GetObjectItem(a_item, "delay");
@@ -1703,6 +1708,11 @@ static bool parse_catalog_step(cJSON* a_item, const CanEntity& entity, CatalogSt
             ESP_LOGW(TAG, "Clamped out-of-range catalog repeat %.0f to %lu", rep->valuedouble, (unsigned long)clamped);
         }
         step.repeat = static_cast<uint8_t>(clamped);
+    }
+
+    cJSON* dlc_item = cJSON_GetObjectItem(a_item, "dlc");
+    if (cJSON_IsNumber(dlc_item)) {
+        step.dlc = static_cast<uint8_t>(clamp_u32(dlc_item, 0, 8, 8));
     }
 
     cJSON* del = cJSON_GetObjectItem(a_item, "delay_ms");

@@ -277,6 +277,7 @@ struct ActionStep {
     uint8_t payload[8] = {0};
     uint8_t mask = 0;
     uint8_t repeat = 1;
+    uint8_t dlc = 8;
     LogicalBus logical_bus = LogicalBus::NONE;
     uint8_t logical_bus_fallbacks = 0;
     uint32_t delay_ms = 0;
@@ -348,6 +349,7 @@ struct CatalogStep {
     uint8_t mask = 0;
     uint8_t repeat = 1;
     uint8_t nav_icon = 0;
+    uint8_t dlc = 8;
 };
 
 inline PsramVector<ActionStep> catalog_steps_to_action_steps(const PsramVector<CatalogStep>& src) {
@@ -362,6 +364,7 @@ inline PsramVector<ActionStep> catalog_steps_to_action_steps(const PsramVector<C
         std::memcpy(a.payload, cs.payload, sizeof(a.payload));
         a.mask = cs.mask;
         a.repeat = cs.repeat;
+        a.dlc = cs.dlc;
         a.nav_icon = cs.nav_icon;
         out.push_back(std::move(a));
     }

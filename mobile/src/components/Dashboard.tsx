@@ -704,6 +704,7 @@ export function Dashboard({
         onToggleEnabled={(enabled) => void onUpdatePaakSettings({ enabled }, true)}
         onToggleAutoLock={(autoLock) => void onUpdatePaakSettings({ autoLock }, true)}
         onToggleAutoUnlock={(autoUnlock) => void onUpdatePaakSettings({ autoUnlock }, true)}
+        onChangeDriverProfile={(driverProfile) => void onUpdatePaakSettings({ driverProfile }, true)}
         onToggleNotifications={(notifyLockUnlock) =>
           void onUpdatePaakSettings({ notifyLockUnlock }, false)
         }

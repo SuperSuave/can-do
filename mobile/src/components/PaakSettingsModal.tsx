@@ -8,9 +8,11 @@ import {
   LockOpen,
   SlidersHorizontal,
   Smartphone,
+  UserRound,
   Vibrate,
 } from 'lucide-react';
 import type { PaakBackgroundStatus } from '../ble/paakBackground';
+import { DRIVER_PROFILE_OPTIONS, type DriverProfileId } from '../ble/protocol';
 import type { PaakSettings } from '../ble/storage';
 import { ModalDialog } from './ModalDialog';
 
@@ -24,6 +26,7 @@ interface PaakSettingsModalProps {
   onToggleEnabled: (enabled: boolean) => void;
   onToggleAutoLock: (enabled: boolean) => void;
   onToggleAutoUnlock: (enabled: boolean) => void;
+  onChangeDriverProfile: (profile: DriverProfileId) => void;
   onToggleNotifications: (enabled: boolean) => void;
   onToggleHaptics: (enabled: boolean) => void;
   onOpenCalibration: () => void;
@@ -41,6 +44,7 @@ export function PaakSettingsModal({
   onToggleEnabled,
   onToggleAutoLock,
   onToggleAutoUnlock,
+  onChangeDriverProfile,
   onToggleNotifications,
   onToggleHaptics,
   onOpenCalibration,
@@ -157,6 +161,71 @@ export function PaakSettingsModal({
             Turn either one off to use Automations, Bluetooth beacons, or Home Assistant for lock and unlock instead.
           </p>
         </div>
+
+        {/* Automatic Driver Profile Selection */}
+        <fieldset
+          className="rounded-2xl p-3.5 border space-y-2.5"
+          style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+        >
+          <legend className="sr-only">Driving profile for this phone</legend>
+          <div>
+            <p className="text-xs font-semibold flex items-center gap-1.5">
+              <UserRound className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+              Driving profile for this phone
+            </p>
+            <p className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--muted)' }}>
+              When multiple paired phones are near the car at unlock or startup, the phone closest to the CAN Do module selects its driver profile before you tap Confirm.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {DRIVER_PROFILE_OPTIONS.map((opt) => {
+              const selected = paak.driverProfile === opt.value;
+              const inputId = `paak-driver-profile-${opt.value}`;
+              return (
+                <label
+                  key={opt.value}
+                  htmlFor={inputId}
+                  className={`relative flex items-center gap-2 px-3 py-2.5 min-h-12 rounded-xl border transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 ${
+                    busy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                  }`}
+                  style={{
+                    backgroundColor: selected
+                      ? 'color-mix(in oklch, var(--accent) 14%, transparent)'
+                      : 'var(--surface)',
+                    borderColor: selected ? 'var(--accent)' : 'var(--border)',
+                    outlineColor: 'var(--accent)',
+                  }}
+                >
+                  <input
+                    id={inputId}
+                    type="radio"
+                    name="paak_driver_profile"
+                    value={opt.value}
+                    checked={selected}
+                    disabled={busy}
+                    onChange={() => onChangeDriverProfile(opt.value)}
+                    className="sr-only"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="w-3.5 h-3.5 rounded-full border-2 shrink-0 flex items-center justify-center"
+                    style={{
+                      borderColor: selected ? 'var(--accent)' : 'var(--muted)',
+                    }}
+                  >
+                    {selected && (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full"
+                        style={{ backgroundColor: 'var(--accent)' }}
+                      />
+                    )}
+                  </span>
+                  <span className="text-xs font-semibold truncate">{opt.shortLabel}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
 
         {error && (
           <p className="text-xs font-medium px-1" style={{ color: 'var(--danger)' }}>

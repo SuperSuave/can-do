@@ -313,14 +313,10 @@ static bool is_vehicle_driving() {
     if (get_cached_can_frame(0x1AC, frame, nullptr, CAN_BUS_0, true)) {
         if (frame[0] > 0) return true;
     }
-    // 2. Active gear (0x045 D6 / 0x070 D8, mask 0x70: 0x00=P, 0x50=D, 0x60=N, 0x70=R)
-    if (get_cached_can_frame(0x045, frame, nullptr, CAN_BUS_0, true)) {
-        uint8_t gear = frame[5] & 0x70;
-        if (gear == 0x50 || gear == 0x70) return true;
-    }
-    if (get_cached_can_frame(0x070, frame, nullptr, CAN_BUS_0, true)) {
-        uint8_t gear = frame[7] & 0x70;
-        if (gear == 0x50 || gear == 0x70) return true;
+    // 2. Active gear (0x036 VCU_01_10ms_1 D5, mask 0x0F: 0x00=P, 0x05=D, 0x06=N, 0x07=R)
+    if (get_cached_can_frame(0x036, frame, nullptr, CAN_BUS_0, true)) {
+        uint8_t gear = frame[4] & 0x0F;
+        if (gear == 0x05 || gear == 0x07) return true;
     }
     return false;
 }

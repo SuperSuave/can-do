@@ -78,6 +78,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
   const [editPaakEnabled, setEditPaakEnabled] = useState(true);
   const [editAutoLock, setEditAutoLock] = useState(true);
   const [editAutoUnlock, setEditAutoUnlock] = useState(false);
+  const [editDriverProfile, setEditDriverProfile] = useState<'none' | 'guest' | 'driver_1' | 'driver_2'>('none');
   const [editEnterRssi, setEditEnterRssi] = useState(-64);
   const [editExitRssi, setEditExitRssi] = useState(-82);
   const [editExitTimeout, setEditExitTimeout] = useState(10);
@@ -295,6 +296,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
     setEditPaakEnabled(phone.paak_enabled);
     setEditAutoLock(phone.auto_lock ?? true);
     setEditAutoUnlock(phone.auto_unlock ?? false);
+    setEditDriverProfile(phone.driver_profile ?? 'none');
     setEditEnterRssi(phone.enter_rssi);
     setEditExitRssi(phone.exit_rssi);
     setEditExitTimeout(phone.exit_timeout_s);
@@ -314,6 +316,7 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
           paak_enabled: editPaakEnabled,
           auto_lock: editAutoLock,
           auto_unlock: editAutoUnlock,
+          driver_profile: editDriverProfile,
           enter_rssi: editEnterRssi,
           exit_rssi: editExitRssi,
           exit_timeout_s: editExitTimeout
@@ -916,6 +919,15 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                               Auto-Unlock
                             </span>
                           )}
+                          {phone.driver_profile && phone.driver_profile !== 'none' && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-success-soft text-success-soft-foreground border border-success/30">
+                              {phone.driver_profile === 'driver_1'
+                                ? 'Driver 1'
+                                : phone.driver_profile === 'driver_2'
+                                ? 'Driver 2'
+                                : 'Guest'}
+                            </span>
+                          )}
                         </div>
 
                         <div className="text-[11px] text-muted flex items-center gap-3 flex-wrap">
@@ -1124,6 +1136,37 @@ export const BluetoothManager: React.FC<BluetoothManagerProps> = ({
                               <span className="font-medium text-foreground">Unlock when I come close</span>
                             </label>
                           </div>
+
+                          <fieldset className="pt-1 space-y-1.5">
+                            <legend className="text-xs font-semibold text-foreground">
+                              Driving profile (closest phone wins at unlock / startup)
+                            </legend>
+                            <div className="flex flex-wrap items-center gap-3 text-xs">
+                              {([
+                                ['none', 'Off'],
+                                ['driver_1', 'Driver 1'],
+                                ['driver_2', 'Driver 2'],
+                                ['guest', 'Guest'],
+                              ] as const).map(([val, label]) => (
+                                <label
+                                  key={val}
+                                  htmlFor={`phone-profile-${phone.phone_id}-${val}`}
+                                  className="inline-flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <input
+                                    id={`phone-profile-${phone.phone_id}-${val}`}
+                                    name={`driver_profile_${phone.phone_id}`}
+                                    type="radio"
+                                    value={val}
+                                    checked={editDriverProfile === val}
+                                    onChange={() => setEditDriverProfile(val)}
+                                    className="w-4 h-4 accent-accent cursor-pointer"
+                                  />
+                                  <span className="font-medium text-foreground">{label}</span>
+                                </label>
+                              ))}
+                            </div>
+                          </fieldset>
 
                           <div className="flex items-center justify-between flex-wrap gap-3 pt-1">
                             <p className="text-[11px] text-muted">

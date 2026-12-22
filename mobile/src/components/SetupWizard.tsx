@@ -10,12 +10,20 @@ import {
   Lock,
   RefreshCw,
   ShieldCheck,
+  UserRound,
   Wifi,
   WifiOff,
 } from 'lucide-react';
 import { vehicles as catalogVehicles } from 'virtual:can-do-vehicles';
 import type { CanDoBleClient } from '../ble/client';
-import type { DeviceInfo, Vehicle, WifiScanAp, WifiStatusMessage } from '../ble/protocol';
+import {
+  DRIVER_PROFILE_OPTIONS,
+  type DeviceInfo,
+  type DriverProfileId,
+  type Vehicle,
+  type WifiScanAp,
+  type WifiStatusMessage,
+} from '../ble/protocol';
 import { ModalDialog } from './ModalDialog';
 
 export type WizardStep = 'pair' | 'wifi' | 'vehicle' | 'done';
@@ -26,8 +34,9 @@ interface SetupWizardProps {
   authenticated: boolean;
   pairingOpen: boolean;
   initialVehicleId: string;
+  initialDriverProfile?: DriverProfileId;
   initialStep?: WizardStep;
-  onPaired: (deviceInfo: DeviceInfo) => void;
+  onPaired: (deviceInfo: DeviceInfo, driverProfile: DriverProfileId) => void;
   onComplete: (result: { vehicleId: string; wifiStatus: WifiStatusMessage | null }) => void;
   onCancel?: () => void;
 }
@@ -45,6 +54,7 @@ export function SetupWizard({
   authenticated,
   pairingOpen,
   initialVehicleId,
+  initialDriverProfile = 'none',
   initialStep,
   onPaired,
   onComplete,
@@ -55,6 +65,7 @@ export function SetupWizard({
   );
   const [phoneName, setPhoneName] = useState('My Phone');
   const [phoneNameTouched, setPhoneNameTouched] = useState(false);
+  const [driverProfile, setDriverProfile] = useState<DriverProfileId>(initialDriverProfile);
   const [pairingBusy, setPairingBusy] = useState(false);
   const [pairError, setPairError] = useState<string | null>(null);
   const [isPairingOpen, setIsPairingOpen] = useState(pairingOpen || deviceInfo.pairing);
@@ -126,8 +137,15 @@ export function SetupWizard({
     try {
       const cred = await client.pair(trimmed);
       setPairedPhoneId(cred.phoneId);
+      if (driverProfile !== 'none') {
+        try {
+          await client.setPaakConfig({ driverProfile });
+        } catch {
+          // Non-fatal: user can also retry from Phone Settings
+        }
+      }
       const refreshed = client.currentDeviceInfo ?? deviceInfo;
-      onPaired(refreshed);
+      onPaired(refreshed, driverProfile);
       setStep('wifi');
     } catch (err) {
       setPairError(err instanceof Error ? err.message : 'Pairing failed');
@@ -314,6 +332,71 @@ export function SetupWizard({
                     Enter a short name for this phone.
                   </div>
                 </div>
+
+                <fieldset className="pt-1 space-y-2">
+                  <legend className="text-sm font-medium flex items-center gap-1.5">
+                    <UserRound className="w-4 h-4" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                    Driving profile for this phone
+                  </legend>
+                  <p className="text-xs leading-snug" style={{ color: 'var(--muted)' }}>
+                    CAN Do picks the phone closest to the module at unlock or startup and switches the car to that driver profile.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {DRIVER_PROFILE_OPTIONS.map((opt) => {
+                      const selected = driverProfile === opt.value;
+                      const inputId = `wizard-driver-profile-${opt.value}`;
+                      return (
+                        <label
+                          key={opt.value}
+                          htmlFor={inputId}
+                          className="relative flex items-center gap-2.5 px-3 py-2.5 min-h-12 rounded-xl border cursor-pointer transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2"
+                          style={{
+                            backgroundColor: selected
+                              ? 'color-mix(in oklch, var(--accent) 14%, transparent)'
+                              : 'var(--surface-secondary)',
+                            borderColor: selected ? 'var(--accent)' : 'var(--border)',
+                            outlineColor: 'var(--accent)',
+                          }}
+                        >
+                          <input
+                            id={inputId}
+                            type="radio"
+                            name="wizard_driver_profile"
+                            value={opt.value}
+                            checked={selected}
+                            onChange={() => setDriverProfile(opt.value)}
+                            className="sr-only"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center"
+                            style={{
+                              borderColor: selected ? 'var(--accent)' : 'var(--muted)',
+                            }}
+                          >
+                            {selected && (
+                              <span
+                                className="w-2 h-2 rounded-full"
+                                style={{ backgroundColor: 'var(--accent)' }}
+                              />
+                            )}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-xs font-semibold leading-tight">
+                              {opt.shortLabel}
+                            </span>
+                            <span
+                              className="block text-[10px] leading-tight mt-0.5 truncate"
+                              style={{ color: 'var(--muted)' }}
+                            >
+                              {opt.description}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
               </form>
             )}
 

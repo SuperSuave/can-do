@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { SecureStorage } from '@aparajita/capacitor-secure-storage';
-import type { CatalogScope, CatalogSummaryEntity } from './protocol';
+import type { CatalogScope, CatalogSummaryEntity, DriverProfileId } from './protocol';
 
 export interface PairedCredential {
   deviceId: string;
@@ -52,6 +52,7 @@ export interface PaakSettings {
   enabled: boolean;
   autoLock: boolean;
   autoUnlock: boolean;
+  driverProfile: DriverProfileId;
   enterRssi: number;
   exitRssi: number;
   exitTimeoutS: number;
@@ -95,6 +96,7 @@ export const DEFAULT_PAAK_SETTINGS: PaakSettings = {
   enabled: true,
   autoLock: true,
   autoUnlock: false,
+  driverProfile: 'none',
   enterRssi: -64,
   exitRssi: -82,
   exitTimeoutS: 10,

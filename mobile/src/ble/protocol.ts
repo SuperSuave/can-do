@@ -138,6 +138,47 @@ export interface WifiStatusMessage {
   known?: KnownWifiNetwork[];
 }
 
+export type DriverProfileId = 'none' | 'guest' | 'driver_1' | 'driver_2';
+
+export const DRIVER_PROFILE_OPTIONS: ReadonlyArray<{
+  value: DriverProfileId;
+  label: string;
+  shortLabel: string;
+  description: string;
+}> = [
+  {
+    value: 'none',
+    label: "Don't auto-switch",
+    shortLabel: 'Off',
+    description: 'Leave the car profile unchanged',
+  },
+  {
+    value: 'driver_1',
+    label: 'Driver 1',
+    shortLabel: 'Driver 1',
+    description: 'Primary driver profile',
+  },
+  {
+    value: 'driver_2',
+    label: 'Driver 2',
+    shortLabel: 'Driver 2',
+    description: 'Secondary driver profile',
+  },
+  {
+    value: 'guest',
+    label: 'Guest',
+    shortLabel: 'Guest',
+    description: 'Guest profile',
+  },
+];
+
+export function normalizeDriverProfile(raw: unknown): DriverProfileId {
+  if (raw === 1 || raw === 'guest' || raw === 'Guest') return 'guest';
+  if (raw === 2 || raw === 'driver_1' || raw === 'Driver 1') return 'driver_1';
+  if (raw === 3 || raw === 'driver_2' || raw === 'Driver 2') return 'driver_2';
+  return 'none';
+}
+
 export type ProvisionNotifyMessage =
   | { t: 'wifi_scan'; id: number; state: 'scanning' | 'error' | string; reason?: string }
   | { t: 'wifi_scan_result'; id: number; page: number; pages: number; done: boolean; networks: WifiScanAp[] }
@@ -155,6 +196,7 @@ export type ProvisionNotifyMessage =
       enter_rssi: number;
       exit_rssi: number;
       exit_timeout_s: number;
+      driver_profile?: DriverProfileId;
     }
   | { t: 'paak_err'; id: number; reason: string }
   | { t: 'prov_err'; id: number; reason: string };

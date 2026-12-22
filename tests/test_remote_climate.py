@@ -1070,23 +1070,47 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(nrc_sec_denied[1], 0x7F)
         self.assertEqual(nrc_sec_denied[3], 0x33)
 
-    def test_transmission_and_drive_mode_states_0x45_0x130_0x478(self) -> None:
-        """Verify gear states on 0x45, SBW rotary dial on 0x130, and Drive Mode on 0x478."""
+    def test_transmission_and_drive_mode_states_0x036_0x130_0x478(self) -> None:
+        """Verify gear states on 0x036 (Bus 0 VCU_01_10ms_1), SBW rotary dial on 0x130, and Drive Mode on 0x478."""
         cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"
         with open(cat_path, "r", encoding="utf-8") as f:
             cat = json.load(f)
 
         cmds = {c["id"]: c for c in cat.get("commands", [])}
 
-        # 1. Gear state sensor on 0x45
+        # 1. Gear state sensor on 0x036 (D5 & 0x0F)
         self.assertIn("vehicle_gear_state", cmds)
         gear = cmds["vehicle_gear_state"]
-        self.assertEqual(gear.get("state_can_id"), "0x45")
+        self.assertEqual(gear.get("state_can_id"), "0x036")
         gopts = {o["label"]: o for o in gear.get("options", [])}
-        self.assertEqual(gopts["P"]["match"]["D6"], "0x00")
-        self.assertEqual(gopts["D"]["match"]["D6"], "0x50")
-        self.assertEqual(gopts["N"]["match"]["D6"], "0x60")
-        self.assertEqual(gopts["R"]["match"]["D6"], "0x70")
+        self.assertEqual(gopts["P"]["match"]["D5"], "0x00")
+        self.assertEqual(gopts["P"]["mask"], "0x0F")
+        self.assertEqual(gopts["D"]["match"]["D5"], "0x05")
+        self.assertEqual(gopts["D"]["mask"], "0x0F")
+        self.assertEqual(gopts["N"]["match"]["D5"], "0x06")
+        self.assertEqual(gopts["N"]["mask"], "0x0F")
+        self.assertEqual(gopts["R"]["match"]["D5"], "0x07")
+        self.assertEqual(gopts["R"]["mask"], "0x0F")
+
+        # 1b. Driver Profile on 0x4D8 (RX D6 & 0x0F) and 0x434 (TX DLC 4 D2 pulse)
+        self.assertIn("driver_profile", cmds)
+        prof = cmds["driver_profile"]
+        self.assertEqual(prof.get("state_can_id"), "0x4D8")
+        self.assertEqual(prof.get("action_can_id"), "0x434")
+        popts = {o["label"]: o for o in prof.get("options", [])}
+        self.assertEqual(popts["Guest"]["match"]["D6"], "0x01")
+        self.assertEqual(popts["Driver 1"]["match"]["D6"], "0x02")
+        self.assertEqual(popts["Driver 2"]["match"]["D6"], "0x03")
+        for label, d2_val in (("Guest", "0x04"), ("Driver 1", "0x08"), ("Driver 2", "0x0C")):
+            self.assertEqual(popts[label]["mask"], "0x0F")
+            steps = popts[label]["steps"]
+            self.assertEqual(len(steps), 3)
+            self.assertEqual(steps[0]["dlc"], 4)
+            self.assertEqual(steps[0]["payload"]["D2"], "0x00")
+            self.assertEqual(steps[1]["dlc"], 4)
+            self.assertEqual(steps[1]["payload"]["D2"], d2_val)
+            self.assertEqual(steps[2]["dlc"], 4)
+            self.assertEqual(steps[2]["payload"]["D2"], "0x00")
 
         # 2. SBW Rotary Dial and Park Button on 0x130
         self.assertIn("gear_shifter_dial", cmds)

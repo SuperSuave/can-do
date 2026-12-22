@@ -30,6 +30,8 @@ export interface DiscoveredBeacon {
   last_seen_ms?: number;
 }
 
+export type BleDriverProfile = 'none' | 'guest' | 'driver_1' | 'driver_2';
+
 export interface BleGattConnectedPhone {
   handle: number;
   address: string;
@@ -40,6 +42,7 @@ export interface BleGattConnectedPhone {
   rssi: number;
   paak_state: 'near' | 'far' | 'away' | string;
   state_subscribed: boolean;
+  driver_profile?: BleDriverProfile;
 }
 
 export interface BleGattEnrolledPhone {
@@ -51,6 +54,7 @@ export interface BleGattEnrolledPhone {
   enter_rssi: number;
   exit_rssi: number;
   exit_timeout_s: number;
+  driver_profile?: BleDriverProfile;
 }
 
 export interface BleGattStatus {

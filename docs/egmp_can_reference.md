@@ -862,27 +862,27 @@ Empirically verified directly on vehicle head unit interactions:
 
 ---
 
-## 9. Transmission, Shifter & Drive Mode Ingestion (`0x45` / `0x130` / `0x434` / `0x478`)
+## 9. Transmission, Shifter & Drive Mode Ingestion (`0x036` / `0x130` / `0x434` / `0x478`)
 
 The transmission and shifter subsystem handles gear position arbitration, physical rotary shift-by-wire (SBW) dial turns, brake pedal interlocks, drive mode selection, and rear-view camera video activation.
 
-In the STD5W Head Unit MICOM (`dec_micom_sw.bin`), gear status from CAN ID `0x434` / `0x45` directly triggers the video multiplexer hardware and camera power controller (`0x0C82CA`: `SET CAMERA`, `0x0FF338`: `DrvGpio_Camera_Pwr on`), automatically switching the infotainment screen to the analog/LVDS rear-view backup camera display when Reverse (`R`) is selected.
+In the STD5W Head Unit MICOM, `VCU_GearPosSta` from Bus 0 M-CAN **`0x036`** (`VCU_01_10ms_1`, `D5 & 0x0F`) directly populates the head unit's gear state (`PgsService.java` `mGearVCU`) and drives the video multiplexer hardware and camera power controller (`0x0C82CA`: `SET CAMERA`, `0x0FF338`: `DrvGpio_Camera_Pwr on`), automatically switching the infotainment screen to the analog/LVDS rear-view backup camera display when Reverse (`R`) is selected.
 
 ---
 
-### 9.1 Powertrain Gear Selector State (`0x45` / `E_CAN`)
+### 9.1 Powertrain Gear Selector State (`0x036` / `VCU_01_10ms_1` on Bus 0 M-CAN)
 
-Broadcast at high frequency (10 ms / 100 Hz) by the Vehicle Control Unit (VCU) on E-CAN / P-CAN (DLC: 8):
+Broadcast at high frequency (10 ms / 100 Hz) on Bus 0 M-CAN (DLC: 8), split by the gateway from CAN-FD `VCU_01_10ms` into `0x036`–`0x039`:
 
 | Byte Index | 1-Based | Bit(s) | Mask | Signal Name | Valid States & Values |
 | :---: | :---: | :---: | :---: | :--- | :--- |
-| `5` | `D6` | Bits 4–6 | `0x70` | `CF_Vcu_CurGear` | **Active Gear Position**:<br>`0x00`: **Park (P)**<br>`0x50`: **Drive (D)**<br>`0x60`: **Neutral (N)**<br>`0x70`: **Reverse (R)** |
+| `4` | `D5` | Bits 0–3 | `0x0F` | `VCU_GearPosSta` | **Active Gear Position**:<br>`0x00`: **Park (P)**<br>`0x05`: **Drive (D)**<br>`0x06`: **Neutral (N)**<br>`0x07`: **Reverse (R)** |
 
-#### Valid Example Payloads (`0x45`):
-* **Parked (P)**: `xx xx xx xx xx 00 xx xx` (e.g. `00 00 00 00 00 00 00 00`)
-* **Drive (D)**: `xx xx xx xx xx 50 xx xx` (e.g. `00 00 00 00 00 50 00 00`)
-* **Neutral (N)**: `xx xx xx xx xx 60 xx xx` (e.g. `00 00 00 00 00 60 00 00`)
-* **Reverse (R)**: `xx xx xx xx xx 70 xx xx` (e.g. `00 00 00 00 00 70 00 00`)
+#### Valid Example Payloads (`0x036`):
+* **Parked (P)**: `xx xx xx xx x0 xx xx xx` (live EV6 Bus 0 capture: `D5 FC 4C 51 00 00 25 05`)
+* **Drive (D)**: `xx xx xx xx x5 xx xx xx`
+* **Neutral (N)**: `xx xx xx xx x6 xx xx xx`
+* **Reverse (R)**: `xx xx xx xx x7 xx xx xx`
 
 ---
 
@@ -1875,7 +1875,7 @@ The E-GMP 360° Surround View Monitor (SVM) and Parking Distance Warning (PDW / 
 ### 22.1 Subsystem Functional Scope & Head Unit Hardware Trigger
 
 1. **Hardware Video Multiplexer Switching**:
-   - In the Mobis STD5W Head Unit MICOM (`dec_micom_sw.bin`), gear status from CAN ID `0x434` / `0x45` (`GEAR = R`) or the physical cockpit "View" button (`0x4A2` / `0x448`) triggers the camera controller:
+   - In the Mobis STD5W Head Unit MICOM (`dec_micom_sw.bin`), gear status from Bus 0 M-CAN `0x036` (`VCU_GearPosSta`, `D5 & 0x0F == 0x07` for `R`) or the physical cockpit "View" button (`0x4A2` / `0x448`) triggers the camera controller:
      - `0x0FF338`: `DrvGpio_Camera_Pwr on` (energizes camera and SVM sensor power supply rail).
      - `0x0C82CA`: `SET CAMERA` (instructs the video multiplexer hardware to switch the display stream from Linux application framebuffer to the low-latency analog/LVDS camera feed with trajectory guideline overlays).
 2. **Surround View Camera Control (`0x476`)**:
@@ -2063,3 +2063,33 @@ Each stays at `00` in the remote-climate capture and latches after charge start 
 | `0x25C` | `D1` | `0x00` | `0x40` (from t = 23.13 s) |
 
 Do **not** add these to the catalog until a charge-stop capture confirms they clear.
+
+---
+
+## 26. Driver Profile Switching & Telemetry (`0x434` / `0x4D8` on Bus 0 M-CAN)
+
+Verified from Gen5W STD5W MICOM (`CanRxInd_0x434_h48`, `FUN_0004f92a`, `FUN_0007fa1e`) and Android `USMService` / `UserProfileUSMService` / `UserProfileService` disassembly.
+
+### 26.1 External Driver Profile Command (`0x434` `IAU_16_200ms`, Bus 0 M-CAN, DLC = 4)
+
+Feeds the Digital Key 1.0 `UserProfile_IDRValue` path (`FROM_DIGITAL_KEY = 3`). Strictly on **Bus 0 (M-CAN)** (Bus 1 `0x434` only reads a separate status bit).
+
+| Byte Index | 1-Based | Bit(s) | Mask | Signal | Values |
+| :---: | :---: | :---: | :---: | :--- | :--- |
+| `1` | `D2` | Bits 2–5 | `0x3C` | `UserProfile_IDRValue` | `0x00`: Idle / ignored<br>`0x04`: **Guest** (`userType = 0`)<br>`0x08`: **Driver 1** (`userType = 1`)<br>`0x0C`: **Driver 2** (`userType = 2`) |
+
+* **Change-Triggered**: `CanRxInd_0x434_h48` only raises the change flag when `D2 & 0x3C` changes from the previous frame. Always pulse `00 00 00 00` → `00 <target> 00 00` (3× @ 50 ms) → `00 00 00 00` (2× @ 50 ms) with **DLC = 4**.
+* **Android Gating Window (`UserProfileService.checkPossibleStatus()`)**:
+  * **Before ACC/IGN ON** (`LOGICON` / door unlock wake, `SYSTEMREADY`, `DELAYMODE`, `OFF`): switches active driver profile immediately.
+  * **Startup Warning / Confirm Screen Visible** (`sys.boot.show_screen == true`, `sys.boot.confirm_screen == false`): broadcasts `com.mobis.intent.action.CHANGE_FOCUS_CONSENT` to change the selected profile on the startup screen.
+  * **After tapping "Confirm" while ACC/IGN ON**: blocked by Android (`checkPossibleStatus()` returns `false`).
+
+### 26.2 Active Driver Profile Telemetry (`0x4D8`, Bus 0 M-CAN, DLC = 8)
+
+Broadcast by the Head Unit on Bus 0 M-CAN (`SetProfileIDRvalue(userId + 1)`):
+
+| Byte Index | 1-Based | Bit(s) | Mask | Values |
+| :---: | :---: | :---: | :---: | :--- |
+| `5` | `D6` | Bits 0–3 | `0x0F` | `0x01`: **Guest**, `0x02`: **Driver 1**, `0x03`: **Driver 2** |
+
+* Live EV6 Bus 0 example: `41 10 F0 F0 40 F2 FE 3C` (`D6 = 0xF2` → `D6 & 0x0F = 0x02` = **Driver 1**).

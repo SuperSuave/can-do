@@ -2705,6 +2705,7 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
         }
 
         tx_msg.identifier = step.can_id ? step.can_id : can_id;
+        tx_msg.data_length_code = (step.dlc <= 8) ? step.dlc : 8;
         if (tx_msg.identifier == 0 && step.mask == 0) {
             ESP_LOGW(TAG, "Refusing to transmit empty CAN frame (ID 0x000, mask 0x00)");
             continue;

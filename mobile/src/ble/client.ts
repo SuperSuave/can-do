@@ -17,6 +17,8 @@ import {
   type CatalogSummaryEntity,
   type ClusterNotifyLevel,
   type DeviceInfo,
+  type DriverProfileId,
+  normalizeDriverProfile,
   type HudNavPayload,
   type ProvisionNotifyMessage,
   type ScannedCanDoDevice,
@@ -54,6 +56,7 @@ export interface PaakConfigPatch {
   paakEnabled?: boolean;
   autoLock?: boolean;
   autoUnlock?: boolean;
+  driverProfile?: DriverProfileId;
   enterRssi?: number;
   exitRssi?: number;
   exitTimeoutS?: number;
@@ -65,6 +68,7 @@ export interface PaakConfigResult {
   paakEnabled: boolean;
   autoLock: boolean;
   autoUnlock: boolean;
+  driverProfile: DriverProfileId;
   enterRssi: number;
   exitRssi: number;
   exitTimeoutS: number;
@@ -680,6 +684,53 @@ export class CanDoBleClient {
     });
   }
 
+  async getPaakConfig(phoneId?: string): Promise<PaakConfigResult> {
+    this.requireAuthenticated();
+    await this.upgradeToInteractive();
+    const bleId = this.requireBleDeviceId();
+    const id = this.nextId();
+
+    const payload: Record<string, unknown> = { op: 'get_paak', id };
+    if (phoneId) payload.phone_id = phoneId;
+
+    return new Promise<PaakConfigResult>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.provListeners.delete(id);
+        reject(new Error('Phone settings lookup timed out'));
+      }, 6_000);
+
+      this.provListeners.set(id, (msg) => {
+        if (msg.t === 'paak_ok') {
+          clearTimeout(timer);
+          this.provListeners.delete(id);
+          resolve({
+            phoneId: msg.phone_id,
+            name: msg.name,
+            paakEnabled: msg.paak_enabled,
+            autoLock: msg.auto_lock ?? true,
+            autoUnlock: msg.auto_unlock ?? false,
+            driverProfile: normalizeDriverProfile(msg.driver_profile),
+            enterRssi: msg.enter_rssi,
+            exitRssi: msg.exit_rssi,
+            exitTimeoutS: msg.exit_timeout_s,
+          });
+        } else if (msg.t === 'paak_err' || msg.t === 'prov_err') {
+          clearTimeout(timer);
+          this.provListeners.delete(id);
+          reject(new Error(`Phone settings lookup failed: ${msg.reason}`));
+        }
+      });
+
+      this.transport
+        .write(bleId, GATT_CHAR_PROV_UUID, utf8Encode(JSON.stringify(payload)))
+        .catch((err) => {
+          clearTimeout(timer);
+          this.provListeners.delete(id);
+          reject(err instanceof Error ? err : new Error(String(err)));
+        });
+    });
+  }
+
   async setPaakConfig(patch: PaakConfigPatch): Promise<PaakConfigResult> {
     this.requireAuthenticated();
     await this.upgradeToInteractive();
@@ -692,6 +743,7 @@ export class CanDoBleClient {
     if (typeof patch.paakEnabled === 'boolean') payload.paak_enabled = patch.paakEnabled;
     if (typeof patch.autoLock === 'boolean') payload.auto_lock = patch.autoLock;
     if (typeof patch.autoUnlock === 'boolean') payload.auto_unlock = patch.autoUnlock;
+    if (patch.driverProfile !== undefined) payload.driver_profile = patch.driverProfile;
     if (typeof patch.enterRssi === 'number') {
       payload.enter_rssi = Math.max(-95, Math.min(-35, Math.round(patch.enterRssi)));
     }
@@ -718,6 +770,10 @@ export class CanDoBleClient {
             paakEnabled: msg.paak_enabled,
             autoLock: msg.auto_lock ?? (patch.autoLock ?? true),
             autoUnlock: msg.auto_unlock ?? (patch.autoUnlock ?? false),
+            driverProfile:
+              msg.driver_profile !== undefined
+                ? normalizeDriverProfile(msg.driver_profile)
+                : (patch.driverProfile ?? 'none'),
             enterRssi: msg.enter_rssi,
             exitRssi: msg.exit_rssi,
             exitTimeoutS: msg.exit_timeout_s,

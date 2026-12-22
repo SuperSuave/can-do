@@ -19,7 +19,8 @@ bool ble_gatt_srv_update_phone(const std::string& phone_id,
                                const int* exit_rssi,
                                const int* exit_timeout_s,
                                const bool* auto_lock = nullptr,
-                               const bool* auto_unlock = nullptr);
+                               const bool* auto_unlock = nullptr,
+                               const uint8_t* driver_profile = nullptr);
 bool ble_gatt_srv_delete_phone(const std::string& phone_id);
 bool ble_gatt_srv_is_paak_near(const std::string& phone_filter, int8_t* out_rssi = nullptr);
 bool ble_gatt_srv_any_paak_near(void);

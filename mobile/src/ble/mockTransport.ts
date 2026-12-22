@@ -3,6 +3,8 @@ import {
   ADV_FLAG_PAIRING,
   ADV_FLAG_UNPROV,
   ADV_FLAG_WIFI,
+  type DriverProfileId,
+  normalizeDriverProfile,
   GATT_CHAR_AUTH_UUID,
   GATT_CHAR_CATALOG_UUID,
   GATT_CHAR_CMD_UUID,
@@ -242,6 +244,7 @@ export class MockBleTransport implements BleTransport {
       paakEnabled: boolean;
       autoLock: boolean;
       autoUnlock: boolean;
+      driverProfile: DriverProfileId;
       enterRssi: number;
       exitRssi: number;
       exitTimeoutS: number;
@@ -283,6 +286,7 @@ export class MockBleTransport implements BleTransport {
         paakEnabled: true,
         autoLock: true,
         autoUnlock: false,
+        driverProfile: 'none',
         enterRssi: -64,
         exitRssi: -82,
         exitTimeoutS: 10,
@@ -310,6 +314,7 @@ export class MockBleTransport implements BleTransport {
           paakEnabled: true,
           autoLock: true,
           autoUnlock: false,
+          driverProfile: 'none',
           enterRssi: -64,
           exitRssi: -82,
           exitTimeoutS: 10,
@@ -534,6 +539,7 @@ export class MockBleTransport implements BleTransport {
         paakEnabled: true,
         autoLock: true,
         autoUnlock: false,
+        driverProfile: 'none',
         enterRssi: -64,
         exitRssi: -82,
         exitTimeoutS: 10,
@@ -788,6 +794,7 @@ export class MockBleTransport implements BleTransport {
         paak_enabled: rec.paakEnabled,
         auto_lock: rec.autoLock,
         auto_unlock: rec.autoUnlock,
+        driver_profile: rec.driverProfile,
         enter_rssi: rec.enterRssi,
         exit_rssi: rec.exitRssi,
         exit_timeout_s: rec.exitTimeoutS,
@@ -814,6 +821,9 @@ export class MockBleTransport implements BleTransport {
       if (typeof msg.auto_unlock === 'boolean') {
         rec.autoUnlock = msg.auto_unlock;
       }
+      if (msg.driver_profile !== undefined) {
+        rec.driverProfile = normalizeDriverProfile(msg.driver_profile);
+      }
       if (typeof msg.enter_rssi === 'number') {
         rec.enterRssi = Math.max(-95, Math.min(-35, Math.round(msg.enter_rssi)));
       }
@@ -831,6 +841,7 @@ export class MockBleTransport implements BleTransport {
         paak_enabled: rec.paakEnabled,
         auto_lock: rec.autoLock,
         auto_unlock: rec.autoUnlock,
+        driver_profile: rec.driverProfile,
         enter_rssi: rec.enterRssi,
         exit_rssi: rec.exitRssi,
         exit_timeout_s: rec.exitTimeoutS,

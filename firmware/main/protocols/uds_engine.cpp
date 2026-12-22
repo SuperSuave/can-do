@@ -635,22 +635,13 @@ static void uds_worker_task(void* arg) {
                     driving = true;
                 }
             }
-            // Active gear check (0x045 D6 / 0x070 D8, mask 0x70: 0x00=P, 0x50=D, 0x60=N, 0x70=R).
+            // Active gear check (0x036 VCU_01_10ms_1 D5, mask 0x0F: 0x00=P, 0x05=D, 0x06=N, 0x07=R).
             // Note: 0x038 D1 low nibble 0x04 is VCU car_ready_state (READY), not a gear selector.
             if (!driving) {
                 uint8_t gear_frame[8];
-                if (get_cached_can_frame(0x045, gear_frame, nullptr, mcan_port, true)) {
-                    uint8_t gear = gear_frame[5] & 0x70;
-                    if (gear == 0x50 || gear == 0x70) { // Drive (0x50) or Reverse (0x70)
-                        driving = true;
-                    }
-                }
-            }
-            if (!driving) {
-                uint8_t gear_frame[8];
-                if (get_cached_can_frame(0x070, gear_frame, nullptr, mcan_port, true)) {
-                    uint8_t gear = gear_frame[7] & 0x70;
-                    if (gear == 0x50 || gear == 0x70) { // Drive (0x50) or Reverse (0x70)
+                if (get_cached_can_frame(0x036, gear_frame, nullptr, mcan_port, true)) {
+                    uint8_t gear = gear_frame[4] & 0x0F;
+                    if (gear == 0x05 || gear == 0x07) { // Drive (0x05) or Reverse (0x07)
                         driving = true;
                     }
                 }

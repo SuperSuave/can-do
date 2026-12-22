@@ -478,7 +478,7 @@ export function App() {
       const cred = await credStoreRef.current.get(targetDeviceId);
       if (!cred) return;
       await PaakBackgroundBridge.configure({
-        enabled: paak.enabled,
+        enabled: paak.enabled || paak.driverProfile !== 'none',
         deviceId: targetDeviceId,
         bleDeviceId,
         deviceName: targetDeviceId,
@@ -530,6 +530,36 @@ export function App() {
         setPingInfo(ping);
       } catch {
         // Non-fatal
+      }
+
+      try {
+        const remotePaak = await client.getPaakConfig();
+        const curPaak = settingsRef.current.paak;
+        if (
+          curPaak.enabled !== remotePaak.paakEnabled ||
+          curPaak.autoLock !== remotePaak.autoLock ||
+          curPaak.autoUnlock !== remotePaak.autoUnlock ||
+          curPaak.driverProfile !== remotePaak.driverProfile ||
+          curPaak.enterRssi !== remotePaak.enterRssi ||
+          curPaak.exitRssi !== remotePaak.exitRssi ||
+          curPaak.exitTimeoutS !== remotePaak.exitTimeoutS
+        ) {
+          const synced = await appStoreRef.current.saveSettings({
+            paak: {
+              ...curPaak,
+              enabled: remotePaak.paakEnabled,
+              autoLock: remotePaak.autoLock,
+              autoUnlock: remotePaak.autoUnlock,
+              driverProfile: remotePaak.driverProfile,
+              enterRssi: remotePaak.enterRssi,
+              exitRssi: remotePaak.exitRssi,
+              exitTimeoutS: remotePaak.exitTimeoutS,
+            },
+          });
+          setSettings(synced);
+        }
+      } catch {
+        // Non-fatal: older firmware may not support driver_profile or get_paak
       }
 
       try {
@@ -730,6 +760,7 @@ export function App() {
 
           const needsBgBle =
             paakCfg.enabled ||
+            paakCfg.driverProfile !== 'none' ||
             drivingCfg.navForwardingEnabled ||
             drivingCfg.mediaPopupEnabled ||
             drivingCfg.abrpEnabled;
@@ -918,6 +949,7 @@ export function App() {
             paakEnabled: nextPaak.enabled,
             autoLock: nextPaak.autoLock,
             autoUnlock: nextPaak.autoUnlock,
+            driverProfile: nextPaak.driverProfile,
             enterRssi: nextPaak.enterRssi,
             exitRssi: nextPaak.exitRssi,
             exitTimeoutS: nextPaak.exitTimeoutS,
@@ -925,6 +957,7 @@ export function App() {
           nextPaak.enabled = res.paakEnabled;
           nextPaak.autoLock = res.autoLock;
           nextPaak.autoUnlock = res.autoUnlock;
+          nextPaak.driverProfile = res.driverProfile;
           nextPaak.enterRssi = res.enterRssi;
           nextPaak.exitRssi = res.exitRssi;
           nextPaak.exitTimeoutS = res.exitTimeoutS;
@@ -940,7 +973,7 @@ export function App() {
       setSettings(next);
       if (deviceInfo && activeBleIdRef.current) {
         await syncNativePaakConfig(deviceInfo.id, activeBleIdRef.current, next.paak);
-        if (!next.paak.enabled) {
+        if (!next.paak.enabled && next.paak.driverProfile === 'none') {
           await PaakBackgroundBridge.stop();
           setBgStatus(await PaakBackgroundBridge.getStatus());
         }
@@ -964,13 +997,18 @@ export function App() {
         authenticated={authenticated}
         pairingOpen={pairingOpen}
         initialVehicleId={settings.vehicleId}
+        initialDriverProfile={settings.paak.driverProfile}
         initialStep={wizardStartStep}
-        onPaired={async (refreshed) => {
+        onPaired={async (refreshed, chosenProfile) => {
           setDeviceInfo(refreshed);
           setAuthenticated(true);
           setSavedDeviceIds(await credStoreRef.current.listDeviceIds());
+          const updatedSettings = await appStoreRef.current.saveSettings({
+            paak: { ...settingsRef.current.paak, driverProfile: chosenProfile },
+          });
+          setSettings(updatedSettings);
           if (activeBleIdRef.current) {
-            void syncNativePaakConfig(refreshed.id, activeBleIdRef.current, settingsRef.current.paak);
+            void syncNativePaakConfig(refreshed.id, activeBleIdRef.current, updatedSettings.paak);
           }
         }}
         onComplete={async ({ vehicleId }) => {
