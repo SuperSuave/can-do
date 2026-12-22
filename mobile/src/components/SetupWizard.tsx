@@ -36,6 +36,8 @@ interface SetupWizardProps {
   initialVehicleId: string;
   initialDriverProfile?: DriverProfileId;
   initialStep?: WizardStep;
+  /** Dongle is already set up: only pair this phone, then finish. */
+  skipSetup?: boolean;
   onPaired: (deviceInfo: DeviceInfo, driverProfile: DriverProfileId) => void;
   onComplete: (result: { vehicleId: string; wifiStatus: WifiStatusMessage | null }) => void;
   onCancel?: () => void;
@@ -56,12 +58,14 @@ export function SetupWizard({
   initialVehicleId,
   initialDriverProfile = 'none',
   initialStep,
+  skipSetup = false,
   onPaired,
   onComplete,
   onCancel,
 }: SetupWizardProps) {
+  const [pairedAtStart] = useState(authenticated);
   const [step, setStep] = useState<WizardStep>(
-    initialStep ?? (authenticated ? 'wifi' : 'pair')
+    initialStep ?? (authenticated ? (skipSetup ? 'done' : 'wifi') : 'pair')
   );
   const [phoneName, setPhoneName] = useState('My Phone');
   const [phoneNameTouched, setPhoneNameTouched] = useState(false);
@@ -146,7 +150,7 @@ export function SetupWizard({
       }
       const refreshed = client.currentDeviceInfo ?? deviceInfo;
       onPaired(refreshed, driverProfile);
-      setStep('wifi');
+      setStep(skipSetup ? 'done' : 'wifi');
     } catch (err) {
       setPairError(err instanceof Error ? err.message : 'Pairing failed');
     } finally {
@@ -205,7 +209,12 @@ export function SetupWizard({
     setStep('done');
   }
 
-  const currentIdx = STEPS.findIndex((s) => s.id === step);
+  const steps = skipSetup
+    ? pairedAtStart
+      ? STEPS.filter((s) => s.id === 'done')
+      : STEPS.filter((s) => s.id === 'pair' || s.id === 'done')
+    : STEPS;
+  const currentIdx = steps.findIndex((s) => s.id === step);
 
   return (
     <div className="min-h-dvh flex flex-col px-4 safe-top safe-bottom max-w-lg mx-auto">
@@ -213,9 +222,11 @@ export function SetupWizard({
       <div className="flex items-center justify-between py-2 mb-3">
         <div>
           <p className="text-xs font-medium" style={{ color: 'var(--accent)' }}>
-            First-time setup · {deviceInfo.id}
+            {skipSetup ? 'Phone setup' : 'First-time setup'} · {deviceInfo.id}
           </p>
-          <h1 className="text-xl font-bold tracking-tight">Configure CAN Do</h1>
+          <h1 className="text-xl font-bold tracking-tight">
+            {skipSetup ? 'Connect This Phone' : 'Configure CAN Do'}
+          </h1>
         </div>
         {onCancel && (
           <button
@@ -230,8 +241,13 @@ export function SetupWizard({
       </div>
 
       {/* Stepper */}
-      <ol className="grid grid-cols-4 gap-2 mb-6" aria-label="Setup steps">
-        {STEPS.map((s, i) => {
+      <ol
+        className={`grid gap-2 mb-6 ${
+          steps.length === 4 ? 'grid-cols-4' : steps.length === 2 ? 'grid-cols-2' : 'grid-cols-1'
+        }`}
+        aria-label="Setup steps"
+      >
+        {steps.map((s, i) => {
           const done = i < currentIdx;
           const active = i === currentIdx;
           return (
@@ -386,7 +402,7 @@ export function SetupWizard({
                               {opt.shortLabel}
                             </span>
                             <span
-                              className="block text-[10px] leading-tight mt-0.5 truncate"
+                              className="block text-[10px] leading-snug mt-0.5"
                               style={{ color: 'var(--muted)' }}
                             >
                               {opt.description}
@@ -767,16 +783,18 @@ export function SetupWizard({
                         : 'Bluetooth only (offline)'}
                 </dd>
               </div>
-              <div className="flex justify-between gap-2">
-                <dt style={{ color: 'var(--muted)' }}>Vehicle Trim</dt>
-                <dd className="font-semibold">
-                  {selectedVehicle
-                    ? selectedVehicle.make === 'Universal'
-                      ? selectedVehicle.name
-                      : `${selectedVehicle.make} ${selectedVehicle.model} ${selectedVehicle.trim}`
-                    : selectedVehicleId}
-                </dd>
-              </div>
+              {!skipSetup && (
+                <div className="flex justify-between gap-2">
+                  <dt style={{ color: 'var(--muted)' }}>Vehicle Trim</dt>
+                  <dd className="font-semibold">
+                    {selectedVehicle
+                      ? selectedVehicle.make === 'Universal'
+                        ? selectedVehicle.name
+                        : `${selectedVehicle.make} ${selectedVehicle.model} ${selectedVehicle.trim}`
+                      : selectedVehicleId}
+                  </dd>
+                </div>
+              )}
               {lanSynced && (
                 <div className="flex justify-between gap-2">
                   <dt style={{ color: 'var(--muted)' }}>Device web sync</dt>
@@ -784,6 +802,11 @@ export function SetupWizard({
                 </div>
               )}
             </dl>
+            {skipSetup && (
+              <p className="mt-3 text-xs leading-snug" style={{ color: 'var(--muted)' }}>
+                Wi-Fi and vehicle setup were skipped. You can change them later in Companion Settings.
+              </p>
+            )}
           </div>
 
           <button

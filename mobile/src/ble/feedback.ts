@@ -32,6 +32,25 @@ export async function triggerLockHaptic(locked: boolean, enabled: boolean): Prom
   }
 }
 
+export async function triggerHoldHaptic(phase: 'start' | 'complete', enabled: boolean): Promise<void> {
+  if (!enabled) return;
+  try {
+    if (Capacitor.isNativePlatform()) {
+      if (phase === 'start') {
+        await Haptics.impact({ style: ImpactStyle.Light });
+      } else {
+        await Haptics.notification({ type: NotificationType.Success });
+      }
+      return;
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(phase === 'start' ? 20 : [35, 45, 35]);
+    }
+  } catch {
+    // Ignore unsupported haptic hardware
+  }
+}
+
 export async function triggerCalibrationHaptic(enabled: boolean): Promise<void> {
   if (!enabled) return;
   try {

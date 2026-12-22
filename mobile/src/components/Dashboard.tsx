@@ -3,15 +3,17 @@ import {
   BatteryWarning,
   Bluetooth,
   Car,
+  ChevronRight,
   Cloud,
-  ExternalLink,
   Globe,
   KeyRound,
   LayoutGrid,
+  LogOut,
   Radio,
   RefreshCw,
   Settings,
   SlidersHorizontal,
+  Thermometer,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -31,10 +33,12 @@ import type { DrivingExtrasSettings, PaakSettings, RemoteAccessSettings } from '
 import type { AbrpRelayStats } from '../driving/abrpRelay';
 import type { RemoteConnectionStatus } from '../remote/types';
 import {
+  buildCanTopologyFromDeviceInfo,
   buildCatalogFromSummary,
   buildWebUiUrl,
   openExternalWebUi,
 } from '../data/dashboardConfig';
+import { triggerHoldHaptic } from '../ble/feedback';
 import { DrivingExtrasModal } from './DrivingExtrasModal';
 import { ModalDialog } from './ModalDialog';
 import { PaakCalibrationWizard } from './PaakCalibrationWizard';
@@ -45,6 +49,8 @@ interface DashboardProps {
   client: CanDoBleClient;
   mockTransport?: MockBleTransport | null;
   deviceInfo: DeviceInfo;
+  settingsOpen: boolean;
+  onSettingsOpenChange: (open: boolean) => void;
   vehicle: Vehicle | undefined;
   unitSystem: 'imperial' | 'metric';
   paakSettings: PaakSettings;
@@ -96,10 +102,59 @@ interface DashboardProps {
   onSendAbrpNow: () => Promise<{ ok: boolean; error?: string }>;
 }
 
+function SettingsRow({
+  icon,
+  label,
+  hint,
+  onClick,
+  disabled,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  hint?: string;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="flex min-h-12 w-full items-center gap-2.5 px-3.5 py-3 text-left disabled:opacity-50"
+    >
+      <span
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border"
+        style={{
+          backgroundColor: 'var(--surface)',
+          borderColor: 'var(--border)',
+          color: 'var(--accent)',
+        }}
+      >
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium leading-snug">{label}</span>
+        {hint && (
+          <span className="mt-0.5 block text-[11px] leading-snug" style={{ color: 'var(--muted)' }}>
+            {hint}
+          </span>
+        )}
+      </span>
+      <ChevronRight
+        className="h-4 w-4 shrink-0"
+        style={{ color: 'var(--muted)' }}
+        aria-hidden="true"
+      />
+    </button>
+  );
+}
+
 export function Dashboard({
   client,
   mockTransport,
   deviceInfo,
+  settingsOpen,
+  onSettingsOpenChange,
   vehicle,
   unitSystem,
   paakSettings,
@@ -121,7 +176,6 @@ export function Dashboard({
   entityStates,
   catalog,
   catalogVersion,
-  catalogFromCache,
   pingInfo,
   syncing,
   disconnected,
@@ -146,7 +200,6 @@ export function Dashboard({
   onTestClusterPopup,
   onSendAbrpNow,
 }: DashboardProps) {
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [paakModalOpen, setPaakModalOpen] = useState(false);
   const [calibrationOpen, setCalibrationOpen] = useState(false);
   const [quickAccessOpen, setQuickAccessOpen] = useState(false);
@@ -162,6 +215,11 @@ export function Dashboard({
         catalog
       ),
     [catalog, catalogVersion, deviceInfo.cat_ver]
+  );
+
+  const canTopology = useMemo(
+    () => buildCanTopologyFromDeviceInfo(deviceInfo),
+    [deviceInfo]
   );
 
   const systemStatus = useMemo<SystemStatusSnapshot>(
@@ -202,14 +260,72 @@ export function Dashboard({
       ? vehicle.name
       : `${vehicle.make} ${vehicle.model}`
     : 'E-GMP Vehicle';
+  const vehicleFullTitle = vehicle
+    ? vehicle.make === 'Universal'
+      ? vehicle.name
+      : `${vehicle.make} ${vehicle.model}${vehicle.trim ? ` ${vehicle.trim}` : ''}`
+    : vehicleTitle;
+
+  const connectionTone: 'success' | 'warning' | 'danger' = !transportConnected
+    ? 'danger'
+    : transportMode === 'mqtt' && remoteStatus && !remoteStatus.deviceOnline
+      ? 'warning'
+      : 'success';
+  const connectionAccent =
+    connectionTone === 'danger'
+      ? 'var(--danger)'
+      : connectionTone === 'warning'
+        ? 'var(--warning)'
+        : 'var(--success)';
+  const connectionText =
+    connectionTone === 'warning'
+      ? 'color-mix(in oklch, var(--warning) 50%, var(--foreground))'
+      : connectionAccent;
+  const connectionLabel =
+    transportMode === 'ble'
+      ? !transportConnected
+        ? 'Bluetooth · Offline'
+        : pingInfo
+          ? `Bluetooth · ${pingInfo.rssi} dBm (${pingInfo.paak})`
+          : 'Bluetooth'
+      : transportMode === 'mqtt'
+        ? `MQTT · ${remoteStatus?.deviceOnline ? 'Online' : 'Standby'}`
+        : 'LAN / VPN';
+
+  const quickAccessSubtitle =
+    quickAccessCaps.platform === 'android'
+      ? 'Home widget & Quick Settings tiles'
+      : quickAccessCaps.platform === 'ios'
+        ? 'Lock Screen widgets & Siri Shortcuts'
+        : 'One-tap lock, climate & preconditioning';
+  const remoteSubtitle = remoteReady
+    ? remoteSettings.mode === 'mqtt'
+      ? `MQTT · ${remoteSettings.deviceId || 'configured'}`
+      : 'LAN / VPN ready'
+    : 'Not set up · MQTT or Tailscale / LAN';
+  const drivingActive = drivingSettings.navForwardingEnabled || abrpStats.active;
+  const drivingSubtitle = drivingActive
+    ? abrpStats.sentCount > 0
+      ? `ABRP · ${abrpStats.sentCount} sent`
+      : 'HUD, popups & ABRP active'
+    : 'HUD, ABRP & Android Auto';
+
+  const paakNeedsBatteryAccess =
+    paakSettings.enabled &&
+    bgStatus.platform === 'android' &&
+    !bgStatus.ignoringBatteryOptimizations;
+  const paakAutoLockOff = !paakSettings.enabled;
+  const paakSettingsHint = paakSettings.enabled
+    ? `On · Unlock ≥ ${paakSettings.enterRssi} dBm · Lock ≤ ${paakSettings.exitRssi} dBm · ${paakSettings.exitTimeoutS}s`
+    : 'Off';
 
   return (
-    <div className="min-h-dvh flex flex-col px-3 sm:px-4 safe-top safe-bottom max-w-3xl mx-auto pb-8">
-      {/* Compact BLE Companion Top Bar */}
-      <header className="flex items-center justify-between gap-2 py-2 mb-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h1 className="text-lg font-bold tracking-tight truncate">{vehicleTitle}</h1>
+    <div className="min-h-dvh flex flex-col px-4 safe-top safe-bottom max-w-3xl mx-auto pb-8">
+      {/* Compact Companion Top Bar */}
+      <header className="flex items-start justify-between gap-3 pt-2 pb-1 mb-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h1 className="text-xl font-bold tracking-tight leading-tight">{vehicleTitle}</h1>
             {vehicle && vehicle.make !== 'Universal' && (
               <span
                 className="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0"
@@ -222,59 +338,46 @@ export function Dashboard({
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs" style={{ color: 'var(--muted)' }}>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
             <span
-              className="inline-block w-2 h-2 rounded-full"
+              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-semibold"
               style={{
-                backgroundColor: !transportConnected
-                  ? 'var(--danger)'
-                  : transportMode === 'mqtt' && remoteStatus && !remoteStatus.deviceOnline
-                    ? 'var(--warning)'
-                    : 'var(--success)',
+                backgroundColor: `color-mix(in oklch, ${connectionAccent} 14%, transparent)`,
+                color: connectionText,
               }}
-            />
-            {transportMode === 'ble' ? (
-              <Bluetooth className="w-3 h-3 shrink-0" />
-            ) : transportMode === 'mqtt' ? (
-              <Radio className="w-3 h-3 shrink-0" />
-            ) : (
-              <Globe className="w-3 h-3 shrink-0" />
-            )}
-            <span className="truncate font-mono">{deviceInfo.id}</span>
-            {transportMode === 'ble' && pingInfo && !disconnected && (
-              <span>· {pingInfo.rssi} dBm ({pingInfo.paak})</span>
-            )}
-            {transportMode === 'mqtt' && (
-              <span>· MQTT ({remoteStatus?.deviceOnline ? 'Online' : 'Standby/Offline'})</span>
-            )}
-            {transportMode === 'lan' && <span>· LAN / VPN</span>}
-            <span
-              className="px-1.5 py-0.25 rounded-full font-mono text-[10px]"
-              style={{ backgroundColor: 'var(--surface-secondary)', color: 'var(--muted)' }}
-              title={catalogFromCache ? 'Vehicle command list loaded from saved copy' : 'Freshly synced from device'}
             >
-              v{catalogVersion || deviceInfo.cat_ver}
-              {catalogFromCache ? ' · cached' : ''}
+              <span
+                className="inline-block h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: connectionAccent }}
+              />
+              {transportMode === 'ble' ? (
+                <Bluetooth className="h-3 w-3 shrink-0" aria-hidden="true" />
+              ) : transportMode === 'mqtt' ? (
+                <Radio className="h-3 w-3 shrink-0" aria-hidden="true" />
+              ) : (
+                <Globe className="h-3 w-3 shrink-0" aria-hidden="true" />
+              )}
+              {connectionLabel}
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onRefresh}
             disabled={syncing || !transportConnected}
             aria-label="Sync vehicle state"
-            className="p-2.5 rounded-xl border disabled:opacity-50"
+            className="flex h-11 w-11 items-center justify-center rounded-2xl border transition-transform active:scale-95 disabled:opacity-50"
             style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
           >
             <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
           </button>
           <button
             type="button"
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => onSettingsOpenChange(true)}
             aria-label="Companion settings"
-            className="p-2.5 rounded-xl border"
+            className="flex h-11 w-11 items-center justify-center rounded-2xl border transition-transform active:scale-95"
             style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
           >
             <Settings className="w-4 h-4" />
@@ -296,7 +399,7 @@ export function Dashboard({
               <Cloud className="w-3.5 h-3.5 shrink-0" />
               {transportMode === 'mqtt' ? 'Connected via Remote MQTT' : 'Connected via Tailscale / LAN'}
             </p>
-            <p className="truncate" style={{ color: 'var(--muted)' }}>
+            <p className="leading-snug break-words" style={{ color: 'var(--muted)' }}>
               {remoteStatus?.error
                 ? remoteStatus.error
                 : transportMode === 'mqtt'
@@ -359,6 +462,56 @@ export function Dashboard({
         </div>
       )}
 
+      {/* Small warning only when phone auto lock needs action */}
+      {(paakNeedsBatteryAccess || paakAutoLockOff) && (
+        <div
+          role="status"
+          className="mb-3 rounded-2xl border px-3 py-2.5 flex items-center justify-between gap-2.5"
+          style={{
+            backgroundColor: 'color-mix(in oklch, var(--warning) 10%, transparent)',
+            borderColor: 'color-mix(in oklch, var(--warning) 32%, transparent)',
+          }}
+        >
+          <div className="flex min-w-0 items-start gap-2 text-xs">
+            {paakNeedsBatteryAccess ? (
+              <BatteryWarning
+                className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                style={{ color: 'var(--warning)' }}
+                aria-hidden="true"
+              />
+            ) : (
+              <KeyRound
+                className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                style={{ color: 'var(--warning)' }}
+                aria-hidden="true"
+              />
+            )}
+            <div className="min-w-0">
+              <p className="font-semibold leading-snug">
+                {paakNeedsBatteryAccess ? 'Phone auto lock is limited' : 'Phone auto lock is off'}
+              </p>
+              <p className="leading-snug" style={{ color: 'var(--muted)' }}>
+                {paakNeedsBatteryAccess
+                  ? 'Allow background Bluetooth so Android can keep it running.'
+                  : 'Turn it on to lock and unlock as you walk up and away.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={
+              paakNeedsBatteryAccess
+                ? onRequestBatteryExemption
+                : () => void onUpdatePaakSettings({ enabled: true }, true)
+            }
+            className="inline-flex min-h-10 shrink-0 items-center rounded-xl border px-3.5 py-2 text-xs font-semibold"
+            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+          >
+            {paakNeedsBatteryAccess ? 'Allow' : 'Turn on'}
+          </button>
+        </div>
+      )}
+
       {/* Shared Mobile-First Vehicle Cockpit from frontend/src/components/VehicleDashboard.tsx */}
       <main className="flex-1">
         <VehicleDashboard
@@ -366,331 +519,182 @@ export function Dashboard({
           activeVehicle={vehicle}
           unitSystem={unitSystem}
           systemStatus={systemStatus}
+          canTopology={canTopology}
           externalTransport={activeTransport}
           onNavigateToSettings={() => onOpenWizard('wifi')}
+          onHoldFeedback={(phase) => {
+            void triggerHoldHaptic(phase, paakSettings.hapticFeedback);
+          }}
         />
       </main>
-
-      {/* Phone-as-a-Key (PaaK) Quick Card */}
-      <section
-        aria-label="Phone auto lock and unlock"
-        className="mt-4 rounded-2xl p-4 border"
-        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-      >
-        <div className="flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setPaakModalOpen(true)}
-            className="min-w-0 text-left flex-1"
-          >
-            <p className="text-sm font-semibold flex items-center gap-1.5">
-              <KeyRound
-                className="w-4 h-4 shrink-0"
-                style={{ color: paakSettings.enabled ? 'var(--success)' : 'var(--muted)' }}
-              />
-              Phone auto lock and unlock
-              <span
-                className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full"
-                style={{
-                  backgroundColor: paakSettings.enabled
-                    ? 'color-mix(in oklch, var(--success) 16%, transparent)'
-                    : 'var(--surface-secondary)',
-                  color: paakSettings.enabled ? 'var(--success)' : 'var(--muted)',
-                }}
-              >
-                {paakSettings.enabled ? 'On' : 'Off'}
-              </span>
-            </p>
-            <p className="text-xs font-mono mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
-              Unlock ≥ {paakSettings.enterRssi} dBm · Lock ≤ {paakSettings.exitRssi} dBm ({paakSettings.exitTimeoutS}s)
-            </p>
-          </button>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {bgStatus.platform === 'android' && !bgStatus.ignoringBatteryOptimizations && paakSettings.enabled && (
-              <button
-                type="button"
-                onClick={onRequestBatteryExemption}
-                title="Exempt from Android Battery Optimization"
-                className="p-2 rounded-xl border"
-                style={{
-                  backgroundColor: 'color-mix(in oklch, var(--accent) 12%, transparent)',
-                  borderColor: 'color-mix(in oklch, var(--accent) 35%, transparent)',
-                  color: 'var(--accent)',
-                }}
-              >
-                <BatteryWarning className="w-4 h-4" />
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={disconnected || isRemoteMode}
-              onClick={() => setCalibrationOpen(true)}
-              title={isRemoteMode ? 'Needs a local Bluetooth connection' : 'Set near and far signal levels'}
-              className="px-3 py-2 rounded-xl text-xs font-semibold border disabled:opacity-50 inline-flex items-center gap-1.5"
-              style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              Calibrate
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Quick Access (Widgets & Tiles / Shortcuts) Card */}
-      <section
-        aria-label="Quick Access"
-        className="mt-4 rounded-2xl p-4 border"
-        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-      >
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold flex items-center gap-1.5">
-              <LayoutGrid className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-              Quick Access
-            </p>
-            <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
-              {quickAccessCaps.platform === 'android'
-                ? 'Home Screen Widget & Quick Settings tiles'
-                : quickAccessCaps.platform === 'ios'
-                  ? 'Lock Screen Widgets & Siri Shortcuts'
-                  : 'One-tap Lock, Climate & Preconditioning'}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setQuickAccessOpen(true)}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold border shrink-0"
-            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-          >
-            Set Up
-          </button>
-        </div>
-      </section>
-
-      {/* Away-from-Home Remote Access Card */}
-      <section
-        aria-label="Away-from-Home Remote Access"
-        className="mt-4 rounded-2xl p-4 border"
-        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-      >
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold flex items-center gap-1.5">
-              <Cloud className="w-4 h-4 shrink-0" style={{ color: remoteReady ? 'var(--success)' : 'var(--muted)' }} />
-              Remote Access
-              {remoteReady && (
-                <span
-                  className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full"
-                  style={{
-                    backgroundColor: 'color-mix(in oklch, var(--success) 16%, transparent)',
-                    color: 'var(--success)',
-                  }}
-                >
-                  {remoteSettings.mode === 'mqtt' ? 'MQTT' : 'LAN / VPN'}
-                </span>
-              )}
-            </p>
-            <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
-              {remoteReady
-                ? remoteSettings.autoFallback
-                  ? 'Switches automatically when Bluetooth is out of range'
-                  : 'Configured for manual remote control'
-                : 'Optional remote access over MQTT or Tailscale/LAN'}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenRemoteSettings}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold border shrink-0"
-            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-          >
-            {remoteReady ? 'Edit' : 'Set Up'}
-          </button>
-        </div>
-      </section>
-
-      {/* Android Driving Extras Card */}
-      <section
-        aria-label="Driving Extras"
-        className="mt-4 rounded-2xl p-4 border"
-        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-      >
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold flex items-center gap-1.5">
-              <Car className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
-              Driving Extras
-              {(drivingSettings.navForwardingEnabled || abrpStats.active) && (
-                <span
-                  className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full"
-                  style={{
-                    backgroundColor: 'color-mix(in oklch, var(--success) 16%, transparent)',
-                    color: 'var(--success)',
-                  }}
-                >
-                  Active
-                </span>
-              )}
-            </p>
-            <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
-              Head-up display &amp; media · ABRP{abrpStats.sentCount > 0 ? ` (${abrpStats.sentCount} sent)` : ''} · Android Auto
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setDrivingExtrasOpen(true)}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold border shrink-0"
-            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-          >
-            Configure
-          </button>
-        </div>
-      </section>
-
-      {/* Open web dashboard Bar */}
-      <section
-        aria-label="Full Web UI"
-        className="mt-4 rounded-2xl p-4 border"
-        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-      >
-        {webUiUrl ? (
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold flex items-center gap-1.5">
-                <Wifi className="w-4 h-4" style={{ color: 'var(--success)' }} />
-                Open web dashboard
-              </p>
-              <p className="text-xs font-mono truncate mt-0.5" style={{ color: 'var(--muted)' }}>
-                {webUiUrl}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                void openExternalWebUi(webUiUrl);
-              }}
-              className="px-3.5 py-2.5 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
-              Launch
-              <ExternalLink className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold flex items-center gap-1.5">
-                <WifiOff className="w-4 h-4" style={{ color: 'var(--muted)' }} />
-                Bluetooth-only mode
-              </p>
-              <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
-                Add home Wi-Fi to edit automations in the web dashboard.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onOpenWizard('wifi')}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 border"
-              style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-            >
-              Add Wi-Fi
-            </button>
-          </div>
-        )}
-      </section>
 
       {/* Companion Settings Modal Dialog */}
       <ModalDialog
         open={settingsOpen}
         title="Companion Settings"
-        subtitle={`${deviceInfo.id} · FW ${deviceInfo.fw}`}
-        onClose={() => setSettingsOpen(false)}
+        subtitle={`${deviceInfo.id} · Firmware ${deviceInfo.fw}`}
+        onClose={() => onSettingsOpenChange(false)}
       >
-        <div className="space-y-3 text-sm">
-          <div
-            className="flex items-center justify-between p-3 rounded-xl"
-            style={{ backgroundColor: 'var(--surface-secondary)' }}
-          >
-            <span>Temperature Units</span>
+        <div className="space-y-4 text-sm">
+          <div>
+            <p className="mobile-section-label">Preferences</p>
+            <div className="mobile-list">
+              <div className="flex items-center justify-between gap-3 px-3.5 py-3">
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border"
+                    style={{
+                      backgroundColor: 'var(--surface)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--accent)',
+                    }}
+                  >
+                    <Thermometer className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium leading-snug">
+                      Temperature units
+                    </span>
+                    <span
+                      className="mt-0.5 block text-[11px] leading-snug"
+                      style={{ color: 'var(--muted)' }}
+                    >
+                      Used on the dashboard and climate controls
+                    </span>
+                  </span>
+                </span>
+                <span
+                  className="inline-flex shrink-0 rounded-xl p-0.5"
+                  role="group"
+                  aria-label="Temperature units"
+                  style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
+                >
+                  {(['imperial', 'metric'] as const).map((unit) => {
+                    const active = unitSystem === unit;
+                    return (
+                      <button
+                        key={unit}
+                        type="button"
+                        aria-pressed={active}
+                        aria-label={
+                          unit === 'imperial' ? 'Fahrenheit (Imperial)' : 'Celsius (Metric)'
+                        }
+                        onClick={() => {
+                          if (!active) onToggleUnitSystem();
+                        }}
+                        className="rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors"
+                        style={{
+                          backgroundColor: active ? 'var(--accent)' : 'transparent',
+                          color: active ? 'var(--accent-foreground)' : 'var(--muted)',
+                        }}
+                      >
+                        {unit === 'imperial' ? '°F' : '°C'}
+                      </button>
+                    );
+                  })}
+                </span>
+              </div>
+              <SettingsRow
+                icon={<Car className="h-4 w-4" />}
+                label="Vehicle model & trim"
+                hint={vehicleFullTitle}
+                onClick={() => onOpenWizard('vehicle')}
+              />
+              <SettingsRow
+                icon={<Wifi className="h-4 w-4" />}
+                label="Home Wi-Fi"
+                hint={
+                  isRemoteMode
+                    ? 'Available over Bluetooth only'
+                    : deviceInfo.wifi
+                      ? deviceInfo.ip
+                        ? `Connected · ${deviceInfo.ip}`
+                        : 'Connected'
+                      : 'Not set up'
+                }
+                disabled={isRemoteMode}
+                onClick={() => onOpenWizard('wifi')}
+              />
+            </div>
+          </div>
+
+          <div>
+            <p className="mobile-section-label">Features</p>
+            <div className="mobile-list">
+              <SettingsRow
+                icon={<KeyRound className="h-4 w-4" />}
+                label="Phone auto lock and unlock"
+                hint={paakSettingsHint}
+                onClick={() => setPaakModalOpen(true)}
+              />
+              <SettingsRow
+                icon={<SlidersHorizontal className="h-4 w-4" />}
+                label="Calibrate lock signal"
+                hint={
+                  isRemoteMode
+                    ? 'Needs a local Bluetooth connection'
+                    : disconnected
+                      ? 'Connect to Bluetooth to calibrate'
+                      : 'Set near and far signal levels'
+                }
+                disabled={disconnected || isRemoteMode}
+                onClick={() => setCalibrationOpen(true)}
+              />
+              <SettingsRow
+                icon={<LayoutGrid className="h-4 w-4" />}
+                label="Quick access"
+                hint={quickAccessSubtitle}
+                onClick={() => setQuickAccessOpen(true)}
+              />
+              <SettingsRow
+                icon={<Cloud className="h-4 w-4" />}
+                label="Remote access"
+                hint={remoteSubtitle}
+                onClick={onOpenRemoteSettings}
+              />
+              <SettingsRow
+                icon={<Car className="h-4 w-4" />}
+                label="Driving extras"
+                hint={drivingSubtitle}
+                onClick={() => setDrivingExtrasOpen(true)}
+              />
+              {webUiUrl ? (
+                <SettingsRow
+                  icon={<Wifi className="h-4 w-4" />}
+                  label="Web dashboard"
+                  hint={webUiUrl}
+                  onClick={() => void openExternalWebUi(webUiUrl)}
+                />
+              ) : (
+                <SettingsRow
+                  icon={<WifiOff className="h-4 w-4" />}
+                  label="Web dashboard"
+                  hint="Bluetooth only · add Wi-Fi"
+                  onClick={() => onOpenWizard('wifi')}
+                />
+              )}
+            </div>
+          </div>
+
+          <div>
+            <p className="mobile-section-label">Connection</p>
             <button
               type="button"
-              onClick={onToggleUnitSystem}
-              className="px-3 py-1 rounded-lg text-xs font-semibold"
-              style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
+              onClick={() => {
+                onSettingsOpenChange(false);
+                onDisconnect();
+              }}
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-sm font-semibold"
+              style={{
+                backgroundColor: 'color-mix(in oklch, var(--danger) 10%, var(--surface))',
+                borderColor: 'color-mix(in oklch, var(--danger) 34%, transparent)',
+                color: 'var(--danger)',
+              }}
             >
-              {unitSystem === 'imperial' ? '°F (Imperial)' : '°C (Metric)'}
+              <LogOut className="h-4 w-4 shrink-0" />
+              Disconnect &amp; switch device
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setSettingsOpen(false);
-              setPaakModalOpen(true);
-            }}
-            className="w-full text-left p-3 rounded-xl font-medium"
-            style={{ backgroundColor: 'var(--surface-secondary)' }}
-          >
-            Phone auto lock and unlock settings
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSettingsOpen(false);
-              onOpenRemoteSettings();
-            }}
-            className="w-full text-left p-3 rounded-xl font-medium"
-            style={{ backgroundColor: 'var(--surface-secondary)' }}
-          >
-            Remote access when away (MQTT / Tailscale)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSettingsOpen(false);
-              setDrivingExtrasOpen(true);
-            }}
-            className="w-full text-left p-3 rounded-xl font-medium"
-            style={{ backgroundColor: 'var(--surface-secondary)' }}
-          >
-            Driving extras (head-up display, ABRP &amp; Android Auto)
-          </button>
-          <button
-            type="button"
-            disabled={isRemoteMode}
-            onClick={() => {
-              setSettingsOpen(false);
-              onOpenWizard('wifi');
-            }}
-            className="w-full text-left p-3 rounded-xl font-medium disabled:opacity-50"
-            style={{ backgroundColor: 'var(--surface-secondary)' }}
-          >
-            Configure home Wi-Fi {isRemoteMode ? '(Bluetooth only)' : ''}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSettingsOpen(false);
-              onOpenWizard('vehicle');
-            }}
-            className="w-full text-left p-3 rounded-xl font-medium"
-            style={{ backgroundColor: 'var(--surface-secondary)' }}
-          >
-            Change Vehicle Model & Trim
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSettingsOpen(false);
-              onDisconnect();
-            }}
-            className="w-full text-left p-3 rounded-xl font-semibold"
-            style={{
-              backgroundColor: 'color-mix(in oklch, var(--danger) 14%, transparent)',
-              color: 'var(--danger)',
-            }}
-          >
-            Disconnect & Switch Device
-          </button>
         </div>
       </ModalDialog>
 

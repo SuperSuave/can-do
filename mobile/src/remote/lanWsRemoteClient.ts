@@ -134,6 +134,13 @@ export class LanWsRemoteClient implements RemoteTransportClient {
       ]);
 
       const host = new URL(this.httpUrl).hostname;
+      const readAssignedBus = (value: unknown): string | undefined => {
+        if (!value || typeof value !== 'object') return undefined;
+        const bus = (value as { assigned_bus?: unknown }).assigned_bus;
+        return typeof bus === 'string' ? bus : undefined;
+      };
+      const can0 = readAssignedBus(statusData?.can0);
+      const can1 = readAssignedBus(statusData?.can1);
       this.meta = {
         deviceId:
           (typeof statusData?.device_id === 'string' && statusData.device_id) ||
@@ -144,6 +151,8 @@ export class LanWsRemoteClient implements RemoteTransportClient {
         vbat: typeof statusData?.vbat_volts === 'number' ? statusData.vbat_volts : 0,
         ip: host,
         mdns: host.endsWith('.local') ? host : '',
+        ...(can0 ? { can0 } : {}),
+        ...(can1 ? { can1 } : {}),
       };
 
       const nextStates: Record<string, string> = {};

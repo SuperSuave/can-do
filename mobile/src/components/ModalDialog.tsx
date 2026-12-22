@@ -68,28 +68,40 @@ export function ModalDialog({ open, title, subtitle, onClose, children }: ModalD
         }
       }}
     >
-      <div className="p-5">
-        <div className="flex items-start justify-between gap-3 mb-4">
-          <div>
-            <h1 id={titleId} className="text-lg font-semibold leading-tight">
-              {title}
-            </h1>
-            {subtitle && (
-              <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
-                {subtitle}
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => dialogRef.current?.close()}
-            aria-label="Close dialog"
-            className="p-1.5 rounded-full transition-colors"
-            style={{ backgroundColor: 'var(--surface-secondary)' }}
-          >
-            <X className="w-4 h-4" />
-          </button>
+      <div
+        className="sticky top-0 z-10 flex items-start justify-between gap-3 px-5 pt-5 pb-3.5"
+        style={{
+          backgroundColor: 'var(--surface)',
+          borderBottom: '1px solid color-mix(in oklch, var(--border) 65%, transparent)',
+        }}
+      >
+        <div className="min-w-0">
+          <h1 id={titleId} className="text-lg font-semibold leading-tight">
+            {title}
+          </h1>
+          {subtitle && (
+            <p className="text-xs mt-1 leading-snug" style={{ color: 'var(--muted)' }}>
+              {subtitle}
+            </p>
+          )}
         </div>
+        <button
+          type="button"
+          onClick={() => dialogRef.current?.close()}
+          aria-label="Close dialog"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors"
+          style={{
+            backgroundColor: 'var(--surface-secondary)',
+            border: '1px solid var(--border)',
+          }}
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <div
+        className="px-5 pt-4"
+        style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+      >
         {children}
       </div>
     </dialog>

@@ -36,6 +36,8 @@ export interface MockBleOptions {
   mtu?: number;
   latencyMs?: number;
   preEnrolledPhone?: { phoneId: string; keyHex: string; name: string };
+  can0?: string;
+  can1?: string;
 }
 
 export const MOCK_DEFAULT_CATALOG: CatalogSummaryEntity[] = [
@@ -234,6 +236,8 @@ export class MockBleTransport implements BleTransport {
   private wifiIp = '';
   private knownNetworks: KnownWifiNetwork[] = [];
   private vbat = 12.64;
+  private can0 = 'm_can';
+  private can1 = 'i_can';
 
   private enrolled = new Map<
     string,
@@ -279,6 +283,8 @@ export class MockBleTransport implements BleTransport {
     this.catalogVersion = options.catalogVersion ?? '2026.12.14-r004';
     this.mtu = options.mtu ?? 247;
     this.latencyMs = options.latencyMs ?? 10;
+    this.can0 = options.can0 ?? 'm_can';
+    this.can1 = options.can1 ?? 'i_can';
 
     if (options.preEnrolledPhone) {
       this.enrolled.set(options.preEnrolledPhone.phoneId, {
@@ -391,6 +397,8 @@ export class MockBleTransport implements BleTransport {
       ip: this.wifiConnected ? this.wifiIp : '',
       mdns: `${this.deviceId}.local`,
       vbat: this.vbat,
+      can0: this.can0,
+      can1: this.can1,
     };
   }
 

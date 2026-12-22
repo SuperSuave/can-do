@@ -18,6 +18,10 @@ export interface RemoteDeviceMeta {
   vbat: number;
   ip: string;
   mdns: string;
+  /** Logical bus on CAN 0 (LAN status only; MQTT leaves it unknown). */
+  can0?: string;
+  /** Logical bus on CAN 1 (LAN status only; MQTT leaves it unknown). */
+  can1?: string;
 }
 
 export type RemoteStateListener = (

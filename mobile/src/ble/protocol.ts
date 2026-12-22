@@ -53,6 +53,10 @@ export interface DeviceInfo {
   ip: string;
   mdns: string;
   vbat: number;
+  /** Logical bus on CAN 0, reported by newer firmware. Missing on older firmware. */
+  can0?: string;
+  /** Logical bus on CAN 1, reported by newer firmware. Missing on older firmware. */
+  can1?: string;
 }
 
 export type AuthChallenge =

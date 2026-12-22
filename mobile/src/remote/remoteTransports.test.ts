@@ -165,6 +165,8 @@ test('LanWsRemoteClient hydrates /api/states + /api/system/status, receives /ws 
           device_id: 'cando_ev6_lan',
           can_do_version: '2026.12.15-r001',
           vbat_volts: 12.8,
+          can0: { assigned_bus: 'm_can', online: true },
+          can1: { assigned_bus: 'i_can', online: true },
         }),
         { status: 200 }
       );
@@ -197,6 +199,8 @@ test('LanWsRemoteClient hydrates /api/states + /api/system/status, receives /ws 
   assert.equal(client.connected, true);
   assert.equal(client.getDeviceMeta()?.deviceId, 'cando_ev6_lan');
   assert.equal(client.getDeviceMeta()?.vbat, 12.8);
+  assert.equal(client.getDeviceMeta()?.can0, 'm_can');
+  assert.equal(client.getDeviceMeta()?.can1, 'i_can');
   assert.equal(client.getStates().bms_display_soc, '74%');
   assert.ok(wsInstance);
   assert.equal((wsInstance as FakeWs).url, 'ws://100.64.10.5/ws');

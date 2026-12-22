@@ -276,16 +276,19 @@ export interface QuickDockVisibility {
 
 /**
  * Determines which quick-action controls appear on the main dashboard card
- * based on ignition state, current gear, and sunroof equipment.
+ * based on ignition state, current gear, sunroof equipment, and I-CAN wiring.
+ * Remote Climate is hidden only when the wiring is known to lack I-CAN.
+ * Unknown wiring (undefined) keeps the button visible.
  */
 export function computeQuickDockVisibility(input: {
   ignitionOn: boolean;
   gear: QuickDockGear;
   hasSunroof: boolean;
+  hasICanWiring?: boolean;
 }): QuickDockVisibility {
   const isParked = input.gear === 'P';
   const isCarOn = input.ignitionOn || !isParked;
-  const showRemoteClimate = !isCarOn;
+  const showRemoteClimate = !isCarOn && input.hasICanWiring !== false;
   const showChargePort = isParked;
   const showWindows = true;
   const showSunroof = isCarOn && input.hasSunroof;
@@ -379,4 +382,31 @@ export function formatSunroofButtonSublabel(
     return getSunroofStateLabel(state);
   }
   return getSunroofModeLabel(defaultMode);
+}
+
+/**
+ * US-market vehicles ignore the head-unit remote close command for the liftgate.
+ * Other markets accept it, so only US trims are limited to remote open.
+ */
+export function supportsRemoteLiftgateClose(
+  vehicle: { region?: string } | null | undefined
+): boolean {
+  return vehicle?.region?.toLowerCase() !== 'us';
+}
+
+export type LiftgateStatus = 'open' | 'closed' | 'opening' | 'closing' | 'latching';
+
+/**
+ * Classifies liftgate entity labels from the PTGM/telematics feed.
+ * Closing and latching are motion states, not confirmed closed states.
+ */
+export function decodeLiftgateStatus(raw: string): LiftgateStatus | null {
+  const s = raw.trim().toLowerCase();
+  if (!s || s === 'unknown' || s === '--') return null;
+  if (s.includes('latch') || s.includes('cinch')) return 'latching';
+  if (s.includes('closing')) return 'closing';
+  if (s.includes('opening')) return 'opening';
+  if (s.includes('open')) return 'open';
+  if (s.includes('clos') || s.includes('shut')) return 'closed';
+  return null;
 }

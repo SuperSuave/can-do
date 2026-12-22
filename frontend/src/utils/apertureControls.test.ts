@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeQuickDockVisibility,
   decodeIgnitionEntityState,
+  decodeLiftgateStatus,
   decodeSunroofBlindState,
   decodeSunroofState,
   decodeWindowPositionState,
@@ -21,6 +22,7 @@ import {
   sanitizeWindowPreset,
   saveSunroofDefaultMode,
   saveWindowDefaultPreset,
+  supportsRemoteLiftgateClose,
   SUNROOF_DEFAULT_STORAGE_KEY,
   WINDOW_DEFAULT_STORAGE_KEY,
 } from './apertureControls';
@@ -54,6 +56,32 @@ describe('apertureControls', () => {
     assert.equal(
       computeQuickDockVisibility({ ignitionOn: false, gear: 'P', hasSunroof: true }).showSunroof,
       false
+    );
+
+    // Parked + OFF without I-CAN wiring -> Remote Climate hidden, 4 buttons
+    assert.deepEqual(
+      computeQuickDockVisibility({ ignitionOn: false, gear: 'P', hasSunroof: false, hasICanWiring: false }),
+      {
+        showRemoteClimate: false,
+        showChargePort: true,
+        showWindows: true,
+        showSunroof: false,
+        isCarOn: false,
+        isParked: true,
+        visibleCount: 4,
+      }
+    );
+
+    // Parked + OFF with I-CAN wired or unknown -> Remote Climate stays visible
+    assert.equal(
+      computeQuickDockVisibility({ ignitionOn: false, gear: 'P', hasSunroof: false, hasICanWiring: true })
+        .showRemoteClimate,
+      true
+    );
+    assert.equal(
+      computeQuickDockVisibility({ ignitionOn: false, gear: 'P', hasSunroof: false, hasICanWiring: undefined })
+        .showRemoteClimate,
+      true
     );
 
     // Parked + ON (with sunroof) -> climate hidden, port visible, sunroof visible
@@ -176,5 +204,25 @@ describe('apertureControls', () => {
     assert.equal(formatSunroofButtonSublabel('moving', 'tilt', false), 'Moving');
     assert.equal(formatSunroofButtonSublabel('closed', 'slide', true), 'Opening…');
     assert.equal(formatSunroofButtonSublabel('tilt', 'tilt', true), 'Closing…');
+  });
+
+  it('allows remote liftgate close outside US-market trims only', () => {
+    assert.equal(supportsRemoteLiftgateClose({ region: 'us' }), false);
+    assert.equal(supportsRemoteLiftgateClose({ region: 'US' }), false);
+    assert.equal(supportsRemoteLiftgateClose({ region: 'eu' }), true);
+    assert.equal(supportsRemoteLiftgateClose({ region: 'global' }), true);
+    assert.equal(supportsRemoteLiftgateClose({ region: 'universal' }), true);
+    assert.equal(supportsRemoteLiftgateClose(undefined), true);
+  });
+
+  it('classifies liftgate status labels without treating Closing as closed', () => {
+    assert.equal(decodeLiftgateStatus('Opened / Open'), 'open');
+    assert.equal(decodeLiftgateStatus('Opening'), 'opening');
+    assert.equal(decodeLiftgateStatus('Closing'), 'closing');
+    assert.equal(decodeLiftgateStatus('Latching / Cinching'), 'latching');
+    assert.equal(decodeLiftgateStatus('Closed / Shut'), 'closed');
+    assert.equal(decodeLiftgateStatus('unknown'), null);
+    assert.equal(decodeLiftgateStatus('--'), null);
+    assert.equal(decodeLiftgateStatus(''), null);
   });
 });

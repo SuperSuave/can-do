@@ -129,7 +129,7 @@ export function QuickAccessModal({
               <Zap className="w-3.5 h-3.5" style={{ color: 'var(--success)' }} />
               One-Tap Climate Preset
             </p>
-            <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
+            <p className="text-xs mt-0.5 leading-snug" style={{ color: 'var(--muted)' }}>
               {climateSummary} (synced automatically)
             </p>
           </div>

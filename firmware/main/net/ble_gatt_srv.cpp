@@ -604,6 +604,7 @@ static uint8_t compute_adv_flags_and_refresh_info(void) {
     const esp_app_desc_t* desc = esp_app_get_description();
     const char* fw_ver = (desc && desc->version[0]) ? desc->version : "unknown";
     const std::string cat_ver = parser_get_catalog_version();
+    const CanTopology topo = parser_get_can_topology();
 
     bool has_phones = false;
     bool pairing_open = false;
@@ -633,6 +634,8 @@ static uint8_t compute_adv_flags_and_refresh_info(void) {
         cJSON_AddStringToObject(root, "ip", net.sta_ip.c_str());
         cJSON_AddStringToObject(root, "mdns", net.mdns_host.c_str());
         cJSON_AddNumberToObject(root, "vbat", std::round(vbat * 100.0f) / 100.0f);
+        cJSON_AddStringToObject(root, "can0", logical_bus_to_str(topo.can0));
+        cJSON_AddStringToObject(root, "can1", logical_bus_to_str(topo.can1));
         char* str = cJSON_PrintUnformatted(root);
         cJSON_Delete(root);
         if (str) {

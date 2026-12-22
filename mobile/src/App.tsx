@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { loadRemoteClimateSettings } from '@frontend/utils/remoteClimateConfig';
-import { vehicles as catalogVehicles } from 'virtual:can-do-vehicles';
+import { catalogVersion as bundledCatalogVersion, vehicles as catalogVehicles } from 'virtual:can-do-vehicles';
 import { CanDoBleClient, type PingResult } from './ble/client';
 import { CapacitorBleTransport } from './ble/capacitorTransport';
 import { DrivingExtrasBridge, type DrivingExtrasNativeStatus } from './ble/drivingExtras';
@@ -77,7 +77,9 @@ export function App() {
   const credStoreRef = useRef(new NativeSecureCredentialStore(isNative));
   const appStoreRef = useRef(new CapacitorAppStateStore(isNative));
   const mockTransportRef = useRef<MockBleTransport | null>(
-    isNative ? null : new MockBleTransport({ scenario: 'unprovisioned' })
+    isNative
+      ? null
+      : new MockBleTransport({ scenario: 'unprovisioned', catalogVersion: bundledCatalogVersion })
   );
   const clientRef = useRef<CanDoBleClient>(
     new CanDoBleClient(
@@ -88,7 +90,9 @@ export function App() {
   );
 
   const [screen, setScreen] = useState<Screen>('scanner');
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [wizardStartStep, setWizardStartStep] = useState<WizardStep | undefined>(undefined);
+  const [wizardSkipSetup, setWizardSkipSetup] = useState(false);
   const [settings, setSettings] = useState<MobileSettings>(DEFAULT_MOBILE_SETTINGS);
   const [savedDeviceIds, setSavedDeviceIds] = useState<string[]>([]);
 
@@ -340,6 +344,8 @@ export function App() {
           ip: meta?.ip || '',
           mdns: meta?.mdns || '',
           vbat: meta?.vbat ?? 0,
+          ...(meta?.can0 ? { can0: meta.can0 } : {}),
+          ...(meta?.can1 ? { can1: meta.can1 } : {}),
         };
 
         const initialStates = remoteClient.getStates();
@@ -352,6 +358,8 @@ export function App() {
         setEntityStates(initialStates);
         setTransportMode(cfg.mode);
         setDisconnected(false);
+        setSettingsOpen(false);
+        setWizardSkipSetup(false);
         setScreen('dashboard');
         handleLiveTelemetryUpdate(synthesizedInfo, null, initialStates);
         void QuickAccessBridge.setForegroundConnected(true);
@@ -838,6 +846,7 @@ export function App() {
   const handleConnect = useCallback(
     async (dev: ScannedCanDoDevice) => {
       const client = clientRef.current;
+      setSettingsOpen(false);
       setConnectingId(dev.bleDeviceId);
       setScanError(null);
       try {
@@ -858,10 +867,23 @@ export function App() {
         }
         const alreadyOnboarded = loadedSettings.onboardingCompletedDevices.includes(res.deviceInfo.id);
 
-        if (!res.authenticated || res.deviceInfo.unprov || !alreadyOnboarded) {
-          setWizardStartStep(res.authenticated ? 'wifi' : 'pair');
+        if (!res.authenticated) {
+          // A new phone on a set-up dongle only needs phone pairing; skip Wi-Fi and vehicle setup.
+          setWizardSkipSetup(!res.deviceInfo.unprov);
+          setWizardStartStep('pair');
+          setScreen('wizard');
+        } else if (res.deviceInfo.unprov) {
+          setWizardSkipSetup(false);
+          setWizardStartStep('wifi');
           setScreen('wizard');
         } else {
+          setWizardSkipSetup(false);
+          if (!alreadyOnboarded) {
+            const next = await appStoreRef.current.saveSettings({
+              onboardingCompletedDevices: [...loadedSettings.onboardingCompletedDevices, res.deviceInfo.id],
+            });
+            setSettings(next);
+          }
           setScreen('dashboard');
           await hydrateDashboard();
         }
@@ -878,6 +900,7 @@ export function App() {
     async (scenario: MockScenario) => {
       const mock = mockTransportRef.current;
       if (!mock) return;
+      setSettingsOpen(false);
       await clientRef.current.disconnect();
       setMockScenario(scenario);
       if (scenario === 'paired') {
@@ -903,6 +926,7 @@ export function App() {
         setSettings(nextSettings);
       }
       setSavedDeviceIds(await credStoreRef.current.listDeviceIds());
+      setWizardSkipSetup(false);
       setScreen('scanner');
       await startScan();
     },
@@ -910,6 +934,8 @@ export function App() {
   );
 
   const handleReconnect = useCallback(async () => {
+    setSettingsOpen(false);
+    setWizardSkipSetup(false);
     await disconnectRemote();
     setTransportMode('ble');
     const bleId = activeBleIdRef.current;
@@ -926,6 +952,7 @@ export function App() {
       if (res.authenticated) {
         await hydrateDashboard();
       } else {
+        setWizardSkipSetup(!res.deviceInfo.unprov);
         setWizardStartStep('pair');
         setScreen('wizard');
       }
@@ -999,6 +1026,7 @@ export function App() {
         initialVehicleId={settings.vehicleId}
         initialDriverProfile={settings.paak.driverProfile}
         initialStep={wizardStartStep}
+        skipSetup={wizardSkipSetup}
         onPaired={async (refreshed, chosenProfile) => {
           setDeviceInfo(refreshed);
           setAuthenticated(true);
@@ -1020,6 +1048,7 @@ export function App() {
           });
           setSettings(next);
           setWizardStartStep(undefined);
+          setWizardSkipSetup(false);
           setScreen('dashboard');
           await hydrateDashboard();
         }}
@@ -1027,10 +1056,14 @@ export function App() {
           authenticated
             ? () => {
                 setWizardStartStep(undefined);
+                setWizardSkipSetup(false);
                 setScreen('dashboard');
               }
             : async () => {
                 await clientRef.current.disconnect();
+                setSettingsOpen(false);
+                setWizardStartStep(undefined);
+                setWizardSkipSetup(false);
                 setScreen('scanner');
                 await startScan();
               }
@@ -1065,6 +1098,8 @@ export function App() {
           client={clientRef.current}
           mockTransport={mockTransportRef.current}
           deviceInfo={deviceInfo}
+          settingsOpen={settingsOpen}
+          onSettingsOpenChange={setSettingsOpen}
           vehicle={selectedVehicle}
           unitSystem={settings.unitSystem}
           paakSettings={settings.paak}
@@ -1112,10 +1147,13 @@ export function App() {
           onSwitchToBle={() => void handleReconnect()}
           onOpenRemoteSettings={() => setRemoteModalOpen(true)}
           onOpenWizard={(step) => {
+            setWizardSkipSetup(false);
             setWizardStartStep(step ?? 'wifi');
             setScreen('wizard');
           }}
           onDisconnect={async () => {
+            setSettingsOpen(false);
+            setWizardSkipSetup(false);
             await QuickAccessBridge.setForegroundConnected(false);
             await disconnectRemote();
             await PaakBackgroundBridge.stop();

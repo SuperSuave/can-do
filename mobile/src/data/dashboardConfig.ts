@@ -1,6 +1,8 @@
 import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
-import type { Catalog, Command, Vehicle } from '@frontend/types/catalog';
+import type { CanPortBusId, Catalog, Command, Vehicle } from '@frontend/types/catalog';
+import { normalizeCanTopology, type CanTopologyConfig } from '@frontend/types/settings';
+import { isVehicleBusId } from '@frontend/utils/busTopology';
 import type { CatalogSummaryEntity, DeviceInfo } from '../ble/protocol';
 
 export function buildCatalogFromSummary(
@@ -163,6 +165,26 @@ export function findCatalogEntity(
     if (found) return found;
   }
   return undefined;
+}
+
+/**
+ * Builds the dongle's CAN wiring from BLE/LAN device info.
+ * Returns undefined when the wiring is unknown (older firmware or MQTT),
+ * so the dashboard keeps Remote Climate visible instead of hiding it.
+ */
+export function buildCanTopologyFromDeviceInfo(
+  info: Pick<DeviceInfo, 'can0' | 'can1'> | null | undefined
+): CanTopologyConfig | undefined {
+  if (!info) return undefined;
+  const { can0, can1 } = info;
+  if (typeof can0 !== 'string' || typeof can1 !== 'string') return undefined;
+  const validCan0 = can0 === 'none' || isVehicleBusId(can0);
+  const validCan1 = can1 === 'none' || isVehicleBusId(can1);
+  if (!validCan0 || !validCan1) return undefined;
+  return normalizeCanTopology({
+    can0: can0 as CanPortBusId,
+    can1: can1 as CanPortBusId,
+  });
 }
 
 export function buildWebUiUrl(info: DeviceInfo | null): string | null {
