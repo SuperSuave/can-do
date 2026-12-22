@@ -1,0 +1,12 @@
+# App icons, splash screens, brand logos, and compiled web assets
+mobile/android/app/src/main/res/
+mobile/assets/
+custom_components/can_do/brand/
+frontend/public/logo.svg
+firmware/data/www/
+
+# Scratch / media assets (PNGs, SVGs, PDFs, MP4s)
+public/assets/
+
+# Large derived archaeology map (query targeted line ranges directly instead of re-indexing)
+CODEBASE_MAP.md

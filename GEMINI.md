@@ -105,3 +105,6 @@ idf.py -p <PORT> flash monitor
    - Whenever modifying `catalog/can_do_catalog.json`, `firmware/main/` entity decoders or MQTT topics, or `frontend/` entity definitions, inspect `custom_components/can_do/` for impacted decoders/topics, keep any local `custom_components/can_do/can_do_catalog.json` cache synced with `catalog/can_do_catalog.json`, and run `python -m unittest discover -s tests` (including `tests/test_ha_cross_layer_parity.py`) before finishing.
 7. **Thread Context Handoff**:
    - When finishing complex or multi-step tasks, summarize modified files, current state, and the logical next action so new threads can resume without loss of context.
+8. **Token-Efficient Codebase Navigation (`graphify`)**:
+   - When `graphify-out/graph.json` exists, prefer `graphify` CLI lookups (`graphify def`, `callers`, `callees`, `chain`, `importers`, `tests`, `outline`, `query`) before broad text searches or reading large files in full.
+   - Reserve [`CODEBASE_MAP.md`](file:///d:/Documents/can-do/CODEBASE_MAP.md) for targeted line-range lookups of cross-transport wire contracts (HTTP `/api/*`, MQTT topics, BLE GATT UUIDs) that AST graphs do not link across languages.

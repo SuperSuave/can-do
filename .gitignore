@@ -89,3 +89,6 @@ firmware/data/can_do_catalog.json
 
 # Reference DBC files
 *.dbc
+
+# Local knowledge graph cache & outputs
+graphify-out/
