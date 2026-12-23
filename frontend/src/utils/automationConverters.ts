@@ -701,6 +701,21 @@ export function compileCondition(
     };
   }
 
+  if (cond.type === 'location' || (cond.type as string) === 'phone_location') {
+    const lat = Number(cond.lat);
+    const lon = Number(cond.lon);
+    const rawR = Number(cond.radius_m);
+    const radius = Number.isFinite(rawR) ? Math.min(100000, Math.max(10, Math.round(rawR))) : 150;
+    return {
+      type: 'location',
+      lat: Number.isFinite(lat) ? lat : 0,
+      lon: Number.isFinite(lon) ? lon : 0,
+      radius_m: radius,
+      target_bool: cond.target_bool !== false,
+      ...sustained
+    };
+  }
+
   const match = compileToByteMap(cond.match || (cond as any).evaluate?.match || (cond as any).payload || cond.match_payload, true);
   const baseOp = cond.operator || cond.evaluate?.operator || 'equal';
   const op =
@@ -1625,6 +1640,16 @@ export function decompileCondition(
     clone.type = 'time_condition';
     clone.days = expandScheduleDays(clone.days);
   }
+  if (clone.type === 'location' || (clone.type as string) === 'phone_location') {
+    clone.type = 'location';
+    const lat = Number(clone.lat);
+    const lon = Number(clone.lon);
+    const rawR = Number(clone.radius_m);
+    clone.lat = Number.isFinite(lat) ? lat : 0;
+    clone.lon = Number.isFinite(lon) ? lon : 0;
+    clone.radius_m = Number.isFinite(rawR) ? Math.min(100000, Math.max(10, Math.round(rawR))) : 150;
+    if (clone.target_bool === undefined) clone.target_bool = true;
+  }
   if (clone.type === 'ble_button' || clone.type === 'ble_key' || clone.type === 'ble') {
     const normalizedBle = normalizeBleButtonAction(clone.ble_action);
     if (normalizedBle.ble_action !== undefined) {
@@ -2490,6 +2515,18 @@ export function decompileAutomationRule(
           clone.source = clone.source || 'ble';
         } else if (clone.type === 'wifi_event' || clone.type === 'wifi') {
           clone.source = clone.source || 'wifi';
+        } else if (clone.type === 'location' || clone.type === 'phone_location') {
+          clone.type = 'location';
+          clone.source = 'location';
+          clone.location_event = clone.location_event === 'exit' ? 'exit' : 'enter';
+          const lat = Number(clone.lat);
+          const lon = Number(clone.lon);
+          const rawR = Number(clone.radius_m);
+          clone.lat = Number.isFinite(lat) ? lat : 0;
+          clone.lon = Number.isFinite(lon) ? lon : 0;
+          clone.radius_m = Number.isFinite(rawR) ? Math.min(100000, Math.max(10, Math.round(rawR))) : 150;
+          clone.for_sec = 0;
+          clone.for_ms = 0;
         } else if (clone.type === 'time_schedule' || clone.type === 'time') {
           clone.type = 'time_schedule';
           clone.source = clone.source || 'time';
@@ -2599,6 +2636,8 @@ export function compileAutomationRule(
         trig.type === 'ble_button' ||
         trig.type === 'ble_key' ||
         (trig.source === 'ble' && Boolean(trig.ble_button));
+      const isLocationTrigger =
+        trig.type === 'location' || trig.type === 'phone_location' || trig.source === 'location';
       const normalizedBle = isBleButtonTrigger
         ? normalizeBleButtonAction(trig.ble_action, trig.click_count)
         : {
@@ -2611,7 +2650,7 @@ export function compileAutomationRule(
       const effectiveClickCount = normalizedBle.click_count;
       const isMultiClick = Boolean(effectiveClickCount && effectiveClickCount > 1);
       const sustainedFields =
-        !isMultiClick && !isTimeScheduleTrigger && !isBleButtonTrigger
+        !isMultiClick && !isTimeScheduleTrigger && !isBleButtonTrigger && !isLocationTrigger
           ? pickSustainedFields(trig as any)
           : {};
       const baseTrigger = {
@@ -2690,6 +2729,22 @@ export function compileAutomationRule(
           ...(trig.ble_device ? { ble_device: trig.ble_device } : {}),
           ...(trig.client_mac ? { client_mac: trig.client_mac } : {}),
           ...(clampedRssi !== undefined ? { target_rssi: clampedRssi } : {})
+        };
+      }
+
+      if (isLocationTrigger) {
+        const lat = Number(trig.lat);
+        const lon = Number(trig.lon);
+        const rawR = Number(trig.radius_m);
+        const radius = Number.isFinite(rawR) ? Math.min(100000, Math.max(10, Math.round(rawR))) : 150;
+        return {
+          ...baseTrigger,
+          source: 'location',
+          type: 'location',
+          location_event: trig.location_event === 'exit' ? 'exit' : 'enter',
+          lat: Number.isFinite(lat) ? lat : 0,
+          lon: Number.isFinite(lon) ? lon : 0,
+          radius_m: radius
         };
       }
 
@@ -4310,6 +4365,7 @@ export function convertTriggerToCondition(trigger: AutomationTrigger): Automatio
 
   const isTime = raw.type === 'time_schedule' || raw.type === 'time' || raw.source === 'time' || Boolean(raw.time);
   const isVoltage = raw.type === 'voltage' || raw.source === 'voltage';
+  const isLocation = raw.type === 'location' || raw.type === 'phone_location' || raw.source === 'location';
   const isBleButton = raw.type === 'ble_button' || raw.type === 'ble_key';
   const isPaak = raw.type === 'paak' || raw.type === 'ble_paak';
   const isBlePresence =
@@ -4330,6 +4386,22 @@ export function convertTriggerToCondition(trigger: AutomationTrigger): Automatio
       start_time: raw.start_time || raw.time || '08:00',
       end_time: raw.end_time || '18:00',
       days: expandScheduleDays(raw.days)
+    } as AutomationCondition);
+  }
+
+  if (isLocation) {
+    const { location_event: rawLocationEvent, ...restLocation } = raw;
+    const rawR = Number(raw.radius_m);
+    const radius = Number.isFinite(rawR) ? Math.min(100000, Math.max(10, Math.round(rawR))) : 150;
+    const lat = Number(raw.lat);
+    const lon = Number(raw.lon);
+    return regenerateConditionIds({
+      ...restLocation,
+      type: 'location',
+      target_bool: rawLocationEvent !== 'exit',
+      lat: Number.isFinite(lat) ? lat : 0,
+      lon: Number.isFinite(lon) ? lon : 0,
+      radius_m: radius
     } as AutomationCondition);
   }
 
@@ -4468,6 +4540,7 @@ export function convertConditionToTrigger(condition: AutomationCondition): Autom
 
   const isTime = raw.type === 'time_condition' || raw.type === 'time';
   const isVoltage = raw.type === 'voltage';
+  const isLocation = raw.type === 'location' || raw.type === 'phone_location';
   const isBleButton = raw.type === 'ble_button' || raw.type === 'ble_key' || raw.type === 'ble';
   const isPaak = raw.type === 'paak' || raw.type === 'ble_paak';
   const isBlePresence =
@@ -4484,6 +4557,23 @@ export function convertConditionToTrigger(condition: AutomationCondition): Autom
       type: 'time_schedule',
       time: raw.time || raw.start_time || '07:30',
       days: expandScheduleDays(raw.days)
+    } as AutomationTrigger);
+  }
+
+  if (isLocation) {
+    const { target_bool: targetBool, ...restLocation } = raw;
+    const rawR = Number(raw.radius_m);
+    const radius = Number.isFinite(rawR) ? Math.min(100000, Math.max(10, Math.round(rawR))) : 150;
+    const lat = Number(raw.lat);
+    const lon = Number(raw.lon);
+    return regenerateTriggerIds({
+      ...restLocation,
+      source: 'location',
+      type: 'location',
+      location_event: targetBool === false ? 'exit' : 'enter',
+      lat: Number.isFinite(lat) ? lat : 0,
+      lon: Number.isFinite(lon) ? lon : 0,
+      radius_m: radius
     } as AutomationTrigger);
   }
 

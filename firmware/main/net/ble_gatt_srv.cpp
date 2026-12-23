@@ -1288,6 +1288,37 @@ static void handle_cmd_write(const GattRxItem& item) {
         return;
     }
 
+    if (op == "location") {
+        cJSON* la = cJSON_GetObjectItem(root, "lat");
+        if (!la) la = cJSON_GetObjectItem(root, "latitude");
+        cJSON* lo = cJSON_GetObjectItem(root, "lon");
+        if (!lo) lo = cJSON_GetObjectItem(root, "lng");
+        if (!lo) lo = cJSON_GetObjectItem(root, "longitude");
+        cJSON* ac = cJSON_GetObjectItem(root, "accuracy");
+        if (!ac) ac = cJSON_GetObjectItem(root, "accuracy_m");
+        cJSON* ts = cJSON_GetObjectItem(root, "timestamp");
+        if (!ts) ts = cJSON_GetObjectItem(root, "timestamp_ms");
+        bool ok = false;
+        if (cJSON_IsNumber(la) && cJSON_IsNumber(lo) &&
+            std::isfinite(la->valuedouble) && std::isfinite(lo->valuedouble)) {
+            float acc = -1.0f;
+            if (cJSON_IsNumber(ac) && std::isfinite(ac->valuedouble) && ac->valuedouble >= 0.0) {
+                acc = static_cast<float>(ac->valuedouble);
+            }
+            uint64_t ts_ms = 0;
+            if (cJSON_IsNumber(ts) && std::isfinite(ts->valuedouble) && ts->valuedouble > 0.0) {
+                const double tv = ts->valuedouble;
+                ts_ms = (tv < 1e12) ? static_cast<uint64_t>(tv * 1000.0) : static_cast<uint64_t>(tv);
+            }
+            ok = can_engine_update_phone_location(la->valuedouble, lo->valuedouble, acc, ts_ms);
+        }
+        cJSON_Delete(root);
+        char ack[64];
+        snprintf(ack, sizeof(ack), "{\"t\":\"ack\",\"id\":%d,\"ok\":%s}", req_id, ok ? "true" : "false");
+        send_framed_event(item.conn_handle, ack);
+        return;
+    }
+
     if (op == "ping") {
         cJSON_Delete(root);
         char pong[96];

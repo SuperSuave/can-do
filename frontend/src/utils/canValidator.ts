@@ -6,6 +6,7 @@ import {
   AutomationAction
 } from '../types/automation';
 import { resolveCatalogStateCanId, resolveCatalogActionCanId, resolveCycleEntityStateLabels } from './catalogUtils';
+import { isValidLatitude, isValidLongitude } from './geofence';
 
 // Cluster track-selection popup payload limit (firmware/main/subsystems/track_popup.h):
 // 50 UTF-16 code units total, including the 2-char severity prefix ("ⓘ ", "⚠ ", "‼ ")
@@ -1153,6 +1154,27 @@ function validateTriggerNode(
     return;
   }
 
+  if (tType === 'location' || tSource === 'location') {
+    if (!isValidLatitude(trig.lat) || !isValidLongitude(trig.lon)) {
+      push('error', 'lat', 'Location trigger needs a latitude (-90 to 90) and longitude (-180 to 180).');
+    } else if (trig.lat === 0 && trig.lon === 0) {
+      push('warning', 'lat', 'Set the area latitude and longitude (0, 0 is the placeholder).');
+    }
+    if (
+      trig.radius_m !== undefined &&
+      (typeof trig.radius_m !== 'number' || !Number.isFinite(trig.radius_m) || trig.radius_m < 10 || trig.radius_m > 100000)
+    ) {
+      push('error', 'radius_m', 'Location radius must be between 10 and 100000 meters.');
+    }
+    if (
+      trig.location_event !== undefined &&
+      !['enter', 'exit', 'leave', 'inside', 'outside', 'arrive', 'away'].includes(String(trig.location_event).toLowerCase())
+    ) {
+      push('error', 'location_event', `Invalid location event '${trig.location_event}'. Use enter or exit.`);
+    }
+    return;
+  }
+
   if (tSource === 'voltage' || tType === 'voltage') {
     const val = parseFloat(String(trig.voltage_val ?? trig.value ?? ''));
     if (isNaN(val) || val <= 0 || val > 100) {
@@ -1311,6 +1333,21 @@ function validateConditionNode(
     }
     if (cond.end_time && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(cond.end_time.trim())) {
       push('error', 'end_time', `Invalid end time '${cond.end_time}'. Expected HH:MM.`);
+    }
+    return;
+  }
+
+  if (cType === 'location') {
+    if (!isValidLatitude(cond.lat) || !isValidLongitude(cond.lon)) {
+      push('error', 'lat', 'Location condition needs a latitude (-90 to 90) and longitude (-180 to 180).');
+    } else if (cond.lat === 0 && cond.lon === 0) {
+      push('warning', 'lat', 'Set the area latitude and longitude (0, 0 is the placeholder).');
+    }
+    if (
+      cond.radius_m !== undefined &&
+      (typeof cond.radius_m !== 'number' || !Number.isFinite(cond.radius_m) || cond.radius_m < 10 || cond.radius_m > 100000)
+    ) {
+      push('error', 'radius_m', 'Location radius must be between 10 and 100000 meters.');
     }
     return;
   }

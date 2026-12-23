@@ -41,6 +41,7 @@ import {
   RotateCw,
   Repeat,
   Navigation,
+  MapPin,
   AlertTriangle
 } from 'lucide-react';
 
@@ -212,6 +213,22 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
             client_mac: '',
             target_rssi: 0
           })
+        },
+        {
+          id: 'location_event',
+          title: 'Phone Location Area',
+          desc: 'Trigger when your phone enters or leaves a map area (location sent from the CAN Do app)',
+          icon: MapPin,
+          color: 'text-success bg-success-soft border-success/30',
+          create: (): AutomationTrigger => ({
+            id: `trig_loc_${Date.now().toString(36)}`,
+            source: 'location',
+            type: 'location',
+            location_event: 'enter',
+            lat: 0,
+            lon: 0,
+            radius_m: 150
+          })
         }
       ];
     }
@@ -288,6 +305,21 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
             operator: 'equal',
             target_bool: true,
             target_rssi: -65
+          })
+        },
+        {
+          id: 'location_condition',
+          title: 'Phone Location Area',
+          desc: 'Check if your phone is inside or outside a map area',
+          icon: MapPin,
+          color: 'text-success bg-success-soft border-success/30',
+          create: (): AutomationCondition => ({
+            id: `cond_loc_${Date.now().toString(36)}`,
+            type: 'location',
+            target_bool: true,
+            lat: 0,
+            lon: 0,
+            radius_m: 150
           })
         },
         {

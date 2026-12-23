@@ -984,6 +984,9 @@ static std::string format_failed_condition_msg(const AutomationCondition& cond) 
                                  : (!cond.beacon_uuid.empty() ? cond.beacon_uuid : cond.target_string);
         snprintf(tmp, sizeof(tmp), "Condition failed on BLE device '%s'",
                  dev.empty() ? "any" : dev.c_str());
+    } else if (cond.type == "location" || cond.type == "phone_location") {
+        snprintf(tmp, sizeof(tmp), "Condition failed on phone location (%s %.0fm area)",
+                 cond.target_bool ? "inside" : "outside", cond.location_radius_m);
     } else if (cond.type == "voltage" || cond.type == "vbat") {
         snprintf(tmp, sizeof(tmp), "Condition failed on battery voltage (%s %.2fV)",
                  condition_op_to_str(cond.op), cond.target_float);
@@ -1074,6 +1077,17 @@ static cJSON* serialize_condition_diag(const AutomationCondition& cond, bool *ou
         cJSON_AddBoolToObject(c_obj, "target_bool", cond.target_bool);
         cJSON_AddNumberToObject(c_obj, "target_rssi", cond.target_rssi);
         cJSON_AddStringToObject(c_obj, "op", condition_op_to_str(cond.op));
+    } else if (cond.type == "location" || cond.type == "phone_location") {
+        const double dist_m = can_engine_distance_to_phone_location_m(cond.location_lat, cond.location_lon);
+        cJSON_AddNumberToObject(c_obj, "lat", cond.location_lat);
+        cJSON_AddNumberToObject(c_obj, "lon", cond.location_lon);
+        cJSON_AddNumberToObject(c_obj, "radius_m", cond.location_radius_m);
+        cJSON_AddBoolToObject(c_obj, "target_bool", cond.target_bool);
+        cJSON_AddBoolToObject(c_obj, "phone_location_available", dist_m >= 0.0);
+        if (dist_m >= 0.0) {
+            cJSON_AddNumberToObject(c_obj, "distance_m", dist_m);
+            cJSON_AddBoolToObject(c_obj, "inside", dist_m <= static_cast<double>(cond.location_radius_m));
+        }
     } else if (cond.type == "voltage" || cond.type == "vbat") {
         cJSON_AddStringToObject(c_obj, "op", condition_op_to_str(cond.op));
         cJSON_AddNumberToObject(c_obj, "target_voltage", cond.target_float);
@@ -1249,6 +1263,10 @@ static esp_err_t api_automations_diagnostics_handler(httpd_req_t *req) {
         std::string beacon_uuid;
         std::string ble_event;
         int8_t target_rssi = 0;
+        std::string location_event;
+        double location_lat = 0.0;
+        double location_lon = 0.0;
+        float location_radius_m = 150.0f;
     };
 
     struct DiagActionSnapshot {
@@ -1332,6 +1350,10 @@ static esp_err_t api_automations_diagnostics_handler(httpd_req_t *req) {
                 ts.beacon_uuid = trig.beacon_uuid;
                 ts.ble_event = trig.ble_event;
                 ts.target_rssi = trig.target_rssi;
+                ts.location_event = trig.location_event;
+                ts.location_lat = trig.location_lat;
+                ts.location_lon = trig.location_lon;
+                ts.location_radius_m = trig.location_radius_m;
                 rs.triggers.push_back(std::move(ts));
             }
 
@@ -1454,6 +1476,17 @@ static esp_err_t api_automations_diagnostics_handler(httpd_req_t *req) {
                 cJSON_AddStringToObject(t_obj, "beacon_uuid", trig.beacon_uuid.c_str());
                 cJSON_AddStringToObject(t_obj, "ble_event", trig.ble_event.c_str());
                 cJSON_AddNumberToObject(t_obj, "target_rssi", trig.target_rssi);
+            } else if (trig.type == "location" || trig.type == "phone_location") {
+                const double dist_m = can_engine_distance_to_phone_location_m(trig.location_lat, trig.location_lon);
+                cJSON_AddStringToObject(t_obj, "location_event", trig.location_event.c_str());
+                cJSON_AddNumberToObject(t_obj, "lat", trig.location_lat);
+                cJSON_AddNumberToObject(t_obj, "lon", trig.location_lon);
+                cJSON_AddNumberToObject(t_obj, "radius_m", trig.location_radius_m);
+                cJSON_AddBoolToObject(t_obj, "phone_location_available", dist_m >= 0.0);
+                if (dist_m >= 0.0) {
+                    cJSON_AddNumberToObject(t_obj, "distance_m", dist_m);
+                    cJSON_AddBoolToObject(t_obj, "inside", dist_m <= static_cast<double>(trig.location_radius_m));
+                }
             }
 
             // Live state from cache
@@ -4454,6 +4487,51 @@ static esp_err_t api_can_bus_probe_get_handler(httpd_req_t *req) {
     return send_cjson_response(req, root);
 }
 
+static esp_err_t api_phone_location_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    std::string body;
+    esp_err_t body_err = ESP_OK;
+    if (!read_req_body(req, 1024, body, &body_err)) {
+        return body_err;
+    }
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (!root) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+        return ESP_OK;
+    }
+    cJSON *la = cJSON_GetObjectItem(root, "lat");
+    if (!la) la = cJSON_GetObjectItem(root, "latitude");
+    cJSON *lo = cJSON_GetObjectItem(root, "lon");
+    if (!lo) lo = cJSON_GetObjectItem(root, "lng");
+    if (!lo) lo = cJSON_GetObjectItem(root, "longitude");
+    cJSON *ac = cJSON_GetObjectItem(root, "accuracy");
+    if (!ac) ac = cJSON_GetObjectItem(root, "accuracy_m");
+    cJSON *ts = cJSON_GetObjectItem(root, "timestamp");
+    if (!ts) ts = cJSON_GetObjectItem(root, "timestamp_ms");
+    bool ok = false;
+    if (cJSON_IsNumber(la) && cJSON_IsNumber(lo) &&
+        std::isfinite(la->valuedouble) && std::isfinite(lo->valuedouble)) {
+        float acc = -1.0f;
+        if (cJSON_IsNumber(ac) && std::isfinite(ac->valuedouble) && ac->valuedouble >= 0.0) {
+            acc = static_cast<float>(ac->valuedouble);
+        }
+        uint64_t ts_ms = 0;
+        if (cJSON_IsNumber(ts) && std::isfinite(ts->valuedouble) && ts->valuedouble > 0.0) {
+            const double tv = ts->valuedouble;
+            ts_ms = (tv < 1e12) ? static_cast<uint64_t>(tv * 1000.0) : static_cast<uint64_t>(tv);
+        }
+        ok = can_engine_update_phone_location(la->valuedouble, lo->valuedouble, acc, ts_ms);
+    }
+    cJSON_Delete(root);
+    if (!ok) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid location");
+        return ESP_OK;
+    }
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, "{\"status\":\"ok\"}");
+    return ESP_OK;
+}
+
 static esp_err_t api_notify_handler(httpd_req_t *req) {
     set_cors_headers(req);
     std::string body;
@@ -5099,6 +5177,7 @@ httpd_handle_t start_webserver(void) {
 
         reg_uri("/api/states", HTTP_GET, api_states_handler);
         reg_uri("/api/command", HTTP_POST, api_command_handler);
+        reg_uri("/api/location", HTTP_POST, api_phone_location_handler);
         reg_uri("/api/notify", HTTP_POST, api_notify_handler);
         reg_uri("/api/nav", HTTP_POST, api_nav_handler);
         reg_uri("/api/test_automation", HTTP_POST, api_test_automation_handler);

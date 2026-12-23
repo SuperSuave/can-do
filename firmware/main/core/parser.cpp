@@ -1024,6 +1024,47 @@ bool parse_single_condition(cJSON* c_item, AutomationCondition& cond, int depth)
         return true;
     }
 
+    // Phone location geofence condition
+    if (cJSON_IsString(type_prop) && (strcmp(type_prop->valuestring, "location") == 0 ||
+                                      strcmp(type_prop->valuestring, "phone_location") == 0)) {
+        cJSON* la = cJSON_GetObjectItem(c_item, "lat");
+        if (!la) la = cJSON_GetObjectItem(c_item, "latitude");
+        cJSON* lo = cJSON_GetObjectItem(c_item, "lon");
+        if (!lo) lo = cJSON_GetObjectItem(c_item, "lng");
+        if (!lo) lo = cJSON_GetObjectItem(c_item, "longitude");
+        if (!cJSON_IsNumber(la) || !cJSON_IsNumber(lo) ||
+            !std::isfinite(la->valuedouble) || !std::isfinite(lo->valuedouble) ||
+            la->valuedouble < -90.0 || la->valuedouble > 90.0 ||
+            lo->valuedouble < -180.0 || lo->valuedouble > 180.0) {
+            ESP_LOGW(TAG, "Invalid or missing latitude/longitude in location condition; rejecting condition");
+            return false;
+        }
+        cond.type = "location";
+        cond.location_lat = la->valuedouble;
+        cond.location_lon = lo->valuedouble;
+        cJSON* ra = cJSON_GetObjectItem(c_item, "radius_m");
+        if (!ra) ra = cJSON_GetObjectItem(c_item, "radius");
+        double radius = (cJSON_IsNumber(ra) && std::isfinite(ra->valuedouble)) ? ra->valuedouble : 150.0;
+        if (radius < 10.0) radius = 10.0;
+        if (radius > 100000.0) radius = 100000.0;
+        cond.location_radius_m = static_cast<float>(radius);
+        cJSON* tb = cJSON_GetObjectItem(c_item, "target_bool");
+        if (cJSON_IsBool(tb)) {
+            cond.target_bool = cJSON_IsTrue(tb);
+        } else {
+            cJSON* op = cJSON_GetObjectItem(c_item, "operator");
+            if (cJSON_IsString(op) && op->valuestring &&
+                (strcasecmp(op->valuestring, "outside") == 0 ||
+                 strcasecmp(op->valuestring, "not_inside") == 0 ||
+                 strcmp(op->valuestring, "!=") == 0)) {
+                cond.target_bool = false;
+            } else {
+                cond.target_bool = true;
+            }
+        }
+        return true;
+    }
+
     // Check if this condition is a voltage condition (12V auxiliary battery ADC)
     if (cJSON_IsString(type_prop) && (strcmp(type_prop->valuestring, "voltage") == 0 ||
                                       strcmp(type_prop->valuestring, "vbat") == 0)) {
@@ -2074,6 +2115,45 @@ bool parse_automation(cJSON* auto_json, AutomationRule& out_rule) {
                 cJSON* rssi_item = cJSON_GetObjectItem(t_item, "target_rssi");
                 if (!rssi_item) rssi_item = cJSON_GetObjectItem(t_item, "rssi");
                 if (cJSON_IsNumber(rssi_item)) tr.target_rssi = clamp_rssi(rssi_item, tr.target_rssi);
+            } else if (tr.type == "location" || tr.type == "phone_location" ||
+                       (tr.source == "location" && cJSON_GetObjectItem(t_item, "can_id") == nullptr)) {
+                tr.type = "location";
+                cJSON* evt = cJSON_GetObjectItem(t_item, "location_event");
+                if (!evt) evt = cJSON_GetObjectItem(t_item, "event");
+                if (cJSON_IsString(evt) && evt->valuestring && evt->valuestring[0] != '\0') {
+                    tr.location_event = evt->valuestring;
+                } else {
+                    tr.location_event = "enter";
+                }
+                if (strcasecmp(tr.location_event.c_str(), "leave") == 0 ||
+                    strcasecmp(tr.location_event.c_str(), "outside") == 0 ||
+                    strcasecmp(tr.location_event.c_str(), "away") == 0) {
+                    tr.location_event = "exit";
+                } else if (strcasecmp(tr.location_event.c_str(), "inside") == 0 ||
+                           strcasecmp(tr.location_event.c_str(), "arrive") == 0) {
+                    tr.location_event = "enter";
+                }
+
+                cJSON* la = cJSON_GetObjectItem(t_item, "lat");
+                if (!la) la = cJSON_GetObjectItem(t_item, "latitude");
+                cJSON* lo = cJSON_GetObjectItem(t_item, "lon");
+                if (!lo) lo = cJSON_GetObjectItem(t_item, "lng");
+                if (!lo) lo = cJSON_GetObjectItem(t_item, "longitude");
+                if (!cJSON_IsNumber(la) || !cJSON_IsNumber(lo) ||
+                    !std::isfinite(la->valuedouble) || !std::isfinite(lo->valuedouble) ||
+                    la->valuedouble < -90.0 || la->valuedouble > 90.0 ||
+                    lo->valuedouble < -180.0 || lo->valuedouble > 180.0) {
+                    ESP_LOGW(TAG, "Invalid or missing latitude/longitude in location trigger; skipping trigger");
+                    continue;
+                }
+                tr.location_lat = la->valuedouble;
+                tr.location_lon = lo->valuedouble;
+                cJSON* ra = cJSON_GetObjectItem(t_item, "radius_m");
+                if (!ra) ra = cJSON_GetObjectItem(t_item, "radius");
+                double radius = (cJSON_IsNumber(ra) && std::isfinite(ra->valuedouble)) ? ra->valuedouble : 150.0;
+                if (radius < 10.0) radius = 10.0;
+                if (radius > 100000.0) radius = 100000.0;
+                tr.location_radius_m = static_cast<float>(radius);
             } else if (tr.type == "ble_button" || tr.type == "ble_key" || tr.type == "ble") {
                 tr.type = "ble_button";
                 cJSON* btn = cJSON_GetObjectItem(t_item, "ble_button");
@@ -2221,6 +2301,12 @@ bool parse_automation(cJSON* auto_json, AutomationRule& out_rule) {
 
             if (tr.click_count > 1) {
                 tr.multi_click = std::make_shared<MultiClickState>();
+                tr.for_ms = 0;
+                tr.sustained.reset();
+            }
+
+            if (tr.type == "location") {
+                tr.location_state = std::make_shared<LocationFenceState>();
                 tr.for_ms = 0;
                 tr.sustained.reset();
             }

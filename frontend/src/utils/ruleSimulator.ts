@@ -66,6 +66,7 @@ export interface DiscoveredRuleInputs {
   usesTime: boolean;
   usesWifi: boolean;
   usesBle: boolean;
+  usesLocation: boolean;
 }
 
 export interface SimulationTraceItem {
@@ -176,6 +177,7 @@ export function discoverRuleSimulationInputs(
   let usesTime = false;
   let usesWifi = false;
   let usesBle = false;
+  let usesLocation = false;
 
   const findCmd = (id?: string): Command | undefined => {
     if (!id || !catalog?.commands) return undefined;
@@ -215,6 +217,10 @@ export function discoverRuleSimulationInputs(
     const cType = cond.type || '';
     if (cType === 'voltage') {
       usesVoltage = true;
+      return;
+    }
+    if (cType === 'location') {
+      usesLocation = true;
       return;
     }
     if (cType === 'time_condition' || cType === 'time') {
@@ -322,7 +328,8 @@ export function discoverRuleSimulationInputs(
     usesVoltage,
     usesTime,
     usesWifi,
-    usesBle
+    usesBle,
+    usesLocation
   };
 }
 
@@ -340,6 +347,9 @@ export function describeTriggerForSim(trig: AutomationTrigger, idx: number, cata
   }
   if (trig.type === 'wifi' || trig.type === 'wifi_event' || trig.source === 'wifi') {
     return `Wi-Fi Event (${trig.wifi_event || 'connected'})`;
+  }
+  if (trig.type === 'location' || trig.source === 'location') {
+    return `Phone Location (${trig.location_event === 'exit' ? 'leaves' : 'enters'} area)`;
   }
   const resolved = catalog ? resolveCatalogCommandForTrigger(trig, catalog) : {};
   const cmdName = resolved.command?.name || trig.source_command_name || (trig.can_id ? `CAN ${trig.can_id}` : `Trigger #${idx + 1}`);
@@ -359,6 +369,9 @@ function describeConditionLabel(cond: AutomationCondition, idx: number, catalog?
   }
   if (cond.type === 'voltage') {
     return `12V Battery (${cond.voltage_dir === 'below' ? '<' : '>='} ${cond.voltage_val || cond.value || '12.4'}V)`;
+  }
+  if (cond.type === 'location') {
+    return `Phone Location (${cond.target_bool === false ? 'outside' : 'inside'} ${cond.radius_m ?? 150} m)`;
   }
   if (cond.type === 'device_state' || cond.type === 'wifi' || cond.type === 'wifi_condition') {
     return `Wi-Fi / Device (${cond.device_property || 'wifi_connected'})`;

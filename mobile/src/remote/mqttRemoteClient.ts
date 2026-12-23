@@ -1,5 +1,10 @@
 import mqtt, { type IClientOptions, type MqttClient } from 'mqtt';
 import {
+  buildPhoneLocationRestPayload,
+  isValidPhoneLocationFix,
+  type PhoneLocationFix,
+} from '../ble/parkedLocation';
+import {
   normalizeMqttWsUrl,
   type RemoteConnectionStatus,
   type RemoteDeviceMeta,
@@ -338,6 +343,23 @@ export class MqttRemoteClient implements RemoteTransportClient {
     return new Promise<boolean>((resolve) => {
       try {
         this.client!.publish(topic, command, { qos: 0, retain: false }, (err?: Error | null) => {
+          resolve(!err);
+        });
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  async sendLocation(fix: PhoneLocationFix): Promise<boolean> {
+    if (!this.client || !this.isConnected || !isValidPhoneLocationFix(fix)) {
+      return false;
+    }
+    const topic = `${this.prefix}/${this.deviceId}/set/phone_location`;
+    const payload = JSON.stringify(buildPhoneLocationRestPayload(fix));
+    return new Promise<boolean>((resolve) => {
+      try {
+        this.client!.publish(topic, payload, { qos: 0, retain: false }, (err?: Error | null) => {
           resolve(!err);
         });
       } catch {

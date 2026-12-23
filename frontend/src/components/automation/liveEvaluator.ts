@@ -3,6 +3,7 @@ import { Catalog, CommandOption, ByteMap } from '../../types/catalog';
 import { normalizeCanId } from '../../utils/automationConverters';
 import { resolveCatalogStateCanId, resolveCatalogActionCanId } from '../../utils/catalogUtils';
 import { normalizeTimezoneId } from '../../utils/timezone';
+import { haversineMeters, normalizeGeofenceRadiusM } from '../../utils/geofence';
 
 // Matches firmware mac_matches(): compare hex digits only, ignoring separators and case.
 function normalizeMacHex(value: string): string {
@@ -680,6 +681,31 @@ export function evaluateConditionState(
     }
 
     return { state: 'valid', reason: `Target is ${expected ? 'Present' : 'Absent'}` };
+  }
+
+  // Phone location geofence condition
+  if (cond.type === 'location') {
+    const latStr = entityStates?.get('phone_latitude');
+    const lonStr = entityStates?.get('phone_longitude');
+    const lat = latStr !== undefined ? parseFloat(latStr) : Number.NaN;
+    const lon = lonStr !== undefined ? parseFloat(lonStr) : Number.NaN;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      return { state: 'invalid', reason: 'No phone location available (condition is false)' };
+    }
+    const centerLat = Number(cond.lat);
+    const centerLon = Number(cond.lon);
+    if (!Number.isFinite(centerLat) || !Number.isFinite(centerLon)) {
+      return { state: 'unknown', reason: 'Location area is not configured' };
+    }
+    const radius = normalizeGeofenceRadiusM(cond.radius_m);
+    const dist = haversineMeters(lat, lon, centerLat, centerLon);
+    const inside = dist <= radius;
+    const wantInside = cond.target_bool !== false;
+    const passed = wantInside ? inside : !inside;
+    return {
+      state: passed ? 'valid' : 'invalid',
+      reason: `Phone is ${inside ? 'inside' : 'outside'} the ${radius} m area (${Math.round(dist)} m away)`
+    };
   }
 
   // 12V Battery Voltage Check condition

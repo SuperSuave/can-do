@@ -1,6 +1,7 @@
 import { AutomationCondition, AutomationRule } from '../types/automation';
 import { Catalog, Command } from '../types/catalog';
 import { resolveCatalogCommandForCondition } from './automationConverters';
+import { normalizeGeofenceRadiusM } from './geofence';
 import {
   evaluateConditionState,
   LiveBleItem,
@@ -25,6 +26,12 @@ export interface RuleDiagnosticConditionPayload {
   weekdays_mask?: number;
   target_voltage?: number;
   current_voltage?: number;
+  phone_location_available?: boolean;
+  distance_m?: number;
+  inside?: boolean;
+  lat?: number;
+  lon?: number;
+  radius_m?: number;
   device_property?: string;
   target_string?: string;
   target_bool?: boolean;
@@ -252,6 +259,21 @@ function formatSingleConditionChip(
       actualDetail: status === 'fail' && cond.start_time && cond.end_time ? windowStr : undefined,
       status,
       tooltip: fallbackReason || `Time Window (${windowStr})`,
+    };
+  }
+
+  // Phone location condition
+  if (cond.type === 'location' || (cond.type as string) === 'phone_location') {
+    const radius = normalizeGeofenceRadiusM(cond.radius_m);
+    const wantInside = cond.target_bool !== false;
+    const dist = typeof diagCond?.distance_m === 'number' && Number.isFinite(diagCond.distance_m) ? diagCond.distance_m : undefined;
+    const label = `Phone Location (${wantInside ? 'inside' : 'outside'} ${radius} m)`;
+    return {
+      key,
+      label,
+      actualDetail: status === 'fail' && dist !== undefined ? `${Math.round(dist)} m away` : undefined,
+      status,
+      tooltip: fallbackReason || `${label}${dist !== undefined ? ` (actual: ${Math.round(dist)} m away)` : ''}`,
     };
   }
 

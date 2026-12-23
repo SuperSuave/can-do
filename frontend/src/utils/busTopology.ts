@@ -633,12 +633,13 @@ export interface AutomationReadLike {
   bus?: number;
 }
 
-const NON_CAN_READ_SOURCES = new Set(['time', 'voltage', 'mqtt', 'ble', 'wifi', 'device']);
+const NON_CAN_READ_SOURCES = new Set(['time', 'voltage', 'mqtt', 'ble', 'wifi', 'device', 'location']);
 const NON_CAN_READ_TYPES = new Set([
   'time',
   'time_condition',
   'time_schedule',
   'voltage',
+  'location',
   'triggered_by',
   'trigger',
   'device_state',

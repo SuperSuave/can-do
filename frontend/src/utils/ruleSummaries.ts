@@ -5,6 +5,7 @@ import {
   AutomationAction
 } from '../types/automation';
 import { Catalog } from '../types/catalog';
+import { formatGeofenceCenter, normalizeGeofenceRadiusM } from './geofence';
 import {
   formatCanId,
   compileToByteMap,
@@ -210,6 +211,12 @@ export function formatTriggerSummary(trig: AutomationTrigger, catalog?: Catalog)
     return `Battery ${trig.voltage_dir === 'below' ? '<' : '>='} ${trig.voltage_val || '12.4'}V`;
   }
 
+  if (trig.source === 'location' || trig.type === 'location') {
+    const ev = trig.location_event === 'exit' ? 'leaves' : 'enters';
+    const radius = normalizeGeofenceRadiusM(trig.radius_m);
+    return `Phone location: ${ev} ${radius} m area at ${formatGeofenceCenter(Number(trig.lat) || 0, Number(trig.lon) || 0)}`;
+  }
+
   if (trig.source === 'mqtt' || trig.type === 'mqtt') {
     return `MQTT: ${trig.mqtt_topic || '#'}`;
   }
@@ -316,6 +323,12 @@ export function formatConditionSummary(cond: AutomationCondition, catalog?: Cata
   if (cond.type === 'voltage') {
     const dir = cond.voltage_dir === 'below' || cond.operator === 'less' ? '<' : '>=';
     return `12V Battery ${dir} ${cond.voltage_val || cond.value || '12.4'}V`;
+  }
+
+  if (cond.type === 'location') {
+    const radius = normalizeGeofenceRadiusM(cond.radius_m);
+    const inside = cond.target_bool !== false;
+    return `Phone location: ${inside ? 'inside' : 'outside'} ${radius} m of ${formatGeofenceCenter(Number(cond.lat) || 0, Number(cond.lon) || 0)}`;
   }
 
   // CAN condition
