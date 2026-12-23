@@ -264,6 +264,23 @@ export function decodeIgnitionEntityState(entity: string, stateStr: string): boo
   return null;
 }
 
+export type ChargePortActionMode = 'door' | 'start' | 'stop';
+
+/**
+ * Selects the hero charge-port quick action. A connected charging cable with
+ * remote charge control available shows Start or Stop charging; otherwise the
+ * button controls the charge port door.
+ */
+export function resolveChargePortAction(input: {
+  pluggedIn: boolean;
+  charging: boolean;
+  remoteChargeAvailable: boolean;
+}): ChargePortActionMode {
+  if (!input.remoteChargeAvailable) return 'door';
+  if (input.charging) return 'stop';
+  return input.pluggedIn ? 'start' : 'door';
+}
+
 export interface QuickDockVisibility {
   showRemoteClimate: boolean;
   showChargePort: boolean;

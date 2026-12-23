@@ -51,6 +51,12 @@ describe('drivingSafety', () => {
     );
     assert.equal(getDrivingBlockReason('remote_climate_tmu', JSON.stringify({ action: 'stop' }), driving), null);
 
+    assert.equal(
+      getDrivingBlockReason('remote_charging_tmu', 'Start Charging', driving),
+      'Charging cannot start while driving'
+    );
+    assert.equal(getDrivingBlockReason('remote_charging_tmu', 'Stop Charging', driving), null);
+
     // Unrelated controls stay allowed
     assert.equal(getDrivingBlockReason('hazard_lights', 'Turned ON / Active', driving), null);
     assert.equal(getDrivingBlockReason('climate_driver_temp', '72°F', driving), null);
@@ -62,6 +68,7 @@ describe('drivingSafety', () => {
     assert.equal(getDrivingBlockReason('trunk', 'Opened / Open', parked), null);
     assert.equal(getDrivingBlockReason('front_windows', 'Full Open', parked), null);
     assert.equal(getDrivingBlockReason('remote_climate_tmu', JSON.stringify({ action: 'start' }), parked), null);
+    assert.equal(getDrivingBlockReason('remote_charging_tmu', 'Start Charging', parked), null);
     assert.equal(getDrivingBlockReason('charge_port_door', 'Opened / Open', parked), null);
   });
 });

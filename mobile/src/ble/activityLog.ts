@@ -1,3 +1,4 @@
+import { parseChargingEntityState } from '@frontend/utils/cockpitDecoders';
 import { parseDoorLockState } from './feedback';
 
 export type ActivitySource = 'phone' | 'remote' | 'widget' | 'schedule';
@@ -167,6 +168,14 @@ export function getConfirmationTarget(entity: string): ConfirmationTarget {
         stateEntity: 'remote_climate_state',
         matches: (state, command) =>
           isClimateStopCommand(command) ? !isClimateActive(state) : isClimateActive(state),
+      };
+    case 'remote_charging_tmu':
+      return {
+        stateEntity: 'cond_charging',
+        matches: (state, command) => {
+          const charging = parseChargingEntityState(state);
+          return command.toLowerCase().includes('stop') ? !charging : charging;
+        },
       };
     case 'battery_preconditioning':
       return {

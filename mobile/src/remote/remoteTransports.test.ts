@@ -284,7 +284,10 @@ test('buildFallbackRemoteCatalog entities all exist in canonical catalog/can_do_
     commands?: Array<{ id?: string }>;
   };
   const catalogIds = new Set((catalog.commands ?? []).map((c) => c.id).filter(Boolean));
+  const fallbackIds = new Set(buildFallbackRemoteCatalog().map((ent) => ent.id));
   for (const ent of buildFallbackRemoteCatalog()) {
     assert.ok(catalogIds.has(ent.id), `Fallback entity '${ent.id}' missing from canonical catalog`);
   }
+  assert.ok(fallbackIds.has('remote_charging_tmu'));
+  assert.ok(fallbackIds.has('ev_charge_cable_connected'));
 });

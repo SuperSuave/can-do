@@ -17,6 +17,7 @@ import {
   decodeSignedInt8,
   getAmbientColorHex,
   isSameAmbientColor,
+  matchesCatalogByteSpec,
   OptimisticHoldTracker,
   AMBIENT_DYNAMIC_EFFECTS,
   AMBIENT_LIGHT_THEMES,
@@ -30,6 +31,7 @@ import {
   parseBooleanEntityState,
   parseChargingEntityState,
   parseDualCabinTempToF,
+  parsePluggedInEntityState,
   parseOdometerStateToKm,
   parseSingleCabinTempToF,
 } from './cockpitDecoders.js';
@@ -58,6 +60,38 @@ test('parseChargingEntityState rejects Inactive, Not Charging, and Unplugged lab
   assert.strictEqual(parseChargingEntityState('ACTIVE / PLUGGED IN'), true);
   assert.strictEqual(parseChargingEntityState('Plugged In'), true);
   assert.strictEqual(parseChargingEntityState('true'), true);
+});
+
+test('ev_charge_cable_connected maps to 0x30B D4 and parses plug state', () => {
+  const cmd = catalog.commands.find(c => c.id === 'ev_charge_cable_connected') as Command;
+  assert.ok(cmd, 'ev_charge_cable_connected must exist in catalog');
+  assert.strictEqual(cmd.network?.state_can_id, '0x30B');
+  const plugged = cmd.options?.find(o => o.label === 'Plugged In');
+  const unplugged = cmd.options?.find(o => o.label === 'Unplugged');
+  assert.ok(plugged && unplugged);
+  assert.deepStrictEqual(plugged.match, { D4: '0x08' });
+  assert.strictEqual(plugged.mask, '0x0C');
+  assert.deepStrictEqual(unplugged.match, { D4: '!0x08' });
+  assert.strictEqual(unplugged.mask, '0x0C');
+  assert.strictEqual(matchesCatalogByteSpec([0, 0, 0, 0x08], plugged), true);
+  assert.strictEqual(matchesCatalogByteSpec([0, 0, 0, 0x18], plugged), true);
+  assert.strictEqual(matchesCatalogByteSpec([0, 0, 0, 0x00], unplugged), true);
+  assert.strictEqual(matchesCatalogByteSpec([0, 0, 0, 0x04], unplugged), true);
+  assert.strictEqual(matchesCatalogByteSpec([0, 0, 0, 0x0C], unplugged), true);
+  assert.strictEqual(matchesCatalogByteSpec([0, 0, 0, 0x08], unplugged), false);
+  assert.strictEqual(matchesCatalogByteSpec([0, 0, 0, 0x18], unplugged), false);
+
+  assert.strictEqual(parsePluggedInEntityState('Plugged In'), true);
+  assert.strictEqual(parsePluggedInEntityState('plugged'), true);
+  assert.strictEqual(parsePluggedInEntityState('1'), true);
+  assert.strictEqual(parsePluggedInEntityState('Unplugged'), false);
+  assert.strictEqual(parsePluggedInEntityState('Not Plugged'), false);
+  assert.strictEqual(parsePluggedInEntityState('Not Connected'), false);
+  assert.strictEqual(parsePluggedInEntityState('Disconnected'), false);
+  assert.strictEqual(parsePluggedInEntityState('ON'), true);
+  assert.strictEqual(parsePluggedInEntityState('OFF'), false);
+  assert.strictEqual(parsePluggedInEntityState('Unknown'), false);
+  assert.strictEqual(parsePluggedInEntityState(''), false);
 });
 
 test('parseBooleanEntityState does not match Inactive as active or Stopped as start', () => {

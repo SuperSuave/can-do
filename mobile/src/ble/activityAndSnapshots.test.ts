@@ -10,6 +10,7 @@ import {
   updateActivityEntry,
 } from './activityLog';
 import {
+  SNAPSHOT_CORE_ENTITY_IDS,
   buildLastKnownSnapshot,
   pickSnapshotStates,
   sanitizeLastKnownSnapshot,
@@ -60,6 +61,7 @@ test('activity log entries are capped, updatable, and sanitized', () => {
 test('command confirmation maps common entities to expected car state', () => {
   assert.equal(getConfirmationTarget('door_locks').stateEntity, 'door_locks');
   assert.equal(getConfirmationTarget('remote_climate_tmu').stateEntity, 'remote_climate_state');
+  assert.equal(getConfirmationTarget('remote_charging_tmu').stateEntity, 'cond_charging');
   assert.equal(getConfirmationTarget('charge_port_door').stateEntity, 'charge_port_door');
 
   // Door locks: "Unlocked / Unlock" must not match a lock command.
@@ -75,6 +77,12 @@ test('command confirmation maps common entities to expected car state', () => {
   assert.equal(isCommandConfirmed('remote_climate_tmu', startPayload, undefined, 'Remote Climate Off'), false);
   assert.equal(isCommandConfirmed('remote_climate_tmu', stopPayload, undefined, 'Remote Climate Off'), true);
   assert.equal(isCommandConfirmed('remote_climate_tmu', stopPayload, undefined, 'Remote Climate Active'), false);
+
+  // Remote charging confirms from cond_charging, not the command entity itself.
+  assert.equal(isCommandConfirmed('remote_charging_tmu', 'Start Charging', undefined, 'Charging In Progress'), true);
+  assert.equal(isCommandConfirmed('remote_charging_tmu', 'Start Charging', undefined, 'Not Charging / Disconnected'), false);
+  assert.equal(isCommandConfirmed('remote_charging_tmu', 'Stop Charging', undefined, 'Not Charging / Disconnected'), true);
+  assert.equal(isCommandConfirmed('remote_charging_tmu', 'Stop Charging', undefined, 'Charging In Progress'), false);
 
   // Windows: closing command expects closed state; opening expects open state.
   assert.equal(isCommandConfirmed('front_windows', 'Closed', undefined, 'Closed'), true);
@@ -94,6 +102,7 @@ test('command confirmation maps common entities to expected car state', () => {
 });
 
 test('last-known snapshots keep only known entities and summarize status', () => {
+  assert.ok(SNAPSHOT_CORE_ENTITY_IDS.includes('ev_charge_cable_connected'));
   const states = {
     bms_display_soc: '78.6%',
     door_locks: 'Locked / Lock',

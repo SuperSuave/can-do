@@ -139,6 +139,13 @@ test('remote_climate_tmu stays delegated to native ESP32 subsystem', () => {
   });
 });
 
+test('remote_charging_tmu delegates start/stop so firmware routes I-CAN and M-CAN steps from catalog', () => {
+  const start = resolveDashboardCommandRequest('remote_charging_tmu', 'Start Charging', realCatalog, ev6Vehicle);
+  assert.deepStrictEqual(start, { entity: 'remote_charging_tmu', command: 'Start Charging' });
+  const stop = resolveDashboardCommandRequest('remote_charging_tmu', 'Stop Charging', realCatalog, ev6Vehicle);
+  assert.deepStrictEqual(stop, { entity: 'remote_charging_tmu', command: 'Stop Charging' });
+});
+
 test('ambient_light_colors dynamic animations delegate to ESP32 ambient_anim without static steps fallback', () => {
   const rainbow = resolveDashboardCommandRequest('ambient_light_colors', 'Rainbow Spectrum Wave', realCatalog, ev6Vehicle);
   assert.deepStrictEqual(rainbow, {

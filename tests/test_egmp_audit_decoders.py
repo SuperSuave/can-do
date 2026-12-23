@@ -362,6 +362,31 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.coordinator.can_states["0x30b"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
         self.assertEqual(sensor_egmp.native_value, "Not Charging / Disconnected")
 
+    def test_ev_charge_cable_connected_decoding(self):
+        """Test CanDoBinarySensorEntity decoding for 0x30B D4 CF_OBC_PD_Stat plug state."""
+        cmd = self.commands_by_id.get("ev_charge_cable_connected")
+        self.assertIsNotNone(cmd, "ev_charge_cable_connected must exist in catalog")
+        resolved = resolve_variant(cmd, "kia_ev6")
+        sensor = CanDoBinarySensorEntity(self.coordinator, resolved)
+
+        # D4 bits 2:3 == 2 -> plugged in (0x08 or 0x18)
+        self.coordinator.can_states["0x30b"] = [0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00]
+        self.assertTrue(sensor.is_on)
+        self.coordinator.can_states["0x30b"] = [0x00, 0x00, 0x00, 0x18, 0x00, 0x00, 0x00, 0x00]
+        self.assertTrue(sensor.is_on)
+
+        # Any other D4 bits 2:3 value (0, 1, 3) -> unplugged via inverted match
+        for byte_d4 in (0x00, 0x04, 0x0C):
+            self.coordinator.can_states["0x30b"] = [0x00, 0x00, 0x00, byte_d4, 0x00, 0x00, 0x00, 0x00]
+            self.assertFalse(sensor.is_on)
+
+        # Direct string telemetry
+        self.coordinator.can_states.pop("0x30b", None)
+        self.coordinator.can_states["ev_charge_cable_connected"] = "Plugged In"
+        self.assertTrue(sensor.is_on)
+        self.coordinator.can_states["ev_charge_cable_connected"] = "Unplugged"
+        self.assertFalse(sensor.is_on)
+
     def test_tpms_binary_sensor_decoding(self):
         """Test CanDoBinarySensorEntity decoding for 0x3A1 low pressure/fault and 0x3A2 warning."""
         # FL Wheel Low Pressure on 0x3A1 (E-GMP)

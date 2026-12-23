@@ -14,6 +14,7 @@ import {
   isAnyWindowOpen,
   loadSunroofDefaultMode,
   loadWindowDefaultPreset,
+  resolveChargePortAction,
   resolveCombinedWindowState,
   resolveSunroofBlindCommandLabel,
   resolveSunroofCommandLabel,
@@ -127,6 +128,30 @@ describe('apertureControls', () => {
       isParked: false,
       visibleCount: 3,
     });
+  });
+
+  it('shows door control unless a connected cable and remote charging are available', () => {
+    assert.equal(
+      resolveChargePortAction({ pluggedIn: false, charging: false, remoteChargeAvailable: true }),
+      'door'
+    );
+    assert.equal(
+      resolveChargePortAction({ pluggedIn: true, charging: false, remoteChargeAvailable: false }),
+      'door'
+    );
+    assert.equal(
+      resolveChargePortAction({ pluggedIn: true, charging: false, remoteChargeAvailable: true }),
+      'start'
+    );
+    assert.equal(
+      resolveChargePortAction({ pluggedIn: true, charging: true, remoteChargeAvailable: true }),
+      'stop'
+    );
+    // Car-reported charging still offers Stop when a car lacks the plug-state entity.
+    assert.equal(
+      resolveChargePortAction({ pluggedIn: false, charging: true, remoteChargeAvailable: true }),
+      'stop'
+    );
   });
 
   it('decodes window and sunroof catalog states and maps command labels accurately', () => {

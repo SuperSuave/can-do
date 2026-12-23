@@ -60,6 +60,7 @@ DCAN_UDS_COMMAND_IDS = {
 
 HEX_CAN_ID_RE = re.compile(r"^0[xX][0-9A-Fa-f]{1,8}$")
 HEX_BYTE_RE = re.compile(r"^0[xX][0-9A-Fa-f]{2}$")
+HEX_MATCH_BYTE_RE = re.compile(r"^!?0[xX][0-9A-Fa-f]{2}$")
 HEX_RAW_PAYLOAD_RE = re.compile(r"^[0-9A-Fa-f]{2,16}$")
 BYTE_KEY_RE = re.compile(r"^D[1-8]$")
 
@@ -437,7 +438,13 @@ def optimize_catalog(data: Dict[str, Any], shrink_linear: bool = False) -> Dict[
 # ==============================================================================
 # STRICT SCHEMA & REFERENTIAL INTEGRITY VALIDATOR
 # ==============================================================================
-def validate_byte_map(bmap: Any, ctx: str, errors: List[str], allow_raw_hex: bool = False) -> None:
+def validate_byte_map(
+    bmap: Any,
+    ctx: str,
+    errors: List[str],
+    allow_raw_hex: bool = False,
+    allow_invert: bool = False,
+) -> None:
     if allow_raw_hex and isinstance(bmap, str):
         clean = bmap.strip().replace(" ", "")
         if len(clean) % 2 != 0 or not HEX_RAW_PAYLOAD_RE.match(clean):
@@ -446,11 +453,13 @@ def validate_byte_map(bmap: Any, ctx: str, errors: List[str], allow_raw_hex: boo
     if not isinstance(bmap, dict):
         errors.append(f"{ctx}: expected byte dict {{'D1': '0x..'}}, got {type(bmap).__name__}")
         return
+    byte_re = HEX_MATCH_BYTE_RE if allow_invert else HEX_BYTE_RE
     for k, v in bmap.items():
         if not BYTE_KEY_RE.match(str(k)):
             errors.append(f"{ctx}: invalid byte key '{k}' (must be D1-D8)")
-        if not isinstance(v, str) or not HEX_BYTE_RE.match(v):
-            errors.append(f"{ctx}.{k}: invalid hex byte '{v}' (must be 0x00-0xFF)")
+        if not isinstance(v, str) or not byte_re.match(v):
+            suffix = "0x00-0xFF or !0x00-!0xFF" if allow_invert else "0x00-0xFF"
+            errors.append(f"{ctx}.{k}: invalid hex byte '{v}' (must be {suffix})")
 
 
 def validate_catalog(catalog: Dict[str, Any]) -> Tuple[List[str], List[str]]:
@@ -585,7 +594,7 @@ def validate_catalog(catalog: Dict[str, Any]) -> Tuple[List[str], List[str]]:
                             ):
                                 errors.append(f"{net_ctx}.mitm.{id_list_key}: must be a list of hex CAN IDs")
                     if "match" in mitm:
-                        validate_byte_map(mitm["match"], f"{net_ctx}.mitm.match", errors)
+                        validate_byte_map(mitm["match"], f"{net_ctx}.mitm.match", errors, allow_invert=True)
                     if "mask" in mitm and (not isinstance(mitm["mask"], str) or not HEX_BYTE_RE.match(mitm["mask"])):
                         errors.append(f"{net_ctx}.mitm.mask: invalid hex byte mask '{mitm['mask']}'")
 
@@ -609,7 +618,7 @@ def validate_catalog(catalog: Dict[str, Any]) -> Tuple[List[str], List[str]]:
             errors.append(f"commands[{cid}]: has 'action' role but missing network.action_can_id")
 
         if "match" in cmd:
-            validate_byte_map(cmd["match"], f"commands[{cid}].match", errors)
+            validate_byte_map(cmd["match"], f"commands[{cid}].match", errors, allow_invert=True)
         for s_idx, step in enumerate(cmd.get("steps", [])):
             if "payload" in step:
                 validate_byte_map(
@@ -625,7 +634,7 @@ def validate_catalog(catalog: Dict[str, Any]) -> Tuple[List[str], List[str]]:
             if not opt.get("label"):
                 errors.append(f"{o_ctx}: missing 'label'")
             if "match" in opt:
-                validate_byte_map(opt["match"], f"{o_ctx}.match", errors)
+                validate_byte_map(opt["match"], f"{o_ctx}.match", errors, allow_invert=True)
                 if state_byte and len(opt["match"]) == 1 and state_byte not in opt["match"]:
                     errors.append(
                         f"{o_ctx}.match: byte {list(opt['match'].keys())} does not match network.state_byte '{state_byte}'"

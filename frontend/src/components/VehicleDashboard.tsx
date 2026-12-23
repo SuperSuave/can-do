@@ -38,6 +38,7 @@ import {
   parseBooleanEntityState,
   parseChargingEntityState,
   parseOdometerStateToKm,
+  parsePluggedInEntityState,
   parseSingleCabinTempToF,
   AIRFLOW_MODE_COMMAND_LABELS,
 } from '../utils/cockpitDecoders';
@@ -65,6 +66,7 @@ import {
 } from '../utils/remoteClimateConfig';
 import {
   computeQuickDockVisibility,
+  resolveChargePortAction,
   decodeIgnitionEntityState,
   decodeLiftgateStatus,
   decodeSunroofBlindState,
@@ -136,6 +138,8 @@ import {
   ChevronUp,
   ChevronRight,
   PlugZap,
+  Play,
+  Square,
   Minus,
   Plus,
   SlidersHorizontal,
@@ -508,6 +512,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const [trunkClosing, setTrunkClosing] = useState(false);
   const [trunkCloseUnsupported, setTrunkCloseUnsupported] = useState(false);
   const [chargePortOpen, setChargePortOpen] = useState(false);
+  const [chargeCablePlugged, setChargeCablePlugged] = useState(false);
+  const [chargeCommandBusy, setChargeCommandBusy] = useState<'start' | 'stop' | null>(null);
   const [locked, setLocked] = useState(true);
   const [powerStateOn, setPowerStateOn] = useState<boolean>(false);
   const [evSystemReady, setEvSystemReady] = useState<boolean>(false);
@@ -591,6 +597,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const trunkClosingProgressRef = useRef<boolean>(false);
   const trunkCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chargePortOpenRef = useRef<boolean>(false);
+  const chargeCommandBusyRef = useRef<'start' | 'stop' | null>(null);
+  const chargeCommandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const driverWindowRef = useRef<WindowPosition>('closed');
   const passengerWindowRef = useRef<WindowPosition>('closed');
   const sunroofStateRef = useRef<SunroofState>('closed');
@@ -668,6 +676,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       if (startAnimTimerRef.current) clearTimeout(startAnimTimerRef.current);
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       if (trunkCloseTimerRef.current) clearTimeout(trunkCloseTimerRef.current);
+      if (chargeCommandTimerRef.current) clearTimeout(chargeCommandTimerRef.current);
       Object.values(commandTimersRef.current).forEach((t) => clearTimeout(t));
     };
   }, []);
@@ -1242,6 +1251,36 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     );
   };
 
+  const clearChargeCommandBusy = () => {
+    if (chargeCommandTimerRef.current) {
+      clearTimeout(chargeCommandTimerRef.current);
+      chargeCommandTimerRef.current = null;
+    }
+    chargeCommandBusyRef.current = null;
+    setChargeCommandBusy(null);
+  };
+
+  const applyRemoteChargeToggle = (stopping: boolean) => {
+    if (chargeCommandBusyRef.current !== null) return;
+    const nextBusy = stopping ? 'stop' : 'start';
+    chargeCommandBusyRef.current = nextBusy;
+    setChargeCommandBusy(nextBusy);
+    if (chargeCommandTimerRef.current) clearTimeout(chargeCommandTimerRef.current);
+    chargeCommandTimerRef.current = setTimeout(() => {
+      chargeCommandTimerRef.current = null;
+      chargeCommandBusyRef.current = null;
+      setChargeCommandBusy(null);
+    }, 20000);
+    dispatchCommand(
+      'remote_charging_tmu',
+      stopping ? 'Stop Charging' : 'Start Charging',
+      stopping ? 'Stopping Charging' : 'Starting Charging',
+      0,
+      undefined,
+      clearChargeCommandBusy
+    );
+  };
+
   const handleToggleAmbientPower = () => {
     const isCurrentlyOff = ambientBrightnessRef.current === null || ambientBrightnessRef.current === 0;
     const nextLvl = isCurrentlyOff ? prevAmbientBrightnessRef.current : 0;
@@ -1294,6 +1333,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const remoteClimateAvail = useMemo(() => getEntityAvailability('remote_climate_tmu'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
   const trunkAvail = useMemo(() => getEntityAvailability('trunk'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
   const chargePortAvail = useMemo(() => getEntityAvailability('charge_port_door'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const remoteChargingAvail = useMemo(() => getEntityAvailability('remote_charging_tmu'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
   const frontWindowsAvail = useMemo(() => getEntityAvailability('front_windows'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
   const driverWindowAvail = useMemo(() => getEntityAvailability('driver_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
   const passengerWindowAvail = useMemo(() => getEntityAvailability('passenger_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
@@ -1316,6 +1356,16 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     [powerStateOn, evSystemReady, gear, equippedFeatures, canTopology]
   );
 
+  const chargePortActionMode = resolveChargePortAction({
+    pluggedIn: chargeCablePlugged,
+    charging: isCharging,
+    remoteChargeAvailable: remoteChargingAvail.available,
+  });
+  const chargePortActionAvail =
+    chargePortActionMode === 'door' ? chargePortAvail : remoteChargingAvail;
+  const chargePortBusy = chargePortActionMode !== 'door' && chargeCommandBusy !== null;
+  const chargePortActionDisabled = !chargePortActionAvail.available || chargePortBusy;
+
   useEffect(() => {
     if (!dockVisibility.showRemoteClimate && activeOverlay === 'remote_climate') {
       setActiveOverlay(null);
@@ -1323,6 +1373,20 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       setActiveOverlay(null);
     }
   }, [dockVisibility.showRemoteClimate, dockVisibility.showSunroof, activeOverlay]);
+
+  useEffect(() => {
+    if (chargeCommandBusy === 'start' && isCharging) {
+      clearChargeCommandBusy();
+    } else if (chargeCommandBusy === 'stop' && !isCharging) {
+      clearChargeCommandBusy();
+    }
+  }, [chargeCommandBusy, isCharging]);
+
+  useEffect(() => {
+    if (chargePortActionMode === 'door' && chargeCommandBusy) {
+      clearChargeCommandBusy();
+    }
+  }, [chargePortActionMode, chargeCommandBusy]);
 
   const activeRemainingChargeMin = useMemo(() => {
     if (!isCharging) return null;
@@ -1496,6 +1560,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
             if (confirmationState === 'confirmed') {
               triggerNotice(`${fallbackDesc} · Confirmed`, 'success');
             } else {
+              optimisticHoldRef.current.clearHold(activeHoldKey);
+              onFailed?.();
               triggerNotice(`${fallbackDesc} · Sent · No response from car`, 'error');
             }
             return;
@@ -1697,6 +1763,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       else if (normState.includes('reverse') || normState === 'r' || normState.includes('(r)')) setGear('R');
       else if (normState.includes('neutral') || normState === 'n' || normState.includes('(n)')) setGear('N');
       else if (normState.includes('drive') || normState === 'd' || normState.includes('(d)')) setGear('D');
+    } else if (entity === 'ev_charge_cable_connected') {
+      setChargeCablePlugged(parsePluggedInEntityState(stateStr));
     } else if (entity === 'cond_charging') {
       const charging = parseChargingEntityState(stateStr);
       setIsCharging(charging);
@@ -2507,9 +2575,18 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     end: endPortHold,
     click: clickPort,
   } = useHoldGesture({
-    disabled: !chargePortAvail.available,
-    onComplete: () => applyChargePortOpen(!chargePortOpenRef.current),
+    disabled: chargePortActionDisabled,
+    holdDisabled: chargePortActionMode !== 'door',
+    onComplete: () => {
+      if (chargePortActionMode === 'door') {
+        applyChargePortOpen(!chargePortOpenRef.current);
+      }
+    },
     onTap: () => {
+      if (chargePortActionMode !== 'door') {
+        applyRemoteChargeToggle(chargePortActionMode === 'stop');
+        return;
+      }
       if (chargePortOpenRef.current) {
         applyChargePortOpen(false);
       } else {
@@ -2517,6 +2594,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       }
     },
     onAbortedHold: () => {
+      if (chargePortActionMode !== 'door') return;
       triggerNotice(
         chargePortOpenRef.current
           ? 'Keep holding to close the charge port door'
@@ -2525,6 +2603,47 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     },
     onFeedback: handleHoldFeedback,
   });
+
+  const chargePortChargeMode = chargePortActionMode !== 'door';
+  const chargePortMainLabel = chargePortChargeMode
+    ? chargePortBusy
+      ? chargeCommandBusy === 'start'
+        ? 'Starting…'
+        : 'Stopping…'
+      : chargePortActionMode === 'stop'
+        ? 'Stop'
+        : 'Start'
+    : portHoldProgress > 0
+      ? 'Keep holding…'
+      : portHoldDone
+        ? 'Done'
+        : chargePortOpen
+          ? 'Port Open'
+          : 'Port';
+  const chargePortAriaLabel = !chargePortActionAvail.available
+    ? chargePortChargeMode
+      ? 'Remote charging unavailable'
+      : 'Charge port unavailable'
+    : chargePortChargeMode
+      ? chargePortBusy
+        ? chargePortActionMode === 'stop'
+          ? 'Stopping charging'
+          : 'Starting charging'
+        : chargePortActionMode === 'stop'
+          ? 'Stop charging'
+          : 'Start charging'
+      : chargePortOpen
+        ? 'Charge port open. Tap to close'
+        : 'Charge port closed. Hold to open';
+  const chargePortTitle = !chargePortActionAvail.available
+    ? chargePortActionAvail.dimmedReason
+    : chargePortChargeMode
+      ? chargePortActionMode === 'stop'
+        ? 'Stop charging'
+        : 'Start charging'
+      : chargePortOpen
+        ? 'Tap to close the charge port door'
+        : 'Hold to open the charge port door';
 
   const setPresetTemp = (displayVal: number) => {
     const targetF = Math.max(62, Math.min(82, displayTempToFahrenheit(displayVal, tempUnit)));
@@ -3463,7 +3582,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     {renderAvailabilityPill(trunkAvail, true)}
                   </div>
 
-                  {/* 6. Charge Port (Hold to open/close; tap to close when open; hidden when not parked) */}
+                  {/* 6. Charge Port (Hold to open/close; tap to close when open; Start/Stop charging when plugged in; hidden when not parked) */}
                   {dockVisibility.showChargePort && (
                     <div className="relative flex w-full flex-col items-center gap-1.5 min-w-0">
                       <div className="relative flex items-center justify-center">
@@ -3471,9 +3590,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         <button
                           type="button"
                           id="quick-charge-port-btn"
-                          disabled={!chargePortAvail.available}
-                          aria-label={!chargePortAvail.available ? 'Charge port unavailable' : chargePortOpen ? 'Charge port open. Tap to close' : 'Charge port closed. Hold to open'}
-                          aria-pressed={chargePortOpen}
+                          disabled={chargePortActionDisabled}
+                          aria-label={chargePortAriaLabel}
+                          aria-pressed={chargePortChargeMode ? isCharging : chargePortOpen}
                           onClick={() => clickPort()}
                           onPointerDown={() => startPortHold()}
                           onPointerUp={() => endPortHold(true)}
@@ -3494,31 +3613,43 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           }}
                           onContextMenu={(e) => e.preventDefault()}
                           className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition duration-150 border select-none touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                            !chargePortAvail.available
-                              ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
-                              : isCharging
-                              ? `cursor-pointer bg-success-soft text-success-soft-foreground border-success/60 shadow-sm ${portHoldPressed ? 'scale-110' : ''}`
-                              : chargePortOpen
-                                ? `cursor-pointer bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm ${portHoldPressed ? 'scale-110' : ''}`
-                                : `cursor-pointer bg-surface text-foreground border-border hover:bg-surface-tertiary ${portHoldPressed ? 'scale-110' : ''}`
+                            !chargePortActionAvail.available || chargePortBusy
+                              ? 'opacity-60 pointer-events-none bg-surface-secondary text-muted border-border'
+                              : chargePortChargeMode
+                                ? chargePortActionMode === 'stop'
+                                  ? `cursor-pointer bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm ${portHoldPressed ? 'scale-110' : ''}`
+                                  : `cursor-pointer bg-success-soft text-success-soft-foreground border-success/60 shadow-sm ${portHoldPressed ? 'scale-110' : ''}`
+                                : chargePortOpen
+                                  ? `cursor-pointer bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm ${portHoldPressed ? 'scale-110' : ''}`
+                                  : `cursor-pointer bg-surface text-foreground border-border hover:bg-surface-tertiary ${portHoldPressed ? 'scale-110' : ''}`
                           }`}
-                          title={!chargePortAvail.available ? chargePortAvail.dimmedReason : chargePortOpen ? 'Tap to close the charge port door' : 'Hold to open the charge port door'}
+                          title={chargePortTitle}
                         >
-                          <PlugZap className="w-5 h-5" />
+                          {chargePortChargeMode ? (
+                            chargePortActionMode === 'stop' ? (
+                              <Square className="w-4 h-4 fill-current" aria-hidden="true" />
+                            ) : (
+                              <Play className="w-5 h-5 fill-current" aria-hidden="true" />
+                            )
+                          ) : (
+                            <PlugZap className="w-5 h-5" />
+                          )}
                         </button>
                       </div>
-                      <span className={`text-[11px] font-medium whitespace-nowrap ${!chargePortAvail.available ? 'text-muted opacity-60' : portHoldDone ? 'text-success' : 'text-muted'} ${portHoldProgress > 0 ? 'quick-hold-label' : ''}`}>
-                        {portHoldProgress > 0 ? 'Keep holding…' : portHoldDone ? 'Done' : isCharging ? 'Charging' : chargePortOpen ? 'Port Open' : 'Port'}
+                      <span className={`text-[11px] font-medium whitespace-nowrap ${!chargePortActionAvail.available ? 'text-muted opacity-60' : chargePortChargeMode ? chargePortActionMode === 'start' ? 'text-success font-semibold' : 'text-foreground font-semibold' : portHoldDone ? 'text-success' : 'text-muted'} ${portHoldProgress > 0 ? 'quick-hold-label' : ''}`}>
+                        {chargePortMainLabel}
                       </span>
                       {portHoldProgress > 0 && <HoldBubble />}
-                      {chargePortAvail.available && (
+                      {chargePortActionAvail.available && (
                         <span className="quick-sublabel text-muted whitespace-nowrap leading-none -mt-0.5">
-                          {portHoldProgress > 0
-                            ? chargePortOpen ? 'Closing…' : 'Opening…'
-                            : chargePortOpen ? 'Tap close' : 'Hold open'}
+                          {chargePortChargeMode
+                            ? 'Charging'
+                            : portHoldProgress > 0
+                              ? chargePortOpen ? 'Closing…' : 'Opening…'
+                              : chargePortOpen ? 'Tap close' : 'Hold open'}
                         </span>
                       )}
-                      {renderAvailabilityPill(chargePortAvail, true)}
+                      {renderAvailabilityPill(chargePortActionAvail, true)}
                     </div>
                   )}
                 </div>

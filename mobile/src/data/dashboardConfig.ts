@@ -103,6 +103,7 @@ export const DASHBOARD_SYNC_ENTITY_IDS: readonly string[] = [
   // Charging & BMS telemetry
   'cond_charging',
   'ev_charge_type_active',
+  'ev_charge_cable_connected',
   'ev_charging_power',
   'remaining_charge_time_ac',
   'remaining_charge_time_dc',

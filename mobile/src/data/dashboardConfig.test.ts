@@ -3,7 +3,7 @@ import test from 'node:test';
 import { normalizeCanTopology } from '@frontend/types/settings';
 import { getCommandAvailability } from '@frontend/utils/busTopology';
 import type { CatalogSummaryEntity } from '../ble/protocol';
-import { buildCatalogFromSummary } from './dashboardConfig';
+import { DASHBOARD_SYNC_ENTITY_IDS, buildCatalogFromSummary } from './dashboardConfig';
 
 const SUMMARY: CatalogSummaryEntity[] = [
   {
@@ -34,6 +34,11 @@ const SUMMARY: CatalogSummaryEntity[] = [
     controllable: true,
   },
 ];
+
+test('dashboard sync list includes the EV plug-state entity', () => {
+  assert.ok(DASHBOARD_SYNC_ENTITY_IDS.includes('ev_charge_cable_connected'));
+  assert.ok(DASHBOARD_SYNC_ENTITY_IDS.includes('cond_charging'));
+});
 
 test('buildCatalogFromSummary maps bus and feature metadata from newer firmware', () => {
   const catalog = buildCatalogFromSummary('2026.12.22-r001', [], SUMMARY);

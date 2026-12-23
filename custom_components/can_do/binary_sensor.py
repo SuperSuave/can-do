@@ -23,11 +23,11 @@ from .entity import CanDoEntity
 _LOGGER = logging.getLogger(__name__)
 
 _BS_OFF_RE = re.compile(
-    r"\b(closed|shut|inactive|released|locked|off|no|false|disconnected|not\s+charging|not\s+ready|normal|disabled?|buckled|asleep|standby|not\s+in\s+perimeter)\b",
+    r"\b(closed|shut|inactive|released|locked|off|no|false|disconnected|unplugged|not\s+plugged|not\s+charging|not\s+ready|normal|disabled?|buckled|asleep|standby|not\s+in\s+perimeter)\b",
     re.IGNORECASE,
 )
 _BS_ON_RE = re.compile(
-    r"\b(open|opened|opening|active|touched|detected|unlocked|unbuckled|on|yes|true|pressed|charging|clamped|engaged|warning|fault|low|ready|tilted|windbreak|triggering|illuminated|proximity\s+zone)\b",
+    r"\b(open|opened|opening|active|touched|detected|unlocked|unbuckled|on|yes|true|pressed|charging|plugged|clamped|engaged|warning|fault|low|ready|tilted|windbreak|triggering|illuminated|proximity\s+zone)\b",
     re.IGNORECASE,
 )
 

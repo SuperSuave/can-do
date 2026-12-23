@@ -160,8 +160,14 @@ export function resolveDashboardCommandRequest(
   const defaultBus = net?.bus ?? cmd.bus ?? 0;
   const defaultDelayMs = net?.delay_ms ?? cmd.delay_ms ?? 20;
 
-  // Stateful firmware subsystems handle their own CAN wakeups, ISO-TP sequences, or LED animations
-  if (entityId === 'remote_climate_tmu' || entityId === 'battery_preconditioning') {
+  // Stateful firmware subsystems handle their own CAN wakeups, ISO-TP sequences, or LED animations.
+  // remote_charging_tmu stays delegated so firmware routes each I-CAN 0x39B step and M-CAN wake step
+  // from catalog metadata instead of sending every inherited step on one bus.
+  if (
+    entityId === 'remote_climate_tmu' ||
+    entityId === 'remote_charging_tmu' ||
+    entityId === 'battery_preconditioning'
+  ) {
     return base;
   }
 

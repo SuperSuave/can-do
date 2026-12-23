@@ -64,6 +64,25 @@ export function parseChargingEntityState(stateStr: string): boolean {
   return CHARGING_POSITIVE_RE.test(norm);
 }
 
+const PLUGGED_NEGATIVE_RE =
+  /\b(unplugged|not\s+plugged|disconnected|not\s+connected|inactive|off|false|no|none|unknown)\b/;
+const PLUGGED_POSITIVE_RE = /\b(plugged|connected|active|on|true|yes)\b/;
+
+/**
+ * Parses a live `ev_charge_cable_connected` state. "Unplugged", "Not Plugged",
+ * and "Disconnected" evaluate to false before positive "plugged" matching.
+ */
+export function parsePluggedInEntityState(stateStr: string): boolean {
+  const norm = stateStr.trim().toLowerCase();
+  if (!norm || norm === '0' || PLUGGED_NEGATIVE_RE.test(norm)) {
+    return false;
+  }
+  if (norm === '1') {
+    return true;
+  }
+  return PLUGGED_POSITIVE_RE.test(norm);
+}
+
 /**
  * Checks whether a raw CAN payload satisfies a catalog option's 1-based D1..D8 match and mask.
  */

@@ -11182,6 +11182,52 @@
       ]
     },
     {
+      "id": "ev_charge_cable_connected",
+      "ha_metadata": {
+        "name": "EV Charging Cable Plugged In",
+        "domain": "binary_sensor",
+        "icon": "mdi:ev-plug-type2"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "High Voltage & Charging",
+      "subcategory": "Charging Status",
+      "roles": [
+        "sensor",
+        "condition",
+        "trigger"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Cable plug state decoded from Gen 3 VCMS_02 frame 0x30B Byte D4 bits 2:3 (CF_OBC_PD_Stat mask 0x0C; 0x08 = cable plugged in, e.g. D4 0x08/0x18; all other CF_OBC_PD_Stat values decode Unplugged)."
+      },
+      "network": {
+        "bus": 0,
+        "type": "can_rx",
+        "state_can_id": "0x30B"
+      },
+      "options": [
+        {
+          "label": "Plugged In",
+          "match": {
+            "D4": "0x08"
+          },
+          "mask": "0x0C"
+        },
+        {
+          "label": "Unplugged",
+          "match": {
+            "D4": "!0x08"
+          },
+          "mask": "0x0C",
+          "default": true
+        }
+      ],
+      "state_can_id": "0x30B"
+    },
+    {
       "id": "ev_charge_port_lock_mode",
       "ha_metadata": {
         "name": "EV Charge Port Connector Auto-Lock",

@@ -78,6 +78,9 @@ export function getDrivingBlockReason(
     case 'remote_climate_tmu':
       return isClimateStopCommand(cmd) ? null : 'Remote climate cannot start while driving';
 
+    case 'remote_charging_tmu':
+      return isClimateStopCommand(cmd) ? null : 'Charging cannot start while driving';
+
     default:
       return null;
   }
