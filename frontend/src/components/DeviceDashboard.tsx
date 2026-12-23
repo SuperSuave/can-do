@@ -71,6 +71,7 @@ import { VehicleWiringView } from './settings/VehicleWiringView';
 import { PowerTimeView } from './settings/PowerTimeView';
 import { WifiSettingsView } from './settings/WifiSettingsView';
 import { MqttSettingsView } from './settings/MqttSettingsView';
+import { CompanionAppView } from './settings/CompanionAppView';
 import { SoftwareUpdatesView } from './settings/SoftwareUpdatesView';
 import { BackupSecurityView } from './settings/BackupSecurityView';
 
@@ -1570,6 +1571,10 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
             />
           )}
 
+          {activeSection === 'companion' && (
+            <CompanionAppView deviceHost={deviceHost} />
+          )}
+
           {activeSection === 'bluetooth' && (
             <div className="space-y-6">
               <div className="pb-4 border-b border-separator">
@@ -1577,7 +1582,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
                   Bluetooth
                 </h2>
                 <p className="text-xs text-muted mt-0.5">
-                  Set up phone auto lock and unlock, Bluetooth media remotes, and proximity beacons
+                  Pair Bluetooth media remotes, configure button combos, and manage proximity beacons
                 </p>
               </div>
 

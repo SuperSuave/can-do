@@ -94,8 +94,19 @@ void rtc_clock_anchor_update(uint64_t epoch_sec);
 void can_engine_hydrate_from_mqtt(const std::string& entity_id, const std::string& state);
 
 // Phone location (pushed from the mobile app over BLE, LAN HTTP, or MQTT)
+struct PhoneLocationSnapshot {
+    bool     valid = false;
+    bool     fresh = false;
+    double   lat = 0.0;
+    double   lon = 0.0;
+    float    accuracy_m = -1.0f;
+    uint64_t timestamp_ms = 0;
+    uint32_t age_ms = 0;
+    bool     age_known = false;
+};
 bool can_engine_update_phone_location(double lat, double lon, float accuracy_m = -1.0f, uint64_t timestamp_ms = 0);
 bool can_engine_get_phone_location(double* lat, double* lon, float* accuracy_m = nullptr);
+bool can_engine_get_phone_location_snapshot(PhoneLocationSnapshot* out);
 double can_engine_distance_to_phone_location_m(double lat, double lon);
 void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t data_length_code, uint8_t frame_bus = CAN_BUS_0);
 

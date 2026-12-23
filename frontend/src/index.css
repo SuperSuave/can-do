@@ -780,6 +780,72 @@
 }
 
 /* ==========================================================================
+   Hero Quick-Actions Dock Sublabels & Narrow-Phone Readability
+   ========================================================================== */
+.quick-sublabel {
+  font-size: 0.5625rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quick-controls-link {
+  font-size: 0.5625rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  max-width: 100%;
+}
+
+@media (min-width: 640px) {
+  .quick-sublabel,
+  .quick-controls-link {
+    font-size: 0.625rem;
+  }
+}
+
+[data-testid="quick-actions-grid"] .quick-hold-label {
+  visibility: hidden;
+}
+
+@media (max-width: 389px) {
+  [data-testid="quick-actions-grid"] > div > span:not(.font-mono):not(.quick-sublabel):not(.quick-hold-bubble) {
+    font-size: 0.625rem;
+  }
+
+  [data-testid="quick-actions-grid"] .quick-sublabel,
+  [data-testid="quick-actions-grid"] .quick-controls-link {
+    font-size: 0.53125rem;
+  }
+
+  #hvac-power-toggle {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+@media (max-width: 359px) {
+  #vehicle-live-dashboard [data-testid="quick-actions-grid"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* With 3 roomy columns the hold label fits in the row; hide the floating bubble. */
+  [data-testid="quick-actions-grid"] .quick-hold-label {
+    visibility: visible;
+  }
+
+  .quick-hold-bubble {
+    display: none;
+  }
+
+  [data-testid="quick-actions-grid"] .font-mono {
+    display: none;
+  }
+}
+
+/* ==========================================================================
    Reduced-Motion Alternatives (preserve state clarity without continuous motion)
    ========================================================================== */
 @media (prefers-reduced-motion: reduce) {

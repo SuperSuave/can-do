@@ -4532,6 +4532,34 @@ static esp_err_t api_phone_location_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
+static esp_err_t api_get_phone_location_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    PhoneLocationSnapshot snap;
+    cJSON *root = cJSON_CreateObject();
+    if (!root) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OOM");
+        return ESP_OK;
+    }
+    if (can_engine_get_phone_location_snapshot(&snap) && snap.valid) {
+        cJSON_AddBoolToObject(root, "available", true);
+        cJSON_AddBoolToObject(root, "fresh", snap.fresh);
+        cJSON_AddNumberToObject(root, "lat", snap.lat);
+        cJSON_AddNumberToObject(root, "lon", snap.lon);
+        if (snap.accuracy_m >= 0.0f) {
+            cJSON_AddNumberToObject(root, "accuracy_m", static_cast<double>(std::lround(snap.accuracy_m)));
+        }
+        if (snap.timestamp_ms > 0) {
+            cJSON_AddNumberToObject(root, "timestamp_ms", static_cast<double>(snap.timestamp_ms));
+        }
+        if (snap.age_known) {
+            cJSON_AddNumberToObject(root, "age_s", static_cast<double>(snap.age_ms / 1000U));
+        }
+    } else {
+        cJSON_AddBoolToObject(root, "available", false);
+    }
+    return send_cjson_response(req, root);
+}
+
 static esp_err_t api_notify_handler(httpd_req_t *req) {
     set_cors_headers(req);
     std::string body;
@@ -5177,6 +5205,7 @@ httpd_handle_t start_webserver(void) {
 
         reg_uri("/api/states", HTTP_GET, api_states_handler);
         reg_uri("/api/command", HTTP_POST, api_command_handler);
+        reg_uri("/api/location", HTTP_GET, api_get_phone_location_handler);
         reg_uri("/api/location", HTTP_POST, api_phone_location_handler);
         reg_uri("/api/notify", HTTP_POST, api_notify_handler);
         reg_uri("/api/nav", HTTP_POST, api_nav_handler);

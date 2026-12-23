@@ -105,6 +105,15 @@ import {
   WindowsBottomSheetFooter,
 } from './ApertureBottomSheets';
 import {
+  buildExternalMapsUrl,
+  formatCoordinates,
+  formatLocationAge,
+  isLocationFresh,
+  parseLocationApiResponse,
+  parseLocationEntityState,
+  type VehicleLocation,
+} from '../utils/vehicleLocation';
+import {
   Cloud,
   CloudOff,
   BatteryCharging,
@@ -132,6 +141,8 @@ import {
   SlidersHorizontal,
   Timer,
   X,
+  MapPin,
+  ExternalLink,
 } from 'lucide-react';
 import {
   EgmpModel,
@@ -504,6 +515,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const [passengerWindow, setPassengerWindow] = useState<WindowPosition>('closed');
   const [sunroofState, setSunroofState] = useState<SunroofState>('closed');
   const [sunroofBlindState, setSunroofBlindState] = useState<SunroofBlindState>('closed');
+  const [vehicleLocation, setVehicleLocation] = useState<VehicleLocation | null>(null);
+  const vehicleLocationAccRef = useRef<number | undefined>(undefined);
 
   // Exterior Lighting
   const [lights, setLights] = useState<LightMode>('auto');
@@ -1968,6 +1981,18 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       if (lvl !== null && acceptTelemetry('ambient_light_brightness', String(lvl))) {
         setAmbientBrightness(lvl);
       }
+    } else if (entity === 'phone_location_accuracy') {
+      const acc = parseFloat(trimmed);
+      if (Number.isFinite(acc) && acc >= 0) {
+        const rounded = Math.round(acc);
+        vehicleLocationAccRef.current = rounded;
+        setVehicleLocation(prev => (prev ? { ...prev, accuracyM: rounded } : prev));
+      }
+    } else if (entity === 'phone_location') {
+      const parsed = parseLocationEntityState(trimmed, vehicleLocationAccRef.current);
+      if (parsed) {
+        setVehicleLocation(parsed);
+      }
     }
   };
 
@@ -2009,8 +2034,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     let cancelled = false;
     const fetchCurrentStates = async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
+      const baseUrl = resolveDeviceBaseUrl(localStorage.getItem('cando_device_host'));
       try {
-        const baseUrl = resolveDeviceBaseUrl(localStorage.getItem('cando_device_host'));
         const res = await fetch(`${baseUrl}/api/states`);
         if (res.ok && !cancelled) {
           const states: Array<{ entity: string; state: string }> = await res.json();
@@ -2024,6 +2049,21 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
         }
       } catch {
         // Device offline or standalone browser preview
+      }
+      try {
+        const locRes = await fetch(`${baseUrl}/api/location`);
+        if (locRes.ok && !cancelled) {
+          const locData = await locRes.json();
+          const parsed = parseLocationApiResponse(locData);
+          if (parsed) {
+            if (parsed.accuracyM !== undefined) {
+              vehicleLocationAccRef.current = parsed.accuracyM;
+            }
+            setVehicleLocation(parsed);
+          }
+        }
+      } catch {
+        // Offline or older firmware without GET /api/location
       }
     };
     fetchCurrentStatesRef.current = fetchCurrentStates;
@@ -2940,7 +2980,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   }`}
                 >
                   {/* 1. Lock / Unlock (Hold to toggle; tap to lock when unlocked) */}
-                  <div className="relative flex flex-col items-center gap-1.5 min-w-0">
+                  <div className="relative flex w-full flex-col items-center gap-1.5 min-w-0">
                     <div className="relative flex items-center justify-center">
                       <HoldRing progress={lockHoldProgress} color="var(--accent)" glow="var(--accent)" />
                       <button
@@ -2993,7 +3033,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   </div>
 
                   {/* 2. Front Windows (Hold to open/close; tap to close when open, or open controls when closed) */}
-                  <div className="relative flex flex-col items-center gap-1.5 min-w-0">
+                  <div className="relative flex w-full flex-col items-center gap-1.5 min-w-0">
                     <Tooltip>
                       <Tooltip.Trigger>
                         <div className="relative flex items-center justify-center">
@@ -3066,7 +3106,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
                   {/* 3. Remote Climate (centered; hidden when ignition is on / driving) */}
                   {dockVisibility.showRemoteClimate && (
-                    <div className="relative flex flex-col items-center gap-1.5 min-w-0">
+                    <div className="relative flex w-full flex-col items-center gap-1.5 min-w-0">
                       <Tooltip>
                         <Tooltip.Trigger>
                           <div className="relative flex items-center justify-center">
@@ -3266,7 +3306,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
                   {/* 4. Sunroof (Hold to open/close; tap to close when open, or open controls when closed) */}
                   {dockVisibility.showSunroof && (
-                    <div className="relative flex flex-col items-center gap-1.5 min-w-0">
+                    <div className="relative flex w-full flex-col items-center gap-1.5 min-w-0">
                       <Tooltip>
                         <Tooltip.Trigger>
                           <div className="relative flex items-center justify-center">
@@ -3347,7 +3387,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   )}
 
                   {/* 5. Liftgate / Trunk (Hold to open; close remotely outside US-market trims) */}
-                  <div className="relative flex flex-col items-center gap-1.5 min-w-0">
+                  <div className="relative flex w-full flex-col items-center gap-1.5 min-w-0">
                     <div className="relative flex items-center justify-center">
                       <HoldRing progress={trunkHoldProgress} color="var(--accent)" glow="var(--accent)" />
                       <button
@@ -3425,7 +3465,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
                   {/* 6. Charge Port (Hold to open/close; tap to close when open; hidden when not parked) */}
                   {dockVisibility.showChargePort && (
-                    <div className="relative flex flex-col items-center gap-1.5 min-w-0">
+                    <div className="relative flex w-full flex-col items-center gap-1.5 min-w-0">
                       <div className="relative flex items-center justify-center">
                         <HoldRing progress={portHoldProgress} color="var(--accent)" glow="var(--accent)" />
                         <button
@@ -3732,6 +3772,48 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 {openClosureCount > 0 ? `${openClosureCount} Open` : 'Closed'}
               </span>
             </div>
+
+            {/* Last Known Location Row (shown when phone has published a fix) */}
+            {vehicleLocation && (
+              <div
+                data-testid="dashboard-location-row"
+                className="w-full flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <span
+                    className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 ${
+                      isLocationFresh(vehicleLocation)
+                        ? 'bg-accent-soft border-accent/30 text-accent'
+                        : 'bg-surface-secondary border-border text-muted'
+                    }`}
+                  >
+                    <MapPin className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-foreground flex items-center gap-2">
+                      <span>Location</span>
+                      <span className="text-[11px] font-medium text-muted">
+                        {formatLocationAge(vehicleLocation)}
+                      </span>
+                    </div>
+                    <div className="text-xs text-muted leading-snug break-words font-mono tabular-nums">
+                      {formatCoordinates(vehicleLocation.lat, vehicleLocation.lon, 5)}
+                      {vehicleLocation.accuracyM !== undefined ? ` · ±${vehicleLocation.accuracyM}m` : ''}
+                    </div>
+                  </div>
+                </div>
+                <a
+                  href={buildExternalMapsUrl(vehicleLocation.lat, vehicleLocation.lon)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Open last known vehicle location in Maps"
+                  className="inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl text-xs font-semibold bg-surface-secondary hover:bg-surface-tertiary text-foreground border border-border transition-colors shrink-0 whitespace-nowrap"
+                >
+                  <span>Maps</span>
+                  <ExternalLink className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+                </a>
+              </div>
+            )}
           </div>
         </div>
       </div>

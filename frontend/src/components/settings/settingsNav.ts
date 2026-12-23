@@ -4,6 +4,7 @@ export type SettingsSectionId =
   | 'power'
   | 'wifi'
   | 'mqtt'
+  | 'companion'
   | 'bluetooth'
   | 'updates'
   | 'security';
@@ -61,6 +62,12 @@ export const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
         label: 'HA & MQTT',
         shortLabel: 'HA & MQTT',
         description: 'Home Assistant connection, watched CAN messages, and MQTT password',
+      },
+      {
+        id: 'companion',
+        label: 'Companion App',
+        shortLabel: 'Companion App',
+        description: 'Pair phones, proximity auto lock and unlock, and driver profiles',
       },
       {
         id: 'bluetooth',

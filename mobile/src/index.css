@@ -53,59 +53,8 @@ button {
   border-top: 1px solid var(--border);
 }
 
-/* Quick-action hold hints and controls chevrons */
-.quick-sublabel {
-  font-size: 0.5625rem;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
-}
-
-.quick-controls-link {
-  font-size: 0.5625rem;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
-}
-
-[data-testid="quick-actions-grid"] .quick-hold-label {
-  visibility: hidden;
-}
-
-/* Keep the shared vehicle cockpit readable on small phones */
-@media (max-width: 389px) {
-  [data-testid="quick-actions-grid"] > div > span:not(.font-mono):not(.quick-sublabel):not(.quick-hold-bubble) {
-    font-size: 0.625rem;
-  }
-
-  [data-testid="quick-actions-grid"] .quick-sublabel,
-  [data-testid="quick-actions-grid"] .quick-controls-link {
-    font-size: 0.53125rem;
-  }
-
-  #hvac-power-toggle {
-    width: 2.75rem;
-    height: 2.75rem;
-  }
-}
-
+/* Quick-action sublabel, hold-label, and <=389px grid rules are inherited from ../../frontend/src/index.css */
 @media (max-width: 359px) {
-  #vehicle-live-dashboard [data-testid="quick-actions-grid"] {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  /* With 3 roomy columns the hold label fits in the row; hide the floating bubble. */
-  [data-testid="quick-actions-grid"] .quick-hold-label {
-    visibility: visible;
-  }
-
-  .quick-hold-bubble {
-    display: none;
-  }
-
-  [data-testid="quick-actions-grid"] .font-mono {
-    display: none;
-  }
-
   #climate-summary-square,
   #energy-summary-square {
     padding: 0.75rem 0.625rem;

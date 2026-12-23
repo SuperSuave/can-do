@@ -1191,14 +1191,20 @@ void can_engine_hydrate_from_mqtt(const std::string& entity_id, const std::strin
     }
 }
 
+static void rtc_phone_location_clear(void);
+static void rtc_phone_location_restore(void);
+
 bool rtc_can_state_restore(void) {
     esp_reset_reason_t reason = esp_reset_reason();
     if (reason == ESP_RST_POWERON) {
         ESP_LOGI(TAG, "Cold power-on detected: RTC state cache uninitialized");
         s_rtc_can_cache.magic = 0;
+        rtc_phone_location_clear();
         g_state_restored_from_rtc.store(false);
         return false;
     }
+
+    rtc_phone_location_restore();
 
     if (s_rtc_can_cache.magic != RTC_CAN_STATE_MAGIC) {
         ESP_LOGI(TAG, "RTC state cache uninitialized or invalid magic (0x%08lX)", (unsigned long)s_rtc_can_cache.magic);
@@ -1282,6 +1288,66 @@ struct PhoneLocationState {
 };
 static PhoneLocationState s_phone_location;
 static constexpr uint32_t PHONE_LOCATION_STALE_MS = 5 * 60 * 1000;
+static constexpr uint32_t RTC_PHONE_LOC_MAGIC = 0x4C4F4331U; // "LOC1"
+
+struct RtcPhoneLocationPayload {
+    double   lat;
+    double   lon;
+    float    accuracy_m;
+    uint64_t last_timestamp_ms;
+};
+
+struct RtcPhoneLocationCache {
+    uint32_t magic;
+    uint32_t crc32;
+    RtcPhoneLocationPayload payload;
+};
+static RTC_NOINIT_ATTR RtcPhoneLocationCache s_rtc_phone_location;
+
+static void rtc_phone_location_clear(void) {
+    s_rtc_phone_location.magic = 0;
+    s_rtc_phone_location.crc32 = 0;
+}
+
+static void rtc_phone_location_save_locked(const PhoneLocationState& st) {
+    if (!st.valid) return;
+    memset(&s_rtc_phone_location.payload, 0, sizeof(s_rtc_phone_location.payload));
+    s_rtc_phone_location.payload.lat = st.lat;
+    s_rtc_phone_location.payload.lon = st.lon;
+    s_rtc_phone_location.payload.accuracy_m = st.accuracy_m;
+    s_rtc_phone_location.payload.last_timestamp_ms = st.last_timestamp_ms;
+    s_rtc_phone_location.crc32 = calc_can_cache_crc32(
+        reinterpret_cast<const uint8_t*>(&s_rtc_phone_location.payload),
+        sizeof(s_rtc_phone_location.payload));
+    s_rtc_phone_location.magic = RTC_PHONE_LOC_MAGIC;
+}
+
+static void rtc_phone_location_restore(void) {
+    if (s_rtc_phone_location.magic != RTC_PHONE_LOC_MAGIC) return;
+    const uint32_t computed = calc_can_cache_crc32(
+        reinterpret_cast<const uint8_t*>(&s_rtc_phone_location.payload),
+        sizeof(s_rtc_phone_location.payload));
+    if (computed != s_rtc_phone_location.crc32) {
+        rtc_phone_location_clear();
+        return;
+    }
+    const auto& p = s_rtc_phone_location.payload;
+    if (!std::isfinite(p.lat) || !std::isfinite(p.lon) ||
+        p.lat < -90.0 || p.lat > 90.0 || p.lon < -180.0 || p.lon > 180.0) {
+        rtc_phone_location_clear();
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(s_phone_location.mtx);
+        s_phone_location.valid = true;
+        s_phone_location.lat = p.lat;
+        s_phone_location.lon = p.lon;
+        s_phone_location.accuracy_m = (std::isfinite(p.accuracy_m) && p.accuracy_m >= 0.0f) ? p.accuracy_m : -1.0f;
+        s_phone_location.last_timestamp_ms = p.last_timestamp_ms;
+        s_phone_location.received_at_ms = 0; // Restored across sleep; uptime delta unknown
+    }
+    ESP_LOGI(TAG, "Restored last known phone location from RTC memory (%.5f, %.5f)", p.lat, p.lon);
+}
 
 static double phone_location_haversine_m(double lat1, double lon1, double lat2, double lon2) {
     const double to_rad = 3.14159265358979323846 / 180.0;
@@ -1296,15 +1362,42 @@ static double phone_location_haversine_m(double lat1, double lon1, double lat2, 
     return 2.0 * 6371000.0 * std::atan2(std::sqrt(a), std::sqrt(1.0 - a));
 }
 
+bool can_engine_get_phone_location_snapshot(PhoneLocationSnapshot* out) {
+    if (!out) return false;
+    *out = PhoneLocationSnapshot{};
+    std::lock_guard<std::mutex> lock(s_phone_location.mtx);
+    if (!s_phone_location.valid) return false;
+
+    out->valid = true;
+    out->lat = s_phone_location.lat;
+    out->lon = s_phone_location.lon;
+    out->accuracy_m = s_phone_location.accuracy_m;
+    out->timestamp_ms = s_phone_location.last_timestamp_ms;
+
+    if (s_phone_location.received_at_ms != 0) {
+        uint32_t now_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+        if (now_ms == 0) now_ms = 1U;
+        out->age_ms = now_ms - s_phone_location.received_at_ms;
+        out->age_known = true;
+        out->fresh = (out->age_ms <= PHONE_LOCATION_STALE_MS);
+    } else if (s_phone_location.last_timestamp_ms > 0) {
+        time_t now_sec = time(nullptr);
+        if (now_sec >= 1704067200) {
+            const uint64_t now_epoch_ms = static_cast<uint64_t>(now_sec) * 1000ULL;
+            if (now_epoch_ms >= s_phone_location.last_timestamp_ms) {
+                const uint64_t delta_ms = now_epoch_ms - s_phone_location.last_timestamp_ms;
+                out->age_ms = delta_ms > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(delta_ms);
+                out->age_known = true;
+                out->fresh = (delta_ms <= PHONE_LOCATION_STALE_MS);
+            }
+        }
+    }
+    return true;
+}
+
 bool can_engine_get_phone_location(double* lat, double* lon, float* accuracy_m) {
     std::lock_guard<std::mutex> lock(s_phone_location.mtx);
     if (!s_phone_location.valid) return false;
-    const uint32_t now_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
-    if (s_phone_location.received_at_ms != 0 &&
-        (now_ms - s_phone_location.received_at_ms) > PHONE_LOCATION_STALE_MS) {
-        s_phone_location.valid = false;
-        return false;
-    }
     if (lat) *lat = s_phone_location.lat;
     if (lon) *lon = s_phone_location.lon;
     if (accuracy_m) *accuracy_m = s_phone_location.accuracy_m;
@@ -5370,7 +5463,14 @@ bool can_engine_update_phone_location(double lat, double lon, float accuracy_m, 
     if (!std::isfinite(accuracy_m) || accuracy_m < 0.0f || accuracy_m > 100000.0f) {
         accuracy_m = -1.0f;
     }
-    const uint32_t received_now_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+    uint32_t received_now_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+    if (received_now_ms == 0) received_now_ms = 1U;
+    if (timestamp_ms == 0) {
+        time_t now_sec = time(nullptr);
+        if (now_sec >= 1704067200) {
+            timestamp_ms = static_cast<uint64_t>(now_sec) * 1000ULL;
+        }
+    }
     bool reset_baselines = false;
     {
         std::lock_guard<std::mutex> lock(s_phone_location.mtx);
@@ -5390,6 +5490,7 @@ bool can_engine_update_phone_location(double lat, double lon, float accuracy_m, 
         s_phone_location.accuracy_m = accuracy_m;
         s_phone_location.received_at_ms = received_now_ms;
         if (timestamp_ms > 0) s_phone_location.last_timestamp_ms = timestamp_ms;
+        rtc_phone_location_save_locked(s_phone_location);
     }
 
     char coord_buf[48];

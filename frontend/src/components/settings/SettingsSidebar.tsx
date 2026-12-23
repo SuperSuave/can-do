@@ -8,6 +8,7 @@ import {
   Radio,
   RefreshCw,
   Shield,
+  Smartphone,
   Wifi,
 } from 'lucide-react';
 import {
@@ -42,6 +43,8 @@ const renderSectionIcon = (id: SettingsSectionId, isActive: boolean) => {
       return <Wifi className={cls} />;
     case 'mqtt':
       return <Radio className={cls} />;
+    case 'companion':
+      return <Smartphone className={cls} />;
     case 'bluetooth':
       return <Bluetooth className={cls} />;
     case 'updates':
