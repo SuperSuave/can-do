@@ -12,6 +12,7 @@ import {
   Vibrate,
 } from 'lucide-react';
 import type { PaakBackgroundStatus } from '../ble/paakBackground';
+import { describeBackgroundServiceStatus } from '../ble/backgroundStatus';
 import { DRIVER_PROFILE_OPTIONS, type DriverProfileId } from '../ble/protocol';
 import type { PaakSettings } from '../ble/storage';
 import { ModalDialog } from './ModalDialog';
@@ -345,7 +346,7 @@ export function PaakSettingsModal({
                 Background service ({bgStatus.platform})
               </span>
               <span className="font-mono font-semibold">
-                {bgStatus.running ? (bgStatus.authenticated ? 'Waiting far' : 'Listening') : 'App open'}
+                {describeBackgroundServiceStatus(bgStatus)}
               </span>
             </div>
           )}

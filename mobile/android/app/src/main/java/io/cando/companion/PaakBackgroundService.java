@@ -21,6 +21,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.location.Location;
+import android.location.LocationManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -30,10 +32,26 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.location.LocationManagerCompat;
+import androidx.core.os.CancellationSignal;
 
+import org.eclipse.paho.client.mqttv3.IMqttActionListener;
+import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
+import org.eclipse.paho.client.mqttv3.IMqttToken;
+import org.eclipse.paho.client.mqttv3.MqttAsyncClient;
+import org.eclipse.paho.client.mqttv3.MqttCallbackExtended;
+import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
+import org.eclipse.paho.client.mqttv3.MqttMessage;
+import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.HashMap;
@@ -41,6 +59,8 @@ import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.crypto.Mac;
@@ -80,7 +100,22 @@ public class PaakBackgroundService extends Service {
     private static final long QUICK_OP_TIMEOUT_MS = 5_000L;
     private static final int MAX_QUEUED_QUICK_OPS = 6;
     private static final long ABRP_PARKED_BACKOFF_MS = 60_000L;
+    private static final String CHARGING_ONGOING_CHANNEL_ID = "can_do_charging";
+    private static final int CHARGING_ONGOING_NOTIFICATION_ID = 42002;
+    private static final String CHARGING_ALERT_CHANNEL_ID = "can_do_charging_alerts";
+    private static final int CHARGING_ALERT_NOTIFICATION_ID = 42003;
+    private static final long BG_INITIAL_POLL_MS = 1_500L;
+    private static final long BG_ACTIVE_POLL_MS = 10_000L;
+    private static final long BG_IDLE_POLL_MS = 30_000L;
+    private static final long BG_LOCATION_TIMEOUT_MS = 10_000L;
+    private static final long BG_LOCATION_MAX_AGE_MS = 60_000L;
+    private static final long REMOTE_INITIAL_POLL_MS = 500L;
+    private static final long MQTT_EVALUATE_DEBOUNCE_MS = 700L;
+    private static final long MQTT_RETRY_MIN_MS = 5_000L;
+    private static final long MQTT_RETRY_MAX_MS = 60_000L;
+    private static final int HTTP_TIMEOUT_MS = 6_000;
     private static final AtomicInteger sBgAbrpReqId = new AtomicInteger(8000);
+    private static final AtomicInteger sBgLocationReqId = new AtomicInteger(9000);
 
     private static volatile PaakBackgroundService sInstance = null;
     private static volatile boolean sRunning = false;
@@ -136,11 +171,42 @@ public class PaakBackgroundService extends Service {
     private volatile ActiveQuickOp activeQuickOp;
     private boolean stateCharSubscribed = false;
     private int abrpParkedIdleCount = 0;
-    private final Runnable abrpPollRunnable = this::runAbrpPollTick;
+    private final Runnable bgPollRunnable = this::runBackgroundPollTick;
+    private Map<String, String> lastMonitorStates = null;
+    private boolean lastChargingActive = false;
+    private boolean chargingOngoingShown = false;
+    private String parkLastGear = null;
+    private boolean parkPushPending = false;
+    private boolean parkLocationRequestInFlight = false;
+    private boolean parkLocationPending = false;
+    private CancellationSignal parkLocationCancel = null;
+    private Runnable parkLocationTimeoutRunnable = null;
     private String bleDeviceId = "";
     private String deviceName = "CAN Do";
     private String phoneId = "";
     private String keyHex = "";
+
+    private boolean remoteMode = false;
+    private String transportMode = "ble";
+    private String remoteLanBaseUrl = "";
+    private String remoteMqttUrl = "";
+    private String remoteMqttUsername = "";
+    private String remoteMqttPassword = "";
+    private String remoteMqttPrefix = "cando";
+    private String remoteMqttDeviceId = "";
+    private boolean remoteOnline = false;
+    private volatile boolean lanPollInFlight = false;
+    private int lanPollFailures = 0;
+    private final Runnable remoteLanPollRunnable = this::runLanPollTick;
+    private final Runnable mqttEvaluateRunnable = this::evaluateMqttStates;
+    private final Runnable mqttRetryRunnable = this::retryMqttConnect;
+    private MqttAsyncClient mqttClient = null;
+    private boolean mqttConnected = false;
+    private boolean mqttDeviceOnline = false;
+    private boolean mqttConnecting = false;
+    private long mqttRetryDelayMs = MQTT_RETRY_MIN_MS;
+    private final Map<String, String> mqttStates = new HashMap<>();
+    private final ExecutorService remoteExecutor = Executors.newSingleThreadExecutor();
 
     public static boolean isRunning() {
         return sRunning;
@@ -174,9 +240,13 @@ public class PaakBackgroundService extends Service {
     }
 
     public static void notifyDrivingConfigChanged() {
+        notifyBackgroundConfigChanged();
+    }
+
+    public static void notifyBackgroundConfigChanged() {
         PaakBackgroundService svc = sInstance;
         if (svc != null && sRunning && sAuthenticated) {
-            svc.mainHandler.post(svc::scheduleNextAbrpPoll);
+            svc.mainHandler.post(svc::scheduleNextBackgroundPoll);
         }
     }
 
@@ -195,42 +265,81 @@ public class PaakBackgroundService extends Service {
         }
 
         loadConfig();
-        if (bleDeviceId.isEmpty() || phoneId.isEmpty() || keyHex.length() != 64) {
-            Log.w(TAG, "PaaK background config incomplete; stopping service");
-            cleanupAndStop();
-            return START_NOT_STICKY;
-        }
-
-        if (!hasBleConnectPermission()) {
-            Log.w(TAG, "Missing BLUETOOTH_CONNECT permission; cannot start connectedDevice FGS");
-            cleanupAndStop();
-            return START_NOT_STICKY;
+        loadRemoteConfig();
+        lastChargingActive = BackgroundMonitorStore.wasChargingActive(this);
+        chargingOngoingShown = lastChargingActive && BackgroundMonitorStore.isChargingStatusEnabled(this);
+        if (remoteMode) {
+            boolean remoteReady = "lan".equals(transportMode)
+                ? !remoteLanBaseUrl.isEmpty()
+                : (!remoteMqttUrl.isEmpty() && !remoteMqttDeviceId.isEmpty());
+            if (!remoteReady) {
+                Log.w(TAG, "Remote background config incomplete; stopping service");
+                cleanupAndStop();
+                return START_NOT_STICKY;
+            }
+        } else {
+            if (bleDeviceId.isEmpty() || phoneId.isEmpty() || keyHex.length() != 64) {
+                Log.w(TAG, "PaaK background config incomplete; stopping service");
+                cleanupAndStop();
+                return START_NOT_STICKY;
+            }
+            if (!hasBleConnectPermission()) {
+                Log.w(TAG, "Missing BLUETOOTH_CONNECT permission; cannot start connectedDevice FGS");
+                cleanupAndStop();
+                return START_NOT_STICKY;
+            }
         }
 
         sRunning = true;
-        Notification notif = buildNotification("Listening for " + deviceName + "…");
+        Notification notif = buildNotification(remoteMode ? "Monitoring in background" : "Listening for " + deviceName + "…");
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+                int fgType = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
+                if (hasLocationPermission()) {
+                    fgType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+                }
+                try {
+                    startForeground(NOTIFICATION_ID, notif, fgType);
+                } catch (RuntimeException locationErr) {
+                    if ((fgType & ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) != 0) {
+                        Log.w(TAG, "Location foreground type not allowed; continuing without background location", locationErr);
+                        startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+                    } else {
+                        throw locationErr;
+                    }
+                }
             } else {
                 startForeground(NOTIFICATION_ID, notif);
             }
-        } catch (SecurityException se) {
-            Log.e(TAG, "Cannot start connectedDevice FGS without Bluetooth permission", se);
+        } catch (RuntimeException se) {
+            Log.e(TAG, "Cannot start background foreground service", se);
             cleanupAndStop();
             return START_NOT_STICKY;
         }
 
-        connectAutoGatt();
+        if (remoteMode) {
+            startRemoteTransport();
+        } else {
+            connectAutoGatt();
+        }
         return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
-        failActiveQuickOp("Service stopped");
-        closeGatt();
-        sInstance = null;
         sRunning = false;
+        failActiveQuickOp("Service stopped");
+        stopRemoteTransport();
+        cancelParkLocationRequest();
+        closeGatt();
+        lastChargingActive = false;
+        resetBackgroundMonitorState();
+        cancelOngoingChargingNotification();
+        try {
+            remoteExecutor.shutdownNow();
+        } catch (Exception ignored) {
+        }
+        sInstance = null;
         sConnected = false;
         sAuthenticated = false;
         super.onDestroy();
@@ -253,12 +362,30 @@ public class PaakBackgroundService extends Service {
         keyHex = prefs.getString(KEY_SECRET_HEX, "");
     }
 
+    private void loadRemoteConfig() {
+        transportMode = BackgroundRemoteStore.getTransportMode(this);
+        remoteMode = "lan".equals(transportMode) || "mqtt".equals(transportMode);
+        remoteLanBaseUrl = BackgroundRemoteStore.getLanBaseUrl(this);
+        remoteMqttUrl = BackgroundRemoteStore.getMqttUrl(this);
+        remoteMqttUsername = BackgroundRemoteStore.getMqttUsername(this);
+        remoteMqttPassword = BackgroundRemoteStore.getMqttPassword(this);
+        remoteMqttPrefix = BackgroundRemoteStore.getMqttTopicPrefix(this);
+        remoteMqttDeviceId = BackgroundRemoteStore.getMqttDeviceId(this);
+    }
+
     private boolean hasBleConnectPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             return ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT)
                 == PackageManager.PERMISSION_GRANTED;
         }
         return true;
+    }
+
+    private boolean hasLocationPermission() {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED
+            || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
     }
 
     @SuppressLint("MissingPermission")
@@ -293,6 +420,7 @@ public class PaakBackgroundService extends Service {
 
     @SuppressLint("MissingPermission")
     private void closeGatt() {
+        cancelParkLocationRequest();
         mainHandler.removeCallbacksAndMessages(null);
         if (bluetoothGatt != null) {
             try {
@@ -308,6 +436,7 @@ public class PaakBackgroundService extends Service {
     }
 
     private void cleanupAndStop() {
+        stopRemoteTransport();
         closeGatt();
         sRunning = false;
         sConnected = false;
@@ -335,7 +464,12 @@ public class PaakBackgroundService extends Service {
                 sAuthenticated = false;
                 stateCharSubscribed = false;
                 abrpParkedIdleCount = 0;
-                mainHandler.removeCallbacks(abrpPollRunnable);
+                mainHandler.removeCallbacks(bgPollRunnable);
+                cancelParkLocationRequest();
+                resetBackgroundMonitorState();
+                lastChargingActive = false;
+                BackgroundMonitorStore.setChargingActive(getApplicationContext(), false);
+                cancelOngoingChargingNotification();
                 failActiveQuickOp("BLE disconnected");
                 Log.i(TAG, "Background BLE disconnected (status=" + status + "); waiting for autoConnect");
                 updateNotification("Listening for " + deviceName + "…");
@@ -500,7 +634,7 @@ public class PaakBackgroundService extends Service {
                 abrpParkedIdleCount = 0;
                 Log.i(TAG, "Silent background PaaK AUTH succeeded (STANDBY_FAR active)");
                 updateNotification("Phone-as-a-Key active · " + deviceName);
-                mainHandler.post(this::scheduleNextAbrpPoll);
+                mainHandler.post(this::scheduleNextBackgroundPoll);
             } else if ("auth_err".equals(type)) {
                 sAuthenticated = false;
                 Log.w(TAG, "Silent background PaaK AUTH rejected: " + obj.optString("reason", "unknown"));
@@ -511,42 +645,837 @@ public class PaakBackgroundService extends Service {
         }
     }
 
-    private void scheduleNextAbrpPoll() {
-        mainHandler.removeCallbacks(abrpPollRunnable);
-        if (!sRunning || !sConnected || !sAuthenticated || !DrivingExtrasStore.isAbrpReady(this)) {
+    private void scheduleNextBackgroundPoll() {
+        mainHandler.removeCallbacks(bgPollRunnable);
+        if (remoteMode || !sRunning || !sConnected || !sAuthenticated) {
             return;
         }
-        long delayMs = abrpParkedIdleCount >= 2
-            ? ABRP_PARKED_BACKOFF_MS
-            : DrivingExtrasStore.getAbrpIntervalMs(this);
-        mainHandler.postDelayed(abrpPollRunnable, delayMs);
+        boolean abrp = DrivingExtrasStore.isAbrpReady(this);
+        boolean monitoring = BackgroundMonitorStore.needsMonitoring(this);
+        if (!abrp && !monitoring) {
+            return;
+        }
+        long delayMs = Long.MAX_VALUE;
+        if (abrp) {
+            long abrpDelay = abrpParkedIdleCount >= 2
+                ? ABRP_PARKED_BACKOFF_MS
+                : DrivingExtrasStore.getAbrpIntervalMs(this);
+            delayMs = Math.min(delayMs, abrpDelay);
+        }
+        if (monitoring) {
+            long monitorDelay;
+            if (lastMonitorStates == null) {
+                monitorDelay = BG_INITIAL_POLL_MS;
+            } else if (BackgroundMonitor.isActiveForPolling(lastMonitorStates)) {
+                monitorDelay = BG_ACTIVE_POLL_MS;
+            } else {
+                monitorDelay = BG_IDLE_POLL_MS;
+            }
+            delayMs = Math.min(delayMs, monitorDelay);
+        }
+        mainHandler.postDelayed(bgPollRunnable, Math.max(1_000L, delayMs));
     }
 
-    private void runAbrpPollTick() {
-        if (!sRunning || !sConnected || !sAuthenticated || !DrivingExtrasStore.isAbrpReady(this)) {
+    private void runBackgroundPollTick() {
+        if (remoteMode || !sRunning || !sConnected || !sAuthenticated) {
+            return;
+        }
+        boolean abrp = DrivingExtrasStore.isAbrpReady(this);
+        boolean monitoring = BackgroundMonitorStore.needsMonitoring(this);
+        if (!abrp && !monitoring) {
             return;
         }
         int reqId = sBgAbrpReqId.incrementAndGet();
-        String syncJson = AbrpNativeUploader.buildAbrpStateSyncJson(reqId);
+        String syncJson = BackgroundMonitor.buildStateSyncJson(reqId);
         enqueueQuickOpOnMain(syncJson, reqId, true, (ok, message, syncedStates) -> {
             if (ok && syncedStates != null) {
                 QuickAccessStore.applyEntityStates(getApplicationContext(), syncedStates);
                 Map<String, String> stateMap = jsonToStringMap(syncedStates);
-                boolean active = AbrpNativeUploader.isVehicleActiveForAbrp(stateMap);
-                if (active) {
-                    abrpParkedIdleCount = 0;
-                    String tlm = AbrpNativeUploader.buildAbrpTlmJson(stateMap, System.currentTimeMillis() / 1000L);
-                    AbrpNativeUploader.uploadAsync(
-                        DrivingExtrasStore.getAbrpToken(this),
-                        DrivingExtrasStore.getAbrpApiKey(this),
-                        tlm
-                    );
-                } else {
-                    abrpParkedIdleCount = Math.min(10, abrpParkedIdleCount + 1);
+                lastMonitorStates = stateMap;
+                if (DrivingExtrasStore.isAbrpReady(this)) {
+                    boolean active = AbrpNativeUploader.isVehicleActiveForAbrp(stateMap);
+                    if (active) {
+                        abrpParkedIdleCount = 0;
+                        String tlm = AbrpNativeUploader.buildAbrpTlmJson(stateMap, System.currentTimeMillis() / 1000L);
+                        AbrpNativeUploader.uploadAsync(
+                            DrivingExtrasStore.getAbrpToken(this),
+                            DrivingExtrasStore.getAbrpApiKey(this),
+                            tlm
+                        );
+                    } else {
+                        abrpParkedIdleCount = Math.min(10, abrpParkedIdleCount + 1);
+                    }
+                }
+                handleBackgroundStates(stateMap);
+            }
+            scheduleNextBackgroundPoll();
+        });
+    }
+
+    private void handleBackgroundStates(Map<String, String> stateMap) {
+        Map<String, String> states = stateMap != null ? stateMap : new HashMap<>();
+        handleBackgroundCharging(states);
+        handleBackgroundParkLocation(states);
+    }
+
+    private void handleBackgroundCharging(Map<String, String> states) {
+        boolean enabled = BackgroundMonitorStore.isChargingStatusEnabled(this);
+        boolean notifyComplete = BackgroundMonitorStore.isChargingNotifyComplete(this);
+        if (!enabled && !notifyComplete) {
+            if (chargingOngoingShown) {
+                cancelOngoingChargingNotification();
+            }
+            lastChargingActive = false;
+            BackgroundMonitorStore.setChargingActive(this, false);
+            return;
+        }
+        if (!BackgroundMonitor.hasChargingState(states)) {
+            return;
+        }
+        BackgroundMonitor.ChargingSnapshot snapshot = BackgroundMonitor.buildChargingSnapshot(states);
+        if (enabled && snapshot.charging) {
+            showOngoingChargingNotification(snapshot);
+            chargingOngoingShown = true;
+        } else if (chargingOngoingShown) {
+            cancelOngoingChargingNotification();
+        }
+        boolean wasCharging = lastChargingActive;
+        BackgroundMonitorStore.setChargingActive(this, snapshot.charging);
+        if (snapshot.charging) {
+            lastChargingActive = true;
+            return;
+        }
+        lastChargingActive = false;
+        if (wasCharging && notifyComplete) {
+            postChargingCompleteNotification(states);
+        }
+    }
+
+    private void handleBackgroundParkLocation(Map<String, String> states) {
+        if (!BackgroundMonitorStore.isFindMyCarEnabled(this)) {
+            parkLastGear = null;
+            parkPushPending = false;
+            return;
+        }
+        String gearRaw = firstNonEmpty(
+            states.get("vehicle_gear_state"),
+            states.get("gear_shifter_dial"),
+            states.get("selected_gear")
+        );
+        String speedRaw = firstNonEmpty(
+            states.get("cluster_vehicle_speed"),
+            states.get("vehicle_speed")
+        );
+        String gear = BackgroundMonitor.parseGear(gearRaw);
+        Double speed = BackgroundMonitor.parseSpeedKph(speedRaw);
+        boolean parked = BackgroundMonitor.isParked(gear, speed);
+        BackgroundMonitor.ParkTrackerResult tracker = BackgroundMonitor.updateParkTracker(
+            parkLastGear,
+            parkPushPending,
+            gear,
+            parked
+        );
+        parkLastGear = tracker.lastGear;
+        parkPushPending = tracker.pending;
+        if (tracker.shouldPush) {
+            Log.i(TAG, "Car entered Park in background; requesting fresh phone location");
+            requestParkLocationPush();
+        }
+    }
+
+    private void resetBackgroundMonitorState() {
+        lastMonitorStates = null;
+        parkLastGear = null;
+        parkPushPending = false;
+        chargingOngoingShown = false;
+    }
+
+    @SuppressLint("MissingPermission")
+    private void requestParkLocationPush() {
+        if (!isLinkReady()) return;
+        if (!BackgroundMonitorStore.isFindMyCarEnabled(this)) return;
+        if (!hasLocationPermission()) {
+            Log.w(TAG, "Location permission missing; background park location skipped");
+            return;
+        }
+        if (parkLocationRequestInFlight) {
+            parkLocationPending = true;
+            return;
+        }
+        LocationManager locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (locationManager == null) return;
+        String provider = pickLocationProvider(locationManager);
+        if (provider == null) {
+            Location cached = getRecentLastKnownLocation(locationManager);
+            if (cached != null) {
+                sendParkLocation(cached);
+            }
+            return;
+        }
+        parkLocationRequestInFlight = true;
+        final CancellationSignal cancel = new CancellationSignal();
+        parkLocationCancel = cancel;
+        Runnable timeout = () -> {
+            if (parkLocationCancel == cancel) {
+                cancel.cancel();
+                parkLocationCancel = null;
+                finishParkLocationRequest(null);
+            }
+        };
+        parkLocationTimeoutRunnable = timeout;
+        mainHandler.postDelayed(timeout, BG_LOCATION_TIMEOUT_MS);
+        try {
+            LocationManagerCompat.getCurrentLocation(
+                locationManager,
+                provider,
+                cancel,
+                ContextCompat.getMainExecutor(this),
+                this::finishParkLocationRequest
+            );
+        } catch (Exception e) {
+            Log.w(TAG, "Background location request failed", e);
+            finishParkLocationRequest(null);
+        }
+    }
+
+    private void finishParkLocationRequest(@Nullable Location fresh) {
+        if (!parkLocationRequestInFlight) return;
+        parkLocationRequestInFlight = false;
+        if (parkLocationCancel != null) {
+            try {
+                parkLocationCancel.cancel();
+            } catch (Exception ignored) {
+            }
+            parkLocationCancel = null;
+        }
+        if (parkLocationTimeoutRunnable != null) {
+            mainHandler.removeCallbacks(parkLocationTimeoutRunnable);
+            parkLocationTimeoutRunnable = null;
+        }
+        if (!isLinkReady() || !BackgroundMonitorStore.isFindMyCarEnabled(this)) {
+            parkLocationPending = false;
+            return;
+        }
+        Location chosen = fresh;
+        if (chosen == null) {
+            LocationManager locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+            if (locationManager != null) {
+                chosen = getRecentLastKnownLocation(locationManager);
+            }
+        }
+        if (chosen != null) {
+            sendParkLocation(chosen);
+        }
+        if (parkLocationPending) {
+            parkLocationPending = false;
+            requestParkLocationPush();
+        }
+    }
+
+    private void sendParkLocation(Location location) {
+        if (location == null || !isLinkReady()) return;
+        if (!BackgroundMonitorStore.isFindMyCarEnabled(this)) return;
+        if (remoteMode) {
+            sendRemoteParkLocation(location);
+            return;
+        }
+        int reqId = sBgLocationReqId.incrementAndGet();
+        String json = BackgroundMonitor.buildLocationJson(
+            reqId,
+            location.getLatitude(),
+            location.getLongitude(),
+            location.hasAccuracy() ? location.getAccuracy() : -1.0,
+            location.hasAccuracy(),
+            System.currentTimeMillis()
+        );
+        if (json == null) return;
+        enqueueQuickOpOnMain(json, reqId, false, (ok, message, syncedStates) -> {
+            Log.i(TAG, "Background park location push " + (ok ? "sent" : "failed: " + message));
+        });
+    }
+
+    private void cancelParkLocationRequest() {
+        if (parkLocationCancel != null) {
+            try {
+                parkLocationCancel.cancel();
+            } catch (Exception ignored) {
+            }
+            parkLocationCancel = null;
+        }
+        if (parkLocationTimeoutRunnable != null) {
+            mainHandler.removeCallbacks(parkLocationTimeoutRunnable);
+            parkLocationTimeoutRunnable = null;
+        }
+        parkLocationRequestInFlight = false;
+        parkLocationPending = false;
+    }
+
+    @SuppressLint("MissingPermission")
+    private Location getRecentLastKnownLocation(LocationManager locationManager) {
+        if (!hasLocationPermission()) return null;
+        long now = System.currentTimeMillis();
+        Location best = null;
+        try {
+            for (String provider : locationManager.getProviders(true)) {
+                try {
+                    Location candidate = locationManager.getLastKnownLocation(provider);
+                    if (candidate == null) continue;
+                    long age = now - candidate.getTime();
+                    if (age < -60_000L || age > BG_LOCATION_MAX_AGE_MS) continue;
+                    if (best == null || candidate.getTime() > best.getTime()) {
+                        best = candidate;
+                    }
+                } catch (SecurityException ignored) {
                 }
             }
-            scheduleNextAbrpPoll();
+        } catch (Exception ignored) {
+        }
+        return best;
+    }
+
+    private String pickLocationProvider(LocationManager locationManager) {
+        boolean fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+            == PackageManager.PERMISSION_GRANTED;
+        try {
+            if (fine && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                return LocationManager.GPS_PROVIDER;
+            }
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                return LocationManager.NETWORK_PROVIDER;
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private boolean isLinkReady() {
+        if (!sRunning) return false;
+        if (remoteMode) return remoteOnline;
+        return sConnected && sAuthenticated;
+    }
+
+    private void startRemoteTransport() {
+        resetRemoteMonitorForOffline();
+        cancelOngoingChargingNotification();
+        if ("lan".equals(transportMode)) {
+            lanPollFailures = 0;
+            mainHandler.postDelayed(remoteLanPollRunnable, REMOTE_INITIAL_POLL_MS);
+        } else if ("mqtt".equals(transportMode)) {
+            mqttConnected = false;
+            mqttDeviceOnline = false;
+            mqttRetryDelayMs = MQTT_RETRY_MIN_MS;
+            connectMqtt();
+        }
+    }
+
+    private void resetRemoteMonitorForOffline() {
+        remoteOnline = false;
+        parkLastGear = null;
+        parkPushPending = false;
+        lastMonitorStates = null;
+        lastChargingActive = false;
+        chargingOngoingShown = false;
+        BackgroundMonitorStore.setChargingActive(this, false);
+        mainHandler.removeCallbacks(mqttEvaluateRunnable);
+    }
+
+    private void handleRemoteLinkLost() {
+        resetRemoteMonitorForOffline();
+        cancelOngoingChargingNotification();
+    }
+
+    private void stopRemoteTransport() {
+        remoteOnline = false;
+        mainHandler.removeCallbacks(remoteLanPollRunnable);
+        mainHandler.removeCallbacks(mqttEvaluateRunnable);
+        mainHandler.removeCallbacks(mqttRetryRunnable);
+        lanPollInFlight = false;
+        mqttDeviceOnline = false;
+        mqttStates.clear();
+        closeMqttClient();
+    }
+
+    private void closeMqttClient() {
+        MqttAsyncClient client = mqttClient;
+        mqttClient = null;
+        mqttConnected = false;
+        mqttConnecting = false;
+        if (client != null) {
+            try {
+                client.disconnectForcibly(0, 500);
+            } catch (Exception ignored) {
+            }
+            try {
+                client.close(true);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void handleRemoteStates(Map<String, String> states) {
+        if (states == null) return;
+        lastMonitorStates = states;
+        handleBackgroundCharging(states);
+        handleBackgroundParkLocation(states);
+    }
+
+    private void runLanPollTick() {
+        if (!sRunning || !remoteMode || !"lan".equals(transportMode)) return;
+        if (lanPollInFlight || remoteLanBaseUrl.isEmpty()) return;
+        lanPollInFlight = true;
+        final String url = remoteLanBaseUrl + "/api/states";
+        remoteExecutor.execute(() -> {
+            Map<String, String> parsed = null;
+            try {
+                String body = httpGet(url, HTTP_TIMEOUT_MS, HTTP_TIMEOUT_MS);
+                parsed = BackgroundRemoteParser.parseLanStatesJson(body);
+            } catch (Exception e) {
+                Log.w(TAG, "Background LAN poll failed: " + e.getMessage());
+            }
+            final Map<String, String> result = parsed;
+            mainHandler.post(() -> {
+                lanPollInFlight = false;
+                if (!sRunning || !remoteMode || !"lan".equals(transportMode)) return;
+                if (result != null) {
+                    boolean wasOnline = remoteOnline;
+                    lanPollFailures = 0;
+                    remoteOnline = true;
+                    if (!wasOnline) {
+                        updateNotification("Background monitoring active");
+                    }
+                    handleRemoteStates(result);
+                } else {
+                    lanPollFailures++;
+                    if (lanPollFailures == 2) {
+                        handleRemoteLinkLost();
+                        updateNotification("Waiting for " + remoteDeviceLabel() + "…");
+                    }
+                }
+                scheduleNextLanPoll();
+            });
         });
+    }
+
+    private void scheduleNextLanPoll() {
+        mainHandler.removeCallbacks(remoteLanPollRunnable);
+        if (!sRunning || !remoteMode || !"lan".equals(transportMode)) return;
+        long delayMs;
+        if (lanPollFailures > 0) {
+            delayMs = BG_ACTIVE_POLL_MS;
+        } else if (lastMonitorStates == null || BackgroundMonitor.isActiveForPolling(lastMonitorStates)) {
+            delayMs = BG_ACTIVE_POLL_MS;
+        } else {
+            delayMs = BG_IDLE_POLL_MS;
+        }
+        mainHandler.postDelayed(remoteLanPollRunnable, delayMs);
+    }
+
+    private void sendRemoteParkLocation(Location location) {
+        long timestampMs = System.currentTimeMillis();
+        double accuracy = location.hasAccuracy() ? location.getAccuracy() : -1.0;
+        String payload = BackgroundMonitor.buildLocationRestJson(
+            location.getLatitude(),
+            location.getLongitude(),
+            accuracy,
+            location.hasAccuracy(),
+            timestampMs
+        );
+        if (payload == null) return;
+        if ("lan".equals(transportMode)) {
+            if (remoteLanBaseUrl.isEmpty()) return;
+            final String url = remoteLanBaseUrl + "/api/location";
+            remoteExecutor.execute(() -> {
+                boolean ok = httpPostJson(url, payload, HTTP_TIMEOUT_MS, HTTP_TIMEOUT_MS);
+                Log.i(TAG, "Background LAN park location push " + (ok ? "sent" : "failed"));
+            });
+            return;
+        }
+        if ("mqtt".equals(transportMode)) {
+            MqttAsyncClient client = mqttClient;
+            if (client == null || !client.isConnected()) return;
+            String topic = remoteMqttPrefix + "/" + remoteMqttDeviceId + "/set/phone_location";
+            try {
+                client.publish(
+                    topic,
+                    payload.getBytes(StandardCharsets.UTF_8),
+                    0,
+                    false,
+                    null,
+                    new IMqttActionListener() {
+                        @Override
+                        public void onSuccess(IMqttToken asyncActionToken) {
+                            Log.i(TAG, "Background MQTT park location push sent");
+                        }
+
+                        @Override
+                        public void onFailure(IMqttToken asyncActionToken, Throwable exception) {
+                            Log.w(TAG, "Background MQTT park location push failed", exception);
+                        }
+                    }
+                );
+            } catch (Exception e) {
+                Log.w(TAG, "Background MQTT park location publish failed", e);
+            }
+        }
+    }
+
+    private void connectMqtt() {
+        if (!sRunning || !remoteMode || !"mqtt".equals(transportMode)) return;
+        if (mqttConnecting) return;
+        mainHandler.removeCallbacks(mqttRetryRunnable);
+        closeMqttClient();
+        if (remoteMqttUrl.isEmpty() || remoteMqttDeviceId.isEmpty()) return;
+        mqttConnecting = true;
+        try {
+            String clientId = "cando_mobile_bg_" + Long.toHexString(System.nanoTime());
+            MqttAsyncClient client = new MqttAsyncClient(
+                remoteMqttUrl,
+                clientId,
+                new MemoryPersistence()
+            );
+            mqttClient = client;
+            client.setCallback(new MqttCallbackExtended() {
+                @Override
+                public void connectComplete(boolean reconnect, String serverURI) {
+                    mainHandler.post(() -> {
+                        mqttConnecting = false;
+                        if (!sRunning || mqttClient != client) return;
+                        mqttRetryDelayMs = MQTT_RETRY_MIN_MS;
+                        subscribeMqtt(client);
+                    });
+                }
+
+                @Override
+                public void connectionLost(Throwable cause) {
+                    Log.w(TAG, "Background MQTT connection lost", cause);
+                    mainHandler.post(() -> {
+                        if (mqttClient != client) return;
+                        mqttConnected = false;
+                        mqttStates.clear();
+                        handleRemoteLinkLost();
+                        updateNotification("Waiting for MQTT connection…");
+                        scheduleMqttReconnect();
+                    });
+                }
+
+                @Override
+                public void messageArrived(String topic, MqttMessage message) {
+                    if (message == null) return;
+                    String payload = new String(message.getPayload(), StandardCharsets.UTF_8);
+                    mainHandler.post(() -> {
+                        if (mqttClient != client) return;
+                        handleMqttMessage(topic, payload);
+                    });
+                }
+
+                @Override
+                public void deliveryComplete(IMqttDeliveryToken token) {
+                }
+            });
+            MqttConnectOptions options = new MqttConnectOptions();
+            options.setMqttVersion(MqttConnectOptions.MQTT_VERSION_3_1_1);
+            options.setCleanSession(true);
+            options.setAutomaticReconnect(false);
+            options.setConnectionTimeout(8);
+            options.setKeepAliveInterval(30);
+            if (!remoteMqttUsername.isEmpty()) options.setUserName(remoteMqttUsername);
+            if (!remoteMqttPassword.isEmpty()) options.setPassword(remoteMqttPassword.toCharArray());
+            client.connect(options, null, new IMqttActionListener() {
+                @Override
+                public void onSuccess(IMqttToken asyncActionToken) {
+                    // connectComplete callback handles subscribe.
+                }
+
+                @Override
+                public void onFailure(IMqttToken asyncActionToken, Throwable exception) {
+                    Log.w(TAG, "Background MQTT connect failed", exception);
+                    mainHandler.post(() -> {
+                        mqttConnecting = false;
+                        if (mqttClient != client) return;
+                        remoteOnline = false;
+                        scheduleMqttReconnect();
+                    });
+                }
+            });
+        } catch (Exception e) {
+            mqttConnecting = false;
+            Log.e(TAG, "Could not start background MQTT client", e);
+            scheduleMqttReconnect();
+        }
+    }
+
+    private void subscribeMqtt(final MqttAsyncClient client) {
+        String stateFilter = remoteMqttPrefix + "/" + remoteMqttDeviceId + "/state/+";
+        String statusTopic = remoteMqttPrefix + "/" + remoteMqttDeviceId + "/status";
+        try {
+            client.subscribe(
+                new String[]{stateFilter, statusTopic},
+                new int[]{0, 0},
+                null,
+                new IMqttActionListener() {
+                    @Override
+                    public void onSuccess(IMqttToken asyncActionToken) {
+                        mainHandler.post(() -> {
+                            if (!sRunning || mqttClient != client) return;
+                            mqttConnected = true;
+                            mqttConnecting = false;
+                            refreshMqttRemoteOnline();
+                            scheduleMqttEvaluate(MQTT_EVALUATE_DEBOUNCE_MS);
+                        });
+                    }
+
+                    @Override
+                    public void onFailure(IMqttToken asyncActionToken, Throwable exception) {
+                        Log.w(TAG, "Background MQTT subscribe failed", exception);
+                        mainHandler.post(() -> {
+                            if (mqttClient != client) return;
+                            mqttConnected = false;
+                            remoteOnline = false;
+                            scheduleMqttReconnect();
+                        });
+                    }
+                }
+            );
+        } catch (Exception e) {
+            Log.w(TAG, "Background MQTT subscribe error", e);
+            mqttConnected = false;
+            remoteOnline = false;
+            scheduleMqttReconnect();
+        }
+    }
+
+    private void handleMqttMessage(String topic, String payload) {
+        if (topic == null) return;
+        String statePrefix = remoteMqttPrefix + "/" + remoteMqttDeviceId + "/state/";
+        String statusTopic = remoteMqttPrefix + "/" + remoteMqttDeviceId + "/status";
+        if (topic.equals(statusTopic)) {
+            boolean online = BackgroundRemoteParser.parseMqttStatusOnline(payload);
+            mqttDeviceOnline = online;
+            refreshMqttRemoteOnline();
+            if (online) {
+                updateNotification("Background monitoring active");
+                scheduleMqttEvaluate(MQTT_EVALUATE_DEBOUNCE_MS);
+            } else {
+                handleRemoteLinkLost();
+                updateNotification("Waiting for " + remoteDeviceLabel() + "…");
+            }
+            return;
+        }
+        if (topic.startsWith(statePrefix)) {
+            String entity = topic.substring(statePrefix.length());
+            if (entity.isEmpty()) return;
+            mqttStates.put(entity, payload != null ? payload : "");
+            if (BackgroundRemoteParser.shouldEvaluateMqttStates(mqttConnected, mqttDeviceOnline)) {
+                scheduleMqttEvaluate(MQTT_EVALUATE_DEBOUNCE_MS);
+            }
+        }
+    }
+
+    private void refreshMqttRemoteOnline() {
+        remoteOnline = BackgroundRemoteParser.shouldEvaluateMqttStates(mqttConnected, mqttDeviceOnline);
+    }
+
+    private void scheduleMqttEvaluate(long delayMs) {
+        mainHandler.removeCallbacks(mqttEvaluateRunnable);
+        if (!sRunning || !remoteMode) return;
+        mainHandler.postDelayed(mqttEvaluateRunnable, delayMs);
+    }
+
+    private void evaluateMqttStates() {
+        if (!sRunning || !remoteMode || !"mqtt".equals(transportMode)) return;
+        if (!BackgroundRemoteParser.shouldEvaluateMqttStates(mqttConnected, mqttDeviceOnline)) return;
+        handleRemoteStates(new HashMap<>(mqttStates));
+    }
+
+    private void scheduleMqttReconnect() {
+        if (!sRunning || !remoteMode || !"mqtt".equals(transportMode)) return;
+        long delay = mqttRetryDelayMs;
+        mqttRetryDelayMs = Math.min(MQTT_RETRY_MAX_MS, mqttRetryDelayMs * 2);
+        mainHandler.removeCallbacks(mqttRetryRunnable);
+        mainHandler.postDelayed(mqttRetryRunnable, delay);
+    }
+
+    private void retryMqttConnect() {
+        if (!sRunning || !remoteMode || !"mqtt".equals(transportMode)) return;
+        connectMqtt();
+    }
+
+    private String remoteDeviceLabel() {
+        if ("mqtt".equals(transportMode) && !remoteMqttDeviceId.isEmpty()) {
+            return remoteMqttDeviceId;
+        }
+        return deviceName != null && !deviceName.trim().isEmpty() ? deviceName : "CAN Do";
+    }
+
+    private static String httpGet(String urlStr, int connectMs, int readMs) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(urlStr);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(connectMs);
+            conn.setReadTimeout(readMs);
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new Exception("HTTP " + code);
+            }
+            try (InputStream in = conn.getInputStream();
+                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[4096];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, read);
+                    if (out.size() > 512 * 1024) {
+                        throw new Exception("Response too large");
+                    }
+                }
+                return out.toString(StandardCharsets.UTF_8.name());
+            }
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static boolean httpPostJson(String urlStr, String body, int connectMs, int readMs) {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(urlStr);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(connectMs);
+            conn.setReadTimeout(readMs);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json");
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            conn.setFixedLengthStreamingMode(bytes.length);
+            try (OutputStream out = conn.getOutputStream()) {
+                out.write(bytes);
+            }
+            int code = conn.getResponseCode();
+            return code >= 200 && code < 300;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private void showOngoingChargingNotification(BackgroundMonitor.ChargingSnapshot snapshot) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        try {
+            NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            ensureChargingChannels(manager);
+            String body = BackgroundMonitor.buildChargingBody(
+                snapshot,
+                BackgroundMonitorStore.getVehicleTitle(this)
+            );
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHARGING_ONGOING_CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(BackgroundMonitor.buildChargingTitle(snapshot))
+                .setContentText(body)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setContentIntent(buildMainActivityPendingIntent());
+            if (snapshot.socPercent != null) {
+                int progress = (int) Math.max(0, Math.min(100, Math.round(snapshot.socPercent)));
+                builder.setProgress(100, progress, false);
+                builder.setSubText(progress + "%");
+            }
+            NotificationManagerCompat.from(this).notify(CHARGING_ONGOING_NOTIFICATION_ID, builder.build());
+        } catch (Exception e) {
+            Log.w(TAG, "Could not post background charging notification", e);
+        }
+    }
+
+    private void postChargingCompleteNotification(Map<String, String> states) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        try {
+            NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            ensureChargingChannels(manager);
+            String body = BackgroundMonitor.buildChargingCompleteBody(
+                states,
+                BackgroundMonitorStore.getVehicleTitle(this)
+            );
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHARGING_ALERT_CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Charging complete")
+                .setContentText(body)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setContentIntent(buildMainActivityPendingIntent());
+            NotificationManagerCompat.from(this).notify(CHARGING_ALERT_NOTIFICATION_ID, builder.build());
+        } catch (Exception e) {
+            Log.w(TAG, "Could not post charging complete notification", e);
+        }
+    }
+
+    private void cancelOngoingChargingNotification() {
+        chargingOngoingShown = false;
+        try {
+            NotificationManagerCompat.from(this).cancel(CHARGING_ONGOING_NOTIFICATION_ID);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void ensureChargingChannels(NotificationManager manager) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        if (manager.getNotificationChannel(CHARGING_ONGOING_CHANNEL_ID) == null) {
+            NotificationChannel ongoing = new NotificationChannel(
+                CHARGING_ONGOING_CHANNEL_ID,
+                "Charging status",
+                NotificationManager.IMPORTANCE_LOW
+            );
+            ongoing.setDescription("Ongoing charging status from your CAN Do vehicle module");
+            ongoing.setShowBadge(false);
+            ongoing.enableVibration(false);
+            ongoing.setSound(null, null);
+            manager.createNotificationChannel(ongoing);
+        }
+        if (manager.getNotificationChannel(CHARGING_ALERT_CHANNEL_ID) == null) {
+            NotificationChannel alerts = new NotificationChannel(
+                CHARGING_ALERT_CHANNEL_ID,
+                "Charging alerts",
+                NotificationManager.IMPORTANCE_HIGH
+            );
+            alerts.setDescription("Alerts when charging ends");
+            manager.createNotificationChannel(alerts);
+        }
+    }
+
+    private PendingIntent buildMainActivityPendingIntent() {
+        Intent launch = new Intent(this, MainActivity.class);
+        launch.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            piFlags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        return PendingIntent.getActivity(this, 0, launch, piFlags);
+    }
+
+    private static String firstNonEmpty(String... values) {
+        if (values == null) return null;
+        for (String value : values) {
+            if (value != null && !value.trim().isEmpty()) return value;
+        }
+        return null;
     }
 
     private static Map<String, String> jsonToStringMap(JSONObject obj) {
@@ -686,6 +1615,9 @@ public class PaakBackgroundService extends Service {
             if (op.callback != null) {
                 op.callback.onComplete(ok, message, syncedStates);
             }
+            if (activeQuickOp != null) {
+                return;
+            }
 
             // Drain next queued op on the already-subscribed EVENT_STATE channel if still connected
             PendingQuickOp next = (g != null && sConnected && sAuthenticated) ? quickOpQueue.pollFirst() : null;
@@ -770,6 +1702,7 @@ public class PaakBackgroundService extends Service {
             NotificationManager mgr = getSystemService(NotificationManager.class);
             if (mgr != null) {
                 mgr.createNotificationChannel(channel);
+                ensureChargingChannels(mgr);
             }
         }
     }
@@ -784,7 +1717,7 @@ public class PaakBackgroundService extends Service {
         PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, launch, piFlags);
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("CAN Do Phone-as-a-Key")
+            .setContentTitle(remoteMode ? "CAN Do background" : "CAN Do Phone-as-a-Key")
             .setContentText(text)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)

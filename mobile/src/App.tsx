@@ -998,17 +998,48 @@ export function App() {
   );
 
   const syncNativePaakConfig = useCallback(
-    async (targetDeviceId: string, bleDeviceId: string, paak: PaakSettings) => {
+    async (
+      targetDeviceId: string,
+      bleDeviceId: string,
+      paak: PaakSettings,
+      modeOverride?: 'ble' | 'lan' | 'mqtt',
+      remoteOverride?: RemoteAccessSettings
+    ) => {
       if (!PaakBackgroundBridge.isNativeSupported()) return;
+      const mode = modeOverride ?? transportModeRef.current;
+      const isRemote = mode !== 'ble';
+      const remoteCfg = remoteOverride ?? settingsRef.current.remote;
       const cred = await credStoreRef.current.get(targetDeviceId);
-      if (!cred) return;
+      if (!isRemote && !cred) return;
+      const remotePassword =
+        (await credStoreRef.current.getSecret(REMOTE_MQTT_PASSWORD_SECRET_KEY)) ?? '';
+      const s = settingsRef.current;
+      const remoteDeviceId = remoteCfg.deviceId || targetDeviceId || 'can_do';
       await PaakBackgroundBridge.configure({
-        enabled: paak.enabled || paak.driverProfile !== 'none',
-        deviceId: targetDeviceId,
+        enabled:
+          paak.enabled ||
+          paak.driverProfile !== 'none' ||
+          s.findMyCarEnabled ||
+          s.chargingStatus.enabled ||
+          s.chargingStatus.notifyComplete,
+        deviceId: isRemote ? remoteDeviceId : targetDeviceId,
         bleDeviceId,
-        deviceName: targetDeviceId,
-        phoneId: cred.phoneId,
-        keyHex: cred.keyHex,
+        deviceName: isRemote ? remoteDeviceId : targetDeviceId,
+        phoneId: cred?.phoneId ?? '',
+        keyHex: cred?.keyHex ?? '',
+        findMyCarEnabled: s.findMyCarEnabled,
+        chargingStatusEnabled: s.chargingStatus.enabled,
+        chargingNotifyComplete: s.chargingStatus.notifyComplete,
+        chargingActive: Boolean(chargingSnapshotRef.current?.charging),
+        vehicleTitle: vehicleTitleRef.current,
+        unitSystem: s.unitSystem,
+        transportMode: mode,
+        remoteLanBaseUrl: remoteCfg.lanBaseUrl,
+        remoteMqttUrl: remoteCfg.mqttBrokerUrl,
+        remoteMqttUsername: remoteCfg.mqttUsername,
+        remoteMqttPassword: remotePassword,
+        remoteMqttTopicPrefix: remoteCfg.mqttTopicPrefix,
+        remoteDeviceId: remoteCfg.deviceId,
       });
       setBgStatus(await PaakBackgroundBridge.getStatus());
     },
@@ -1124,6 +1155,9 @@ export function App() {
       const saved = await appStoreRef.current.saveSettings({ chargingStatus: nextCfg });
       settingsRef.current = saved;
       setSettings(saved);
+      if (nextCfg.notifyComplete) {
+        void ensureNotificationPermission();
+      }
       if (!saved.chargingStatus.enabled) {
         void ChargingStatusBridge.clear();
       } else if (chargingSnapshotRef.current?.charging) {
@@ -1390,7 +1424,7 @@ export function App() {
         setLastUpdateMs(initialMs);
         setGarageRevision((r) => r + 1);
         if (res.authenticated) {
-          void syncNativePaakConfig(res.deviceInfo.id, cred.bleDeviceId, saved.paak);
+          void syncNativePaakConfig(res.deviceInfo.id, cred.bleDeviceId, saved.paak, 'ble');
           setScreen('dashboard');
           await hydrateDashboard();
         } else {
@@ -1707,23 +1741,61 @@ export function App() {
       void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
         void (async () => {
           const bleId = activeBleIdRef.current;
-          const info = clientRef.current.currentDeviceInfo;
+          const info = deviceInfoRef.current ?? clientRef.current.currentDeviceInfo;
           const paakCfg = settingsRef.current.paak;
           const drivingCfg = settingsRef.current.driving;
           if (isActive) {
             void runDueSchedules();
           }
 
-          // Remote (MQTT / LAN) mode: keep remote session intact without touching local BLE
+          // Remote (MQTT / LAN) mode: native background monitor takes over in LAN/MQTT
           if (transportModeRef.current !== 'ble') {
+            const remoteCfg = settingsRef.current.remote;
+            const isAndroidNative =
+              PaakBackgroundBridge.isNativeSupported() && Capacitor.getPlatform() === 'android';
             if (!isActive) {
               syncQuickAccessSnapshot(deviceInfoRef.current, entityStatesRef.current);
               await QuickAccessBridge.setForegroundConnected(false);
+              const s = settingsRef.current;
+              const needsBgRemote =
+                s.findMyCarEnabled ||
+                s.chargingStatus.enabled ||
+                s.chargingStatus.notifyComplete;
+              if (needsBgRemote && isRemoteConfigReady(remoteCfg) && isAndroidNative) {
+                const targetId =
+                  info?.id || remoteCfg.deviceId || settingsRef.current.lastDeviceId || 'can_do';
+                await syncNativePaakConfig(
+                  targetId,
+                  bleId ?? '',
+                  paakCfg,
+                  remoteCfg.mode,
+                  remoteCfg
+                );
+                await disconnectRemote();
+                await PaakBackgroundBridge.start();
+                setBgStatus(await PaakBackgroundBridge.getStatus());
+              }
+              return;
+            }
+            if (isAndroidNative) {
+              const wasRunning = (await PaakBackgroundBridge.getStatus()).running;
+              await PaakBackgroundBridge.stop();
+              setBgStatus(await PaakBackgroundBridge.getStatus());
+              if (wasRunning) {
+                await new Promise((r) => setTimeout(r, 250));
+              }
+            }
+            if (!remoteClientRef.current) {
+              if (remoteCfg.enabled && isRemoteConfigReady(remoteCfg)) {
+                await connectRemote(remoteCfg);
+              } else {
+                await QuickAccessBridge.setForegroundConnected(false);
+              }
               return;
             }
             const activeRemote = remoteClientRef.current;
-            await QuickAccessBridge.setForegroundConnected(Boolean(activeRemote?.connected));
-            if (activeRemote?.connected) {
+            await QuickAccessBridge.setForegroundConnected(Boolean(activeRemote.connected));
+            if (activeRemote.connected) {
               const states = await activeRemote.refreshStates().catch(() => null);
               if (states) {
                 entityStatesRef.current = states;
@@ -1734,12 +1806,16 @@ export function App() {
             return;
           }
 
+          const currentSettings = settingsRef.current;
           const needsBgBle =
             paakCfg.enabled ||
             paakCfg.driverProfile !== 'none' ||
             drivingCfg.navForwardingEnabled ||
             drivingCfg.mediaPopupEnabled ||
-            drivingCfg.abrpEnabled;
+            drivingCfg.abrpEnabled ||
+            currentSettings.findMyCarEnabled ||
+            currentSettings.chargingStatus.enabled ||
+            currentSettings.chargingStatus.notifyComplete;
 
           if (!isActive) {
             // Sync latest snapshot (including any Remote Climate setting edits) before backgrounding
@@ -1750,7 +1826,7 @@ export function App() {
               await clientRef.current.downgradeToStandby();
             }
             if (needsBgBle && info && bleId && PaakBackgroundBridge.isNativeSupported()) {
-              await syncNativePaakConfig(info.id, bleId, paakCfg);
+              await syncNativePaakConfig(info.id, bleId, paakCfg, 'ble');
               await clientRef.current.disconnect();
               await PaakBackgroundBridge.start();
               setBgStatus(await PaakBackgroundBridge.getStatus());
@@ -1879,7 +1955,7 @@ export function App() {
         setSettings(effectiveSettings);
         setGarageRevision((r) => r + 1);
         if (res.authenticated) {
-          void syncNativePaakConfig(res.deviceInfo.id, dev.bleDeviceId, effectiveSettings.paak);
+          void syncNativePaakConfig(res.deviceInfo.id, dev.bleDeviceId, effectiveSettings.paak, 'ble');
         }
         const alreadyOnboarded = effectiveSettings.onboardingCompletedDevices.includes(res.deviceInfo.id);
 
@@ -2015,9 +2091,15 @@ export function App() {
       }
       const next = await appStoreRef.current.saveSettings({ paak: nextPaak });
       setSettings(next);
-      if (deviceInfo && activeBleIdRef.current) {
-        await syncNativePaakConfig(deviceInfo.id, activeBleIdRef.current, next.paak);
-        if (!next.paak.enabled && next.paak.driverProfile === 'none') {
+      if (deviceInfo && (activeBleIdRef.current || transportModeRef.current !== 'ble')) {
+        await syncNativePaakConfig(deviceInfo.id, activeBleIdRef.current ?? '', next.paak);
+        if (
+          !next.paak.enabled &&
+          next.paak.driverProfile === 'none' &&
+          !next.findMyCarEnabled &&
+          !next.chargingStatus.enabled &&
+          !next.chargingStatus.notifyComplete
+        ) {
           await PaakBackgroundBridge.stop();
           setBgStatus(await PaakBackgroundBridge.getStatus());
         }
@@ -2053,7 +2135,7 @@ export function App() {
           });
           setSettings(updatedSettings);
           if (activeBleIdRef.current) {
-            void syncNativePaakConfig(refreshed.id, activeBleIdRef.current, updatedSettings.paak);
+            void syncNativePaakConfig(refreshed.id, activeBleIdRef.current, updatedSettings.paak, 'ble');
           }
         }}
         onComplete={async ({ vehicleId }) => {

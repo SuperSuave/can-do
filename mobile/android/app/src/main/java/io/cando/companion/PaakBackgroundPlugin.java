@@ -28,6 +28,19 @@ public class PaakBackgroundPlugin extends Plugin {
         String deviceName = call.getString("deviceName", deviceId);
         String phoneId = call.getString("phoneId", "");
         String keyHex = call.getString("keyHex", "");
+        boolean findMyCarEnabled = Boolean.TRUE.equals(call.getBoolean("findMyCarEnabled", false));
+        boolean chargingStatusEnabled = Boolean.TRUE.equals(call.getBoolean("chargingStatusEnabled", false));
+        boolean chargingNotifyComplete = Boolean.TRUE.equals(call.getBoolean("chargingNotifyComplete", false));
+        boolean chargingActive = Boolean.TRUE.equals(call.getBoolean("chargingActive", false));
+        String vehicleTitle = call.getString("vehicleTitle", "");
+        String unitSystem = call.getString("unitSystem", "imperial");
+        String transportMode = call.getString("transportMode", "ble");
+        String remoteLanBaseUrl = call.getString("remoteLanBaseUrl", "");
+        String remoteMqttUrl = call.getString("remoteMqttUrl", "");
+        String remoteMqttUsername = call.getString("remoteMqttUsername", "");
+        String remoteMqttPassword = call.getString("remoteMqttPassword", "");
+        String remoteMqttTopicPrefix = call.getString("remoteMqttTopicPrefix", "cando");
+        String remoteDeviceId = call.getString("remoteDeviceId", "");
 
         SharedPreferences prefs = getContext().getSharedPreferences(
             PaakBackgroundService.PREFS_NAME,
@@ -41,6 +54,26 @@ public class PaakBackgroundPlugin extends Plugin {
             .putString(PaakBackgroundService.KEY_PHONE_ID, phoneId)
             .putString(PaakBackgroundService.KEY_SECRET_HEX, keyHex)
             .apply();
+        BackgroundMonitorStore.saveConfig(
+            getContext(),
+            findMyCarEnabled,
+            chargingStatusEnabled,
+            chargingNotifyComplete,
+            chargingActive,
+            vehicleTitle,
+            unitSystem
+        );
+        BackgroundRemoteStore.saveConfig(
+            getContext(),
+            transportMode,
+            remoteLanBaseUrl,
+            remoteMqttUrl,
+            remoteMqttUsername,
+            remoteMqttPassword,
+            remoteMqttTopicPrefix,
+            remoteDeviceId
+        );
+        PaakBackgroundService.notifyBackgroundConfigChanged();
 
         JSObject ret = new JSObject();
         ret.put("configured", true);
@@ -77,6 +110,7 @@ public class PaakBackgroundPlugin extends Plugin {
         ret.put("connected", PaakBackgroundService.isConnected());
         ret.put("authenticated", PaakBackgroundService.isAuthenticated());
         ret.put("ignoringBatteryOptimizations", checkIgnoringBatteryOptimizations());
+        ret.put("transportMode", BackgroundRemoteStore.getTransportMode(getContext()));
         ret.put("platform", "android");
         call.resolve(ret);
     }

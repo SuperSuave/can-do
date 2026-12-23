@@ -60,11 +60,22 @@ Then enable Background PaaK in Xcode:
 2. Merge the keys from [`ios-paak/Info.plist.paak.xml`](ios-paak/Info.plist.paak.xml) into `mobile/ios/App/App/Info.plist` (`UIBackgroundModes` → `bluetooth-central`, `NSBluetoothAlwaysUsageDescription`, `NSLocalNetworkUsageDescription`).
 3. In `AppDelegate.swift`, register `PaakBackgroundPlugin` (or instantiate `PaakBackgroundManager.shared` in `application(_:didFinishLaunchingWithOptions:)` so CoreBluetooth state restoration runs immediately on background launch).
 
+## Background Monitoring (Android, Bluetooth or Remote)
+
+When Bluetooth, LAN, or MQTT is connected, `PaakBackgroundService` keeps monitoring car state while the app is in the background. In Bluetooth mode it starts when any background feature is on: Phone-as-a-Key, driving extras, **Find my car**, or **Charging status**. In Remote mode (LAN or MQTT) it starts when **Find my car** or **Charging status** is on.
+
+- **Park-time phone location**: When the gear changes into Park, the service gets a fresh phone location and sends it to the dongle. In Bluetooth mode it sends over Bluetooth. In LAN mode it posts to `/api/location`. In MQTT mode it publishes to `<prefix>/<deviceId>/set/phone_location`. This needs location permission for CAN Do (the same permission the foreground location feature asks for). If the phone has no recent location or the permission is denied, the push is skipped. The native service sends location to the car only; the **Find my car** spot saved on the phone is updated while the app is open.
+- **Charging status and finish alert**: If **Charging status** is on, the service updates the ongoing charging notification. If **Alert me when charging ends** is on, it posts a notification when charging changes from active to not charging. It uses the same notification permission as the foreground feature. In Remote mode, link loss clears the ongoing charging notification and charging state so a later reconnect cannot post a stale finish alert.
+- **Remote mode**: LAN mode polls `/api/states` every 10 seconds while charging or driving, and every 30 seconds while parked. MQTT mode subscribes to the device state and status topics and waits for the device status to be online. The MQTT password is stored encrypted with an Android Keystore key. In Remote mode the app disconnects its foreground session while the native service runs, then reconnects when it returns to the foreground.
+- **iPhone**: Background monitoring is not implemented for iPhone. The background PaaK helper only authenticates over Bluetooth; charging and park updates wait until the app runs again.
+
+The service uses a foreground notification (required by Android) and polls every 10 seconds while charging or driving, and every 30 seconds while parked and idle. Battery optimization exemption is still recommended.
+
 ## Charging Status Outside the App
 
-Turn on **Charging status** in Companion settings to show an ongoing status card with charge level, charging power, and time to finish while the car is charging. An optional finish alert is sent when charging stops after it was active. Both are off by default and update from live app telemetry, so the app must see the car state (Bluetooth or Remote link) and keep running; if the phone pauses the app in the background, updates wait until the app runs again.
+Turn on **Charging status** in Companion settings to show an ongoing status card with charge level, charging power, and time to finish while the car is charging. An optional finish alert is sent when charging stops after it was active. Both are off by default. On Android with Bluetooth or Remote connected, these keep updating in the background. On iPhone, they wait until the app runs again.
 
-- **Android**: `ChargingStatusPlugin` is already registered in `MainActivity.java`. It posts an ongoing notification with a progress bar and uses the `POST_NOTIFICATIONS` permission.
+- **Android**: `ChargingStatusPlugin` is already registered in `MainActivity.java`. It posts an ongoing notification with a progress bar and uses the `POST_NOTIFICATIONS` permission. `PaakBackgroundService` updates the same ongoing and finish notifications while the app is in the background.
 - **iOS**: Live Activity (Lock Screen + Dynamic Island, iOS 16.2+) needs manual Xcode setup. Copy the Swift files from [`ios-charging/`](ios-charging/README.md) and follow that README.
 
 ## Companion Feature Notes

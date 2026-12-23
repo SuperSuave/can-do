@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import type { BackgroundTransportMode } from './backgroundStatus';
 
 export interface PaakBackgroundConfig {
   enabled: boolean;
@@ -7,6 +8,19 @@ export interface PaakBackgroundConfig {
   deviceName?: string;
   phoneId: string;
   keyHex: string;
+  findMyCarEnabled?: boolean;
+  chargingStatusEnabled?: boolean;
+  chargingNotifyComplete?: boolean;
+  chargingActive?: boolean;
+  vehicleTitle?: string;
+  unitSystem?: string;
+  transportMode?: 'ble' | 'lan' | 'mqtt';
+  remoteLanBaseUrl?: string;
+  remoteMqttUrl?: string;
+  remoteMqttUsername?: string;
+  remoteMqttPassword?: string;
+  remoteMqttTopicPrefix?: string;
+  remoteDeviceId?: string;
 }
 
 export interface PaakBackgroundStatus {
@@ -15,6 +29,7 @@ export interface PaakBackgroundStatus {
   connected: boolean;
   authenticated: boolean;
   ignoringBatteryOptimizations: boolean;
+  transportMode?: BackgroundTransportMode;
   platform: 'android' | 'ios' | 'web';
 }
 
@@ -35,6 +50,7 @@ const WEB_FALLBACK_STATUS: PaakBackgroundStatus = {
   connected: false,
   authenticated: false,
   ignoringBatteryOptimizations: true,
+  transportMode: 'ble',
   platform: 'web',
 };
 

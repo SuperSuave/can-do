@@ -1,5 +1,6 @@
 import { formatUpdatedAgo } from '@frontend/utils/freshness';
 import { getBusLabel } from '@frontend/utils/busTopology';
+import { isRemoteBackgroundMode, type BackgroundTransportMode } from './backgroundStatus';
 
 export type HealthTone = 'ok' | 'warn' | 'fail' | 'info';
 
@@ -22,6 +23,7 @@ export interface HealthReportInput {
     connected: boolean;
     authenticated: boolean;
     ignoringBatteryOptimizations: boolean;
+    transportMode?: BackgroundTransportMode;
     platform: string;
   };
   paakEnabled: boolean;
@@ -131,11 +133,17 @@ function buildPhoneKeyItem(input: HealthReportInput): HealthCheckItem {
         detail: 'Allow CAN Do to run without battery limits in Companion settings.',
       };
     }
-    const serviceNote = input.bgStatus.running
-      ? input.bgStatus.authenticated
-        ? 'Background service is connected and waiting.'
-        : 'Background service is listening.'
-      : 'Background service starts when the app goes to the background.';
+    const remoteBackgroundRunning =
+      input.bgStatus.running && isRemoteBackgroundMode(input.bgStatus.transportMode);
+    const serviceNote = remoteBackgroundRunning
+      ? `Remote background monitor is running over ${
+          input.bgStatus.transportMode === 'lan' ? 'LAN / VPN' : 'MQTT'
+        }. Bluetooth phone key is not active in the background.`
+      : input.bgStatus.running
+        ? input.bgStatus.authenticated
+          ? 'Background service is connected and waiting.'
+          : 'Background service is listening.'
+        : 'Background service starts when the app goes to the background.';
     return {
       id: 'phone-key',
       label: 'Phone key & background',

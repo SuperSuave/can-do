@@ -93,7 +93,7 @@ export function ChargingStatusModal({
         <ToggleRow
           icon={<BellRing className="h-4 w-4" />}
           label="Alert me when charging ends"
-          description="Sends a phone alert when the car changes from charging to not charging. Requires the app to see the change."
+          description="Sends a phone alert when the car changes from charging to not charging. On Android, this also works in the background over Bluetooth or Remote."
           checked={notifyComplete}
           onChange={onToggleNotifyComplete}
         />
@@ -108,8 +108,8 @@ export function ChargingStatusModal({
         >
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
           <span>
-            Updates come from live car data. If the phone pauses the app in the background, the
-            status and finish alert wait until the app runs again.
+            On Android with Bluetooth or Remote connected, updates and the finish alert continue
+            while the app is in the background. On iPhone, they wait until the app runs again.
           </span>
         </div>
 
