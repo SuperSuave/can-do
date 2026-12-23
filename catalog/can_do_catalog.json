@@ -10293,6 +10293,380 @@
       "state_can_id": "0x39B"
     },
     {
+      "id": "remote_charging_tmu",
+      "ha_metadata": {
+        "name": "Telematics Unit Remote Charging (Experimental)",
+        "domain": "switch",
+        "icon": "mdi:ev-station"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "High Voltage & Charging",
+      "subcategory": "Charging Control",
+      "roles": [
+        "action",
+        "sensor"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Experimental E-GMP Telematics Unit (TMU_01_200ms / 0x39B) remote charging start/stop on I-CAN paired with M-CAN 0x4F1/0x4DD IG3 wake. Verified from EV6 MICOM FUN_00047f1e + TM_HSCANServiceEV + IG3Checker (1-based bytes): D4[7:6]=CHARGECTR (0x40), D4[5:2]=CF_Tmu_AliveCnt1, D5[1:0]=IMMECHAR_MODE (1), D5[7:2]=IMMECHAR_DATA (SOC%-40, 100%->0xF1), D6[7:6]=CHAR_CANCEL (0x40), D6[1:0]=IG3RLY (0x03), D7[4]=IG3DrvState (0x10). Pending live EV6 confirmation."
+      },
+      "network": {
+        "vehicle_bus": "i_can",
+        "rx_buses": [
+          "i_can"
+        ],
+        "tx_buses": [
+          "i_can"
+        ],
+        "required_tx_buses": [
+          "m_can",
+          "i_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x39B",
+        "action_can_id": "0x39B",
+        "delay_ms": 200
+      },
+      "options": [
+        {
+          "label": "Start Charging",
+          "match": {
+            "D4": "0x40"
+          },
+          "mask": "0xC0",
+          "steps": [
+            {
+              "can_id": "0x4F1",
+              "bus": 0,
+              "payload": "00D0000000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0000000000031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000000400031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000000800031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000000C00031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000001000031000",
+              "repeat": 1,
+              "delay_ms": 160
+            },
+            {
+              "can_id": "0x4F1",
+              "bus": 0,
+              "payload": "00D0000000000000",
+              "repeat": 1,
+              "delay_ms": 20
+            },
+            {
+              "can_id": "0x4DD",
+              "bus": 0,
+              "payload": "0000000008000000",
+              "repeat": 1,
+              "delay_ms": 20
+            },
+            {
+              "payload": "00000054F1031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "00000058F1031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000005CF1031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "00000060F1031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "00000064F1031000",
+              "repeat": 1,
+              "delay_ms": 160
+            },
+            {
+              "can_id": "0x4F1",
+              "bus": 0,
+              "payload": "00D0000000000000",
+              "repeat": 1,
+              "delay_ms": 20
+            },
+            {
+              "can_id": "0x4DD",
+              "bus": 0,
+              "payload": "0000000008000000",
+              "repeat": 1,
+              "delay_ms": 20
+            },
+            {
+              "payload": "00000068F1031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000006CF1031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "00000070F1031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "00000074F1031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "00000078F1031000",
+              "repeat": 1,
+              "delay_ms": 160
+            },
+            {
+              "can_id": "0x4F1",
+              "bus": 0,
+              "payload": "00D0000000000000",
+              "repeat": 1,
+              "delay_ms": 20
+            },
+            {
+              "can_id": "0x4DD",
+              "bus": 0,
+              "payload": "0000000008000000",
+              "repeat": 1,
+              "delay_ms": 20
+            },
+            {
+              "payload": "0000007CF1031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "00000040F1031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "00000044F1031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "00000048F1031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000004CF1031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "can_id": "0x4F1",
+              "bus": 0,
+              "payload": "00C0000000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Stop Charging",
+          "match": {
+            "D4": "0x00"
+          },
+          "mask": "0xC0",
+          "default": true,
+          "steps": [
+            {
+              "can_id": "0x4F1",
+              "bus": 0,
+              "payload": "00D0000000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": "0000000000031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000000400031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000000800031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000000C00031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000001000031000",
+              "repeat": 1,
+              "delay_ms": 160
+            },
+            {
+              "can_id": "0x4F1",
+              "bus": 0,
+              "payload": "00D0000000000000",
+              "repeat": 1,
+              "delay_ms": 20
+            },
+            {
+              "can_id": "0x4DD",
+              "bus": 0,
+              "payload": "0000000008000000",
+              "repeat": 1,
+              "delay_ms": 20
+            },
+            {
+              "payload": "0000001400431000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000001800431000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000001C00431000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000002000431000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000002400431000",
+              "repeat": 1,
+              "delay_ms": 160
+            },
+            {
+              "can_id": "0x4F1",
+              "bus": 0,
+              "payload": "00D0000000000000",
+              "repeat": 1,
+              "delay_ms": 20
+            },
+            {
+              "can_id": "0x4DD",
+              "bus": 0,
+              "payload": "0000000008000000",
+              "repeat": 1,
+              "delay_ms": 20
+            },
+            {
+              "payload": "0000002800431000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000002C00431000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000003000431000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000003400431000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000003800431000",
+              "repeat": 1,
+              "delay_ms": 160
+            },
+            {
+              "can_id": "0x4F1",
+              "bus": 0,
+              "payload": "00D0000000000000",
+              "repeat": 1,
+              "delay_ms": 20
+            },
+            {
+              "can_id": "0x4DD",
+              "bus": 0,
+              "payload": "0000000008000000",
+              "repeat": 1,
+              "delay_ms": 20
+            },
+            {
+              "payload": "0000003C00031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000000000031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000000400031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000000800031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "payload": "0000000C00031000",
+              "repeat": 1,
+              "delay_ms": 200
+            },
+            {
+              "can_id": "0x4F1",
+              "bus": 0,
+              "payload": "00C0000000000000",
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "action_can_id": "0x39B",
+      "state_can_id": "0x39B"
+    },
+    {
       "id": "remaining_charge_time_ac",
       "ha_metadata": {
         "name": "AC Normal Charge Remaining Time",
