@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { describeBackgroundServiceStatus } from './backgroundStatus';
 import {
   buildHealthReport,
   formatHealthReportText,
@@ -129,6 +130,49 @@ test('buildHealthReport reports missing wiring and remote errors', () => {
   assert.match(byId['remote-link'].detail ?? '', /Certificate rejected/);
   assert.equal(byId['last-update'].tone, 'warn');
   assert.equal(byId['last-update'].value, 'No live values yet');
+});
+
+test('running Remote background monitor is not reported as Bluetooth PaaK listening', () => {
+  const report = buildHealthReport(
+    baseInput({
+      transportMode: 'lan',
+      transportConnected: false,
+      bgStatus: {
+        supported: true,
+        running: true,
+        connected: false,
+        authenticated: false,
+        ignoringBatteryOptimizations: true,
+        transportMode: 'lan',
+        platform: 'android',
+      },
+      remoteStatus: { connected: true, deviceOnline: true, error: null },
+    })
+  );
+  const byId = Object.fromEntries(report.items.map((item) => [item.id, item]));
+  assert.equal(byId['phone-key'].tone, 'ok');
+  assert.match(byId['phone-key'].detail ?? '', /Remote background monitor is running over LAN/);
+  assert.doesNotMatch(byId['phone-key'].detail ?? '', /listening|connected and waiting/);
+  assert.equal(
+    describeBackgroundServiceStatus({ running: true, authenticated: false, transportMode: 'lan' }),
+    'Remote (LAN)'
+  );
+  assert.equal(
+    describeBackgroundServiceStatus({ running: true, authenticated: false, transportMode: 'mqtt' }),
+    'Remote (MQTT)'
+  );
+  assert.equal(
+    describeBackgroundServiceStatus({ running: true, authenticated: false, transportMode: 'ble' }),
+    'Listening'
+  );
+  assert.equal(
+    describeBackgroundServiceStatus({ running: true, authenticated: true, transportMode: 'ble' }),
+    'Waiting far'
+  );
+  assert.equal(
+    describeBackgroundServiceStatus({ running: false, authenticated: false, transportMode: 'mqtt' }),
+    'App open'
+  );
 });
 
 test('formatHealthReportText includes all sections and tags', () => {
