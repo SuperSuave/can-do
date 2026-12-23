@@ -24,6 +24,31 @@ export interface PhoneLocationPushState {
 export const PHONE_LOCATION_HEARTBEAT_MS = 60_000;
 export const PHONE_LOCATION_MIN_INTERVAL_MS = 5_000;
 export const PHONE_LOCATION_MIN_MOVE_M = 20;
+export const PHONE_LOCATION_PARK_FALLBACK_MAX_AGE_MS = 60_000;
+
+export interface ParkPushTracker {
+  lastGear: 'P' | 'R' | 'N' | 'D' | null;
+  pending: boolean;
+}
+
+/**
+ * Tracks gear changes so a shift into Park sends one fresh location update.
+ * The request stays pending while the car's speed has not yet settled to parked.
+ */
+export function trackParkForLocationPush(
+  prev: ParkPushTracker,
+  gear: ParkPushTracker['lastGear'],
+  parked: boolean
+): ParkPushTracker & { shouldPush: boolean } {
+  let { lastGear, pending } = prev;
+  if (gear !== null) {
+    if (gear === 'P' && lastGear !== null && lastGear !== 'P') pending = true;
+    lastGear = gear;
+  }
+  const shouldPush = parked && pending;
+  if (shouldPush) pending = false;
+  return { lastGear, pending, shouldPush };
+}
 
 export function isValidPhoneLocationFix(raw: unknown): raw is PhoneLocationFix {
   if (!raw || typeof raw !== 'object') return false;
@@ -81,9 +106,11 @@ export function shouldPushPhoneLocation(
   prev: PhoneLocationPushState | null,
   fix: PhoneLocationFix,
   nowMs = Date.now(),
-  deviceId?: string
+  deviceId?: string,
+  force = false
 ): boolean {
   if (!isValidPhoneLocationFix(fix)) return false;
+  if (force) return true;
   if (!prev) return true;
   if (prev.deviceId && deviceId && prev.deviceId !== deviceId) return true;
   const elapsed = nowMs - prev.sentAtMs;

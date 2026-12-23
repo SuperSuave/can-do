@@ -15,6 +15,7 @@ import {
   parseSpeedKph,
   pickFindMyCarCommand,
   shouldPushPhoneLocation,
+  trackParkForLocationPush,
 } from './parkedLocation';
 
 test('isValidParkedLocation accepts real coordinates and rejects bad input', () => {
@@ -200,10 +201,37 @@ test('shouldPushPhoneLocation throttles by time, movement, and device', () => {
     true
   );
   assert.equal(shouldPushPhoneLocation(prev, base, now + 6000, 'ble:dev1'), false);
+  assert.equal(shouldPushPhoneLocation(prev, base, now + 1000, 'ble:dev1', true), true);
   assert.equal(
     shouldPushPhoneLocation(prev, base, now + PHONE_LOCATION_HEARTBEAT_MS, 'ble:dev1'),
     true
   );
   assert.equal(shouldPushPhoneLocation(prev, base, now + 1000, 'ble:dev2'), true);
   assert.equal(shouldPushPhoneLocation(prev, { lat: 999, lon: 0 }, now + 1000, 'ble:dev1'), false);
+});
+
+test('trackParkForLocationPush sends once when the car settles in Park', () => {
+  // Gear reaches P before speed settles: hold the request until the car is parked.
+  let state = trackParkForLocationPush({ lastGear: 'D', pending: false }, 'P', false);
+  assert.equal(state.lastGear, 'P');
+  assert.equal(state.pending, true);
+  assert.equal(state.shouldPush, false);
+  state = trackParkForLocationPush(state, 'P', true);
+  assert.equal(state.shouldPush, true);
+  assert.equal(state.pending, false);
+  // Repeated telemetry while parked does not resend.
+  state = trackParkForLocationPush(state, 'P', true);
+  assert.equal(state.shouldPush, false);
+  // P -> N -> P sends again.
+  state = trackParkForLocationPush(state, 'N', true);
+  assert.equal(state.shouldPush, false);
+  state = trackParkForLocationPush(state, 'P', true);
+  assert.equal(state.shouldPush, true);
+  // First observation already in P does not count as putting the car in Park.
+  state = trackParkForLocationPush({ lastGear: null, pending: false }, 'P', true);
+  assert.equal(state.shouldPush, false);
+  assert.equal(state.pending, false);
+  // Moving between non-Park gears never queues a push.
+  state = trackParkForLocationPush({ lastGear: 'N', pending: false }, 'D', false);
+  assert.equal(state.pending, false);
 });
