@@ -110,11 +110,12 @@ function collectOptionFeature(
   }
 }
 
-const NON_CAN_TRIGGER_SOURCES = new Set(['time', 'voltage', 'mqtt', 'ble', 'wifi']);
+const NON_CAN_TRIGGER_SOURCES = new Set(['time', 'voltage', 'mqtt', 'ble', 'wifi', 'location']);
 const NON_CAN_CONDITION_TYPES = new Set([
   'time',
   'time_condition',
   'voltage',
+  'location',
   'triggered_by',
   'trigger',
   'device_state',

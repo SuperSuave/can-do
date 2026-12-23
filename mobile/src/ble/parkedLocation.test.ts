@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  PHONE_LOCATION_HEARTBEAT_MS,
   buildParkedMapLinks,
+  buildPhoneLocationCommand,
+  buildPhoneLocationRestPayload,
   formatCoordinate,
   formatParkedAge,
   isValidParkedLocation,
+  isValidPhoneLocationFix,
   isVehicleMovingForLocation,
   isVehicleParkedForLocation,
   parseGearState,
   parseSpeedKph,
   pickFindMyCarCommand,
+  shouldPushPhoneLocation,
 } from './parkedLocation';
 
 test('isValidParkedLocation accepts real coordinates and rejects bad input', () => {
@@ -135,4 +140,70 @@ test('pickFindMyCarCommand prefers telematics flash, then hazard flash pulse', (
     pickFindMyCarCommand([{ id: 'hazard_lights', controllable: true, options: ['Turned ON / Active'] }]),
     null
   );
+});
+
+test('isValidPhoneLocationFix validates coordinates, accuracy, and timestamp', () => {
+  assert.equal(isValidPhoneLocationFix({ lat: 37.5, lon: -122.1 }), true);
+  assert.equal(isValidPhoneLocationFix({ lat: 37.5, lon: -122.1, accuracyM: 12, timestampMs: 1000 }), true);
+  assert.equal(isValidPhoneLocationFix({ lat: 91, lon: 0 }), false);
+  assert.equal(isValidPhoneLocationFix({ lat: 0, lon: 181 }), false);
+  assert.equal(isValidPhoneLocationFix({ lat: 0, lon: 0, accuracyM: -1 }), false);
+  assert.equal(isValidPhoneLocationFix({ lat: 0, lon: 0, timestampMs: 0 }), false);
+});
+
+test('buildPhoneLocationCommand builds a BLE location op payload', () => {
+  const cmd = buildPhoneLocationCommand(7, {
+    lat: 37.1234567,
+    lon: -122.9876543,
+    accuracyM: 12.6,
+    timestampMs: 1700000000123,
+  });
+  assert.deepEqual(cmd, {
+    op: 'location',
+    id: 7,
+    lat: 37.123457,
+    lon: -122.987654,
+    accuracy: 13,
+    timestamp: 1700000000123,
+  });
+  const noAcc = buildPhoneLocationCommand(8, { lat: 1, lon: 2, timestampMs: 1000 });
+  assert.equal('accuracy' in noAcc, false);
+});
+
+test('buildPhoneLocationRestPayload builds LAN/MQTT JSON', () => {
+  const payload = buildPhoneLocationRestPayload({
+    lat: 51.5,
+    lon: -0.12,
+    accuracyM: 8.2,
+    timestampMs: 1700000000000,
+  });
+  assert.deepEqual(payload, {
+    lat: 51.5,
+    lon: -0.12,
+    accuracy: 8,
+    timestamp: 1700000000000,
+  });
+});
+
+test('shouldPushPhoneLocation throttles by time, movement, and device', () => {
+  const base = { lat: 37.5, lon: -122.0, timestampMs: 1000 };
+  const now = 10_000_000;
+  assert.equal(shouldPushPhoneLocation(null, base, now, 'ble:dev1'), true);
+  const prev = { lat: 37.5, lon: -122.0, sentAtMs: now, deviceId: 'ble:dev1' };
+  assert.equal(shouldPushPhoneLocation(prev, base, now + 1000, 'ble:dev1'), false);
+  assert.equal(
+    shouldPushPhoneLocation(prev, { lat: 37.5003, lon: -122.0, timestampMs: 1001 }, now + 1000, 'ble:dev1'),
+    false
+  );
+  assert.equal(
+    shouldPushPhoneLocation(prev, { lat: 37.5003, lon: -122.0, timestampMs: 1001 }, now + 6000, 'ble:dev1'),
+    true
+  );
+  assert.equal(shouldPushPhoneLocation(prev, base, now + 6000, 'ble:dev1'), false);
+  assert.equal(
+    shouldPushPhoneLocation(prev, base, now + PHONE_LOCATION_HEARTBEAT_MS, 'ble:dev1'),
+    true
+  );
+  assert.equal(shouldPushPhoneLocation(prev, base, now + 1000, 'ble:dev2'), true);
+  assert.equal(shouldPushPhoneLocation(prev, { lat: 999, lon: 0 }, now + 1000, 'ble:dev1'), false);
 });

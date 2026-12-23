@@ -92,6 +92,11 @@ void rtc_can_state_save(void);
 bool rtc_can_state_restore(void);
 void rtc_clock_anchor_update(uint64_t epoch_sec);
 void can_engine_hydrate_from_mqtt(const std::string& entity_id, const std::string& state);
+
+// Phone location (pushed from the mobile app over BLE, LAN HTTP, or MQTT)
+bool can_engine_update_phone_location(double lat, double lon, float accuracy_m = -1.0f, uint64_t timestamp_ms = 0);
+bool can_engine_get_phone_location(double* lat, double* lon, float* accuracy_m = nullptr);
+double can_engine_distance_to_phone_location_m(double lat, double lon);
 void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t data_length_code, uint8_t frame_bus = CAN_BUS_0);
 
 // Active CAN ID discovery tracking

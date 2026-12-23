@@ -233,6 +233,11 @@ struct AutomationCondition {
     int8_t target_rssi = 0;      // Target RSSI in dBm
     bool target_bool = true;     // Boolean expectation
 
+    // Phone location geofence evaluation fields
+    double location_lat = 0.0;
+    double location_lon = 0.0;
+    float location_radius_m = 150.0f;
+
     // Bluetooth BLE evaluation fields
     std::string ble_button;      // e.g. "volume_up", "mute+volume_down"
     std::string ble_action;      // "press", "tap", "release", "hold", "hold_1s".."hold_Ns", "any"
@@ -439,6 +444,12 @@ struct CanEntity {
     std::string current_state = "";
 };
 
+struct LocationFenceState {
+    std::mutex mtx;
+    bool has_prev = false;
+    bool last_inside = false;
+};
+
 struct AutomationTrigger {
     std::string id;
     std::string type = "can_rx"; // "can_rx", "byte_transition", "mqtt", or "time_schedule"
@@ -475,6 +486,13 @@ struct AutomationTrigger {
     std::string beacon_uuid;        // Optional iBeacon UUID or beacon MAC filter
     uint16_t beacon_major = 0;
     uint16_t beacon_minor = 0;
+
+    // For phone location geofence events
+    std::string location_event = "enter"; // "enter" or "exit"
+    double location_lat = 0.0;
+    double location_lon = 0.0;
+    float location_radius_m = 150.0f;
+    std::shared_ptr<LocationFenceState> location_state;
 
     // Sustained state duration requirement (0 = immediate/edge)
     uint32_t for_ms = 0;

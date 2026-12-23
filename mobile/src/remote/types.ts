@@ -1,4 +1,5 @@
 import type { CatalogSummaryEntity } from '../ble/protocol';
+import type { PhoneLocationFix } from '../ble/parkedLocation';
 import type { RemoteAccessSettings, RemoteTransportMode } from '../ble/storage';
 import { PRIMARY_DASHBOARD_ENTITY_IDS } from '../data/dashboardConfig';
 
@@ -41,6 +42,8 @@ export interface RemoteTransportClient {
   disconnect(): Promise<void>;
   refreshStates(): Promise<Record<string, string>>;
   sendCommand(entity: string, command: string): Promise<boolean>;
+  /** Push the phone's current GPS location to the dongle for automations. */
+  sendLocation?(fix: PhoneLocationFix): Promise<boolean>;
   getStates(): Record<string, string>;
   getDeviceMeta(): RemoteDeviceMeta | null;
   onStateUpdate(cb: RemoteStateListener): () => void;

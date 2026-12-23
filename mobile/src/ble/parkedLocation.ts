@@ -1,8 +1,95 @@
+import { haversineMeters, isValidLatitude, isValidLongitude } from '@frontend/utils/geofence';
+
 export interface ParkedLocation {
   lat: number;
   lon: number;
   accuracyM?: number;
   parkedAtMs: number;
+}
+
+export interface PhoneLocationFix {
+  lat: number;
+  lon: number;
+  accuracyM?: number;
+  timestampMs?: number;
+}
+
+export interface PhoneLocationPushState {
+  lat: number;
+  lon: number;
+  sentAtMs: number;
+  deviceId?: string;
+}
+
+export const PHONE_LOCATION_HEARTBEAT_MS = 60_000;
+export const PHONE_LOCATION_MIN_INTERVAL_MS = 5_000;
+export const PHONE_LOCATION_MIN_MOVE_M = 20;
+
+export function isValidPhoneLocationFix(raw: unknown): raw is PhoneLocationFix {
+  if (!raw || typeof raw !== 'object') return false;
+  const src = raw as Record<string, unknown>;
+  if (!isValidLatitude(src.lat) || !isValidLongitude(src.lon)) return false;
+  if (src.accuracyM !== undefined) {
+    if (typeof src.accuracyM !== 'number' || !Number.isFinite(src.accuracyM) || src.accuracyM < 0) {
+      return false;
+    }
+  }
+  if (src.timestampMs !== undefined) {
+    if (typeof src.timestampMs !== 'number' || !Number.isFinite(src.timestampMs) || src.timestampMs <= 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function normalizePhoneTimestamp(timestampMs?: number): number {
+  if (typeof timestampMs === 'number' && Number.isFinite(timestampMs) && timestampMs > 0) {
+    return Math.round(timestampMs);
+  }
+  return Date.now();
+}
+
+/** BLE command payload for op "location". */
+export function buildPhoneLocationCommand(id: number, fix: PhoneLocationFix): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    op: 'location',
+    id,
+    lat: Number(fix.lat.toFixed(6)),
+    lon: Number(fix.lon.toFixed(6)),
+    timestamp: normalizePhoneTimestamp(fix.timestampMs),
+  };
+  if (typeof fix.accuracyM === 'number' && Number.isFinite(fix.accuracyM) && fix.accuracyM >= 0) {
+    payload.accuracy = Math.round(fix.accuracyM);
+  }
+  return payload;
+}
+
+/** HTTP / MQTT payload for /api/location and set/phone_location. */
+export function buildPhoneLocationRestPayload(fix: PhoneLocationFix): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    lat: Number(fix.lat.toFixed(6)),
+    lon: Number(fix.lon.toFixed(6)),
+    timestamp: normalizePhoneTimestamp(fix.timestampMs),
+  };
+  if (typeof fix.accuracyM === 'number' && Number.isFinite(fix.accuracyM) && fix.accuracyM >= 0) {
+    payload.accuracy = Math.round(fix.accuracyM);
+  }
+  return payload;
+}
+
+export function shouldPushPhoneLocation(
+  prev: PhoneLocationPushState | null,
+  fix: PhoneLocationFix,
+  nowMs = Date.now(),
+  deviceId?: string
+): boolean {
+  if (!isValidPhoneLocationFix(fix)) return false;
+  if (!prev) return true;
+  if (prev.deviceId && deviceId && prev.deviceId !== deviceId) return true;
+  const elapsed = nowMs - prev.sentAtMs;
+  if (elapsed >= PHONE_LOCATION_HEARTBEAT_MS || elapsed < 0) return true;
+  if (elapsed < PHONE_LOCATION_MIN_INTERVAL_MS) return false;
+  return haversineMeters(prev.lat, prev.lon, fix.lat, fix.lon) >= PHONE_LOCATION_MIN_MOVE_M;
 }
 
 export interface FindMyCarCommand {

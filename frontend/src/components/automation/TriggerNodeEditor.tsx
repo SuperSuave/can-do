@@ -14,12 +14,14 @@ import {
   Radio,
   Sliders,
   GripVertical,
+  MapPin,
   AlertTriangle
 } from 'lucide-react';
 import { AutomationTrigger, AutomationAction, AutomationCondition } from '../../types/automation';
 import { Catalog, CommandOption } from '../../types/catalog';
 import { CanTopologyConfig } from '../../types/settings';
 import { getAutomationReadAvailability } from '../../utils/busTopology';
+import { getBrowserGeolocation } from '../../utils/geofence';
 import { compileToByteMap, resolveCatalogCommandForTrigger, applyOptionToTrigger, formatDefaultTriggerName } from '../../utils/automationConverters';
 import { formatTriggerSummary } from '../../utils/ruleSummaries';
 import { groupOptionsIntoGridRows, OptionGridGroup, LiveWifiStatus, LiveBleItem } from './liveEvaluator';
@@ -161,6 +163,9 @@ export function TriggerNodeEditor({
     }
     if (trig.type === 'wifi' || trig.type === 'wifi_event' || trig.source === 'wifi') {
       return 'Wi-Fi connection change';
+    }
+    if (trig.type === 'location' || trig.type === 'phone_location' || trig.source === 'location') {
+      return 'Phone location area';
     }
     if (trig.command_name) {
       return `${trig.command_name}${clickSuffix}`;
@@ -753,6 +758,122 @@ export function TriggerNodeEditor({
               onChange={next => onUpdate({ ...trig, ...next })}
             />
           </div>
+        )}
+      </div>
+    );
+  }
+
+  // Phone Location Trigger
+  if (trig.type === 'location' || trig.type === 'phone_location' || trig.source === 'location') {
+    const radius = Number.isFinite(Number(trig.radius_m)) ? Number(trig.radius_m) : 150;
+    const latVal = Number.isFinite(Number(trig.lat)) ? Number(trig.lat) : 0;
+    const lonVal = Number.isFinite(Number(trig.lon)) ? Number(trig.lon) : 0;
+    return (
+      <div
+        {...cardDragProps}
+        className={`p-3.5 rounded-xl bg-surface-secondary border border-success/40 space-y-2.5 text-xs shadow-sm transition ${dragClass}`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            {dragHandle}
+            <button
+              type="button"
+              onClick={() => setCollapsed(!collapsed)}
+              className="text-muted hover:text-foreground transition p-0.5 shrink-0"
+            >
+              {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+            </button>
+            <div className="flex items-center gap-1.5 text-success font-semibold min-w-0">
+              <MapPin className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-foreground truncate">{trig.name || 'Phone Location Area'}</span>
+            </div>
+          </div>
+          {actionButtons}
+        </div>
+
+        {collapsed && (
+          <div className="px-2.5 py-1.5 rounded-lg bg-surface-tertiary/70 border border-border/60 font-mono text-[11px] text-muted truncate">
+            {formatTriggerSummary(trig, catalog)}
+          </div>
+        )}
+
+        {!collapsed && (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
+              <div className="col-span-2">
+                <label className="block text-[11px] font-sans text-muted mb-1">Trigger Name</label>
+                <input
+                  type="text"
+                  value={trig.name || ''}
+                  onChange={e => onUpdate({ ...trig, name: e.target.value })}
+                  placeholder="Phone Location Area"
+                  className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-foreground font-sans text-[11px] focus:outline-none focus:border-accent"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-sans text-muted mb-1">Event</label>
+                <select
+                  value={trig.location_event === 'exit' ? 'exit' : 'enter'}
+                  onChange={e => onUpdate({ ...trig, location_event: e.target.value })}
+                  className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-accent font-sans"
+                >
+                  <option value="enter">Enters area</option>
+                  <option value="exit">Leaves area</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-sans text-muted mb-1">Radius (m)</label>
+                <DraftNumberInput
+                  integer
+                  min={10}
+                  max={100000}
+                  fallback={150}
+                  value={radius}
+                  onCommit={val => onUpdate({ ...trig, radius_m: val })}
+                  className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-accent font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-sans text-muted mb-1">Latitude</label>
+                <DraftNumberInput
+                  step="any"
+                  min={-90}
+                  max={90}
+                  fallback={0}
+                  value={latVal}
+                  onCommit={val => onUpdate({ ...trig, lat: val })}
+                  className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-foreground font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-sans text-muted mb-1">Longitude</label>
+                <DraftNumberInput
+                  step="any"
+                  min={-180}
+                  max={180}
+                  fallback={0}
+                  value={lonVal}
+                  onCommit={val => onUpdate({ ...trig, lon: val })}
+                  className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-foreground font-mono"
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void getBrowserGeolocation().then(coords => {
+                  if (coords) onUpdate({ ...trig, lat: coords.lat, lon: coords.lon });
+                });
+              }}
+              className="inline-flex items-center gap-1 text-[11px] font-sans font-semibold text-success hover:underline"
+            >
+              <MapPin className="w-3 h-3" />
+              Use my current location
+            </button>
+            <p className="text-[11px] text-muted font-sans leading-snug">
+              Uses the phone GPS location sent by the CAN Do app while it is connected. The first fix sets the starting side, then each crossing of the radius fires this trigger.
+            </p>
+          </>
         )}
       </div>
     );

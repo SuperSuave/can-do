@@ -34,7 +34,10 @@ import {
   parseGearState,
   parseSpeedKph,
   pickFindMyCarCommand,
+  shouldPushPhoneLocation,
   type ParkedLocation,
+  type PhoneLocationFix,
+  type PhoneLocationPushState,
 } from './ble/parkedLocation';
 import { buildLastKnownSnapshot, summarizeSnapshot } from './ble/snapshots';
 import { DrivingExtrasBridge, type DrivingExtrasNativeStatus } from './ble/drivingExtras';
@@ -244,6 +247,7 @@ export function App() {
   const chargingSnapshotRef = useRef<ChargingStatusSnapshot | null>(null);
   const chargingBridgeRef = useRef<{ sig: string; atMs: number }>({ sig: '', atMs: 0 });
   const findMyCarGpsRef = useRef<{ lat: number; lon: number; accuracyM?: number } | null>(null);
+  const phoneLocationLastPushRef = useRef<PhoneLocationPushState | null>(null);
   const findMyCarParkCapturedRef = useRef<boolean>(false);
   const findMyCarLastGearRef = useRef<string | null>(null);
 
@@ -1007,6 +1011,53 @@ export function App() {
     []
   );
 
+  const pushPhoneLocation = useCallback(async (fix: PhoneLocationFix | null): Promise<boolean> => {
+    if (!fix || !settingsRef.current.findMyCarEnabled) return false;
+    const nowMs = Date.now();
+    const activeFix: PhoneLocationFix = {
+      lat: fix.lat,
+      lon: fix.lon,
+      ...(typeof fix.accuracyM === 'number' && Number.isFinite(fix.accuracyM)
+        ? { accuracyM: fix.accuracyM }
+        : {}),
+      timestampMs: nowMs,
+    };
+    const remote = transportModeRef.current === 'ble' ? null : remoteClientRef.current;
+    const remoteReady = Boolean(
+      remote &&
+        (transportModeRef.current === 'lan' ? remote.connected : remote.connected && remote.deviceOnline)
+    );
+    const bleClient = clientRef.current;
+    const bleReady = !remote && Boolean(bleClient?.isAuthenticated);
+    if (!remoteReady && !bleReady) return false;
+    const targetDeviceId = remote
+      ? remote.getDeviceMeta()?.deviceId ?? ''
+      : bleClient?.currentDeviceInfo?.id ?? deviceInfoRef.current?.id ?? '';
+    const targetKey = remote ? `remote:${targetDeviceId}` : `ble:${targetDeviceId}`;
+    if (!shouldPushPhoneLocation(phoneLocationLastPushRef.current, activeFix, nowMs, targetKey)) {
+      return false;
+    }
+    let ok = false;
+    try {
+      if (remote) {
+        ok = remote.sendLocation ? await remote.sendLocation(activeFix) : false;
+      } else if (bleClient) {
+        ok = await bleClient.sendLocation(activeFix);
+      }
+    } catch {
+      ok = false;
+    }
+    if (ok) {
+      phoneLocationLastPushRef.current = {
+        lat: activeFix.lat,
+        lon: activeFix.lon,
+        sentAtMs: Date.now(),
+        ...(targetDeviceId ? { deviceId: targetKey } : {}),
+      };
+    }
+    return ok;
+  }, []);
+
   const handleToggleFindMyCar = useCallback(async (enabled: boolean) => {
     const saved = await appStoreRef.current.saveSettings({ findMyCarEnabled: enabled });
     settingsRef.current = saved;
@@ -1015,6 +1066,7 @@ export function App() {
       findMyCarParkCapturedRef.current = false;
     } else {
       findMyCarGpsRef.current = null;
+      phoneLocationLastPushRef.current = null;
     }
   }, []);
 
@@ -1298,11 +1350,18 @@ export function App() {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return;
     const savePos = (pos: GeolocationPosition) => {
       const acc = pos.coords.accuracy;
-      findMyCarGpsRef.current = {
+      const fix: PhoneLocationFix = {
         lat: pos.coords.latitude,
         lon: pos.coords.longitude,
         ...(typeof acc === 'number' && Number.isFinite(acc) ? { accuracyM: acc } : {}),
+        timestampMs: Date.now(),
       };
+      findMyCarGpsRef.current = {
+        lat: fix.lat,
+        lon: fix.lon,
+        ...(typeof fix.accuracyM === 'number' ? { accuracyM: fix.accuracyM } : {}),
+      };
+      void pushPhoneLocation(fix);
     };
     const watchId = navigator.geolocation.watchPosition(savePos, () => {}, {
       enableHighAccuracy: true,
@@ -1317,7 +1376,49 @@ export function App() {
     return () => {
       navigator.geolocation.clearWatch(watchId);
     };
-  }, [settings.findMyCarEnabled]);
+  }, [settings.findMyCarEnabled, pushPhoneLocation]);
+
+  useEffect(() => {
+    if (!settings.findMyCarEnabled) {
+      phoneLocationLastPushRef.current = null;
+      return;
+    }
+    const pushCurrent = () => {
+      const gps = findMyCarGpsRef.current;
+      if (!gps) return;
+      void pushPhoneLocation({
+        lat: gps.lat,
+        lon: gps.lon,
+        ...(typeof gps.accuracyM === 'number' ? { accuracyM: gps.accuracyM } : {}),
+        timestampMs: Date.now(),
+      });
+    };
+    const timer = setInterval(pushCurrent, 30_000);
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') pushCurrent();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    pushCurrent();
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [
+    settings.findMyCarEnabled,
+    pushPhoneLocation,
+    authenticated,
+    transportMode,
+    remoteStatus?.connected,
+    remoteStatus?.deviceOnline,
+    deviceInfo?.id,
+  ]);
+
+  useEffect(() => {
+    const disconnected = transportMode === 'ble' ? !authenticated : !remoteStatus?.connected;
+    if (disconnected) {
+      phoneLocationLastPushRef.current = null;
+    }
+  }, [authenticated, transportMode, remoteStatus?.connected]);
 
   useEffect(() => {
     let cancelled = false;

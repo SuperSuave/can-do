@@ -237,6 +237,14 @@ function inferBlockTypeFromRawObject(obj: Record<string, any>): ClipboardBlockTy
     return 'trigger';
   }
 
+  // Phone location blocks share type "location": distinguish by trigger fields
+  if (rawType === 'location') {
+    if (obj.location_event !== undefined || obj.source === 'location') {
+      return 'trigger';
+    }
+    return 'condition';
+  }
+
   // Shared ble_button / ble_key / wifi / paak types: distinguish by trigger source/event fields
   if (rawType === 'ble_button' || rawType === 'ble_key' || rawType === 'wifi' || rawType === 'paak' || rawType === 'ble_paak') {
     if (
@@ -257,7 +265,7 @@ function inferBlockTypeFromRawObject(obj: Record<string, any>): ClipboardBlockTy
 
   if (
     typeof obj.source === 'string' &&
-    ['can', 'ble', 'wifi', 'time', 'voltage', 'mqtt', 'preset'].includes(obj.source)
+    ['can', 'ble', 'wifi', 'time', 'voltage', 'mqtt', 'preset', 'location'].includes(obj.source)
   ) {
     return 'trigger';
   }

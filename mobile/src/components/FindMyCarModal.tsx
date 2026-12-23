@@ -89,8 +89,9 @@ export function FindMyCarModal({
               Save my parking spot
             </p>
             <p className="text-xs mt-1 leading-snug" style={{ color: 'var(--muted)' }}>
-              Saves your phone location when the car parks. Stored only on this phone. You can
-              delete it at any time.
+              Saves your phone location when the car parks. While connected, also sends your
+              phone location to the car so automations can use it (for example, arrive home). Your
+              saved spot stays on this phone. You can delete it at any time.
             </p>
           </div>
           <button

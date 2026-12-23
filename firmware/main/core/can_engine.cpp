@@ -1271,6 +1271,52 @@ bool rtc_can_state_restore(void) {
 
 static bool evaluate_condition_ctx(const AutomationCondition& cond, const EvalContext& ctx);
 
+struct PhoneLocationState {
+    std::mutex mtx;
+    bool valid = false;
+    double lat = 0.0;
+    double lon = 0.0;
+    float accuracy_m = -1.0f;
+    uint64_t last_timestamp_ms = 0;
+    uint32_t received_at_ms = 0;
+};
+static PhoneLocationState s_phone_location;
+static constexpr uint32_t PHONE_LOCATION_STALE_MS = 5 * 60 * 1000;
+
+static double phone_location_haversine_m(double lat1, double lon1, double lat2, double lon2) {
+    const double to_rad = 3.14159265358979323846 / 180.0;
+    const double p1 = lat1 * to_rad;
+    const double p2 = lat2 * to_rad;
+    const double dp = (lat2 - lat1) * to_rad;
+    const double dl = (lon2 - lon1) * to_rad;
+    double a = std::sin(dp / 2.0) * std::sin(dp / 2.0) +
+               std::cos(p1) * std::cos(p2) * std::sin(dl / 2.0) * std::sin(dl / 2.0);
+    if (a < 0.0) a = 0.0;
+    if (a > 1.0) a = 1.0;
+    return 2.0 * 6371000.0 * std::atan2(std::sqrt(a), std::sqrt(1.0 - a));
+}
+
+bool can_engine_get_phone_location(double* lat, double* lon, float* accuracy_m) {
+    std::lock_guard<std::mutex> lock(s_phone_location.mtx);
+    if (!s_phone_location.valid) return false;
+    const uint32_t now_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+    if (s_phone_location.received_at_ms != 0 &&
+        (now_ms - s_phone_location.received_at_ms) > PHONE_LOCATION_STALE_MS) {
+        s_phone_location.valid = false;
+        return false;
+    }
+    if (lat) *lat = s_phone_location.lat;
+    if (lon) *lon = s_phone_location.lon;
+    if (accuracy_m) *accuracy_m = s_phone_location.accuracy_m;
+    return true;
+}
+
+double can_engine_distance_to_phone_location_m(double lat, double lon) {
+    double plat = 0.0, plon = 0.0;
+    if (!can_engine_get_phone_location(&plat, &plon, nullptr)) return -1.0;
+    return phone_location_haversine_m(plat, plon, lat, lon);
+}
+
 static bool evaluate_condition_raw(const AutomationCondition& cond, const EvalContext& ctx) {
     switch (cond.logic) {
         case ConditionLogic::AND_GROUP: {
@@ -1565,6 +1611,14 @@ static bool evaluate_condition_raw(const AutomationCondition& cond, const EvalCo
                     }
                 }
                 return check_away;
+            }
+
+            if (cond.type == "location" || cond.type == "phone_location") {
+                double plat = 0.0, plon = 0.0;
+                if (!can_engine_get_phone_location(&plat, &plon, nullptr)) return false;
+                const double dist_m = phone_location_haversine_m(plat, plon, cond.location_lat, cond.location_lon);
+                const bool inside = dist_m <= static_cast<double>(cond.location_radius_m);
+                return cond.target_bool ? inside : !inside;
             }
 
             if (cond.type == "voltage" || cond.type == "vbat") {
@@ -2201,6 +2255,17 @@ static bool evaluate_trigger_state_now(const AutomationTrigger& trig, uint32_t n
             }
             return true;
         }
+    }
+
+    if (trig.type == "location" || trig.type == "phone_location") {
+        double plat = 0.0, plon = 0.0;
+        if (!can_engine_get_phone_location(&plat, &plon, nullptr)) return false;
+        const double dist_m = phone_location_haversine_m(plat, plon, trig.location_lat, trig.location_lon);
+        const bool inside = dist_m <= static_cast<double>(trig.location_radius_m);
+        const bool check_away = (strcasecmp(trig.location_event.c_str(), "exit") == 0 ||
+                                 strcasecmp(trig.location_event.c_str(), "leave") == 0 ||
+                                 strcasecmp(trig.location_event.c_str(), "outside") == 0);
+        return check_away ? !inside : inside;
     }
 
     return false;
@@ -2851,6 +2916,40 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
             ESP_LOGI(TAG, "Automation rule '%s' %s via entity command", matched_rule_id.c_str(), matched_state == "ON" ? "enabled" : "disabled");
             return true;
         }
+    }
+
+    if (entity_id == "phone_location" || entity_id == "phone_location_set") {
+        if (command_label.empty() || command_label[0] != '{') return false;
+        cJSON* root = cJSON_Parse(command_label.c_str());
+        if (!root) return false;
+        cJSON* la = cJSON_GetObjectItem(root, "lat");
+        if (!la) la = cJSON_GetObjectItem(root, "latitude");
+        cJSON* lo = cJSON_GetObjectItem(root, "lon");
+        if (!lo) lo = cJSON_GetObjectItem(root, "lng");
+        if (!lo) lo = cJSON_GetObjectItem(root, "longitude");
+        cJSON* ac = cJSON_GetObjectItem(root, "accuracy");
+        if (!ac) ac = cJSON_GetObjectItem(root, "accuracy_m");
+        cJSON* ts = cJSON_GetObjectItem(root, "timestamp");
+        if (!ts) ts = cJSON_GetObjectItem(root, "timestamp_ms");
+        bool ok = false;
+        double lat = 0.0, lon = 0.0;
+        float acc = -1.0f;
+        uint64_t ts_ms = 0;
+        if (cJSON_IsNumber(la) && cJSON_IsNumber(lo) &&
+            std::isfinite(la->valuedouble) && std::isfinite(lo->valuedouble)) {
+            lat = la->valuedouble;
+            lon = lo->valuedouble;
+            if (cJSON_IsNumber(ac) && std::isfinite(ac->valuedouble) && ac->valuedouble >= 0.0) {
+                acc = static_cast<float>(ac->valuedouble);
+            }
+            if (cJSON_IsNumber(ts) && std::isfinite(ts->valuedouble) && ts->valuedouble > 0.0) {
+                const double tv = ts->valuedouble;
+                ts_ms = (tv < 1e12) ? static_cast<uint64_t>(tv * 1000.0) : static_cast<uint64_t>(tv);
+            }
+            ok = can_engine_update_phone_location(lat, lon, acc, ts_ms);
+        }
+        cJSON_Delete(root);
+        return ok;
     }
 
     if (entity_id == "battery_preconditioning" || entity_id == "precondition") {
@@ -5221,6 +5320,97 @@ void can_engine_on_ble_beacon_event(const std::string& uuid, const std::string& 
         }
     }
     dispatch_fired_rule_events(fired_events);
+}
+
+bool can_engine_update_phone_location(double lat, double lon, float accuracy_m, uint64_t timestamp_ms) {
+    if (!std::isfinite(lat) || !std::isfinite(lon) ||
+        lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
+        return false;
+    }
+    if (!std::isfinite(accuracy_m) || accuracy_m < 0.0f || accuracy_m > 100000.0f) {
+        accuracy_m = -1.0f;
+    }
+    const uint32_t received_now_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+    bool reset_baselines = false;
+    {
+        std::lock_guard<std::mutex> lock(s_phone_location.mtx);
+        if (timestamp_ms > 0 && s_phone_location.last_timestamp_ms > 0) {
+            if (timestamp_ms < s_phone_location.last_timestamp_ms) {
+                return false;
+            }
+            if (timestamp_ms == s_phone_location.last_timestamp_ms) {
+                return true;
+            }
+        }
+        reset_baselines = !s_phone_location.valid || s_phone_location.received_at_ms == 0 ||
+                          (received_now_ms - s_phone_location.received_at_ms) > PHONE_LOCATION_STALE_MS;
+        s_phone_location.valid = true;
+        s_phone_location.lat = lat;
+        s_phone_location.lon = lon;
+        s_phone_location.accuracy_m = accuracy_m;
+        s_phone_location.received_at_ms = received_now_ms;
+        if (timestamp_ms > 0) s_phone_location.last_timestamp_ms = timestamp_ms;
+    }
+
+    char coord_buf[48];
+    char lat_buf[24];
+    char lon_buf[24];
+    snprintf(coord_buf, sizeof(coord_buf), "%.5f,%.5f", lat, lon);
+    snprintf(lat_buf, sizeof(lat_buf), "%.5f", lat);
+    snprintf(lon_buf, sizeof(lon_buf), "%.5f", lon);
+    emit_live_entity_state("phone_location", coord_buf);
+    emit_live_entity_state("phone_latitude", lat_buf);
+    emit_live_entity_state("phone_longitude", lon_buf);
+    if (accuracy_m >= 0.0f) {
+        char acc_buf[16];
+        snprintf(acc_buf, sizeof(acc_buf), "%d", static_cast<int>(std::lround(accuracy_m)));
+        emit_live_entity_state("phone_location_accuracy", acc_buf);
+    }
+
+    const bool automations_active = are_automations_active();
+    const uint32_t now_ms = received_now_ms;
+    std::vector<FiredRuleEvent> fired_events;
+    {
+        std::lock_guard<std::mutex> lock(g_automations_mutex);
+        for (auto& rule : global_automations) {
+            const bool can_fire_rule =
+                automations_active && rule.enabled && !(rule.is_running && rule.is_running->load());
+            for (const auto& trig : rule.triggers) {
+                if (trig.type != "location" && trig.type != "phone_location") continue;
+                if (!trig.location_state) continue;
+                const bool inside = phone_location_haversine_m(lat, lon, trig.location_lat, trig.location_lon) <=
+                                    static_cast<double>(trig.location_radius_m);
+                bool has_prev = false;
+                bool prev_inside = false;
+                {
+                    std::lock_guard<std::mutex> lk(trig.location_state->mtx);
+                    if (reset_baselines) {
+                        trig.location_state->has_prev = false;
+                    }
+                    has_prev = trig.location_state->has_prev;
+                    prev_inside = trig.location_state->last_inside;
+                    if (!has_prev) {
+                        trig.location_state->has_prev = true;
+                        trig.location_state->last_inside = inside;
+                    } else if (inside != prev_inside) {
+                        trig.location_state->last_inside = inside;
+                    }
+                }
+                // Always track the baseline, even while paused or while the rule is disabled/running.
+                if (!can_fire_rule) continue;
+                if (!has_prev) continue; // First fix (or fresh tracking session) sets the baseline without firing.
+                if (inside == prev_inside) continue;
+                const bool is_exit = (strcasecmp(trig.location_event.c_str(), "exit") == 0 ||
+                                      strcasecmp(trig.location_event.c_str(), "leave") == 0 ||
+                                      strcasecmp(trig.location_event.c_str(), "outside") == 0);
+                const bool matched = is_exit ? !inside : inside;
+                if (!matched) continue;
+                try_fire_rule_trigger(rule, trig, now_ms, "Phone location", &fired_events);
+            }
+        }
+    }
+    dispatch_fired_rule_events(fired_events);
+    return true;
 }
 
 

@@ -331,6 +331,7 @@ export class MockBleTransport implements BleTransport {
   private onDisconnectCb: (() => void) | null = null;
   public lastNavPayload: Record<string, unknown> | null = null;
   public lastNotifyPayload: Record<string, unknown> | null = null;
+  public lastLocationPayload: Record<string, unknown> | null = null;
 
   private liveStates: Record<string, string> = {
     bms_display_soc: '78.5%',
@@ -703,6 +704,31 @@ export class MockBleTransport implements BleTransport {
       if (ok) {
         this.applySimulatedCommand(entity, command, mode, action);
       }
+      return;
+    }
+    if (op === 'location') {
+      const lat = Number(msg.lat);
+      const lon = Number(msg.lon);
+      const rawAcc = msg.accuracy ?? msg.accuracy_m;
+      const acc = rawAcc === undefined ? Number.NaN : Number(rawAcc);
+      const valid =
+        Number.isFinite(lat) && Number.isFinite(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+      if (valid) {
+        this.lastLocationPayload = { ...msg };
+        const updates: Array<[string, string]> = [
+          ['phone_location', `${lat.toFixed(5)},${lon.toFixed(5)}`],
+          ['phone_latitude', lat.toFixed(5)],
+          ['phone_longitude', lon.toFixed(5)],
+        ];
+        if (Number.isFinite(acc) && acc >= 0) {
+          updates.push(['phone_location_accuracy', String(Math.round(acc))]);
+        }
+        for (const [e, v] of updates) {
+          this.liveStates[e] = v;
+          setTimeout(() => this.emitFramed(GATT_CHAR_STATE_UUID, { t: 'st', e, v }), this.latencyMs + 15);
+        }
+      }
+      this.emitFramed(GATT_CHAR_STATE_UUID, { t: 'ack', id, ok: valid });
       return;
     }
     if (op === 'nav') {

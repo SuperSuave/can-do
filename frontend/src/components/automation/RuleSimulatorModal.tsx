@@ -24,7 +24,8 @@ import {
   Radio,
   Wifi,
   Bluetooth,
-  BatteryCharging
+  BatteryCharging,
+  MapPin
 } from 'lucide-react';
 import { AutomationAction, AutomationCondition, AutomationRule } from '../../types/automation';
 import { Catalog } from '../../types/catalog';
@@ -76,6 +77,8 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
   const [mockWifiRssi, setMockWifiRssi] = useState<number>(-55);
   const [mockBlePresent, setMockBlePresent] = useState<boolean>(true);
   const [mockBleRssi, setMockBleRssi] = useState<number>(-60);
+  const [mockPhoneLat, setMockPhoneLat] = useState<string>('37.50000');
+  const [mockPhoneLon, setMockPhoneLon] = useState<string>('-122.00000');
   const [pingPongDirs, setPingPongDirs] = useState<Map<string, number>>(new Map());
   const [stepCounter, setStepCounter] = useState<number>(1);
   const [hwStatus, setHwStatus] = useState<{ loading: boolean; text?: string; passed?: boolean } | null>(null);
@@ -88,7 +91,8 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
         usesVoltage: false,
         usesTime: false,
         usesWifi: false,
-        usesBle: false
+        usesBle: false,
+        usesLocation: false
       };
     }
     return discoverRuleSimulationInputs(rule, catalog);
@@ -140,6 +144,13 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
     setMockBlePresent(true);
     setMockBleRssi(-60);
 
+    const liveLat = entityStates.get('phone_latitude') || '37.50000';
+    const liveLon = entityStates.get('phone_longitude') || '-122.00000';
+    setMockPhoneLat(liveLat);
+    setMockPhoneLon(liveLon);
+    nextEnts.set('phone_latitude', liveLat);
+    nextEnts.set('phone_longitude', liveLon);
+
     setMockEntityStates(nextEnts);
     setMockCanFrames(nextFrames);
   };
@@ -181,6 +192,8 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
   const effectiveEntityStates = new Map(mockEntityStates);
   effectiveEntityStates.set('cond_aux_12v_battery', mockVbat);
   effectiveEntityStates.set('vbat', mockVbat);
+  effectiveEntityStates.set('phone_latitude', mockPhoneLat.trim());
+  effectiveEntityStates.set('phone_longitude', mockPhoneLon.trim());
 
   const effectiveWifi: LiveWifiStatus = {
     sta_connected: mockWifiConnected,
@@ -300,7 +313,8 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
     discovered.rawCanFrames.length > 0 ||
     discovered.usesVoltage ||
     discovered.usesWifi ||
-    discovered.usesBle;
+    discovered.usesBle ||
+    discovered.usesLocation;
 
   return (
     <Modal isOpen={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -490,6 +504,32 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                       </div>
                     );
                   })}
+
+                  {/* Phone Location Override */}
+                  {discovered.usesLocation && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-separator/70">
+                      <span className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-success" />
+                        <span>Phone location (simulated)</span>
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={mockPhoneLat}
+                          onChange={(e) => setMockPhoneLat(e.target.value)}
+                          placeholder="Latitude"
+                          className="w-24 px-2 py-0.5 rounded bg-surface border border-border text-xs font-mono text-foreground"
+                        />
+                        <input
+                          type="text"
+                          value={mockPhoneLon}
+                          onChange={(e) => setMockPhoneLon(e.target.value)}
+                          placeholder="Longitude"
+                          className="w-24 px-2 py-0.5 rounded bg-surface border border-border text-xs font-mono text-foreground"
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {/* Voltage Override */}
                   {discovered.usesVoltage && (

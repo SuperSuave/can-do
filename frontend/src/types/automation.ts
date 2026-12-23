@@ -12,8 +12,8 @@ export type TriggerCombineMode = 'any' | 'all' | 'sequence';
 export interface AutomationTrigger {
   id: string;
   _clientId?: string;
-  source: 'preset' | 'can' | 'time' | 'voltage' | 'mqtt' | 'ble' | 'wifi';
-  type?: 'byte_transition' | 'time_schedule' | 'can_rx' | 'mqtt' | 'ble_button' | 'ble_key' | 'paak' | 'ble_paak' | 'wifi' | 'wifi_event' | 'device_event' | string;
+  source: 'preset' | 'can' | 'time' | 'voltage' | 'mqtt' | 'ble' | 'wifi' | 'location';
+  type?: 'byte_transition' | 'time_schedule' | 'can_rx' | 'mqtt' | 'ble_button' | 'ble_key' | 'paak' | 'ble_paak' | 'wifi' | 'wifi_event' | 'device_event' | 'location' | string;
   can_id?: string;
   bus?: number;
   click_count?: number; // 1 = single, 2 = double, 3 = triple
@@ -67,12 +67,17 @@ export interface AutomationTrigger {
   ssid?: string;
   client_mac?: string;
   target_rssi?: number;
+  // Phone location geofence fields
+  location_event?: 'enter' | 'exit' | string;
+  lat?: number;
+  lon?: number;
+  radius_m?: number;
 }
 
 export interface AutomationCondition {
   id: string;
   _clientId?: string;
-  type?: 'can_state' | 'byte_value' | 'time_condition' | 'time' | 'param_range' | 'voltage' | 'and' | 'or' | 'not' | 'and_group' | 'or_group' | 'not_group' | 'triggered_by' | 'trigger' | 'device_state' | 'wifi' | 'wifi_condition' | 'ble_button' | 'ble_key' | 'ble_device' | 'ble_beacon' | 'beacon' | 'ble_presence' | 'paak' | 'ble_paak' | 'ble';
+  type?: 'can_state' | 'byte_value' | 'time_condition' | 'time' | 'param_range' | 'voltage' | 'and' | 'or' | 'not' | 'and_group' | 'or_group' | 'not_group' | 'triggered_by' | 'trigger' | 'device_state' | 'wifi' | 'wifi_condition' | 'ble_button' | 'ble_key' | 'ble_device' | 'ble_beacon' | 'beacon' | 'ble_presence' | 'paak' | 'ble_paak' | 'ble' | 'location';
   logic?: 'and' | 'or' | 'not' | 'leaf';
   trigger_id?: string;
   can_id?: string;
@@ -121,6 +126,10 @@ export interface AutomationCondition {
   beacon_uuid?: string; // optional iBeacon UUID or beacon MAC filter
   beacon_major?: number;
   beacon_minor?: number;
+  // Phone location geofence fields
+  lat?: number;
+  lon?: number;
+  radius_m?: number;
   // Sustained state duration (0 or omitted = immediate)
   for_sec?: number;
   for_ms?: number;

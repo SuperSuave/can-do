@@ -1,4 +1,9 @@
 import {
+  buildPhoneLocationRestPayload,
+  isValidPhoneLocationFix,
+  type PhoneLocationFix,
+} from '../ble/parkedLocation';
+import {
   normalizeLanBaseUrl,
   type RemoteConnectionStatus,
   type RemoteDeviceMeta,
@@ -306,6 +311,25 @@ export class LanWsRemoteClient implements RemoteTransportClient {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ entity: entity.trim(), command }),
+        signal: controller.signal,
+      });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async sendLocation(fix: PhoneLocationFix): Promise<boolean> {
+    if (!this.httpUrl || !isValidPhoneLocationFix(fix)) return false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const res = await this.fetchImpl(`${this.httpUrl}/api/location`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildPhoneLocationRestPayload(fix)),
         signal: controller.signal,
       });
       return res.ok;

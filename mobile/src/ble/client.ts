@@ -26,6 +26,11 @@ import {
   type WifiScanAp,
   type WifiStatusMessage,
 } from './protocol';
+import {
+  buildPhoneLocationCommand,
+  isValidPhoneLocationFix,
+  type PhoneLocationFix,
+} from './parkedLocation';
 import type { AppStateStore, CredentialStore, PairedCredential } from './storage';
 import type { BleTransport } from './transport';
 
@@ -534,6 +539,20 @@ export class CanDoBleClient {
     const resp = await this.writeCmdAndAwait(id, payload, 5_000);
     if (resp.t !== 'ack') {
       throw new Error(`Unexpected notify response: ${resp.t}`);
+    }
+    return resp.ok;
+  }
+
+  async sendLocation(fix: PhoneLocationFix): Promise<boolean> {
+    this.requireAuthenticated();
+    if (!isValidPhoneLocationFix(fix)) {
+      throw new Error('Invalid phone location');
+    }
+    const id = this.nextId();
+    const payload = buildPhoneLocationCommand(id, fix);
+    const resp = await this.writeCmdAndAwait(id, payload, 4_000);
+    if (resp.t !== 'ack') {
+      throw new Error(`Unexpected location response: ${resp.t}`);
     }
     return resp.ok;
   }
