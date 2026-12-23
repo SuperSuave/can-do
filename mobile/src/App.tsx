@@ -29,12 +29,14 @@ import {
   type DepartureSchedule,
 } from './ble/departureSchedules';
 import {
+  PHONE_LOCATION_PARK_FALLBACK_MAX_AGE_MS,
   isVehicleMovingForLocation,
   isVehicleParkedForLocation,
   parseGearState,
   parseSpeedKph,
   pickFindMyCarCommand,
   shouldPushPhoneLocation,
+  trackParkForLocationPush,
   type ParkedLocation,
   type PhoneLocationFix,
   type PhoneLocationPushState,
@@ -246,10 +248,16 @@ export function App() {
   const lastSnapshotSaveAtRef = useRef<number>(0);
   const chargingSnapshotRef = useRef<ChargingStatusSnapshot | null>(null);
   const chargingBridgeRef = useRef<{ sig: string; atMs: number }>({ sig: '', atMs: 0 });
-  const findMyCarGpsRef = useRef<{ lat: number; lon: number; accuracyM?: number } | null>(null);
+  const findMyCarGpsRef = useRef<{
+    lat: number;
+    lon: number;
+    accuracyM?: number;
+    timestampMs: number;
+  } | null>(null);
   const phoneLocationLastPushRef = useRef<PhoneLocationPushState | null>(null);
   const findMyCarParkCapturedRef = useRef<boolean>(false);
-  const findMyCarLastGearRef = useRef<string | null>(null);
+  const findMyCarLastGearRef = useRef<'P' | 'R' | 'N' | 'D' | null>(null);
+  const findMyCarParkPushPendingRef = useRef<boolean>(false);
 
   catalogRef.current = catalog;
   catalogVersionRef.current = catalogVersion;
@@ -493,6 +501,111 @@ export function App() {
     []
   );
 
+  const pushPhoneLocation = useCallback(
+    async (fix: PhoneLocationFix | null, options?: { force?: boolean }): Promise<boolean> => {
+      if (!fix || !settingsRef.current.findMyCarEnabled) return false;
+      const nowMs = Date.now();
+      const activeFix: PhoneLocationFix = {
+        lat: fix.lat,
+        lon: fix.lon,
+        ...(typeof fix.accuracyM === 'number' && Number.isFinite(fix.accuracyM)
+          ? { accuracyM: fix.accuracyM }
+          : {}),
+        timestampMs: nowMs,
+      };
+      const remote = transportModeRef.current === 'ble' ? null : remoteClientRef.current;
+      const remoteReady = Boolean(
+        remote &&
+          (transportModeRef.current === 'lan' ? remote.connected : remote.connected && remote.deviceOnline)
+      );
+      const bleClient = clientRef.current;
+      const bleReady = !remote && Boolean(bleClient?.isAuthenticated);
+      if (!remoteReady && !bleReady) return false;
+      const targetDeviceId = remote
+        ? remote.getDeviceMeta()?.deviceId ?? ''
+        : bleClient?.currentDeviceInfo?.id ?? deviceInfoRef.current?.id ?? '';
+      const targetKey = remote ? `remote:${targetDeviceId}` : `ble:${targetDeviceId}`;
+      if (
+        !shouldPushPhoneLocation(
+          phoneLocationLastPushRef.current,
+          activeFix,
+          nowMs,
+          targetKey,
+          options?.force === true
+        )
+      ) {
+        return false;
+      }
+      let ok = false;
+      try {
+        if (remote) {
+          ok = remote.sendLocation ? await remote.sendLocation(activeFix) : false;
+        } else if (bleClient) {
+          ok = await bleClient.sendLocation(activeFix);
+        }
+      } catch {
+        ok = false;
+      }
+      if (ok) {
+        phoneLocationLastPushRef.current = {
+          lat: activeFix.lat,
+          lon: activeFix.lon,
+          sentAtMs: Date.now(),
+          ...(targetDeviceId ? { deviceId: targetKey } : {}),
+        };
+      }
+      return ok;
+    },
+    []
+  );
+
+  const pushFreshPhoneLocation = useCallback(
+    (options?: { force?: boolean }) => {
+      const sendCached = () => {
+        if (!settingsRef.current.findMyCarEnabled) return;
+        const gps = findMyCarGpsRef.current;
+        if (!gps) return;
+        // Do not present an old cached fix as a fresh park-time location.
+        if (Date.now() - gps.timestampMs > PHONE_LOCATION_PARK_FALLBACK_MAX_AGE_MS) return;
+        void pushPhoneLocation(
+          {
+            lat: gps.lat,
+            lon: gps.lon,
+            ...(typeof gps.accuracyM === 'number' ? { accuracyM: gps.accuracyM } : {}),
+            timestampMs: Date.now(),
+          },
+          options
+        );
+      };
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        sendCached();
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (!settingsRef.current.findMyCarEnabled) return;
+          const acc = pos.coords.accuracy;
+          const fix: PhoneLocationFix = {
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+            ...(typeof acc === 'number' && Number.isFinite(acc) ? { accuracyM: acc } : {}),
+            timestampMs: Date.now(),
+          };
+          findMyCarGpsRef.current = {
+            lat: fix.lat,
+            lon: fix.lon,
+            ...(typeof fix.accuracyM === 'number' ? { accuracyM: fix.accuracyM } : {}),
+            timestampMs: fix.timestampMs ?? Date.now(),
+          };
+          void pushPhoneLocation(fix, options);
+        },
+        () => sendCached(),
+        { enableHighAccuracy: true, maximumAge: 5_000, timeout: 10_000 }
+      );
+    },
+    [pushPhoneLocation]
+  );
+
   const handleParkedLocationUpdate = useCallback(
     (info: DeviceInfo | null, states: Record<string, string>) => {
       const gear = parseGearState(
@@ -502,15 +615,27 @@ export function App() {
       const parked = isVehicleParkedForLocation({ gear, speedKph: speed });
       const moving = isVehicleMovingForLocation({ gear, speedKph: speed });
       if (moving) findMyCarParkCapturedRef.current = false;
-      const prevGear = findMyCarLastGearRef.current;
-      if (gear !== null) findMyCarLastGearRef.current = gear;
-      if (!info || !settingsRef.current.findMyCarEnabled) return;
+      if (!info || !settingsRef.current.findMyCarEnabled) {
+        findMyCarLastGearRef.current = null;
+        findMyCarParkPushPendingRef.current = false;
+        return;
+      }
+      const tracker = trackParkForLocationPush(
+        { lastGear: findMyCarLastGearRef.current, pending: findMyCarParkPushPendingRef.current },
+        gear,
+        parked
+      );
+      findMyCarLastGearRef.current = tracker.lastGear;
+      findMyCarParkPushPendingRef.current = tracker.pending;
+      if (tracker.shouldPush) {
+        // Fresh location at park time: bypass the throttle and ask for a new GPS fix.
+        pushFreshPhoneLocation({ force: true });
+      }
       if (!parked || findMyCarParkCapturedRef.current) return;
+      const existing = settingsRef.current.parkedLocations[info.id];
+      if (existing && !tracker.shouldPush) return;
       const gps = findMyCarGpsRef.current;
       if (!gps) return;
-      const existing = settingsRef.current.parkedLocations[info.id];
-      const enteredPark = prevGear !== null && prevGear !== 'P';
-      if (existing && !enteredPark) return;
       findMyCarParkCapturedRef.current = true;
       const loc: ParkedLocation = {
         lat: gps.lat,
@@ -528,7 +653,7 @@ export function App() {
           setSettings(saved);
         });
     },
-    []
+    [pushFreshPhoneLocation]
   );
 
   const syncQuickAccessSnapshot = useCallback(
@@ -1011,53 +1136,6 @@ export function App() {
     []
   );
 
-  const pushPhoneLocation = useCallback(async (fix: PhoneLocationFix | null): Promise<boolean> => {
-    if (!fix || !settingsRef.current.findMyCarEnabled) return false;
-    const nowMs = Date.now();
-    const activeFix: PhoneLocationFix = {
-      lat: fix.lat,
-      lon: fix.lon,
-      ...(typeof fix.accuracyM === 'number' && Number.isFinite(fix.accuracyM)
-        ? { accuracyM: fix.accuracyM }
-        : {}),
-      timestampMs: nowMs,
-    };
-    const remote = transportModeRef.current === 'ble' ? null : remoteClientRef.current;
-    const remoteReady = Boolean(
-      remote &&
-        (transportModeRef.current === 'lan' ? remote.connected : remote.connected && remote.deviceOnline)
-    );
-    const bleClient = clientRef.current;
-    const bleReady = !remote && Boolean(bleClient?.isAuthenticated);
-    if (!remoteReady && !bleReady) return false;
-    const targetDeviceId = remote
-      ? remote.getDeviceMeta()?.deviceId ?? ''
-      : bleClient?.currentDeviceInfo?.id ?? deviceInfoRef.current?.id ?? '';
-    const targetKey = remote ? `remote:${targetDeviceId}` : `ble:${targetDeviceId}`;
-    if (!shouldPushPhoneLocation(phoneLocationLastPushRef.current, activeFix, nowMs, targetKey)) {
-      return false;
-    }
-    let ok = false;
-    try {
-      if (remote) {
-        ok = remote.sendLocation ? await remote.sendLocation(activeFix) : false;
-      } else if (bleClient) {
-        ok = await bleClient.sendLocation(activeFix);
-      }
-    } catch {
-      ok = false;
-    }
-    if (ok) {
-      phoneLocationLastPushRef.current = {
-        lat: activeFix.lat,
-        lon: activeFix.lon,
-        sentAtMs: Date.now(),
-        ...(targetDeviceId ? { deviceId: targetKey } : {}),
-      };
-    }
-    return ok;
-  }, []);
-
   const handleToggleFindMyCar = useCallback(async (enabled: boolean) => {
     const saved = await appStoreRef.current.saveSettings({ findMyCarEnabled: enabled });
     settingsRef.current = saved;
@@ -1067,6 +1145,7 @@ export function App() {
     } else {
       findMyCarGpsRef.current = null;
       phoneLocationLastPushRef.current = null;
+      findMyCarParkPushPendingRef.current = false;
     }
   }, []);
 
@@ -1272,6 +1351,7 @@ export function App() {
         setDisconnected(false);
         findMyCarParkCapturedRef.current = false;
         findMyCarLastGearRef.current = null;
+        findMyCarParkPushPendingRef.current = false;
         chargingSnapshotRef.current = null;
         chargingBridgeRef.current = { sig: '', atMs: 0 };
         void ChargingStatusBridge.clear();
@@ -1360,6 +1440,7 @@ export function App() {
         lat: fix.lat,
         lon: fix.lon,
         ...(typeof fix.accuracyM === 'number' ? { accuracyM: fix.accuracyM } : {}),
+        timestampMs: fix.timestampMs ?? Date.now(),
       };
       void pushPhoneLocation(fix);
     };
@@ -1754,6 +1835,7 @@ export function App() {
         if (res.authenticated) {
           findMyCarParkCapturedRef.current = false;
           findMyCarLastGearRef.current = null;
+          findMyCarParkPushPendingRef.current = false;
           chargingSnapshotRef.current = null;
           chargingBridgeRef.current = { sig: '', atMs: 0 };
           void ChargingStatusBridge.clear();
