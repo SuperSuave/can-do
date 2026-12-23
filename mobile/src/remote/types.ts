@@ -18,9 +18,9 @@ export interface RemoteDeviceMeta {
   vbat: number;
   ip: string;
   mdns: string;
-  /** Logical bus on CAN 0 (LAN status only; MQTT leaves it unknown). */
+  /** Logical bus on CAN 0 (reported by LAN status and MQTT status/info; omitted when unknown). */
   can0?: string;
-  /** Logical bus on CAN 1 (LAN status only; MQTT leaves it unknown). */
+  /** Logical bus on CAN 1 (reported by LAN status and MQTT status/info; omitted when unknown). */
   can1?: string;
 }
 
@@ -45,6 +45,8 @@ export interface RemoteTransportClient {
   getDeviceMeta(): RemoteDeviceMeta | null;
   onStateUpdate(cb: RemoteStateListener): () => void;
   onStatusChange(cb: RemoteStatusListener): () => void;
+  /** Optional: fires when device metadata (firmware, vbat, CAN wiring) arrives or changes. */
+  onDeviceMetaChange?(cb: (meta: RemoteDeviceMeta) => void): () => void;
 }
 
 export interface MqttBrokerPreset {

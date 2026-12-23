@@ -1758,6 +1758,11 @@ bool parse_entity(cJSON* entity_json, CanEntity& out_entity, bool include_discov
         out_entity.category_idx = parser_intern_category(cat->valuestring);
     }
 
+    cJSON* req_feature = cJSON_GetObjectItem(entity_json, "requires_feature");
+    if (cJSON_IsString(req_feature) && req_feature->valuestring && req_feature->valuestring[0] != '\0') {
+        out_entity.requires_feature = req_feature->valuestring;
+    }
+
     // HA Metadata
     cJSON* ha_meta = cJSON_GetObjectItem(entity_json, "ha_metadata");
     if (ha_meta) {

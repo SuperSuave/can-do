@@ -1973,7 +1973,25 @@ struct CatalogSummarySnap {
     uint8_t category_idx = 0;
     bool controllable = false;
     PsramVector<PsramString> options;
+    PsramVector<PsramString> rx_buses;
+    PsramVector<PsramString> tx_buses;
+    PsramString requires_feature;
 };
+
+// Copies an entity's explicitly configured logical bus list (primary + fallbacks)
+// into a catalog summary snapshot. Leaves the list empty when no bus was configured.
+static void append_summary_buses(PsramVector<PsramString>& out, LogicalBus primary, uint8_t fallback_mask) {
+    if (primary == LogicalBus::NONE) return;
+    out.reserve(4);
+    out.emplace_back(logical_bus_to_str(primary));
+    for (uint8_t bus_val = 1; bus_val <= 8; ++bus_val) {
+        const LogicalBus lb = static_cast<LogicalBus>(bus_val);
+        if (lb == primary) continue;
+        if ((fallback_mask & logical_bus_bit(lb)) != 0) {
+            out.emplace_back(logical_bus_to_str(lb));
+        }
+    }
+}
 
 static void handle_catalog_write(const GattRxItem& item) {
     if (!require_authenticated_session(item)) {
@@ -2070,6 +2088,22 @@ static void handle_catalog_write(const GattRxItem& item) {
                     snap.domain.assign(e.ha_domain.c_str());
                     snap.category_idx = e.category_idx;
                     snap.controllable = entity_is_controllable(e);
+                    append_summary_buses(snap.rx_buses, e.rx_bus_primary, e.rx_bus_fallbacks);
+                    append_summary_buses(snap.tx_buses, e.tx_bus_primary, e.tx_bus_fallbacks);
+                    // Entities that only declare network.vehicle_bus (for example the d_can BMS
+                    // sensors) inherit that bus when no explicit rx/tx bus list is configured.
+                    if (e.rx_bus_primary == LogicalBus::NONE && e.vehicle_bus != LogicalBus::M_CAN &&
+                        e.vehicle_bus != LogicalBus::NONE) {
+                        if (snap.rx_buses.empty() && e.state_can_id != 0) {
+                            snap.rx_buses.emplace_back(logical_bus_to_str(e.vehicle_bus));
+                        }
+                        if (snap.tx_buses.empty() && e.action_can_id != 0) {
+                            snap.tx_buses.emplace_back(logical_bus_to_str(e.vehicle_bus));
+                        }
+                    }
+                    if (!e.requires_feature.empty()) {
+                        snap.requires_feature.assign(e.requires_feature.c_str());
+                    }
                     if (snap.controllable && !e.options.empty()) {
                         snap.options.reserve(e.options.size());
                         for (const auto& opt : e.options) {
@@ -2135,6 +2169,27 @@ static void handle_catalog_write(const GattRxItem& item) {
                             }
                             cJSON_AddItemToObject(eo, "options", opts);
                         }
+                    }
+                    if (!snap.rx_buses.empty()) {
+                        cJSON* rx = cJSON_CreateArray();
+                        if (rx) {
+                            for (const auto& bus : snap.rx_buses) {
+                                cJSON_AddItemToArray(rx, cJSON_CreateString(bus.c_str()));
+                            }
+                            cJSON_AddItemToObject(eo, "rx_buses", rx);
+                        }
+                    }
+                    if (!snap.tx_buses.empty()) {
+                        cJSON* tx = cJSON_CreateArray();
+                        if (tx) {
+                            for (const auto& bus : snap.tx_buses) {
+                                cJSON_AddItemToArray(tx, cJSON_CreateString(bus.c_str()));
+                            }
+                            cJSON_AddItemToObject(eo, "tx_buses", tx);
+                        }
+                    }
+                    if (!snap.requires_feature.empty()) {
+                        cJSON_AddStringToObject(eo, "requires_feature", snap.requires_feature.c_str());
                     }
                     cJSON_AddItemToArray(ents, eo);
                 }

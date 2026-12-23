@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <unordered_set>
+#include "esp_app_desc.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
@@ -404,6 +405,27 @@ static bool mqtt_enqueue_nonblocking(const char* topic, const char* data, int le
         return false;
     }
     return true;
+}
+
+// Publishes a retained JSON status info document with firmware and CAN wiring.
+// Kept on its own topic so the plain text status topic stays Home Assistant LWT compatible.
+static void publish_status_info(void) {
+    if (!s_mqtt_connected.load(std::memory_order_relaxed)) return;
+    const CanTopology topo = parser_get_can_topology();
+    const esp_app_desc_t* desc = esp_app_get_description();
+    cJSON* root = cJSON_CreateObject();
+    if (!root) return;
+    cJSON_AddStringToObject(root, "fw", (desc && desc->version[0] != '\0') ? desc->version : "unknown");
+    cJSON_AddStringToObject(root, "cat_ver", parser_get_catalog_version().c_str());
+    cJSON_AddStringToObject(root, "can0", logical_bus_to_str(topo.can0));
+    cJSON_AddStringToObject(root, "can1", logical_bus_to_str(topo.can1));
+    char* printed = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!printed) return;
+    char info_topic[96];
+    snprintf(info_topic, sizeof(info_topic), "%s/%s/status/info", MQTT_BASE_TOPIC, DEVICE_ID.c_str());
+    mqtt_enqueue_nonblocking(info_topic, printed, (int)strlen(printed), 0, 1);
+    free(printed);
 }
 
 // Default monitored CAN IDs (Gen5W / E-GMP vehicle telemetry) stored in flash rodata
@@ -1006,6 +1028,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
             char status_topic[64];
             snprintf(status_topic, sizeof(status_topic), "%s/%s/status", MQTT_BASE_TOPIC, DEVICE_ID.c_str());
             mqtt_enqueue_nonblocking(status_topic, "online", 6, 0, 1);
+            publish_status_info();
 
             // 3. Defer state dump & HA discovery to background worker (queues fresh pass if already running)
             trigger_post_connect_sync();
@@ -1305,6 +1328,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                         ESP_LOGI(TAG, "HA birth message received (homeassistant/status=online); triggering state refresh");
                         std::string status_topic = std::string(MQTT_BASE_TOPIC) + "/" + DEVICE_ID + "/status";
                         mqtt_enqueue_nonblocking(status_topic.c_str(), "online", 6, 0, 1);
+                        publish_status_info();
                         trigger_post_connect_sync();
                     }
                 }

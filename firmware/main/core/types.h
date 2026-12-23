@@ -417,6 +417,7 @@ struct CanEntity {
     std::string ha_name;
     std::string ha_domain;
     std::string ha_icon;
+    std::string requires_feature; // Vehicle feature gate (e.g. "sunroof"), empty when none
 
     uint32_t state_can_id = 0;
     uint32_t action_can_id = 0;

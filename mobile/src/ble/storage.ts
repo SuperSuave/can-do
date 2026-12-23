@@ -2,6 +2,10 @@ import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { SecureStorage } from '@aparajita/capacitor-secure-storage';
 import type { CatalogScope, CatalogSummaryEntity, DriverProfileId } from './protocol';
+import { sanitizeActivityLog, type ActivityEntry } from './activityLog';
+import { sanitizeDepartureSchedules, type DepartureSchedule } from './departureSchedules';
+import { isValidParkedLocation, type ParkedLocation } from './parkedLocation';
+import { sanitizeLastKnownSnapshot, type LastKnownSnapshot } from './snapshots';
 
 export interface PairedCredential {
   deviceId: string;
@@ -81,6 +85,21 @@ export const DEFAULT_DRIVING_EXTRAS_SETTINGS: DrivingExtrasSettings = {
   abrpIncludeGps: true,
 };
 
+export interface ChargingStatusSettings {
+  enabled: boolean;
+  notifyComplete: boolean;
+}
+
+export const DEFAULT_CHARGING_STATUS_SETTINGS: ChargingStatusSettings = {
+  enabled: false,
+  notifyComplete: false,
+};
+
+export interface GarageVehicleSettings {
+  vehicleId: string;
+  label?: string;
+}
+
 export interface MobileSettings {
   lastDeviceId?: string;
   lastBleDeviceId?: string;
@@ -90,6 +109,12 @@ export interface MobileSettings {
   paak: PaakSettings;
   remote: RemoteAccessSettings;
   driving: DrivingExtrasSettings;
+  chargingStatus: ChargingStatusSettings;
+  findMyCarEnabled: boolean;
+  parkedLocations: Record<string, ParkedLocation>;
+  schedules: DepartureSchedule[];
+  scheduleRuns: Record<string, string>;
+  garageVehicles: Record<string, GarageVehicleSettings>;
 }
 
 export const DEFAULT_PAAK_SETTINGS: PaakSettings = {
@@ -116,6 +141,10 @@ export interface AppStateStore {
   saveSettings(patch: Partial<MobileSettings>): Promise<MobileSettings>;
   getCatalogCache(deviceId: string, scope: CatalogScope): Promise<CachedCatalogSummary | null>;
   setCatalogCache(deviceId: string, cache: CachedCatalogSummary): Promise<void>;
+  getActivityLog(deviceId: string): Promise<ActivityEntry[]>;
+  setActivityLog(deviceId: string, entries: ActivityEntry[]): Promise<void>;
+  getLastSnapshot(deviceId: string): Promise<LastKnownSnapshot | null>;
+  setLastSnapshot(deviceId: string, snapshot: LastKnownSnapshot): Promise<void>;
 }
 
 export const DEFAULT_MOBILE_SETTINGS: MobileSettings = {
@@ -125,6 +154,12 @@ export const DEFAULT_MOBILE_SETTINGS: MobileSettings = {
   paak: { ...DEFAULT_PAAK_SETTINGS },
   remote: { ...DEFAULT_REMOTE_ACCESS_SETTINGS },
   driving: { ...DEFAULT_DRIVING_EXTRAS_SETTINGS },
+  chargingStatus: { ...DEFAULT_CHARGING_STATUS_SETTINGS },
+  findMyCarEnabled: false,
+  parkedLocations: {},
+  schedules: [],
+  scheduleRuns: {},
+  garageVehicles: {},
 };
 
 const SEC_CRED_PREFIX = 'cando_ble_cred_';
@@ -132,6 +167,83 @@ const SEC_SECRET_PREFIX = 'cando_sec_';
 const SEC_INDEX_KEY = 'cando_ble_cred_index';
 const PREF_SETTINGS_KEY = 'cando_mobile_settings';
 const PREF_CATALOG_PREFIX = 'cando_catalog_cache_';
+const PREF_ACTIVITY_PREFIX = 'cando_activity_log_';
+const PREF_SNAPSHOT_PREFIX = 'cando_last_snapshot_';
+
+function sanitizeGarageVehicles(raw: unknown): Record<string, GarageVehicleSettings> {
+  const out: Record<string, GarageVehicleSettings> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [deviceId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!deviceId || !value || typeof value !== 'object') continue;
+    const item = value as Partial<GarageVehicleSettings>;
+    if (typeof item.vehicleId !== 'string' || !item.vehicleId.trim()) continue;
+    out[deviceId] = {
+      vehicleId: item.vehicleId,
+      ...(typeof item.label === 'string' && item.label.trim()
+        ? { label: item.label.trim().slice(0, 40) }
+        : {}),
+    };
+  }
+  return out;
+}
+
+function sanitizeParkedLocations(raw: unknown): Record<string, ParkedLocation> {
+  const out: Record<string, ParkedLocation> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [deviceId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!deviceId) continue;
+    if (isValidParkedLocation(value)) {
+      out[deviceId] = {
+        lat: value.lat,
+        lon: value.lon,
+        ...(typeof value.accuracyM === 'number' ? { accuracyM: value.accuracyM } : {}),
+        parkedAtMs: value.parkedAtMs,
+      };
+    }
+  }
+  return out;
+}
+
+function sanitizeScheduleRuns(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === 'string') out[key] = value;
+  }
+  return out;
+}
+
+function normalizeMobileSettings(parsed: Partial<MobileSettings> | null | undefined): MobileSettings {
+  const src = parsed && typeof parsed === 'object' ? parsed : {};
+  return {
+    ...DEFAULT_MOBILE_SETTINGS,
+    ...src,
+    onboardingCompletedDevices: Array.isArray(src.onboardingCompletedDevices)
+      ? src.onboardingCompletedDevices.filter((x): x is string => typeof x === 'string')
+      : [],
+    paak: {
+      ...DEFAULT_PAAK_SETTINGS,
+      ...(src.paak && typeof src.paak === 'object' ? src.paak : {}),
+    },
+    remote: {
+      ...DEFAULT_REMOTE_ACCESS_SETTINGS,
+      ...(src.remote && typeof src.remote === 'object' ? src.remote : {}),
+    },
+    driving: {
+      ...DEFAULT_DRIVING_EXTRAS_SETTINGS,
+      ...(src.driving && typeof src.driving === 'object' ? src.driving : {}),
+    },
+    chargingStatus: {
+      ...DEFAULT_CHARGING_STATUS_SETTINGS,
+      ...(src.chargingStatus && typeof src.chargingStatus === 'object' ? src.chargingStatus : {}),
+    },
+    findMyCarEnabled: Boolean(src.findMyCarEnabled),
+    parkedLocations: sanitizeParkedLocations(src.parkedLocations),
+    schedules: sanitizeDepartureSchedules(src.schedules),
+    scheduleRuns: sanitizeScheduleRuns(src.scheduleRuns),
+    garageVehicles: sanitizeGarageVehicles(src.garageVehicles),
+  };
+}
 
 function hasLocalStorage(): boolean {
   try {
@@ -277,43 +389,10 @@ export class CapacitorAppStateStore implements AppStateStore {
   async getSettings(): Promise<MobileSettings> {
     try {
       const raw = await this.readPref(PREF_SETTINGS_KEY);
-      if (!raw) {
-        return {
-          ...DEFAULT_MOBILE_SETTINGS,
-          onboardingCompletedDevices: [],
-          paak: { ...DEFAULT_PAAK_SETTINGS },
-          remote: { ...DEFAULT_REMOTE_ACCESS_SETTINGS },
-          driving: { ...DEFAULT_DRIVING_EXTRAS_SETTINGS },
-        };
-      }
-      const parsed = JSON.parse(raw) as Partial<MobileSettings>;
-      return {
-        ...DEFAULT_MOBILE_SETTINGS,
-        ...parsed,
-        onboardingCompletedDevices: Array.isArray(parsed.onboardingCompletedDevices)
-          ? parsed.onboardingCompletedDevices.filter((x): x is string => typeof x === 'string')
-          : [],
-        paak: {
-          ...DEFAULT_PAAK_SETTINGS,
-          ...(parsed.paak && typeof parsed.paak === 'object' ? parsed.paak : {}),
-        },
-        remote: {
-          ...DEFAULT_REMOTE_ACCESS_SETTINGS,
-          ...(parsed.remote && typeof parsed.remote === 'object' ? parsed.remote : {}),
-        },
-        driving: {
-          ...DEFAULT_DRIVING_EXTRAS_SETTINGS,
-          ...(parsed.driving && typeof parsed.driving === 'object' ? parsed.driving : {}),
-        },
-      };
+      if (!raw) return normalizeMobileSettings(null);
+      return normalizeMobileSettings(JSON.parse(raw) as Partial<MobileSettings>);
     } catch {
-      return {
-        ...DEFAULT_MOBILE_SETTINGS,
-        onboardingCompletedDevices: [],
-        paak: { ...DEFAULT_PAAK_SETTINGS },
-        remote: { ...DEFAULT_REMOTE_ACCESS_SETTINGS },
-        driving: { ...DEFAULT_DRIVING_EXTRAS_SETTINGS },
-      };
+      return normalizeMobileSettings(null);
     }
   }
 
@@ -350,6 +429,51 @@ export class CapacitorAppStateStore implements AppStateStore {
 
   async setCatalogCache(deviceId: string, cache: CachedCatalogSummary): Promise<void> {
     await this.writePref(`${PREF_CATALOG_PREFIX}${deviceId}_${cache.scope}`, JSON.stringify(cache));
+  }
+
+  async getActivityLog(deviceId: string): Promise<ActivityEntry[]> {
+    if (!deviceId) return [];
+    try {
+      const raw = await this.readPref(`${PREF_ACTIVITY_PREFIX}${deviceId}`);
+      if (!raw) return [];
+      return sanitizeActivityLog(JSON.parse(raw));
+    } catch {
+      return [];
+    }
+  }
+
+  async setActivityLog(deviceId: string, entries: ActivityEntry[]): Promise<void> {
+    if (!deviceId) return;
+    try {
+      await this.writePref(
+        `${PREF_ACTIVITY_PREFIX}${deviceId}`,
+        JSON.stringify(sanitizeActivityLog(entries))
+      );
+    } catch {
+      // Ignore storage quota / private-browsing failures
+    }
+  }
+
+  async getLastSnapshot(deviceId: string): Promise<LastKnownSnapshot | null> {
+    if (!deviceId) return null;
+    try {
+      const raw = await this.readPref(`${PREF_SNAPSHOT_PREFIX}${deviceId}`);
+      if (!raw) return null;
+      return sanitizeLastKnownSnapshot(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  }
+
+  async setLastSnapshot(deviceId: string, snapshot: LastKnownSnapshot): Promise<void> {
+    if (!deviceId) return;
+    try {
+      const clean = sanitizeLastKnownSnapshot(snapshot);
+      if (!clean) return;
+      await this.writePref(`${PREF_SNAPSHOT_PREFIX}${deviceId}`, JSON.stringify(clean));
+    } catch {
+      // Ignore storage quota / private-browsing failures
+    }
   }
 }
 
@@ -390,14 +514,10 @@ export class MemoryCredentialStore implements CredentialStore {
 }
 
 export class MemoryAppStateStore implements AppStateStore {
-  private settings: MobileSettings = {
-    ...DEFAULT_MOBILE_SETTINGS,
-    onboardingCompletedDevices: [],
-    paak: { ...DEFAULT_PAAK_SETTINGS },
-    remote: { ...DEFAULT_REMOTE_ACCESS_SETTINGS },
-    driving: { ...DEFAULT_DRIVING_EXTRAS_SETTINGS },
-  };
+  private settings: MobileSettings = normalizeMobileSettings(null);
   private readonly catalogs = new Map<string, CachedCatalogSummary>();
+  private readonly activityLogs = new Map<string, ActivityEntry[]>();
+  private readonly snapshots = new Map<string, LastKnownSnapshot>();
 
   async getSettings(): Promise<MobileSettings> {
     return {
@@ -406,6 +526,11 @@ export class MemoryAppStateStore implements AppStateStore {
       paak: { ...this.settings.paak },
       remote: { ...this.settings.remote },
       driving: { ...this.settings.driving },
+      chargingStatus: { ...this.settings.chargingStatus },
+      parkedLocations: { ...this.settings.parkedLocations },
+      schedules: this.settings.schedules.map((s) => ({ ...s, days: [...s.days] })),
+      scheduleRuns: { ...this.settings.scheduleRuns },
+      garageVehicles: { ...this.settings.garageVehicles },
     };
   }
 
@@ -419,6 +544,21 @@ export class MemoryAppStateStore implements AppStateStore {
       paak: patch.paak ? { ...this.settings.paak, ...patch.paak } : { ...this.settings.paak },
       remote: patch.remote ? { ...this.settings.remote, ...patch.remote } : { ...this.settings.remote },
       driving: patch.driving ? { ...this.settings.driving, ...patch.driving } : { ...this.settings.driving },
+      chargingStatus: patch.chargingStatus
+        ? { ...this.settings.chargingStatus, ...patch.chargingStatus }
+        : { ...this.settings.chargingStatus },
+      parkedLocations: patch.parkedLocations
+        ? { ...patch.parkedLocations }
+        : { ...this.settings.parkedLocations },
+      schedules: patch.schedules
+        ? patch.schedules.map((s) => ({ ...s, days: [...s.days] }))
+        : this.settings.schedules.map((s) => ({ ...s, days: [...s.days] })),
+      scheduleRuns: patch.scheduleRuns
+        ? { ...patch.scheduleRuns }
+        : { ...this.settings.scheduleRuns },
+      garageVehicles: patch.garageVehicles
+        ? { ...patch.garageVehicles }
+        : { ...this.settings.garageVehicles },
     };
     return this.getSettings();
   }
@@ -432,5 +572,23 @@ export class MemoryAppStateStore implements AppStateStore {
       ...cache,
       entities: [...cache.entities],
     });
+  }
+
+  async getActivityLog(deviceId: string): Promise<ActivityEntry[]> {
+    return (this.activityLogs.get(deviceId) ?? []).map((e) => ({ ...e }));
+  }
+
+  async setActivityLog(deviceId: string, entries: ActivityEntry[]): Promise<void> {
+    this.activityLogs.set(deviceId, entries.map((e) => ({ ...e })));
+  }
+
+  async getLastSnapshot(deviceId: string): Promise<LastKnownSnapshot | null> {
+    const snap = this.snapshots.get(deviceId);
+    return snap ? { ...snap, states: { ...snap.states } } : null;
+  }
+
+  async setLastSnapshot(deviceId: string, snapshot: LastKnownSnapshot): Promise<void> {
+    const clean = sanitizeLastKnownSnapshot(snapshot);
+    if (clean) this.snapshots.set(deviceId, clean);
   }
 }

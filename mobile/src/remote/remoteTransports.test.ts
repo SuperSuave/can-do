@@ -100,14 +100,55 @@ test('MqttRemoteClient subscribes to state/status topics, tracks LWT, and publis
 
   const updates: Array<[string, string]> = [];
   client.onStateUpdate((e, v) => updates.push([e, v]));
+  const metaUpdates: Array<Record<string, unknown>> = [];
+  client.onDeviceMetaChange((meta) => metaUpdates.push(meta as unknown as Record<string, unknown>));
 
   await client.connect();
   assert.equal(client.connected, true);
   assert.equal(capturedOpts.username, 'driver');
   assert.equal(capturedOpts.password, 'secret-password');
-  assert.deepEqual(fake.subscribedTopics, ['cando/cando_ev6/state/+', 'cando/cando_ev6/status']);
+  assert.deepEqual(fake.subscribedTopics, [
+    'cando/cando_ev6/state/+',
+    'cando/cando_ev6/status',
+    'cando/cando_ev6/status/info',
+  ]);
 
   // LWT availability
+  fake.emit('message', 'cando/cando_ev6/status', Buffer.from('online'));
+  assert.equal(client.deviceOnline, true);
+
+  // Retained status/info JSON carries firmware, catalog version, vbat, and CAN wiring
+  fake.emit(
+    'message',
+    'cando/cando_ev6/status/info',
+    Buffer.from(
+      JSON.stringify({
+        fw: '2026.12.22-r001',
+        cat_ver: 'cat-2026.12.22',
+        vbat: 12.7,
+        can0: 'm_can',
+        can1: 'i_can',
+      })
+    )
+  );
+  const metaAfterInfo = client.getDeviceMeta();
+  assert.equal(metaAfterInfo?.fw, '2026.12.22-r001');
+  assert.equal(metaAfterInfo?.catVer, 'cat-2026.12.22');
+  assert.equal(metaAfterInfo?.vbat, 12.7);
+  assert.equal(metaAfterInfo?.can0, 'm_can');
+  assert.equal(metaAfterInfo?.can1, 'i_can');
+  assert.equal(metaAfterInfo?.deviceId, 'cando_ev6');
+  assert.ok(metaUpdates.length >= 1);
+  assert.equal(metaUpdates[metaUpdates.length - 1].can1, 'i_can');
+
+  // JSON on the status topic is accepted too (online flag + wiring)
+  fake.emit(
+    'message',
+    'cando/cando_ev6/status',
+    Buffer.from(JSON.stringify({ online: false, can0: 'm_can', can1: 'none' }))
+  );
+  assert.equal(client.deviceOnline, false);
+  assert.equal(client.getDeviceMeta()?.can1, 'none');
   fake.emit('message', 'cando/cando_ev6/status', Buffer.from('online'));
   assert.equal(client.deviceOnline, true);
 
@@ -131,6 +172,7 @@ test('MqttRemoteClient subscribes to state/status topics, tracks LWT, and publis
   await client.disconnect();
   assert.equal(fake.ended, true);
   assert.equal(client.connected, false);
+  assert.equal(client.getDeviceMeta()?.can0, undefined);
 });
 
 test('LanWsRemoteClient hydrates /api/states + /api/system/status, receives /ws frames, and posts /api/command', async () => {

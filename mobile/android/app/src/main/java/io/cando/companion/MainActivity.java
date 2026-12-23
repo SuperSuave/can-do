@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PaakBackgroundPlugin.class);
         registerPlugin(QuickAccessPlugin.class);
         registerPlugin(DrivingExtrasPlugin.class);
+        registerPlugin(ChargingStatusPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
