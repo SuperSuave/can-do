@@ -1946,10 +1946,10 @@ test('resolveCatalogCommandForAction skips non-catalog built-ins like hud_nav an
       name: 'Windshield HUD Turn-by-Turn Navigation',
       category: 'Cockpit & Controls',
       roles: ['action', 'condition'],
-      network: { type: 'hud_nav', action_can_id: '0x29B', state_can_id: '0x29B', bus: 0 },
+      network: { type: 'hud_nav', action_can_id: '0x4CC', state_can_id: '0x4CC', bus: 0 },
       options: [
-        { label: 'Continue Straight', match: { D1: '0x01' }, mask: '0xFF', default: true },
-        { label: 'Turn Right 90°', match: { D1: '0x03' }, mask: '0xFF' },
+        { label: 'Follow Street / Straight', match: { D1: '0x0B' }, mask: '0xFF', default: true },
+        { label: 'Turn Maneuver', match: { D1: '0x0D' }, mask: '0xFF' },
       ],
     }
   );
@@ -1961,7 +1961,7 @@ test('resolveCatalogCommandForAction skips non-catalog built-ins like hud_nav an
     entity_id: 'audio_sound_focus',
     can_id: '0x60E',
     nav_action: 'update',
-    icon: 1,
+    icon: 0x0B,
   };
   const resolved = resolveCatalogCommandForAction(taintedHud, catalog);
   assert.strictEqual(resolved.command, undefined, 'hud_nav must never resolve to a catalog command');
@@ -1970,7 +1970,7 @@ test('resolveCatalogCommandForAction skips non-catalog built-ins like hud_nav an
   const convertedHud = commandToAction(hudCmd, hudCmd.options![1]);
   assert.strictEqual(convertedHud.type, 'hud_nav');
   assert.strictEqual(convertedHud.nav_action, 'update');
-  assert.strictEqual(convertedHud.icon, 0x03);
+  assert.strictEqual(convertedHud.icon, 0x0D);
 });
 
 test('applyEffectToAction, compileAction, and decompileActionList preserve dynamic ambient animations as entity_command', () => {

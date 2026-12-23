@@ -10,66 +10,80 @@
 extern "C" {
 #endif
 
-// Common maneuver graphic icons supported by HKMC HUD / Cluster
+// OEM HKMC Navigation.DisplayType codes carried in 0x4CC Byte D0 (Catalog D1)
+// Verified against EV6 Micom firmware (dec_micom_sw.bin), ClusterService.java,
+// and live Kia EV6 M-CAN route-guidance captures.
 typedef enum {
-    HUD_MANEUVER_NONE               = 0x00, // Idle / No guidance
-    HUD_MANEUVER_STRAIGHT           = 0x01, // Straight arrow
-    HUD_MANEUVER_SLIGHT_RIGHT       = 0x02, // Slight right arrow
-    HUD_MANEUVER_TURN_RIGHT         = 0x03, // Standard 90-degree right turn
-    HUD_MANEUVER_SHARP_RIGHT        = 0x04, // Hard right arrow
-    HUD_MANEUVER_UTURN_LEFT         = 0x05, // U-turn left
-    HUD_MANEUVER_UTURN_RIGHT        = 0x06, // U-turn right
-    HUD_MANEUVER_SLIGHT_LEFT        = 0x07, // Slight left arrow
-    HUD_MANEUVER_TURN_LEFT          = 0x08, // Standard 90-degree left turn
-    HUD_MANEUVER_SHARP_LEFT         = 0x09, // Hard left arrow
-    HUD_MANEUVER_ROUNDABOUT_EXIT_1  = 0x0A, // Roundabout 1st exit
-    HUD_MANEUVER_ROUNDABOUT_EXIT_2  = 0x0B, // Roundabout 2nd exit
-    HUD_MANEUVER_ROUNDABOUT_EXIT_3  = 0x0C, // Roundabout 3rd exit
-    HUD_MANEUVER_ROUNDABOUT_EXIT_4  = 0x0D, // Roundabout 4th exit
-    HUD_MANEUVER_FORK_LEFT          = 0x0E, // Highway split left
-    HUD_MANEUVER_FORK_RIGHT         = 0x0F, // Highway split right
-    HUD_MANEUVER_OFFRAMP_LEFT       = 0x10, // Highway exit left
-    HUD_MANEUVER_OFFRAMP_RIGHT      = 0x11, // Highway exit right
-    HUD_MANEUVER_DESTINATION        = 0x1F, // Checkered flag
+    HUD_MANEUVER_NONE               = 0x00, // NO_SYMBOL (Idle / Clear)
+    HUD_MANEUVER_NO_INFO            = 0x01, // NO_INFO
+    HUD_MANEUVER_DIRECT_TO_DEST     = 0x02, // DIRECT_TO_DEST
+    HUD_MANEUVER_DESTINATION        = 0x03, // ARRIVED (Destination reached)
+    HUD_MANEUVER_NEAR_DEST          = 0x04, // NEAR_DEST
+    HUD_MANEUVER_NO_ROUTE_COMPASS   = 0x08, // NO_ROUTE_GUIDE (Compass / Idle)
+    HUD_MANEUVER_CALC_ROUTE         = 0x09, // CALC_ROUTE
+    HUD_MANEUVER_RECALC_ROUTE       = 0x0A, // RECALC_ROUTE
+    HUD_MANEUVER_STRAIGHT           = 0x0B, // FOLLOW_STREET (Continue straight)
+    HUD_MANEUVER_CHANGE_LANE        = 0x0C, // CHANGE_LANE
+    HUD_MANEUVER_TURN               = 0x0D, // TURN (angle in D3 = direction_deg / 7.5)
+    HUD_MANEUVER_TURN_RIGHT         = 0x0D, // Alias: TURN with direction_deg=90 (0x0C)
+    HUD_MANEUVER_TURN_LEFT          = 0x0D, // Alias: TURN with direction_deg=270 (0x24)
+    HUD_MANEUVER_TURN_ON_MAINROAD   = 0x0E, // TURN_ON_MAINROAD
+    HUD_MANEUVER_EXIT_RIGHT         = 0x11, // EXIT_RIGHT (Offramp / Exit right)
+    HUD_MANEUVER_OFFRAMP_RIGHT      = 0x11, // Alias for EXIT_RIGHT
+    HUD_MANEUVER_EXIT_LEFT          = 0x12, // EXIT_LEFT (Offramp / Exit left)
+    HUD_MANEUVER_OFFRAMP_LEFT       = 0x12, // Alias for EXIT_LEFT
+    HUD_MANEUVER_FORK_2             = 0x19, // FORK_2 (2-way highway fork)
+    HUD_MANEUVER_FORK_RIGHT         = 0x19, // Alias for FORK_2
+    HUD_MANEUVER_FORK_3             = 0x1A, // FORK_3 (3-way highway fork)
+    HUD_MANEUVER_FORK_LEFT          = 0x1A, // Alias for FORK_3
+    HUD_MANEUVER_ROUNDABOUT_RIGHT   = 0x1B, // ROUNDABOUT_TRS_RIGHT (RHT roundabout)
+    HUD_MANEUVER_ROUNDABOUT_LEFT    = 0x1C, // ROUNDABOUT_TRS_LEFT (LHT roundabout)
+    HUD_MANEUVER_UTURN              = 0x1F, // U_TURN
+    HUD_MANEUVER_UTURN_LEFT         = 0x1F, // Alias for U_TURN
+    HUD_MANEUVER_UTURN_RIGHT        = 0x1F, // Alias for U_TURN
+    HUD_MANEUVER_EXT_GUIDANCE_43    = 0x43, // Extended E-GMP guidance (observed live)
+    HUD_MANEUVER_EXT_GUIDANCE_46    = 0x46, // Extended E-GMP guidance (observed live)
+    HUD_MANEUVER_EXT_GUIDANCE_70    = 0x70, // Extended E-GMP guidance (observed live)
 } hud_maneuver_icon_t;
 
 typedef enum {
-    HUD_PLATFORM_GEN2_CCAN = 0, // Kona EV, Niro EV, Ioniq EV (0x562)
-    HUD_PLATFORM_EGMP_CANFD = 1, // Ioniq 5, EV6, GV60 (0x29B)
+    HUD_PLATFORM_GEN2_CCAN  = 0, // Legacy Gen 2 C-CAN (0x562 / 0x542 / 0x6E2)
+    HUD_PLATFORM_EGMP_CANFD = 1, // E-GMP M-CAN (0x4CC / 0x4E8 / 0x63E + 0x6E7/0x6DF + 0x680/0x681)
 } hud_platform_type_t;
 
 typedef struct {
     hud_maneuver_icon_t icon;
-    uint16_t direction_deg;      // 0–359 degrees turn angle
-    uint16_t distance_meters;
-    uint8_t bar_graph;           // 0 to 8 countdown blocks (0 = off, 0xF = >300m / inactive)
-    uint8_t speed_limit_kph;     // 0 = off, otherwise speed limit sign
-    bool speed_camera_alert;     // true = show speed camera warning
-    const char *street_name;     // UTF-8 road name (e.g. "Main St")
+    uint16_t direction_deg;      // 0–359 degrees turn/heading angle (quantized in 7.5° steps)
+    uint16_t distance_meters;    // 0–65534 meters (auto-scaled to km >= 1000m on E-GMP), 0xFFFF = invalid
+    uint8_t bar_graph;           // Legacy Gen 2 only (0–8 blocks, 0xF inactive); unused on E-GMP 0x4CC
+    uint8_t speed_limit_kph;     // Reserved / SLIF integration
+    bool speed_camera_alert;     // Reserved / TBT_TRAP_INFO integration
+    const char *street_name;     // UTF-8 road/crossroad name (sent via 0xF0 UTF-16LE on 0x6E7/0x6DF)
     bool has_lane_guidance;      // true if lane parameters are specified in this instruction
-    uint8_t num_lanes;           // 0 to 8 lanes (0 = disabled)
-    uint8_t lane_directions[8];  // Lane arrow direction shapes (0=none, 1=straight, etc.)
-    uint8_t lane_recommended[8]; // 1 = recommended/highlighted lane, 0 = regular
+    uint8_t num_lanes;           // 0 to 8 lanes (0 = clear/disabled)
+    uint8_t lane_directions[8];  // Lane arrow direction codes (0=none, 1=straight, 7=left, etc.)
+    uint8_t lane_recommended[8]; // 1 = recommended/highlighted lane, 0 = normal
 } hud_nav_instruction_t;
 
 /**
  * Initialize the HUD navigation controller.
- * @param platform Target vehicle bus architecture (Gen 2 vs E-GMP)
+ * @param platform Target vehicle bus architecture (default: HUD_PLATFORM_EGMP_CANFD)
  */
 void hud_nav_init(hud_platform_type_t platform);
 
 /**
- * Switch vehicle bus architecture dynamically between Gen 2 and E-GMP.
+ * Switch vehicle bus architecture dynamically between E-GMP M-CAN and legacy Gen 2.
  */
 void hud_nav_set_platform(hud_platform_type_t platform);
 
 /**
- * Periodic 100ms tick to transmit CAN frames to the HUD / Cluster.
+ * Periodic 100ms tick to transmit TBT CAN frames (0x4CC / 0x4E8 / 0x63E on E-GMP)
+ * and service sequential mirrored ISO-TP street/lane transfers.
  */
 void hud_nav_tick_100ms(void);
 
 /**
- * CAN forward filter hook for dual-bus bridge to suppress factory nav frames.
+ * CAN forward filter hook for dual-bus MITM bridge to suppress factory nav frames.
  */
 fwd_result_t hud_nav_fwd(twai_message_t *msg, can_bus_t fwd_bus);
 
@@ -79,14 +93,15 @@ fwd_result_t hud_nav_fwd(twai_message_t *msg, can_bus_t fwd_bus);
 void hud_nav_rx(const twai_message_t *msg, can_bus_t rx_bus);
 
 /**
- * Update the active turn-by-turn instruction projected on the HUD.
+ * Update the active turn-by-turn instruction projected on the HUD and cluster.
  */
 bool hud_nav_update(const hud_nav_instruction_t *instr);
- 
+
 /**
- * Dispatch multi-lane guidance ISO-TP message (opcode 0xF1 over 0x6E2/0x6C0).
- * @param num_lanes Number of lanes (up to 8)
- * @param lane_directions Array of up to 8 lane direction arrow shapes
+ * Dispatch multi-lane guidance ISO-TP message (opcode 0xF1: 81-byte E-GMP payload on
+ * 0x680/0x6D0 + 0x681/0x6AA, or 24-byte legacy Gen 2 payload on 0x6E2/0x6C0).
+ * @param num_lanes Number of lanes (up to 8; 0 clears lane guidance)
+ * @param lane_directions Array of up to 8 lane direction arrow codes
  * @param lane_recommended Array of up to 8 recommended highlight flags (1 = highlight, 0 = normal)
  * @return true if transmitted or queued, false on error
  */

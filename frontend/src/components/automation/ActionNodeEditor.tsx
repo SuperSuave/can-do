@@ -81,25 +81,23 @@ import {
 } from '../../utils/canValidator';
 
 export const HUD_MANEUVER_ICONS: { value: number; label: string; symbol: string }[] = [
-  { value: 0x00, label: 'None / Idle (0x00)', symbol: '•' },
-  { value: 0x01, label: 'Straight Ahead (0x01)', symbol: '↑' },
-  { value: 0x02, label: 'Slight Right (0x02)', symbol: '↗' },
-  { value: 0x03, label: 'Turn Right (0x03)', symbol: '↱' },
-  { value: 0x04, label: 'Sharp Right (0x04)', symbol: '↘' },
-  { value: 0x05, label: 'U-Turn Left (0x05)', symbol: '↶' },
-  { value: 0x06, label: 'U-Turn Right (0x06)', symbol: '↷' },
-  { value: 0x07, label: 'Slight Left (0x07)', symbol: '↖' },
-  { value: 0x08, label: 'Turn Left (0x08)', symbol: '↰' },
-  { value: 0x09, label: 'Sharp Left (0x09)', symbol: '↙' },
-  { value: 0x0A, label: 'Roundabout 1st Exit (0x0A)', symbol: '⟳1' },
-  { value: 0x0B, label: 'Roundabout 2nd Exit (0x0B)', symbol: '⟳2' },
-  { value: 0x0C, label: 'Roundabout 3rd Exit (0x0C)', symbol: '⟳3' },
-  { value: 0x0D, label: 'Roundabout 4th Exit (0x0D)', symbol: '⟳4' },
-  { value: 0x0E, label: 'Highway Fork Left (0x0E)', symbol: '⑂←' },
-  { value: 0x0F, label: 'Highway Fork Right (0x0F)', symbol: '⑂→' },
-  { value: 0x10, label: 'Offramp / Exit Left (0x10)', symbol: '↖Exit' },
-  { value: 0x11, label: 'Offramp / Exit Right (0x11)', symbol: '↗Exit' },
-  { value: 0x1F, label: 'Destination Flag (0x1F)', symbol: '🏁' }
+  { value: 0x00, label: 'No Symbol / Clear (0x00)', symbol: '•' },
+  { value: 0x02, label: 'Direct to Destination (0x02)', symbol: '➤' },
+  { value: 0x03, label: 'Destination Reached (0x03)', symbol: '🏁' },
+  { value: 0x04, label: 'Near Destination (0x04)', symbol: '⚑' },
+  { value: 0x08, label: 'Compass / No Route (0x08)', symbol: '🧭' },
+  { value: 0x09, label: 'Calculating Route (0x09)', symbol: '⟳' },
+  { value: 0x0B, label: 'Follow Street / Straight (0x0B)', symbol: '↑' },
+  { value: 0x0C, label: 'Change Lane (0x0C)', symbol: '⇄' },
+  { value: 0x0D, label: 'Turn Maneuver (0x0D)', symbol: '↱' },
+  { value: 0x0E, label: 'Turn on Main Road (0x0E)', symbol: '↱' },
+  { value: 0x11, label: 'Highway Exit Right (0x11)', symbol: '↗Exit' },
+  { value: 0x12, label: 'Highway Exit Left (0x12)', symbol: '↖Exit' },
+  { value: 0x19, label: 'Highway Fork 2-Way (0x19)', symbol: '⑂' },
+  { value: 0x1A, label: 'Highway Fork 3-Way (0x1A)', symbol: '⑃' },
+  { value: 0x1B, label: 'Roundabout RHT (0x1B)', symbol: '⟳' },
+  { value: 0x1C, label: 'Roundabout LHT (0x1C)', symbol: '⟲' },
+  { value: 0x1F, label: 'U-Turn (0x1F)', symbol: '↶' }
 ];
 
 const LANE_ARROW_OPTIONS: { value: number; label: string; symbol: string }[] = [
@@ -220,7 +218,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
   };
 
   const selectedManeuver =
-    HUD_MANEUVER_ICONS.find(m => m.value === (act.icon ?? 1)) || HUD_MANEUVER_ICONS[1];
+    HUD_MANEUVER_ICONS.find(m => m.value === (act.icon ?? 0x0B)) || HUD_MANEUVER_ICONS[6];
 
   return (
     <div className="col-span-full space-y-3 p-3 rounded-lg bg-surface-tertiary border border-accent/40 font-sans">
@@ -264,7 +262,7 @@ const HudNavActionConfig: React.FC<HudNavActionConfigProps> = ({ act, onUpdate }
             <div>
               <label className="block text-[11px] text-muted mb-1">Turn arrow</label>
               <select
-                value={act.icon ?? 1}
+                value={act.icon ?? 0x0B}
                 onChange={e => onUpdate({ ...act, icon: parseInt(e.target.value, 10) })}
                 className="w-full bg-surface-secondary border border-border rounded px-2 py-1 text-accent font-semibold"
               >

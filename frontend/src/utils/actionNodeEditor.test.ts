@@ -261,7 +261,7 @@ describe('ActionNodeEditor card mode preservation', () => {
       id: 'act_hud_1',
       type: 'hud_nav',
       nav_action: 'update',
-      icon: 0x03, // Turn Right
+      icon: 0x0D, // Turn Maneuver
       street: 'Pacific Coast Hwy',
       distance_meters: 305, // ~1000 ft
       bars: 6,
@@ -287,7 +287,7 @@ describe('ActionNodeEditor card mode preservation', () => {
     ).replace(/<!-- -->/g, '');
 
     assert.ok(html.includes('HUD and cluster directions'), 'Must render HUD navigation header');
-    assert.ok(html.includes('Turn Right (0x03)'), 'Must render maneuver icon options');
+    assert.ok(html.includes('Turn Maneuver (0x0D)'), 'Must render maneuver icon options');
     assert.ok(html.includes('Pacific Coast Hwy'), 'Must render street name');
     assert.ok(html.includes('1001 ft (305m)'), 'Must render both imperial ft and metric m distance');
     assert.ok(html.includes('Turn angle (°)'), 'Must render Turn angle input');

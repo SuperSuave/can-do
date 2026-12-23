@@ -77,27 +77,35 @@ export type StateNotifyMessage =
   | { t: 'sync'; id: number; states: Record<string, string> }
   | { t: 'st'; e: string; v: string };
 
-/** Mirrors hud_maneuver_icon_t in firmware/main/subsystems/hud_nav.h */
+/** Mirrors OEM Navigation.DisplayType / hud_maneuver_icon_t in firmware/main/subsystems/hud_nav.h */
 export const HudManeuverIcon = {
   NONE: 0x00,
-  STRAIGHT: 0x01,
-  SLIGHT_RIGHT: 0x02,
-  TURN_RIGHT: 0x03,
-  SHARP_RIGHT: 0x04,
-  UTURN_LEFT: 0x05,
-  UTURN_RIGHT: 0x06,
-  SLIGHT_LEFT: 0x07,
-  TURN_LEFT: 0x08,
-  SHARP_LEFT: 0x09,
-  ROUNDABOUT_EXIT_1: 0x0a,
-  ROUNDABOUT_EXIT_2: 0x0b,
-  ROUNDABOUT_EXIT_3: 0x0c,
-  ROUNDABOUT_EXIT_4: 0x0d,
-  FORK_LEFT: 0x0e,
-  FORK_RIGHT: 0x0f,
-  OFFRAMP_LEFT: 0x10,
+  NO_INFO: 0x01,
+  DIRECT_TO_DEST: 0x02,
+  DESTINATION: 0x03,
+  NEAR_DEST: 0x04,
+  NO_ROUTE_COMPASS: 0x08,
+  CALC_ROUTE: 0x09,
+  RECALC_ROUTE: 0x0a,
+  STRAIGHT: 0x0b,
+  CHANGE_LANE: 0x0c,
+  TURN: 0x0d,
+  TURN_RIGHT: 0x0d,
+  TURN_LEFT: 0x0d,
+  TURN_ON_MAINROAD: 0x0e,
+  EXIT_RIGHT: 0x11,
   OFFRAMP_RIGHT: 0x11,
-  DESTINATION: 0x1f,
+  EXIT_LEFT: 0x12,
+  OFFRAMP_LEFT: 0x12,
+  FORK_2: 0x19,
+  FORK_RIGHT: 0x19,
+  FORK_3: 0x1a,
+  FORK_LEFT: 0x1a,
+  ROUNDABOUT_RIGHT: 0x1b,
+  ROUNDABOUT_LEFT: 0x1c,
+  UTURN: 0x1f,
+  UTURN_LEFT: 0x1f,
+  UTURN_RIGHT: 0x1f,
 } as const;
 
 export interface HudNavPayload {

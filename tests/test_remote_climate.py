@@ -973,36 +973,33 @@ class TestRemoteClimate(unittest.TestCase):
         p_fault = [0x20, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
         self.assertTrue(check_match(p_fault, {"D2": "0x01"}, mask_spec="0x0F"))
 
-    def test_hud_navigation_guidance_0x386(self) -> None:
-        """Verify HUD navigation turn-by-turn maneuvers, speed camera alerts, and TPEG on 0x386."""
-        # 1. Right turn in 200m (45 mph limit, Lane 2, Clear Traffic)
-        p_right_turn = [0x13, 0x14, 0x00, 0x2D, 0x00, 0x02, 0x00, 0x01]
-        self.assertEqual(p_right_turn[0] & 0x0F, 0x03)  # Maneuver: Right Turn (3)
-        self.assertEqual(p_right_turn[0] & 0xF0, 0x10)  # Route Active (0x10)
-        # Turn distance: D2 + (D3 & 0x0F) << 8 -> 0x14 = 20 * 10m = 200m
-        turn_dist_m = (p_right_turn[1] | ((p_right_turn[2] & 0x0F) << 8)) * 10
-        self.assertEqual(turn_dist_m, 200)
-        self.assertEqual(p_right_turn[3], 45)  # 45 mph speed limit
-        self.assertEqual(p_right_turn[5], 0x02)  # Recommended Lane 2
+    def test_hud_navigation_guidance_0x4cc(self) -> None:
+        """Verify empirically confirmed E-GMP HUD/Cluster TBT frames on 0x4CC, 0x4E8, and 0x63E."""
+        # 1. Live EV6 right turn in 150 ft (0x4CC: 0D 00 00 0C 96 00 03 00)
+        p_right_turn = [0x0D, 0x00, 0x00, 0x0C, 0x96, 0x00, 0x03, 0x00]
+        self.assertEqual(p_right_turn[0], 0x0D)  # Navigation.DisplayType.TURN
+        self.assertEqual(p_right_turn[3] * 7.5, 90.0)  # 90° right turn
+        self.assertEqual(p_right_turn[4] | (p_right_turn[5] << 8), 150)  # 150 ft LE
+        self.assertEqual(p_right_turn[6] & 0x0F, 0x03)  # Unit = feet
 
-        # 2. Highway Exit Fork Right in 1.2 km (70 mph limit)
-        p_exit = [0x19, 0x78, 0x00, 0x46, 0x00, 0x08, 0x00, 0x03]
-        self.assertEqual(p_exit[0] & 0x0F, 0x09)  # Maneuver: Fork Right / Exit (9)
-        exit_dist_m = (p_exit[1] | ((p_exit[2] & 0x0F) << 8)) * 10
-        self.assertEqual(exit_dist_m, 1200)
-        self.assertEqual(p_exit[3], 70)  # 70 mph
+        # 2. Live EV6 active guidance 1.9 mi (0x4CC: 46 00 00 00 01 00 02 90)
+        p_miles = [0x46, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x90]
+        self.assertEqual(p_miles[4] | (p_miles[5] << 8), 1)
+        self.assertEqual(p_miles[6] & 0x0F, 0x02)  # Unit = miles
+        self.assertEqual((p_miles[7] >> 4) & 0x0F, 9)  # 0.9 tenths
 
-        # 3. Speed Camera Alert (65 mph zone, 300m countdown, Heavy Red Traffic)
-        p_camera = [0x11, 0x64, 0x00, 0x41, 0x1E, 0x00, 0x02, 0x04]
-        self.assertEqual(p_camera[0] & 0x0F, 0x01)  # Maneuver: Straight (1)
-        self.assertEqual(p_camera[3], 65)  # 65 mph target
-        camera_dist_m = p_camera[4] * 10  # 30 * 10m = 300m
-        self.assertEqual(camera_dist_m, 300)
-        self.assertEqual(p_camera[6] & 0x0F, 0x02)  # Traffic: Heavy Congestion / Red (2)
+        # 3. Live EV6 companion 0x4E8 (TBT_SUB_INFO: 3.9 mi remaining, destination flag 0)
+        p_sub = [0x92, 0x06, 0x0E, 0x23, 0x03, 0x00, 0x50, 0x00]
+        self.assertEqual(p_sub[0] & 0x0F, 0x02)  # Unit = miles
+        self.assertEqual((p_sub[0] >> 4) & 0x0F, 9)  # 0.9 tenths
+        self.assertEqual(p_sub[4] | (p_sub[5] << 8), 3)  # 3 miles LE
+        self.assertEqual(p_sub[6] & 0x0F, 0x00)  # Flag = Destination
 
-        # 4. Destination Arrived
-        p_arrived = [0x1E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06]
-        self.assertEqual(p_arrived[0] & 0x0F, 0x0E)  # Maneuver: Checkered Flag Arrived (0xE)
+        # 4. Live EV6 companion 0x63E (TBT_SUB_INFO2_C: Point 1 = 1.9 mi, Point 2 = 100 ft)
+        p_sub2 = [0x92, 0x30, 0x01, 0x00, 0x64, 0x00, 0x00, 0x00]
+        self.assertEqual(p_sub2[0], 0x92)  # .9 mi
+        self.assertEqual(p_sub2[2] | (p_sub2[3] << 8), 1)  # 1 mi LE
+        self.assertEqual(p_sub2[4] | (p_sub2[5] << 8), 100)  # 100 ft LE
 
     def test_cluster_brightness_stepping_0x474(self) -> None:
         """Verify Instrument Cluster brightness stepping injection and button state on 0x474."""

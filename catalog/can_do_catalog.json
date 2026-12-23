@@ -1,5 +1,5 @@
 {
-  "can_do_version": "2026.12.22-r002",
+  "can_do_version": "2026.12.22-r003",
   "vehicles": [
     {
       "id": "all_egmp",
@@ -9925,26 +9925,33 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "E-GMP / Gen 2.5 HUD Turn-by-Turn navigation frame 0x29B (HUD_01_100ms_1). Byte D1 = Maneuver icon, Bytes D3-D4 = 16-bit distance in meters, Byte D5 = 0-8 countdown bars, Byte D6 = speed camera alert, Byte D7 = speed limit. Street names sent via ISO-TP 0x6E2 in UTF-16LE."
+        "notes": "Empirically verified E-GMP M-CAN TBT_INFO frame 0x4CC (EV6 Micom FUN_0007417C / Navigation.Func.TBT_INFO) with companion 0x4E8 (TBT_SUB_INFO) and 0x63E (TBT_SUB_INFO2_C). Byte D1 = Navigation.DisplayType icon, D2-D3 = Side Street 16-bit LE, D4 = Direction (0-47 = deg/7.5), D5-D6 = Distance 16-bit LE (0xFFFF invalid), D7 = (CombiSideStreet<<4)|Unit (0=m,1=km,2=mi,3=ft,15=invalid), D8 = (Tenths<<4)|0. Street/destination text via mirrored ISO-TP 0x6E7/0x6C5 (Cluster) + 0x6DF/0x6F4 (HUD) opcode 0xF0 UTF-16LE; 81-byte 0xF1 lane guidance via 0x680/0x6D0 + 0x681/0x6AA."
       },
       "network": {
         "bus": 0,
         "type": "hud_nav",
-        "state_can_id": "0x29B",
-        "action_can_id": "0x29B",
-        "street_isotp_can_id": "0x6E2",
-        "street_fc_can_id": "0x6C0",
+        "state_can_id": "0x4CC",
+        "action_can_id": "0x4CC",
+        "street_isotp_can_id": "0x6E7",
+        "street_fc_can_id": "0x6C5",
         "mitm": {
           "mode": "on_demand",
           "source_bus": 1,
           "target_bus": 0,
           "block_can_ids": [
-            "0x29B",
-            "0x29C",
-            "0x6E2"
+            "0x4CC",
+            "0x4E8",
+            "0x63E",
+            "0x6E7",
+            "0x6DF",
+            "0x680",
+            "0x681"
           ],
           "reverse_block_can_ids": [
-            "0x6C0"
+            "0x6C5",
+            "0x6F4",
+            "0x6D0",
+            "0x6AA"
           ],
           "hold_ms": 5000,
           "requirement": "required"
@@ -9952,152 +9959,150 @@
       },
       "options": [
         {
-          "label": "Continue Straight",
+          "label": "No Symbol / Idle",
           "match": {
-            "D1": "0x01"
+            "D1": "0x00"
           },
-          "mask": "0xFF",
-          "default": true
+          "mask": "0xFF"
         },
         {
-          "label": "Bear Right",
+          "label": "Direct to Destination",
           "match": {
             "D1": "0x02"
-          },
-          "mask": "0xFF"
-        },
-        {
-          "label": "Turn Right 90°",
-          "match": {
-            "D1": "0x03"
-          },
-          "mask": "0xFF"
-        },
-        {
-          "label": "Sharp Right",
-          "match": {
-            "D1": "0x04"
-          },
-          "mask": "0xFF"
-        },
-        {
-          "label": "U-Turn Left",
-          "match": {
-            "D1": "0x05"
-          },
-          "mask": "0xFF"
-        },
-        {
-          "label": "U-Turn Right",
-          "match": {
-            "D1": "0x06"
-          },
-          "mask": "0xFF"
-        },
-        {
-          "label": "Bear Left",
-          "match": {
-            "D1": "0x07"
-          },
-          "mask": "0xFF"
-        },
-        {
-          "label": "Turn Left 90°",
-          "match": {
-            "D1": "0x08"
-          },
-          "mask": "0xFF"
-        },
-        {
-          "label": "Sharp Left",
-          "match": {
-            "D1": "0x09"
-          },
-          "mask": "0xFF"
-        },
-        {
-          "label": "Roundabout 1st Exit",
-          "match": {
-            "D1": "0x0A"
-          },
-          "mask": "0xFF"
-        },
-        {
-          "label": "Roundabout 2nd Exit",
-          "match": {
-            "D1": "0x0B"
-          },
-          "mask": "0xFF"
-        },
-        {
-          "label": "Roundabout 3rd Exit",
-          "match": {
-            "D1": "0x0C"
-          },
-          "mask": "0xFF"
-        },
-        {
-          "label": "Highway Fork Right",
-          "match": {
-            "D1": "0x0F"
           },
           "mask": "0xFF"
         },
         {
           "label": "Destination Reached",
           "match": {
+            "D1": "0x03"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Near Destination",
+          "match": {
+            "D1": "0x04"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "No Route Guidance (Compass)",
+          "match": {
+            "D1": "0x08"
+          },
+          "mask": "0xFF",
+          "default": true
+        },
+        {
+          "label": "Calculating Route",
+          "match": {
+            "D1": "0x09"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Follow Street / Straight",
+          "match": {
+            "D1": "0x0B"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Change Lane",
+          "match": {
+            "D1": "0x0C"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Turn Maneuver",
+          "match": {
+            "D1": "0x0D"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Turn on Main Road",
+          "match": {
+            "D1": "0x0E"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Highway Exit Right",
+          "match": {
+            "D1": "0x11"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Highway Exit Left",
+          "match": {
+            "D1": "0x12"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Highway Fork (2-Way)",
+          "match": {
+            "D1": "0x19"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Highway Fork (3-Way)",
+          "match": {
+            "D1": "0x1A"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Roundabout (Right-Hand Traffic)",
+          "match": {
+            "D1": "0x1B"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Roundabout (Left-Hand Traffic)",
+          "match": {
+            "D1": "0x1C"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "U-Turn",
+          "match": {
             "D1": "0x1F"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Extended Guidance (0x43)",
+          "match": {
+            "D1": "0x43"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Extended Guidance (0x46)",
+          "match": {
+            "D1": "0x46"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Extended Guidance (0x70)",
+          "match": {
+            "D1": "0x70"
           },
           "mask": "0xFF"
         }
       ],
       "subcategory": "Head-Up Display & Navigation",
-      "action_can_id": "0x29B",
-      "state_can_id": "0x29B"
-    },
-    {
-      "id": "hud_display_settings",
-      "ha_metadata": {
-        "name": "HUD Mode & Target Screen Settings",
-        "domain": "sensor",
-        "icon": "mdi:monitor-dashboard"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Cockpit & Controls",
-      "network": {
-        "bus": 0,
-        "type": "can_rx",
-        "state_can_id": "0x29C"
-      },
-      "roles": [
-        "sensor"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "notes": "E-GMP / Gen 2.5 HUD Settings frame 0x29C (HUD_01_100ms_2) for target display page, brightness, and AR mode status."
-      },
-      "options": [
-        {
-          "label": "HUD Standard Mode",
-          "match": {
-            "D1": "0x01"
-          },
-          "mask": "0x0F",
-          "default": true
-        },
-        {
-          "label": "HUD Augmented Reality (AR) Mode",
-          "match": {
-            "D1": "0x02"
-          },
-          "mask": "0x0F"
-        }
-      ],
-      "subcategory": "Head-Up Display & Navigation",
-      "state_can_id": "0x29C"
+      "action_can_id": "0x4CC",
+      "state_can_id": "0x4CC"
     },
     {
       "id": "camera_speed_limit_sign",

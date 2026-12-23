@@ -49,15 +49,15 @@ set_hud_nav:
   description: Project turn-by-turn navigation maneuver graphics, distance countdown, and street names onto the vehicle Head-Up Display (HUD) and Cluster.
   fields:
     icon:
-      name: Maneuver Icon
-      description: Maneuver icon code (1=Straight, 2=Slight Right, 3=Right 90°, 4=Sharp Right, 5=U-Turn Left, 6=U-Turn Right, 7=Slight Left, 8=Left 90°, 9=Sharp Left, 10=Roundabout Exit 1, 31=Destination).
-      example: 3
-      default: 1
+      name: Maneuver Icon (Navigation.DisplayType)
+      description: "OEM 0x4CC Navigation.DisplayType code (0=Clear, 2=Direct to Dest, 3=Arrived, 4=Near Dest, 8=Compass, 11=Follow Street/Straight, 12=Change Lane, 13=Turn [use direction for angle: 90°=Right, 270°=Left], 17=Exit Right, 18=Exit Left, 25=Fork 2-Way, 27=Roundabout Right, 28=Roundabout Left, 31=U-Turn)."
+      example: 13
+      default: 11
       required: true
       selector:
         number:
           min: 0
-          max: 31
+          max: 255
           mode: box
     distance:
       name: Distance to Turn (meters)
@@ -118,14 +118,14 @@ set_hud_nav:
         object:
     platform:
       name: Vehicle HUD Platform
-      description: Optional HUD protocol override (egmp/canfd or gen2/ccan).
+      description: Optional HUD protocol override (egmp = M-CAN 0x4CC/0x4E8/0x63E, gen2 = legacy C-CAN 0x562).
       required: false
       selector:
         select:
           options:
-            - label: E-GMP (CAN FD)
+            - label: E-GMP M-CAN (0x4CC / 0x4E8 / 0x63E)
               value: egmp
-            - label: Gen 2 (C-CAN)
+            - label: Legacy Gen 2 C-CAN (0x562)
               value: gen2
 
 clear_hud_nav:

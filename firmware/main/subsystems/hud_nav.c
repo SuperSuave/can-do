@@ -11,23 +11,53 @@
 
 #define TAG "hud_nav"
 
-#define HUD_NAV_ISOTP_TX_ID     0x6E2U
-#define HUD_NAV_ISOTP_FC_ID     0x6C0U
 #define HUD_NAV_TARGET_BUS      (can_get_mitm_vehicle_bus())
 #define HUD_NAV_SOURCE_BUS      (can_get_mitm_module_bus())
 
-#define HUD_NAV_EGMP_FRAME_ID   0x29BU
-#define HUD_NAV_EGMP_CFG_ID     0x29CU
-#define HUD_NAV_GEN2_FRAME_ID   0x562U
-#define HUD_NAV_GEN2_CFG_ID     0x542U
+// Verified E-GMP M-CAN TBT Arbitration IDs (EV6 Micom dec_micom_sw.bin + live EV6 logs)
+#define HUD_NAV_EGMP_TBT_ID             0x4CCU // TBT_INFO (primary maneuver, 8B classic CAN)
+#define HUD_NAV_EGMP_SUB_INFO_ID        0x4E8U // TBT_SUB_INFO (remaining dist, ETA, compass, flag)
+#define HUD_NAV_EGMP_SUB_INFO2_ID       0x63EU // TBT_SUB_INFO2_C (point 1 & point 2 distances)
 
-#define HUD_MAX_STREET_CHARS    32U
-#define HUD_MAX_LANES           8U
-#define HUD_CLEAR_FRAME_COUNT   5U   // 5 x 100ms = 500ms clear settle frames
+// Mirrored E-GMP M-CAN ISO-TP channels (Cluster + HUD)
+#define HUD_NAV_EGMP_TEXT_CLU_TX_ID     0x6E7U // Crossroad/Dest text -> Cluster (opcode 0xF0/0xF2/0xF4)
+#define HUD_NAV_EGMP_TEXT_CLU_FC_ID     0x6C5U // Cluster flow control
+#define HUD_NAV_EGMP_TEXT_HUD_TX_ID     0x6DFU // Crossroad/Dest text -> HUD (mirrored)
+#define HUD_NAV_EGMP_TEXT_HUD_FC_ID     0x6F4U // HUD flow control
+#define HUD_NAV_EGMP_LANE_CLU_TX_ID     0x680U // 81-byte 0xF1 lane guidance -> Cluster
+#define HUD_NAV_EGMP_LANE_CLU_FC_ID     0x6D0U // Cluster lane flow control
+#define HUD_NAV_EGMP_LANE_HUD_TX_ID     0x681U // 81-byte 0xF1 lane guidance -> HUD (mirrored)
+#define HUD_NAV_EGMP_LANE_HUD_FC_ID     0x6AAU // HUD lane flow control
+#define HUD_NAV_EGMP_ISOTP_PADDING      0xAAU
+
+// Legacy Gen 2 C-CAN IDs (only when explicitly overridden via platform="gen2")
+#define HUD_NAV_GEN2_FRAME_ID           0x562U
+#define HUD_NAV_GEN2_CFG_ID             0x542U
+#define HUD_NAV_GEN2_ISOTP_TX_ID        0x6E2U
+#define HUD_NAV_GEN2_ISOTP_FC_ID        0x6C0U
+
+// E-GMP Distance Scale/Unit nibbles (Navigation.Scale / Distance_Unit)
+#define HUD_UNIT_METERS                 0x00U
+#define HUD_UNIT_KM                     0x01U
+#define HUD_UNIT_MILES                  0x02U
+#define HUD_UNIT_FEET                   0x03U
+#define HUD_UNIT_INVALID                0x0FU
+
+// ISO-TP opcodes & sizes
+#define HUD_ISOTP_OPCODE_CROSSROAD      0xF0U
+#define HUD_ISOTP_OPCODE_LANE           0xF1U
+#define HUD_EGMP_LANE_PAYLOAD_LEN       81U
+#define HUD_GEN2_LANE_PAYLOAD_LEN       24U
+
+#define HUD_MAX_STREET_CHARS            32U
+#define HUD_MAX_LANES                   8U
+#define HUD_CLEAR_FRAME_COUNT           5U   // 5 x 100ms = 500ms clear settle frames
+
+// Bitmasks for sequential single-worker ISO-TP dispatch (zero extra FreeRTOS tasks/DRAM)
+#define PENDING_CH_CLU                  (1U << 0)
+#define PENDING_CH_HUD                  (1U << 1)
 
 static hud_platform_type_t s_platform = HUD_PLATFORM_EGMP_CANFD;
-static uint32_t s_hud_frame_id = HUD_NAV_EGMP_FRAME_ID;
-static uint32_t s_hud_cfg_frame_id = HUD_NAV_EGMP_CFG_ID;
 static bool s_nav_active = false;
 static uint8_t s_clear_frames_remaining = 0U;
 static uint8_t s_alive_counter = 0U;
@@ -35,7 +65,8 @@ static uint8_t s_alive_counter = 0U;
 static hud_nav_instruction_t s_current_instruction = {0};
 static char s_active_street_name[HUD_MAX_STREET_CHARS * 4] = {0};
 static char s_pending_street_name[HUD_MAX_STREET_CHARS * 4] = {0};
-static bool s_has_pending_street = false;
+static uint8_t s_pending_street_mask = 0U;
+static uint8_t s_pending_clear_street_mask = 0U;
 
 // Multi-lane guidance state
 static uint8_t s_active_num_lanes = 0U;
@@ -44,112 +75,241 @@ static uint8_t s_active_lane_recommended[HUD_MAX_LANES] = {0};
 static uint8_t s_pending_num_lanes = 0U;
 static uint8_t s_pending_lane_directions[HUD_MAX_LANES] = {0};
 static uint8_t s_pending_lane_recommended[HUD_MAX_LANES] = {0};
-static bool s_has_pending_lane = false;
+static uint8_t s_pending_lane_mask = 0U;
 
 static SemaphoreHandle_t s_lock = NULL;
-static isotp_tx_t s_street_isotp;
+static isotp_tx_t s_nav_isotp;
 
-static void try_send_street_name(const char *name) {
+static void scale_egmp_distance(uint16_t distance_meters, uint16_t *out_int, uint8_t *out_tenths, uint8_t *out_unit) {
+    if (distance_meters == 0xFFFFU) {
+        *out_int = 0xFFFFU;
+        *out_tenths = 0x0FU;
+        *out_unit = HUD_UNIT_INVALID;
+        return;
+    }
+    if (distance_meters >= 1000U) {
+        *out_int = (uint16_t)(distance_meters / 1000U);
+        *out_tenths = (uint8_t)((distance_meters % 1000U) / 100U);
+        *out_unit = HUD_UNIT_KM;
+    } else {
+        *out_int = distance_meters;
+        *out_tenths = 0U;
+        *out_unit = HUD_UNIT_METERS;
+    }
+}
+
+static bool start_isotp_on_channel_unlocked(uint32_t tx_id, uint32_t fc_id, uint8_t padding,
+                                            const uint8_t *payload, size_t len) {
+    if (isotp_tx_busy(&s_nav_isotp)) {
+        return false;
+    }
+    s_nav_isotp.config.bus = HUD_NAV_TARGET_BUS;
+    s_nav_isotp.config.tx_id = tx_id;
+    s_nav_isotp.config.flow_control_id = fc_id;
+    s_nav_isotp.config.padding_byte = padding;
+    return isotp_tx_start(&s_nav_isotp, payload, len);
+}
+
+static bool send_street_channel_unlocked(const char *name, uint32_t tx_id, uint32_t fc_id, bool egmp_framed) {
     if (!name || name[0] == '\0') {
-        return;
+        return true;
     }
-    if (isotp_tx_busy(&s_street_isotp)) {
-        strncpy(s_pending_street_name, name, sizeof(s_pending_street_name) - 1);
-        s_pending_street_name[sizeof(s_pending_street_name) - 1] = '\0';
-        s_has_pending_street = true;
-        return;
-    }
-
     utf16_t utf16[HUD_MAX_STREET_CHARS];
     size_t utf16_size = utf8_to_utf16((const utf8_t *)name,
                                       strlen(name),
                                       utf16,
                                       HUD_MAX_STREET_CHARS);
-    if (utf16_size > 0) {
-        uint8_t payload[HUD_MAX_STREET_CHARS * 2];
-        for (size_t i = 0; i < utf16_size; i++) {
-            payload[i * 2] = (uint8_t)(utf16[i] & 0xFF);
-            payload[i * 2 + 1] = (uint8_t)(utf16[i] >> 8);
-        }
-        s_street_isotp.config.bus = HUD_NAV_TARGET_BUS;
-        if (isotp_tx_start(&s_street_isotp, payload, utf16_size * 2)) {
-            strncpy(s_active_street_name, name, sizeof(s_active_street_name) - 1);
-            s_active_street_name[sizeof(s_active_street_name) - 1] = '\0';
-            s_has_pending_street = false;
-            ESP_LOGI(TAG, "Transmitted new street name: %s", s_active_street_name);
-        } else {
-            strncpy(s_pending_street_name, name, sizeof(s_pending_street_name) - 1);
-            s_pending_street_name[sizeof(s_pending_street_name) - 1] = '\0';
-            s_has_pending_street = true;
-        }
+    if (utf16_size == 0) {
+        return true;
     }
+
+    uint8_t payload[1 + HUD_MAX_STREET_CHARS * 2];
+    size_t offset = 0U;
+    if (egmp_framed) {
+        // ClusterService.updateTPCrossroadName(): 0xF0 opcode + UTF-16LE road name
+        payload[offset++] = HUD_ISOTP_OPCODE_CROSSROAD;
+    }
+    for (size_t i = 0; i < utf16_size; i++) {
+        payload[offset++] = (uint8_t)(utf16[i] & 0xFFU);
+        payload[offset++] = (uint8_t)(utf16[i] >> 8U);
+    }
+
+    uint8_t pad = egmp_framed ? HUD_NAV_EGMP_ISOTP_PADDING : 0x00U;
+    return start_isotp_on_channel_unlocked(tx_id, fc_id, pad, payload, offset);
 }
 
-static bool try_send_lane_guidance_unlocked(uint8_t num_lanes, const uint8_t *directions, const uint8_t *recommended) {
+static bool send_lane_channel_unlocked(uint8_t num_lanes, const uint8_t *directions, const uint8_t *recommended,
+                                       uint32_t tx_id, uint32_t fc_id, bool egmp_format) {
     if (num_lanes > HUD_MAX_LANES) {
         num_lanes = HUD_MAX_LANES;
     }
 
-    if (isotp_tx_busy(&s_street_isotp)) {
-        s_pending_num_lanes = num_lanes;
-        memset(s_pending_lane_directions, 0, sizeof(s_pending_lane_directions));
-        memset(s_pending_lane_recommended, 0, sizeof(s_pending_lane_recommended));
-        if (directions && num_lanes > 0) {
-            memcpy(s_pending_lane_directions, directions, num_lanes);
+    if (egmp_format) {
+        // Verified 81-byte (0x51) E-GMP TP_TxHandleCon_H_UCLU_193 payload on 0x680 / 0x681:
+        //   Byte 0:      0xF1 (Lane guidance opcode)
+        //   Byte 1:      num_lanes (0 = clear)
+        //   Byte 2:      0x00 (pocket lane / flags)
+        //   Bytes 3..18: per-lane status/highlight (16 slots; 0x01=recommended, 0x03=normal)
+        //   Bytes 19..66: per-lane arrow codes (16 slots x 3 bytes; slot[i*3] = primary arrow)
+        //   Bytes 67..80: 0x00 reserved
+        uint8_t payload[HUD_EGMP_LANE_PAYLOAD_LEN] = {0};
+        payload[0] = HUD_ISOTP_OPCODE_LANE;
+        payload[1] = num_lanes;
+        payload[2] = 0x00U;
+        for (uint8_t i = 0; i < num_lanes; i++) {
+            uint8_t rec = (recommended && recommended[i]) ? 0x01U : 0x03U;
+            uint8_t dir = (directions && directions[i] != 0U) ? directions[i] : 0x01U;
+            payload[3U + i] = rec;
+            payload[19U + (i * 3U)] = dir;
         }
-        if (recommended && num_lanes > 0) {
-            memcpy(s_pending_lane_recommended, recommended, num_lanes);
-        }
-        s_has_pending_lane = true;
-        return true;
+        return start_isotp_on_channel_unlocked(tx_id, fc_id, HUD_NAV_EGMP_ISOTP_PADDING,
+                                               payload, sizeof(payload));
     }
 
-    // 24-byte payload:
-    // Byte 0: 0x17 (23 payload bytes follow)
-    // Byte 1: 0xF1 (Multi-Lane Guidance opcode)
-    // Byte 2: (num_lanes << 4)
-    // Byte 3: 0x00
-    // Bytes 4–11: direction shapes
-    // Bytes 12–19: recommended highlight mask
-    // Bytes 20–23: 0x00
-    uint8_t payload[24] = {0};
-    payload[0] = 0x17;
-    payload[1] = 0xF1;
-    payload[2] = (uint8_t)((num_lanes & 0x0F) << 4);
-    payload[3] = 0x00;
-
+    // Legacy Gen 2 24-byte 0xF1 payload on 0x6E2 / 0x6C0
+    uint8_t payload[HUD_GEN2_LANE_PAYLOAD_LEN] = {0};
+    payload[0] = 0x17U;
+    payload[1] = HUD_ISOTP_OPCODE_LANE;
+    payload[2] = (uint8_t)((num_lanes & 0x0FU) << 4U);
+    payload[3] = 0x00U;
     for (uint8_t i = 0; i < HUD_MAX_LANES; i++) {
-        payload[4 + i] = (directions && i < num_lanes) ? directions[i] : 0x00;
-        payload[12 + i] = (recommended && i < num_lanes) ? recommended[i] : 0x00;
+        payload[4U + i] = (directions && i < num_lanes) ? directions[i] : 0x00U;
+        payload[12U + i] = (recommended && i < num_lanes) ? recommended[i] : 0x00U;
+    }
+    return start_isotp_on_channel_unlocked(tx_id, fc_id, 0x00U, payload, sizeof(payload));
+}
+
+static void service_pending_isotp_unlocked(void) {
+    if (isotp_tx_busy(&s_nav_isotp)) {
+        return;
     }
 
-    s_street_isotp.config.bus = HUD_NAV_TARGET_BUS;
-    if (isotp_tx_start(&s_street_isotp, payload, sizeof(payload))) {
-        s_active_num_lanes = num_lanes;
-        memset(s_active_lane_directions, 0, sizeof(s_active_lane_directions));
-        memset(s_active_lane_recommended, 0, sizeof(s_active_lane_recommended));
-        if (directions && num_lanes > 0) {
-            memcpy(s_active_lane_directions, directions, num_lanes);
+    if (s_platform == HUD_PLATFORM_EGMP_CANFD) {
+        // 1. Crossroad clear frames (3-byte single frame: F0 00 00)
+        if (s_pending_clear_street_mask != 0U) {
+            static const uint8_t clear_crossroad[3] = { HUD_ISOTP_OPCODE_CROSSROAD, 0x00U, 0x00U };
+            if (s_pending_clear_street_mask & PENDING_CH_CLU) {
+                if (start_isotp_on_channel_unlocked(HUD_NAV_EGMP_TEXT_CLU_TX_ID, HUD_NAV_EGMP_TEXT_CLU_FC_ID,
+                                                    HUD_NAV_EGMP_ISOTP_PADDING, clear_crossroad, sizeof(clear_crossroad))) {
+                    s_pending_clear_street_mask &= (uint8_t)(~PENDING_CH_CLU);
+                }
+                return;
+            }
+            if (s_pending_clear_street_mask & PENDING_CH_HUD) {
+                if (start_isotp_on_channel_unlocked(HUD_NAV_EGMP_TEXT_HUD_TX_ID, HUD_NAV_EGMP_TEXT_HUD_FC_ID,
+                                                    HUD_NAV_EGMP_ISOTP_PADDING, clear_crossroad, sizeof(clear_crossroad))) {
+                    s_pending_clear_street_mask &= (uint8_t)(~PENDING_CH_HUD);
+                }
+                return;
+            }
         }
-        if (recommended && num_lanes > 0) {
-            memcpy(s_active_lane_recommended, recommended, num_lanes);
+
+        // 2. Street / crossroad name (mirrored to Cluster 0x6E7 and HUD 0x6DF)
+        if (s_pending_street_mask != 0U) {
+            if (s_pending_street_mask & PENDING_CH_CLU) {
+                if (send_street_channel_unlocked(s_pending_street_name, HUD_NAV_EGMP_TEXT_CLU_TX_ID,
+                                                 HUD_NAV_EGMP_TEXT_CLU_FC_ID, true)) {
+                    s_pending_street_mask &= (uint8_t)(~PENDING_CH_CLU);
+                    if (s_pending_street_mask == 0U) {
+                        strncpy(s_active_street_name, s_pending_street_name, sizeof(s_active_street_name) - 1);
+                        s_active_street_name[sizeof(s_active_street_name) - 1] = '\0';
+                    }
+                }
+                return;
+            }
+            if (s_pending_street_mask & PENDING_CH_HUD) {
+                if (send_street_channel_unlocked(s_pending_street_name, HUD_NAV_EGMP_TEXT_HUD_TX_ID,
+                                                 HUD_NAV_EGMP_TEXT_HUD_FC_ID, true)) {
+                    s_pending_street_mask &= (uint8_t)(~PENDING_CH_HUD);
+                    if (s_pending_street_mask == 0U) {
+                        strncpy(s_active_street_name, s_pending_street_name, sizeof(s_active_street_name) - 1);
+                        s_active_street_name[sizeof(s_active_street_name) - 1] = '\0';
+                        ESP_LOGI(TAG, "Transmitted street name (0x6E7/0x6DF): %s", s_active_street_name);
+                    }
+                }
+                return;
+            }
         }
-        s_has_pending_lane = false;
-        ESP_LOGI(TAG, "Transmitted lane guidance: %u lanes", (unsigned int)num_lanes);
-        return true;
+
+        // 3. Multi-lane guidance (mirrored to Cluster 0x680 and HUD 0x681)
+        if (s_pending_lane_mask != 0U) {
+            if (s_pending_lane_mask & PENDING_CH_CLU) {
+                if (send_lane_channel_unlocked(s_pending_num_lanes, s_pending_lane_directions,
+                                               s_pending_lane_recommended,
+                                               HUD_NAV_EGMP_LANE_CLU_TX_ID, HUD_NAV_EGMP_LANE_CLU_FC_ID, true)) {
+                    s_pending_lane_mask &= (uint8_t)(~PENDING_CH_CLU);
+                }
+                return;
+            }
+            if (s_pending_lane_mask & PENDING_CH_HUD) {
+                if (send_lane_channel_unlocked(s_pending_num_lanes, s_pending_lane_directions,
+                                               s_pending_lane_recommended,
+                                               HUD_NAV_EGMP_LANE_HUD_TX_ID, HUD_NAV_EGMP_LANE_HUD_FC_ID, true)) {
+                    s_pending_lane_mask &= (uint8_t)(~PENDING_CH_HUD);
+                    s_active_num_lanes = s_pending_num_lanes;
+                    memcpy(s_active_lane_directions, s_pending_lane_directions, sizeof(s_active_lane_directions));
+                    memcpy(s_active_lane_recommended, s_pending_lane_recommended, sizeof(s_active_lane_recommended));
+                    ESP_LOGI(TAG, "Transmitted lane guidance (0x680/0x681): %u lanes", (unsigned int)s_active_num_lanes);
+                }
+                return;
+            }
+        }
     } else {
-        s_pending_num_lanes = num_lanes;
-        memset(s_pending_lane_directions, 0, sizeof(s_pending_lane_directions));
-        memset(s_pending_lane_recommended, 0, sizeof(s_pending_lane_recommended));
-        if (directions && num_lanes > 0) {
-            memcpy(s_pending_lane_directions, directions, num_lanes);
+        // Legacy Gen 2 single ISO-TP channel (0x6E2 / 0x6C0)
+        if (s_pending_street_mask != 0U) {
+            if (send_street_channel_unlocked(s_pending_street_name, HUD_NAV_GEN2_ISOTP_TX_ID,
+                                             HUD_NAV_GEN2_ISOTP_FC_ID, false)) {
+                s_pending_street_mask = 0U;
+                strncpy(s_active_street_name, s_pending_street_name, sizeof(s_active_street_name) - 1);
+                s_active_street_name[sizeof(s_active_street_name) - 1] = '\0';
+            }
+            return;
         }
-        if (recommended && num_lanes > 0) {
-            memcpy(s_pending_lane_recommended, recommended, num_lanes);
+        if (s_pending_lane_mask != 0U) {
+            if (send_lane_channel_unlocked(s_pending_num_lanes, s_pending_lane_directions,
+                                           s_pending_lane_recommended,
+                                           HUD_NAV_GEN2_ISOTP_TX_ID, HUD_NAV_GEN2_ISOTP_FC_ID, false)) {
+                s_pending_lane_mask = 0U;
+                s_active_num_lanes = s_pending_num_lanes;
+                memcpy(s_active_lane_directions, s_pending_lane_directions, sizeof(s_active_lane_directions));
+                memcpy(s_active_lane_recommended, s_pending_lane_recommended, sizeof(s_active_lane_recommended));
+            }
+            return;
         }
-        s_has_pending_lane = true;
-        return false;
     }
+}
+
+static void queue_street_name_unlocked(const char *name) {
+    if (!name || name[0] == '\0') {
+        return;
+    }
+    strncpy(s_pending_street_name, name, sizeof(s_pending_street_name) - 1);
+    s_pending_street_name[sizeof(s_pending_street_name) - 1] = '\0';
+    s_pending_clear_street_mask = 0U;
+    s_pending_street_mask = (s_platform == HUD_PLATFORM_EGMP_CANFD)
+        ? (uint8_t)(PENDING_CH_CLU | PENDING_CH_HUD)
+        : PENDING_CH_CLU;
+    service_pending_isotp_unlocked();
+}
+
+static bool queue_lane_guidance_unlocked(uint8_t num_lanes, const uint8_t *directions, const uint8_t *recommended) {
+    if (num_lanes > HUD_MAX_LANES) {
+        num_lanes = HUD_MAX_LANES;
+    }
+    s_pending_num_lanes = num_lanes;
+    memset(s_pending_lane_directions, 0, sizeof(s_pending_lane_directions));
+    memset(s_pending_lane_recommended, 0, sizeof(s_pending_lane_recommended));
+    if (directions && num_lanes > 0) {
+        memcpy(s_pending_lane_directions, directions, num_lanes);
+    }
+    if (recommended && num_lanes > 0) {
+        memcpy(s_pending_lane_recommended, recommended, num_lanes);
+    }
+    s_pending_lane_mask = (s_platform == HUD_PLATFORM_EGMP_CANFD)
+        ? (uint8_t)(PENDING_CH_CLU | PENDING_CH_HUD)
+        : PENDING_CH_CLU;
+    service_pending_isotp_unlocked();
+    return true;
 }
 
 bool hud_nav_send_lane_guidance(uint8_t num_lanes, const uint8_t *lane_directions, const uint8_t *lane_recommended) {
@@ -157,7 +317,7 @@ bool hud_nav_send_lane_guidance(uint8_t num_lanes, const uint8_t *lane_direction
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) != pdTRUE) {
         return false;
     }
-    bool ok = try_send_lane_guidance_unlocked(num_lanes, lane_directions, lane_recommended);
+    bool ok = queue_lane_guidance_unlocked(num_lanes, lane_directions, lane_recommended);
     xSemaphoreGive(s_lock);
     return ok;
 }
@@ -166,13 +326,12 @@ extern bool can_engine_is_bus_awake(uint32_t max_silence_ms);
 
 void hud_nav_init(hud_platform_type_t platform) {
     s_platform = platform;
-    s_hud_frame_id = (platform == HUD_PLATFORM_GEN2_CCAN) ? HUD_NAV_GEN2_FRAME_ID : HUD_NAV_EGMP_FRAME_ID;
-    s_hud_cfg_frame_id = (platform == HUD_PLATFORM_GEN2_CCAN) ? HUD_NAV_GEN2_CFG_ID : HUD_NAV_EGMP_CFG_ID;
     s_nav_active = false;
     s_clear_frames_remaining = 0U;
     s_alive_counter = 0U;
-    s_has_pending_street = false;
-    s_has_pending_lane = false;
+    s_pending_street_mask = 0U;
+    s_pending_clear_street_mask = 0U;
+    s_pending_lane_mask = 0U;
     s_active_num_lanes = 0U;
     memset(&s_current_instruction, 0, sizeof(s_current_instruction));
 
@@ -182,33 +341,30 @@ void hud_nav_init(hud_platform_type_t platform) {
 
     const isotp_tx_config_t cfg = {
         .bus = HUD_NAV_TARGET_BUS,
-        .tx_id = HUD_NAV_ISOTP_TX_ID,
-        .flow_control_id = HUD_NAV_ISOTP_FC_ID,
+        .tx_id = (platform == HUD_PLATFORM_GEN2_CCAN) ? HUD_NAV_GEN2_ISOTP_TX_ID : HUD_NAV_EGMP_TEXT_CLU_TX_ID,
+        .flow_control_id = (platform == HUD_PLATFORM_GEN2_CCAN) ? HUD_NAV_GEN2_ISOTP_FC_ID : HUD_NAV_EGMP_TEXT_CLU_FC_ID,
         .flow_control_timeout_us = 1000000U,
         .can_send_wait_ticks = 1,
         .max_wait_frames = 3,
-        .padding_byte = 0x00U,
+        .padding_byte = (platform == HUD_PLATFORM_GEN2_CCAN) ? 0x00U : HUD_NAV_EGMP_ISOTP_PADDING,
     };
-    isotp_tx_init(&s_street_isotp, "hud-street-isotp", &cfg);
-    isotp_tx_start_worker(&s_street_isotp, "hud_street_isotp", 3072, 5);
+    isotp_tx_init(&s_nav_isotp, "hud-nav-isotp", &cfg);
+    isotp_tx_start_worker(&s_nav_isotp, "hud_nav_isotp", 3072, 5);
 
-    ESP_LOGI(TAG, "HUD Navigation initialized (platform=%d, frame_id=0x%03X, cfg_id=0x%03X)",
-             (int)s_platform, (unsigned int)s_hud_frame_id, (unsigned int)s_hud_cfg_frame_id);
+    ESP_LOGI(TAG, "HUD Navigation initialized (platform=%s, tbt_id=0x%03X)",
+             (s_platform == HUD_PLATFORM_GEN2_CCAN) ? "gen2" : "egmp",
+             (unsigned int)((s_platform == HUD_PLATFORM_GEN2_CCAN) ? HUD_NAV_GEN2_FRAME_ID : HUD_NAV_EGMP_TBT_ID));
 }
 
 void hud_nav_set_platform(hud_platform_type_t platform) {
     if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
         s_platform = platform;
-        s_hud_frame_id = (platform == HUD_PLATFORM_GEN2_CCAN) ? HUD_NAV_GEN2_FRAME_ID : HUD_NAV_EGMP_FRAME_ID;
-        s_hud_cfg_frame_id = (platform == HUD_PLATFORM_GEN2_CCAN) ? HUD_NAV_GEN2_CFG_ID : HUD_NAV_EGMP_CFG_ID;
         xSemaphoreGive(s_lock);
     } else {
         s_platform = platform;
-        s_hud_frame_id = (platform == HUD_PLATFORM_GEN2_CCAN) ? HUD_NAV_GEN2_FRAME_ID : HUD_NAV_EGMP_FRAME_ID;
-        s_hud_cfg_frame_id = (platform == HUD_PLATFORM_GEN2_CCAN) ? HUD_NAV_GEN2_CFG_ID : HUD_NAV_EGMP_CFG_ID;
     }
-    ESP_LOGI(TAG, "Switched HUD platform to %d (frame_id=0x%03X, cfg_id=0x%03X)",
-             (int)s_platform, (unsigned int)s_hud_frame_id, (unsigned int)s_hud_cfg_frame_id);
+    ESP_LOGI(TAG, "Switched HUD platform to %s",
+             (s_platform == HUD_PLATFORM_GEN2_CCAN) ? "gen2 (0x562)" : "egmp (0x4CC/0x4E8/0x63E)");
 }
 
 void hud_nav_tick_100ms(void) {
@@ -216,7 +372,11 @@ void hud_nav_tick_100ms(void) {
         return;
     }
 
-    if ((!s_nav_active && s_clear_frames_remaining == 0U) || (!can_engine_is_bus_awake(1500) && (s_nav_active = false, s_clear_frames_remaining = 0U, true))) {
+    if ((!s_nav_active && s_clear_frames_remaining == 0U &&
+         s_pending_street_mask == 0U && s_pending_clear_street_mask == 0U && s_pending_lane_mask == 0U) ||
+        (!can_engine_is_bus_awake(1500) && (s_nav_active = false, s_clear_frames_remaining = 0U,
+                                            s_pending_street_mask = 0U, s_pending_clear_street_mask = 0U,
+                                            s_pending_lane_mask = 0U, true))) {
         return;
     }
 
@@ -224,120 +384,218 @@ void hud_nav_tick_100ms(void) {
         return;
     }
 
-    twai_message_t frame = {
-        .identifier = s_hud_frame_id,
-        .data_length_code = 8,
-        .extd = 0,
-        .rtr = 0,
-    };
+    // Service pending ISO-TP transfers even if only clear/mirror frames remain
+    service_pending_isotp_unlocked();
 
-    twai_message_t cfg_frame = {
-        .identifier = s_hud_cfg_frame_id,
-        .data_length_code = 8,
-        .extd = 0,
-        .rtr = 0,
-    };
+    bool send_periodic = (s_nav_active || s_clear_frames_remaining > 0U);
+    if (!send_periodic) {
+        xSemaphoreGive(s_lock);
+        return;
+    }
 
-    s_alive_counter = (s_alive_counter + 1) & 0x0F;
+    hud_platform_type_t platform = s_platform;
+    twai_message_t tbt_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
+    twai_message_t sub_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
+    twai_message_t sub2_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
+    bool send_sub = false;
+    bool send_sub2 = false;
 
-    if (s_nav_active) {
-        // Byte 0: TBT_Display_Type (Enum 0–46)
-        frame.data[0] = (uint8_t)s_current_instruction.icon;
+    s_alive_counter = (s_alive_counter + 1U) & 0x0FU;
 
-        // Bytes 1–2: Side_Street (0x0000 default)
-        frame.data[1] = 0x00;
-        frame.data[2] = 0x00;
+    if (platform == HUD_PLATFORM_EGMP_CANFD) {
+        tbt_frame.identifier = HUD_NAV_EGMP_TBT_ID;       // 0x4CC
+        sub_frame.identifier = HUD_NAV_EGMP_SUB_INFO_ID;  // 0x4E8
+        sub2_frame.identifier = HUD_NAV_EGMP_SUB_INFO2_ID; // 0x63E
+        send_sub = true;
+        send_sub2 = true;
 
-        // Byte 3: TBT_Direction ((direction_deg % 360) / 7.5f)
-        frame.data[3] = (uint8_t)((s_current_instruction.direction_deg % 360) / 7.5f);
+        if (s_nav_active) {
+            uint16_t dist_int = 0xFFFFU;
+            uint8_t dist_tenths = 0x0FU;
+            uint8_t dist_unit = HUD_UNIT_INVALID;
+            scale_egmp_distance(s_current_instruction.distance_meters, &dist_int, &dist_tenths, &dist_unit);
 
-        // Bytes 4–5: Distance_High & Distance_Low (16-bit Big-Endian meters; 0xFFFF when inactive)
-        frame.data[4] = (uint8_t)(s_current_instruction.distance_meters >> 8);
-        frame.data[5] = (uint8_t)(s_current_instruction.distance_meters & 0xFF);
+            uint8_t dir_raw = (uint8_t)((s_current_instruction.direction_deg % 360U) / 7.5f);
 
-        // Byte 6: (Scale_Unit << 4) | Combi_Side_Street (0x00 for meters)
-        frame.data[6] = 0x00;
+            // 0x4CC (TBT_INFO) — verified EV6 Micom byte layout:
+            //   D0: Display type / turn icon (Navigation.DisplayType)
+            //   D1-D2: Side street bitmask, 16-bit LE
+            //   D3: Direction (0-47, degrees / 7.5)
+            //   D4-D5: Distance to turn, 16-bit LE (0xFFFF = invalid)
+            //   D6: (combi_side_street << 4) | scale_unit (0=m, 1=km, 2=mi, 3=ft, 15=invalid)
+            //   D7: (distance_tenths << 4) | 0x00
+            tbt_frame.data[0] = (uint8_t)s_current_instruction.icon;
+            tbt_frame.data[1] = 0x00U;
+            tbt_frame.data[2] = 0x00U;
+            tbt_frame.data[3] = dir_raw;
+            tbt_frame.data[4] = (uint8_t)(dist_int & 0xFFU);
+            tbt_frame.data[5] = (uint8_t)((dist_int >> 8U) & 0xFFU);
+            tbt_frame.data[6] = (uint8_t)(dist_unit & 0x0FU);
+            tbt_frame.data[7] = (uint8_t)((dist_tenths & 0x0FU) << 4U);
 
-        // Byte 7: (Bar_Graph_Level << 4) | (alive_counter & 0x0F)
-        // Bar graph: 0x0–0x8, or 0xF when >300m / inactive
-        uint8_t bar = s_current_instruction.bar_graph;
-        if (bar > 8 && bar != 0x0F) {
-            bar = 8;
+            // 0x4E8 (TBT_SUB_INFO):
+            //   D0: (tenths << 4) | unit (0xFF if invalid)
+            //   D1-D2: ETA hours/minutes (0xFF = not provided)
+            //   D3: Compass heading (0-47, 0x3F invalid)
+            //   D4-D5: Remaining distance integer, 16-bit LE
+            //   D6: 0x50 (active guidance / destination flag 0)
+            //   D7: 0x00
+            sub_frame.data[0] = (dist_int == 0xFFFFU) ? 0xFFU : (uint8_t)(((dist_tenths & 0x0FU) << 4U) | (dist_unit & 0x0FU));
+            sub_frame.data[1] = 0xFFU;
+            sub_frame.data[2] = 0xFFU;
+            sub_frame.data[3] = dir_raw;
+            sub_frame.data[4] = (uint8_t)(dist_int & 0xFFU);
+            sub_frame.data[5] = (uint8_t)((dist_int >> 8U) & 0xFFU);
+            sub_frame.data[6] = (dist_int == 0xFFFFU) ? 0xFFU : 0x50U;
+            sub_frame.data[7] = 0x00U;
+
+            // 0x63E (TBT_SUB_INFO2_C):
+            //   D0: Point 1 (tenths << 4) | unit (0xFF if invalid)
+            //   D1: Point 2 unit/tenths (0xFF unused)
+            //   D2-D3: Point 1 distance integer, 16-bit LE
+            //   D4-D5: Point 2 distance integer (0xFFFF unused)
+            //   D6-D7: 0x00, 0x00
+            sub2_frame.data[0] = (dist_int == 0xFFFFU) ? 0xFFU : (uint8_t)(((dist_tenths & 0x0FU) << 4U) | (dist_unit & 0x0FU));
+            sub2_frame.data[1] = 0xFFU;
+            sub2_frame.data[2] = (uint8_t)(dist_int & 0xFFU);
+            sub2_frame.data[3] = (uint8_t)((dist_int >> 8U) & 0xFFU);
+            sub2_frame.data[4] = 0xFFU;
+            sub2_frame.data[5] = 0xFFU;
+            sub2_frame.data[6] = 0x00U;
+            sub2_frame.data[7] = 0x00U;
+        } else {
+            // Clear / idle settle frames matching empirical EV6 idle bus state
+            tbt_frame.data[0] = HUD_MANEUVER_NONE;
+            tbt_frame.data[1] = 0xFFU;
+            tbt_frame.data[2] = 0xFFU;
+            tbt_frame.data[3] = 0x00U;
+            tbt_frame.data[4] = 0xFFU;
+            tbt_frame.data[5] = 0xFFU;
+            tbt_frame.data[6] = 0x0FU;
+            tbt_frame.data[7] = 0xF0U;
+
+            sub_frame.data[0] = 0xFFU;
+            sub_frame.data[1] = 0xFFU;
+            sub_frame.data[2] = 0xFFU;
+            sub_frame.data[3] = 0x3FU;
+            sub_frame.data[4] = 0xFFU;
+            sub_frame.data[5] = 0xFFU;
+            sub_frame.data[6] = 0xFFU;
+            sub_frame.data[7] = 0x00U;
+
+            sub2_frame.data[0] = 0xFFU;
+            sub2_frame.data[1] = 0xFFU;
+            sub2_frame.data[2] = 0xFFU;
+            sub2_frame.data[3] = 0xFFU;
+            sub2_frame.data[4] = 0xFFU;
+            sub2_frame.data[5] = 0xFFU;
+            sub2_frame.data[6] = 0x00U;
+            sub2_frame.data[7] = 0x00U;
+
+            if (s_clear_frames_remaining > 0U) {
+                s_clear_frames_remaining--;
+            }
         }
-        if (s_current_instruction.distance_meters == 0xFFFF ||
-            (bar == 0 && s_current_instruction.distance_meters > 300)) {
-            bar = 0x0F;
-        }
-        frame.data[7] = (uint8_t)((bar << 4) | s_alive_counter);
-
-        // Active companion HUD Configuration & AR Mode frame (0x29C / 0x542)
-        cfg_frame.data[0] = 0x31; // HUD_Mode_Status = 0x3 (AR Mode), HUD_Enable = 0x1
-        cfg_frame.data[1] = 0x00; // AR Left/Right = 0, AR View = 0
-        cfg_frame.data[2] = 0x0A; // Height = 10
-        cfg_frame.data[3] = 0x0E; // Rotation = 0, Brightness = 14
-        cfg_frame.data[4] = 0xFC; // Content mask: TurnByTurn, TrafficInfo, DrivingAssist, LaneSafety enabled
-        cfg_frame.data[5] = 0x11; // Speed text size Large, Color White
-        cfg_frame.data[6] = 0x00;
-        cfg_frame.data[7] = s_alive_counter;
     } else {
-        // Clear/release frame: inactive defaults
-        frame.data[0] = 0x00;
-        frame.data[1] = 0x00;
-        frame.data[2] = 0x00;
-        frame.data[3] = 0x00;
-        frame.data[4] = 0xFF; // Distance 0xFFFF when inactive
-        frame.data[5] = 0xFF;
-        frame.data[6] = 0x00;
-        frame.data[7] = (uint8_t)((0x0F << 4) | s_alive_counter); // Bar graph 0xF when inactive
+        // Legacy Gen 2 C-CAN (0x562 + 0x542)
+        tbt_frame.identifier = HUD_NAV_GEN2_FRAME_ID;
+        sub_frame.identifier = HUD_NAV_GEN2_CFG_ID;
+        if (s_nav_active) {
+            tbt_frame.data[0] = (uint8_t)s_current_instruction.icon;
+            tbt_frame.data[1] = 0x00U;
+            tbt_frame.data[2] = 0x00U;
+            tbt_frame.data[3] = (uint8_t)((s_current_instruction.direction_deg % 360U) / 7.5f);
+            tbt_frame.data[4] = (uint8_t)(s_current_instruction.distance_meters >> 8U);
+            tbt_frame.data[5] = (uint8_t)(s_current_instruction.distance_meters & 0xFFU);
+            tbt_frame.data[6] = 0x00U;
+            uint8_t bar = s_current_instruction.bar_graph;
+            if (bar > 8U && bar != 0x0FU) bar = 8U;
+            if (s_current_instruction.distance_meters == 0xFFFFU ||
+                (bar == 0U && s_current_instruction.distance_meters > 300U)) {
+                bar = 0x0FU;
+            }
+            tbt_frame.data[7] = (uint8_t)((bar << 4U) | s_alive_counter);
 
-        if (s_clear_frames_remaining > 0U) {
-            s_clear_frames_remaining--;
+            sub_frame.data[0] = 0x31U;
+            sub_frame.data[1] = 0x00U;
+            sub_frame.data[2] = 0x0AU;
+            sub_frame.data[3] = 0x0EU;
+            sub_frame.data[4] = 0xFCU;
+            sub_frame.data[5] = 0x11U;
+            sub_frame.data[6] = 0x00U;
+            sub_frame.data[7] = s_alive_counter;
+            send_sub = true;
+        } else {
+            tbt_frame.data[0] = 0x00U;
+            tbt_frame.data[1] = 0x00U;
+            tbt_frame.data[2] = 0x00U;
+            tbt_frame.data[3] = 0x00U;
+            tbt_frame.data[4] = 0xFFU;
+            tbt_frame.data[5] = 0xFFU;
+            tbt_frame.data[6] = 0x00U;
+            tbt_frame.data[7] = (uint8_t)((0x0FU << 4U) | s_alive_counter);
+            if (s_clear_frames_remaining > 0U) {
+                s_clear_frames_remaining--;
+            }
         }
     }
 
-    // Service pending ISO-TP transmissions
-    if (!isotp_tx_busy(&s_street_isotp)) {
-        if (s_has_pending_street) {
-            try_send_street_name(s_pending_street_name);
-        } else if (s_has_pending_lane) {
-            try_send_lane_guidance_unlocked(s_pending_num_lanes, s_pending_lane_directions, s_pending_lane_recommended);
-        }
-    }
-
-    bool send_cfg = s_nav_active;
     xSemaphoreGive(s_lock);
 
-    can_send(HUD_NAV_TARGET_BUS, &frame, pdMS_TO_TICKS(10));
-    if (send_cfg) {
-        can_send(HUD_NAV_TARGET_BUS, &cfg_frame, pdMS_TO_TICKS(10));
+    can_send(HUD_NAV_TARGET_BUS, &tbt_frame, pdMS_TO_TICKS(10));
+    if (send_sub) {
+        can_send(HUD_NAV_TARGET_BUS, &sub_frame, pdMS_TO_TICKS(10));
+    }
+    if (send_sub2) {
+        can_send(HUD_NAV_TARGET_BUS, &sub2_frame, pdMS_TO_TICKS(10));
     }
 }
 
 void hud_nav_rx(const twai_message_t *msg, can_bus_t rx_bus) {
-    if (s_nav_active || isotp_tx_busy(&s_street_isotp)) {
-        isotp_tx_rx(&s_street_isotp, msg, rx_bus);
+    if (s_nav_active || s_clear_frames_remaining > 0U || isotp_tx_busy(&s_nav_isotp)) {
+        isotp_tx_rx(&s_nav_isotp, msg, rx_bus);
     }
 }
 
 fwd_result_t hud_nav_fwd(twai_message_t *msg, can_bus_t fwd_bus) {
-    if (!s_nav_active && s_clear_frames_remaining == 0U && !isotp_tx_busy(&s_street_isotp)) {
+    if (!s_nav_active && s_clear_frames_remaining == 0U &&
+        s_pending_street_mask == 0U && s_pending_clear_street_mask == 0U &&
+        s_pending_lane_mask == 0U && !isotp_tx_busy(&s_nav_isotp)) {
         return FWD_PASSTHROUGH;
     }
 
-    // Suppress factory navigation frame from reaching the HUD / cluster
-    if (fwd_bus == HUD_NAV_TARGET_BUS && msg->identifier == s_hud_frame_id) {
-        return FWD_BLOCK;
-    }
-    // Block factory HUD configuration frame while active
-    if (s_nav_active && fwd_bus == HUD_NAV_TARGET_BUS && msg->identifier == s_hud_cfg_frame_id) {
-        return FWD_BLOCK;
-    }
-    // Block factory street name & lane guidance text
-    if (fwd_bus == HUD_NAV_TARGET_BUS && msg->identifier == HUD_NAV_ISOTP_TX_ID) {
-        return FWD_BLOCK;
-    }
-    if (fwd_bus == HUD_NAV_SOURCE_BUS && msg->identifier == HUD_NAV_ISOTP_FC_ID) {
-        return FWD_BLOCK;
+    if (s_platform == HUD_PLATFORM_EGMP_CANFD) {
+        // Suppress factory AVN TBT frames & ISO-TP channels bound for Cluster / HUD
+        if (fwd_bus == HUD_NAV_TARGET_BUS) {
+            if (msg->identifier == HUD_NAV_EGMP_TBT_ID ||
+                msg->identifier == HUD_NAV_EGMP_SUB_INFO_ID ||
+                msg->identifier == HUD_NAV_EGMP_SUB_INFO2_ID ||
+                msg->identifier == HUD_NAV_EGMP_TEXT_CLU_TX_ID ||
+                msg->identifier == HUD_NAV_EGMP_TEXT_HUD_TX_ID ||
+                msg->identifier == HUD_NAV_EGMP_LANE_CLU_TX_ID ||
+                msg->identifier == HUD_NAV_EGMP_LANE_HUD_TX_ID) {
+                return FWD_BLOCK;
+            }
+        }
+        // Suppress Cluster / HUD ISO-TP flow-control replies back to factory AVN
+        if (fwd_bus == HUD_NAV_SOURCE_BUS) {
+            if (msg->identifier == HUD_NAV_EGMP_TEXT_CLU_FC_ID ||
+                msg->identifier == HUD_NAV_EGMP_TEXT_HUD_FC_ID ||
+                msg->identifier == HUD_NAV_EGMP_LANE_CLU_FC_ID ||
+                msg->identifier == HUD_NAV_EGMP_LANE_HUD_FC_ID) {
+                return FWD_BLOCK;
+            }
+        }
+    } else {
+        if (fwd_bus == HUD_NAV_TARGET_BUS &&
+            (msg->identifier == HUD_NAV_GEN2_FRAME_ID ||
+             (s_nav_active && msg->identifier == HUD_NAV_GEN2_CFG_ID) ||
+             msg->identifier == HUD_NAV_GEN2_ISOTP_TX_ID)) {
+            return FWD_BLOCK;
+        }
+        if (fwd_bus == HUD_NAV_SOURCE_BUS && msg->identifier == HUD_NAV_GEN2_ISOTP_FC_ID) {
+            return FWD_BLOCK;
+        }
     }
 
     return FWD_PASSTHROUGH;
@@ -360,13 +618,13 @@ bool hud_nav_update(const hud_nav_instruction_t *instr) {
     s_nav_active = true;
     s_clear_frames_remaining = 0U;
 
-    // If a new street name was provided, transmit or queue over ISO-TP
+    // If a new street name was provided, queue mirrored 0xF0 ISO-TP transfer
     if (instr->street_name && strcmp(instr->street_name, s_active_street_name) != 0) {
-        try_send_street_name(instr->street_name);
+        queue_street_name_unlocked(instr->street_name);
         s_current_instruction.street_name = s_active_street_name;
     }
 
-    // If multi-lane guidance was explicitly provided, transmit or queue over ISO-TP (opcode 0xF1)
+    // If multi-lane guidance was explicitly provided, queue mirrored 0xF1 ISO-TP transfer
     if (instr->has_lane_guidance) {
         bool lane_changed = false;
         if (instr->num_lanes != s_active_num_lanes) {
@@ -378,7 +636,7 @@ bool hud_nav_update(const hud_nav_instruction_t *instr) {
             }
         }
         if (lane_changed && (instr->num_lanes > 0 || s_active_num_lanes > 0)) {
-            try_send_lane_guidance_unlocked(instr->num_lanes, instr->lane_directions, instr->lane_recommended);
+            queue_lane_guidance_unlocked(instr->num_lanes, instr->lane_directions, instr->lane_recommended);
         }
     }
 
@@ -390,20 +648,31 @@ void hud_nav_clear(void) {
     if (s_lock == NULL) return;
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
         if (s_nav_active) {
+            bool had_street = (s_active_street_name[0] != '\0' || s_pending_street_mask != 0U);
+            bool had_lanes = (s_active_num_lanes > 0U || s_pending_lane_mask != 0U);
             s_nav_active = false;
             s_clear_frames_remaining = HUD_CLEAR_FRAME_COUNT;
             memset(&s_current_instruction, 0, sizeof(s_current_instruction));
             s_active_street_name[0] = '\0';
             s_pending_street_name[0] = '\0';
-            s_has_pending_street = false;
+            s_pending_street_mask = 0U;
             s_active_num_lanes = 0U;
             memset(s_active_lane_directions, 0, sizeof(s_active_lane_directions));
             memset(s_active_lane_recommended, 0, sizeof(s_active_lane_recommended));
             s_pending_num_lanes = 0U;
             memset(s_pending_lane_directions, 0, sizeof(s_pending_lane_directions));
             memset(s_pending_lane_recommended, 0, sizeof(s_pending_lane_recommended));
-            s_has_pending_lane = false;
-            ESP_LOGI(TAG, "HUD Navigation clearing (queueing %u clean frames)", (unsigned int)HUD_CLEAR_FRAME_COUNT);
+            s_pending_lane_mask = 0U;
+            if (s_platform == HUD_PLATFORM_EGMP_CANFD) {
+                if (had_street) {
+                    s_pending_clear_street_mask = (uint8_t)(PENDING_CH_CLU | PENDING_CH_HUD);
+                }
+                if (had_lanes) {
+                    s_pending_lane_mask = (uint8_t)(PENDING_CH_CLU | PENDING_CH_HUD);
+                }
+                service_pending_isotp_unlocked();
+            }
+            ESP_LOGI(TAG, "Cleared HUD navigation guidance");
         }
         xSemaphoreGive(s_lock);
     }

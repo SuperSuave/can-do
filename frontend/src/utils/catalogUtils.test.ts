@@ -465,15 +465,15 @@ test('formatCommandForCatalog preserves action_bus, transport IDs, and normalize
       bus: 0,
       action_bus: 1,
       type: 'hud_nav',
-      action_can_id: '0x29B',
-      street_isotp_can_id: '0x6E2',
-      street_fc_can_id: '0x6C0',
+      action_can_id: '0x4CC',
+      street_isotp_can_id: '0x6E7',
+      street_fc_can_id: '0x6C5',
       mitm: {
         mode: 'on_demand',
         source_bus: 1,
         target_bus: 0,
-        block_can_ids: ['29b', '0x29c'],
-        reverse_block_can_ids: ['0x6c0'],
+        block_can_ids: ['4cc', '0x4e8', '0x63e'],
+        reverse_block_can_ids: ['0x6c5'],
         match: { D1: '10' },
         mask: 'ff',
         hold_ms: 5000,
@@ -482,14 +482,14 @@ test('formatCommandForCatalog preserves action_bus, transport IDs, and normalize
   });
 
   assert.strictEqual(formatted.network?.action_bus, 1);
-  assert.strictEqual(formatted.network?.street_isotp_can_id, '0x6E2');
-  assert.strictEqual(formatted.network?.street_fc_can_id, '0x6C0');
+  assert.strictEqual(formatted.network?.street_isotp_can_id, '0x6E7');
+  assert.strictEqual(formatted.network?.street_fc_can_id, '0x6C5');
   assert.deepStrictEqual(formatted.network?.mitm, {
     mode: 'on_demand',
     source_bus: 1,
     target_bus: 0,
-    block_can_ids: ['0x29B', '0x29C'],
-    reverse_block_can_ids: ['0x6C0'],
+    block_can_ids: ['0x4CC', '0x4E8', '0x63E'],
+    reverse_block_can_ids: ['0x6C5'],
     match: { D1: '0x10' },
     mask: '0xFF',
     hold_ms: 5000,

@@ -123,8 +123,8 @@ This document constitutes an exhaustive technical audit of all **154 entities** 
 | 74 | **`bms_hv_current`** | `sensor` | `0x7EC` | 0x7EC | - | - | 0 pkts | UDS_DIAGNOSTIC |
 | 75 | **`bms_cell_delta_mv`** | `sensor` | `0x7EC` | 0x7EC | - | - | 0 pkts | UDS_DIAGNOSTIC |
 | 76 | **`bms_display_soc`** | `sensor` | `0x7EC` | 0x7EC | - | - | 0 pkts | UDS_DIAGNOSTIC |
-| 77 | **`hud_turn_by_turn_maneuver`** | `sensor` | `0x29B` | 0x29B | - | 14 options | 0 pkts | CUSTOM_OR_UNCONFIRMED |
-| 78 | **`hud_display_settings`** | `sensor` | `0x29C` | 0x29C | - | 2 options | 0 pkts | CUSTOM_OR_UNCONFIRMED |
+| 77 | **`hud_turn_by_turn_maneuver`** | `sensor` | `0x29B` | **0x4CC** | TBT_INFO (`0x4CC` + `0x4E8`/`0x63E` + `0x6E7`/`0x6DF` + `0x680`/`0x681`) | 20 options | 16,139 pkts | **VERIFIED_EGMP_MCAN (Upgraded from legacy 0x29B)** |
+| 78 | **`hud_display_settings`** *(removed)* | `sensor` | `0x29C` | — | — | — | 0 pkts | **REMOVED (Non-existent on E-GMP; HUD settings use Micom IPC `0x1101`–`0x1123`)** |
 | 79 | **`camera_speed_limit_sign`** | `sensor` | `0x1FA` | 0x1FA | - | 7 options | 0 pkts | CUSTOM_OR_UNCONFIRMED |
 | 80 | **`navigation_precond_status`** | `sensor` | `0x4ED` | 0x4ED | - | 2 options | 2,423 pkts | VERIFIED_EGMP_CANFD |
 | 81 | **`remote_climate_tmu`** | `switch` | `0x39B` | 0x39B | TMU_01_200ms | 2 options | 0 pkts | VERIFIED_GEN3_NATIVE |

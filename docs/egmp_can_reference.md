@@ -20,7 +20,7 @@ This document provides a comprehensive technical reference for the CAN bus signa
 13. [Central Gateway Body State, EV Controls & Power Supervision (`0x410` / `0x541` / `0x559`)](#13-central-gateway-body-state-ev-controls--power-supervision-0x410--0x541--0x559)
 14. [Cockpit Physical Controls & Steering Wheel Switches (`0x4A2` / `0x448` / `0x651` / `0x1CF`)](#14-cockpit-physical-controls--steering-wheel-switches-0x4a2--0x448--0x651--0x1cf)
 15. [Virtual Engine Sound System (VESS) & EV Charging Voice Prompts (`0x387` / `0x4FF` / `0x485`)](#15-virtual-engine-sound-system-vess--ev-charging-voice-prompts-0x387--0x4ff--0x485)
-16. [Navigation, Head-Up Display & TPEG Guidance (`0x386` / `HUD_01`)](#16-navigation-head-up-display--tpeg-guidance-0x386--hud_01)
+16. [Navigation & Head-Up Display Turn-by-Turn Guidance (`0x4CC` / `0x4E8` / `0x63E`)](#16-navigation--head-up-display-turn-by-turn-guidance-0x4cc--0x4e8--0x63e)
 17. [Unified Diagnostic Services (UDS) & Firmware Flashing (`0x7DF` / `0x7EC` / `0x7E4`)](#17-unified-diagnostic-services-uds--firmware-flashing-0x7df--0x7ec--0x7e4)
 18. [Tire Pressure Monitoring System (TPMS) & Wheel Speed Dynamics (`0x593` / `0x4B0` / `0x4B1`)](#18-tire-pressure-monitoring-system-tpms--wheel-speed-dynamics-0x593--0x4b0--0x4b1)
 19. [Electronic Parking Brake (EPB), Auto Hold & Braking Dynamics (`0x490` / `0x47F` / `0x220` / `0x412`)](#19-electronic-parking-brake-epb-auto-hold--braking-dynamics-0x490--0x47f--0x220--0x412)
@@ -1373,45 +1373,70 @@ Confirmed live on 2023 Kia EV6 GT-Line US (replaces non-updating `0x30C`). Send 
 
 ---
 
-## 16. Navigation, Head-Up Display & TPEG Guidance (`0x386` / `HUD_01`)
+## 16. Navigation & Head-Up Display Turn-by-Turn Guidance (`0x4CC` / `0x4E8` / `0x63E`)
 
-The Head Unit (AVN) navigation subsystem transmits turn-by-turn guidance maneuvers, countdown distances, road speed limits, speed camera enforcement alerts, and real-time TPEG traffic conditions to the windshield Head-Up Display (HUD) and Instrument Cluster navigation view over M-CAN on CAN ID **`0x386`** (`HUD_01`).
+Empirically verified against Mobis STD5W Head Unit MICOM firmware (`dec_micom_sw.bin`, `FUN_0007417C` / `Navigation.Func.TBT_INFO`), decompiled `ClusterService.java`, and live Kia EV6 M-CAN route-guidance captures (`ev6-7-7-26.csv`, `ev6-7-7-26_logs_2.csv`).
 
-In `dec_micom_sw.bin`, CAN ID `0x0386` is registered in the CAN channel routing table at `0x020609` and handled in navigation tasks referencing `NAVI_STATUS_TPEG` (`0x0FD853`), `NAVI_PRESENT_POSITION` (`0x0FD87B`), `NAVI_DELETE_DESTINATION` (`0x0FD8A3`), and `NAVI_OPERATION_STATUS_C` (`0x0FFCC0`).
-
----
-
-### 16.1 Byte-by-Byte Payload Layout (`0x386` / `HUD_01`)
-
-* **CAN ID**: `0x386` (decimal 902)
-* **DLC**: 8 bytes
-* **Broadcast**: Periodic 100 ms (10 Hz) while vehicle is awake
-
-| Byte Index | 1-Based | Bit(s) | Mask | Signal Name | Description / Scaling |
-| :---: | :---: | :---: | :---: | :--- | :--- |
-| `0` | `D1` | Bits 0–3 | `0x0F` | `CF_Hud_TurnIcon` | **Maneuver Symbol Code**:<br>`0x00`: No Guidance / Off<br>`0x01`: Straight / Continue on Route<br>`0x02`: Slight Right / Bear Right<br>`0x03`: Right Turn<br>`0x04`: Sharp Right Turn<br>`0x05`: U-Turn (Left / Right)<br>`0x06`: Sharp Left Turn<br>`0x07`: Left Turn<br>`0x08`: Slight Left / Bear Left<br>`0x09`: Highway Exit / Fork Right<br>`0x0A`: Highway Exit / Fork Left<br>`0x0B`: Roundabout (1st Exit)<br>`0x0C`: Roundabout (2nd Exit)<br>`0x0D`: Roundabout (3rd Exit)<br>`0x0E`: Destination Arrived (Checkered Flag) |
-| `0` | `D1` | Bits 4–7 | `0xF0` | `CF_Hud_NaviStat` | **Guidance State**:<br>`0x00`: Guidance Inactive<br>`0x10`: Route Active / Guidance Ongoing<br>`0x20`: Rerouting / Recalculating<br>`0x30`: Guidance Suspended / Paused |
-| `1–2` | `D2–D3` | 12-bit | `0x0FFF` | `CF_Hud_TurnDist` | **Distance to Next Maneuver**:<br>`D2` = Low 8 bits, `D3` bits 0–3 = High 4 bits.<br>Scaling: `1 count = 10 meters` (or 10 ft / 0.01 mi).<br>`0x0000` = Turn Now. |
-| `2` | `D3` | Bits 4–5 | `0x30` | `CF_Hud_DistUnit` | **Distance Unit**:<br>`0x00`: Meters / Kilometers<br>`0x10`: Feet<br>`0x20`: Miles<br>`0x30`: Yards |
-| `3` | `D4` | 8-bit | `0xFF` | `CF_Hud_SpeedLimit` | **Speed Limit / Camera Target**:<br>`0x00`: No Limit / Camera Inactive.<br>Integer speed in mph or km/h (e.g. `0x19`=25, `0x23`=35, `0x2D`=45, `0x37`=55, `0x41`=65, `0x46`=70). |
-| `4` | `D5` | 8-bit | `0xFF` | `CF_Hud_CameraDist` | **Distance to Speed Camera**:<br>`1 count = 10 meters` countdown (e.g. `0x32` = 500 meters). |
-| `5` | `D6` | 8-bit | `0xFF` | `CF_Hud_LaneGuidance` | **Highway Lane Recommendation**:<br>Bitmask of recommended lanes (e.g. `0x02` = Lane 2, `0x06` = Lanes 2 & 3). |
-| `6` | `D7` | Bits 0–3 | `0x0F` | `CF_Hud_TpegTraffic` | **TPEG Traffic Congestion Status**:<br>`0x00`: Clear / Smooth Flow (Green)<br>`0x01`: Moderate Delay (Yellow)<br>`0x02`: Heavy Congestion (Red)<br>`0x03`: Severe Delay / Road Closed |
-| `7` | `D8` | Bits 0–3 | `0x0F` | `CF_Hud_AliveCnt` | **Rolling Alive Counter**: `0`–`15` (`0x0`–`0xF`) |
+> [!IMPORTANT]
+> **Legacy / Non-E-GMP ID Corrections:**
+> * **`0x29B`** on E-GMP EV6 is an 8-byte **camera** frame (`ALL_HU_AVM_E_02`, `FUN_0004F320`), **not** HUD navigation.
+> * **`0x29C`** does **not** exist in the EV6 MICOM TX/RX tables or live M-CAN captures; HUD on/off, height, and brightness settings use internal MICOM IPC (`0x1101`–`0x1123`), not CAN frames.
+> * **`0x386`** stays completely static (`02 01 00 00 00 00 00 00`) during active EV6 route guidance and does not carry HUD TBT data.
+> * **`0x6E2` / `0x6C0`** are legacy Gen 2 ISO-TP IDs (0 packets on E-GMP).
 
 ---
 
-### 16.2 Valid Example Message Payloads on `0x386`
+### 16.1 Primary TBT Frame (`0x4CC` / `TBT_INFO`, M-CAN, 8 bytes, 100 ms)
 
-| Guidance Scenario | Payload (`0x386`) | Decoded Status |
-| :--- | :---: | :--- |
-| **No Guidance / Idle Route** | `00 00 00 00 00 00 00 00` | Navigation inactive |
-| **Right Turn in 200m (45 mph Limit, Clear)** | `13 14 00 2D 00 02 00 01` | `NaviStat`=1, `Turn`=Right (3), `Dist`=200m, `Speed`=45 mph, `Lane`=2 |
-| **Left Turn in 500m (35 mph Limit, Yellow Traffic)** | `17 32 00 23 00 01 01 02` | `NaviStat`=1, `Turn`=Left (7), `Dist`=500m, `Speed`=35 mph, `Traffic`=Yellow |
-| **Highway Exit Fork Right in 1.2 km (70 mph)** | `19 78 00 46 00 08 00 03` | `NaviStat`=1, `Turn`=Fork Right (9), `Dist`=1200m, `Speed`=70 mph |
-| **Speed Camera Alert (65 mph Zone, 300m to Camera)** | `11 64 00 41 1E 00 02 04` | Straight, 1000m to next turn, Camera in 300m (`D5=0x1E`), `Traffic`=Red |
-| **Roundabout 2nd Exit in 150m** | `1C 0F 00 28 00 00 00 05` | `NaviStat`=1, `Turn`=Roundabout 2nd (0xC), `Dist`=150m, `Speed`=40 mph |
-| **Destination Arrived** | `1E 00 00 00 00 00 00 06` | `NaviStat`=1, `Turn`=Flag (0xE), `Dist`=0m |
+Replaces legacy `0x115` (`HU_CLU_PE_02`). Note that `ClusterService` sends big-endian fields over IPC, and the EV6 MICOM converts them to **little-endian** and swaps `D7` nibbles before transmitting `0x4CC` on M-CAN:
+
+| Byte Index | 1-Based | Bit(s) / Width | Signal Name | Description / Values |
+| :---: | :---: | :---: | :--- | :--- |
+| `0` | `D1` | 8-bit (`0xFF`) | `TBT_Display_Type` | OEM `Navigation.DisplayType`: `0x00`=No Symbol, `0x02`=Direct to Dest, `0x03`=Arrived, `0x04`=Near Dest, `0x08`=No Route Guidance (Compass), `0x09`=Calc Route, `0x0B`=Follow Street, `0x0C`=Change Lane, `0x0D`=Turn (angle in `D4`), `0x11`=Exit Right, `0x12`=Exit Left, `0x19`=Fork 2-Way, `0x1A`=Fork 3-Way, `0x1B`=Roundabout RHT, `0x1C`=Roundabout LHT, `0x1F`=U-Turn, `0x43`/`0x46`/`0x70`=Extended E-GMP guidance |
+| `1–2` | `D2–D3` | 16-bit LE | `TBT_Side_Street` | Side street bitmask (`D2` low, `D3` high; `0x0000` normal, `0xFFFF` invalid) |
+| `3` | `D4` | 8-bit (`0xFF`) | `TBT_Direction` | Turn/heading angle `0`–`47` (`degrees / 7.5`; e.g., `0x0C`=90° right, `0x24`=270° left) |
+| `4–5` | `D5–D6` | 16-bit LE | `TBT_Distance` | Distance integer (`D5` low, `D6` high; `0xFFFF` = invalid/hidden) |
+| `6` | `D7` | Bits 7–4 / 3–0 | `Combi_Side_Street` / `Scale_Unit` | High nibble: combined side street. Low nibble: `0`=m, `1`=km, `2`=mi, `3`=ft, `15` (`0xF`)=invalid |
+| `7` | `D8` | Bits 7–4 / 3–0 | `Distance_Tenths` / Unused | High nibble: tenths digit (`0`–`9`, `0xF`=invalid). Low nibble: unused (`0`) |
+
+**Empirical Live EV6 Examples (`0x4CC`):**
+* Idle / Compass: `08 00 00 27 00 00 03 00` or `09 FF FF 00 FF FF 0F F0`
+* Right Turn in 150 ft: `0D 00 00 0C 96 00 03 00` (`D1=0x0D` Turn, `D4=0x0C` 90°, `D5–D6=0x0096` LE = 150, `D7=0x03` ft)
+* Active Guidance 1.9 mi: `46 00 00 00 01 00 02 90` (`D5–D6=0x0001` LE = 1, `D7=0x02` mi, `D8=0x90` = `.9`)
+
+---
+
+### 16.2 Companion TBT Sub-Info Frames (`0x4E8` & `0x63E`, M-CAN, 8 bytes)
+
+* **`0x4E8` (`TBT_SUB_INFO`)**: Carries remaining trip distance, ETA hours/minutes, compass heading, and destination flag:
+  * `D1` (`0`): `(distance_tenths << 4) | distance_unit` (`0xFF` when invalid)
+  * `D2` (`1`): ETA hours (`0xFF` invalid)
+  * `D3` (`2`): ETA minutes (`0xFF` invalid)
+  * `D4` (`3`): Compass heading `0`–`47` (`0x3F` invalid)
+  * `D5–D6` (`4–5`): Remaining distance integer, 16-bit LE (`0xFFFF` invalid)
+  * `D7` (`6`): High nibble status (`0x50` active), low nibble destination flag (`0`=Destination, `1–4`=Blue 1–4, `0xF`=None)
+  * `D8` (`7`): `0x00`
+  * Idle: `FF FF FF 3F FF FF FF 00`
+* **`0x63E` (`TBT_SUB_INFO2_C`, Function `2` via `sendTBTSubInfo2C`)**: Actively updates 10–20 ms after every `0x4CC` distance change with Point 1 & Point 2 distances:
+  * `D1` (`0`): Point 1 `(tenths << 4) | unit` (`0xFF` invalid)
+  * `D2` (`1`): Point 2 `(tenths << 4) | unit` (`0xFF` invalid)
+  * `D3–D4` (`2–3`): Point 1 distance integer, 16-bit LE (`0xFFFF` invalid)
+  * `D5–D6` (`4–5`): Point 2 distance integer, 16-bit LE (`0xFFFF` invalid)
+  * `D7–D8` (`6–7`): `0x00 0x00`
+  * Idle: `FF FF FF FF FF FF 00 00`
+
+---
+
+### 16.3 Mirrored ISO-TP Street Name & Multi-Lane Guidance Channels (M-CAN)
+
+The EV6 Head Unit transmits identical mirrored ISO 15765-2 payloads (padded with `0xAA`) to both the Instrument Cluster and Windshield HUD:
+
+| Function | Cluster TX / FC | HUD TX / FC | Payload Format |
+| :--- | :---: | :---: | :--- |
+| **Crossroad / Street Name** | `0x6E7` / `0x6C5` | `0x6DF` / `0x6F4` | Byte 0 = `0xF0` + UTF-16LE road name (clear: 3-byte SF `F0 00 00`) |
+| **Turn List / Next Junction** | `0x6E7` / `0x6C5` | `0x6DF` / `0x6F4` | Byte 0 = `0xF2` + header + UTF-16LE text (clear: 3-byte SF `F2 00 00`) |
+| **Destination Name** | `0x6E7` / `0x6C5` | `0x6DF` / `0x6F4` | Byte 0 = `0xF4`, Byte 1 = `(type << 4)` + UTF-16LE name (clear: `F4 00 00`) |
+| **Multi-Lane Guidance** | `0x680` / `0x6D0` | `0x681` / `0x6AA` | 81-byte (`0x51`) payload: Byte 0 = `0xF1`, Byte 1 = `num_lanes`, Byte 2 = `0x00`, Bytes `3..18` = per-lane status (`0x01`=recommended, `0x03`=normal), Bytes `19..66` = 16×3-byte lane arrow codes (clear: `F1 00 00...`) |
 
 
 ---

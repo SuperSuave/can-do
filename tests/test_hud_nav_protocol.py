@@ -1,218 +1,227 @@
-"""Unit tests for HKMC / E-GMP windshield HUD navigation protocol encoding."""
+"""Unit tests for empirically verified E-GMP M-CAN windshield HUD / Cluster TBT protocol."""
 
+import json
 import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-def encode_hud_primary_frame(
+def scale_egmp_distance(distance_meters: int) -> tuple[int, int, int]:
+    """Scale meters into (distance_int, distance_tenths, scale_unit) for E-GMP 0x4CC/0x4E8/0x63E."""
+    if distance_meters == 0xFFFF:
+        return (0xFFFF, 0x0F, 0x0F)
+    if distance_meters >= 1000:
+        return (distance_meters // 1000, (distance_meters % 1000) // 100, 0x01)  # km
+    return (distance_meters, 0, 0x00)  # meters
+
+
+def encode_egmp_tbt_0x4cc(
     icon: int,
     direction_deg: int,
     distance_meters: int,
-    bar_graph: int,
-    alive_counter: int,
     active: bool = True,
+    combi_side_street: int = 0,
 ) -> bytes:
-    """Encode primary maneuver frame (0x29B / 0x562) according to HKMC protocol."""
+    """Encode verified E-GMP M-CAN TBT_INFO frame (0x4CC, 8B classic CAN)."""
     data = bytearray(8)
     if active:
+        dist_int, tenths, unit = scale_egmp_distance(distance_meters)
         data[0] = icon & 0xFF
-        data[1] = 0x00  # Side_Street High
-        data[2] = 0x00  # Side_Street Low
+        data[1] = 0x00  # Side street LE low
+        data[2] = 0x00  # Side street LE high
         data[3] = int((direction_deg % 360) / 7.5) & 0xFF
-        data[4] = (distance_meters >> 8) & 0xFF
-        data[5] = distance_meters & 0xFF
-        data[6] = 0x00  # Scale unit (meters)
-
-        bar = bar_graph
-        if bar > 8 and bar != 0x0F:
-            bar = 8
-        if distance_meters == 0xFFFF or (bar == 0 and distance_meters > 300):
-            bar = 0x0F
-        data[7] = ((bar & 0x0F) << 4) | (alive_counter & 0x0F)
+        data[4] = dist_int & 0xFF
+        data[5] = (dist_int >> 8) & 0xFF
+        data[6] = ((combi_side_street & 0x0F) << 4) | (unit & 0x0F)
+        data[7] = (tenths & 0x0F) << 4
     else:
-        data[0] = 0x00
-        data[1] = 0x00
-        data[2] = 0x00
-        data[3] = 0x00
-        data[4] = 0xFF
-        data[5] = 0xFF
-        data[6] = 0x00
-        data[7] = (0x0F << 4) | (alive_counter & 0x0F)
+        data[:] = bytes([0x00, 0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0x0F, 0xF0])
     return bytes(data)
 
 
-def encode_hud_cfg_frame(alive_counter: int) -> bytes:
-    """Encode HUD Configuration & AR Mode Frame (0x29C / 0x542)."""
+def encode_egmp_tbt_sub_0x4e8(
+    direction_deg: int,
+    distance_meters: int,
+    active: bool = True,
+) -> bytes:
+    """Encode verified E-GMP M-CAN TBT_SUB_INFO frame (0x4E8)."""
+    if not active:
+        return bytes([0xFF, 0xFF, 0xFF, 0x3F, 0xFF, 0xFF, 0xFF, 0x00])
+    dist_int, tenths, unit = scale_egmp_distance(distance_meters)
+    dir_raw = int((direction_deg % 360) / 7.5) & 0xFF
     return bytes([
-        0x31,  # AR Mode (0x3), HUD Enable (0x1)
-        0x00,  # AR Left/Right = 0, AR View = 0
-        0x0A,  # Height = 10
-        0x0E,  # Rotation = 0, Brightness = 14
-        0xFC,  # Content mask: TBT, Traffic, Assist, Safety enabled
-        0x11,  # Speed text Large, White
+        0xFF if dist_int == 0xFFFF else ((tenths & 0x0F) << 4) | (unit & 0x0F),
+        0xFF,
+        0xFF,
+        dir_raw,
+        dist_int & 0xFF,
+        (dist_int >> 8) & 0xFF,
+        0xFF if dist_int == 0xFFFF else 0x50,
         0x00,
-        alive_counter & 0x0F,
     ])
 
 
-def encode_hud_lane_guidance_isotp(
+def encode_egmp_tbt_sub2_0x63e(distance_meters: int, active: bool = True) -> bytes:
+    """Encode verified E-GMP M-CAN TBT_SUB_INFO2_C frame (0x63E)."""
+    if not active:
+        return bytes([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00])
+    dist_int, tenths, unit = scale_egmp_distance(distance_meters)
+    return bytes([
+        0xFF if dist_int == 0xFFFF else ((tenths & 0x0F) << 4) | (unit & 0x0F),
+        0xFF,
+        dist_int & 0xFF,
+        (dist_int >> 8) & 0xFF,
+        0xFF,
+        0xFF,
+        0x00,
+        0x00,
+    ])
+
+
+def encode_egmp_street_isotp(street_name: str) -> bytes:
+    """Encode E-GMP crossroad/street ISO-TP payload (0x6E7 / 0x6DF, opcode 0xF0 + UTF-16LE)."""
+    if not street_name:
+        return bytes([0xF0, 0x00, 0x00])
+    return bytes([0xF0]) + street_name.encode("utf-16le")
+
+
+def encode_egmp_lane_guidance_isotp(
     num_lanes: int,
     lane_directions: list[int] | None = None,
     lane_recommended: list[int] | None = None,
 ) -> bytes:
-    """Encode 24-byte multi-lane guidance ISO-TP message (0xF1)."""
-    clamped_lanes = min(max(num_lanes, 0), 8)
-    payload = bytearray(24)
-    payload[0] = 0x17  # 23 bytes follow
-    payload[1] = 0xF1  # Opcode
-    payload[2] = (clamped_lanes & 0x0F) << 4
-    payload[3] = 0x00
-
+    """Encode 81-byte E-GMP multi-lane guidance ISO-TP payload (0x680 / 0x681, opcode 0xF1)."""
+    clamped = min(max(num_lanes, 0), 8)
+    payload = bytearray(81)
+    payload[0] = 0xF1
+    payload[1] = clamped
+    payload[2] = 0x00
     dirs = lane_directions or []
     recs = lane_recommended or []
-
-    for i in range(8):
-        payload[4 + i] = dirs[i] if i < clamped_lanes and i < len(dirs) else 0x00
-        payload[12 + i] = recs[i] if i < clamped_lanes and i < len(recs) else 0x00
-
+    for i in range(clamped):
+        payload[3 + i] = 0x01 if (i < len(recs) and recs[i]) else 0x03
+        d = dirs[i] if i < len(dirs) and dirs[i] != 0 else 0x01
+        payload[19 + i * 3] = d & 0xFF
     return bytes(payload)
 
 
 class TestHudNavProtocol(unittest.TestCase):
-    """Test suite for HUD navigation CAN and ISO-TP encoding."""
+    """Test suite for empirically verified E-GMP HUD / Cluster TBT protocol."""
 
-    def test_primary_frame_active_encoding(self) -> None:
-        """Verify active primary maneuver frame encoding."""
-        # Right turn (icon=3), 90 degrees turn, 250 meters, bar=6, alive=5
-        frame = encode_hud_primary_frame(
-            icon=3,
-            direction_deg=90,
-            distance_meters=250,
-            bar_graph=6,
-            alive_counter=5,
-            active=True,
-        )
-        self.assertEqual(len(frame), 8)
-        self.assertEqual(frame[0], 0x03)  # Icon
-        self.assertEqual(frame[1], 0x00)  # Side street
-        self.assertEqual(frame[2], 0x00)
-        self.assertEqual(frame[3], 12)    # 90 / 7.5 = 12
-        self.assertEqual(frame[4], 0x00)  # 250 >> 8
-        self.assertEqual(frame[5], 250)   # 250 & 0xFF
-        self.assertEqual(frame[6], 0x00)  # Meters scale
-        self.assertEqual(frame[7], (6 << 4) | 5)  # Bar graph 6 + alive 5
+    def test_0x4cc_meters_encoding(self) -> None:
+        """Under 1000m encodes little-endian meters with unit=0 and tenths=0."""
+        # Turn (0x0D), 90 deg right (0x0C), 250 m (0x00FA LE -> FA 00)
+        frame = encode_egmp_tbt_0x4cc(icon=0x0D, direction_deg=90, distance_meters=250, active=True)
+        self.assertEqual(frame, bytes([0x0D, 0x00, 0x00, 0x0C, 0xFA, 0x00, 0x00, 0x00]))
 
-    def test_primary_frame_turn_angles(self) -> None:
-        """Verify quantization of turn angles in 7.5-degree steps."""
-        test_angles = [
+    def test_0x4cc_km_auto_scaling_and_tenths(self) -> None:
+        """Distances >= 1000m scale to km (unit=1) with tenths in D7 high nibble."""
+        # Follow street (0x0B), 0 deg, 1900 m -> 1.9 km (LE 01 00, D6=0x01, D7=0x90)
+        frame = encode_egmp_tbt_0x4cc(icon=0x0B, direction_deg=0, distance_meters=1900, active=True)
+        self.assertEqual(frame, bytes([0x0B, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x90]))
+
+    def test_0x4cc_turn_angles(self) -> None:
+        """Verify quantization of turn angles in 7.5-degree steps (0-47)."""
+        for deg, expected_raw in [
             (0, 0),
             (45, 6),
-            (90, 12),
+            (90, 12),   # 0x0C = Right turn (verified in ev6-7-7-26_logs_2.csv)
             (180, 24),
-            (270, 36),
+            (270, 36),  # 0x24 = Left turn (verified in ev6-7-7-26_logs_2.csv)
             (359, 47),
-            (360, 0),   # 360 % 360 = 0
-            (450, 12),  # 450 % 360 = 90 -> 12
-        ]
-        for deg, expected_raw in test_angles:
-            frame = encode_hud_primary_frame(1, deg, 100, 4, 0, active=True)
+            (360, 0),
+            (450, 12),
+        ]:
+            frame = encode_egmp_tbt_0x4cc(0x0D, deg, 150, active=True)
             self.assertEqual(frame[3], expected_raw, f"Failed for angle {deg}")
 
-    def test_primary_frame_inactive_defaults(self) -> None:
-        """Verify inactive frame uses 0xFFFF distance and 0xF bar graph."""
-        frame = encode_hud_primary_frame(0, 0, 0, 0, alive_counter=0x0A, active=False)
-        self.assertEqual(frame[0], 0x00)
-        self.assertEqual(frame[1], 0x00)
-        self.assertEqual(frame[2], 0x00)
-        self.assertEqual(frame[3], 0x00)
-        self.assertEqual(frame[4], 0xFF)  # Distance high
-        self.assertEqual(frame[5], 0xFF)  # Distance low
-        self.assertEqual(frame[6], 0x00)
-        self.assertEqual(frame[7], 0xFA)  # (0xF << 4) | 0x0A
+    def test_0x4cc_inactive_and_invalid_distance(self) -> None:
+        """Verify clear and invalid-distance defaults match live EV6 idle frames."""
+        clear_frame = encode_egmp_tbt_0x4cc(0, 0, 0, active=False)
+        self.assertEqual(clear_frame, bytes([0x00, 0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0x0F, 0xF0]))
 
-    def test_primary_frame_bar_graph_auto_fallback(self) -> None:
-        """When distance > 300m and bar_graph is 0, bar graph should be 0xF."""
-        frame = encode_hud_primary_frame(1, 0, 1200, 0, alive_counter=3, active=True)
-        self.assertEqual(frame[7], (0x0F << 4) | 3)
+        invalid_dist = encode_egmp_tbt_0x4cc(0x09, 0, 0xFFFF, active=True)
+        self.assertEqual(invalid_dist[4:8], bytes([0xFF, 0xFF, 0x0F, 0xF0]))
 
-        # But under 300m, bar 0 is valid (immediate turn proximity)
-        frame_close = encode_hud_primary_frame(1, 0, 50, 0, alive_counter=3, active=True)
-        self.assertEqual(frame_close[7], (0x00 << 4) | 3)
+    def test_companion_0x4e8_and_0x63e_frames(self) -> None:
+        """Verify TBT_SUB_INFO (0x4E8) and TBT_SUB_INFO2_C (0x63E) active and idle layouts."""
+        sub_active = encode_egmp_tbt_sub_0x4e8(direction_deg=90, distance_meters=1900, active=True)
+        self.assertEqual(sub_active, bytes([0x91, 0xFF, 0xFF, 0x0C, 0x01, 0x00, 0x50, 0x00]))
+        self.assertEqual(
+            encode_egmp_tbt_sub_0x4e8(0, 0, active=False),
+            bytes([0xFF, 0xFF, 0xFF, 0x3F, 0xFF, 0xFF, 0xFF, 0x00]),
+        )
 
-    def test_hud_cfg_frame(self) -> None:
-        """Verify HUD Configuration & AR Mode Frame payload."""
-        frame = encode_hud_cfg_frame(alive_counter=9)
-        self.assertEqual(len(frame), 8)
-        self.assertEqual(frame[0], 0x31)  # AR mode + HUD enable
-        self.assertEqual(frame[1], 0x00)
-        self.assertEqual(frame[2], 0x0A)  # Height 10
-        self.assertEqual(frame[3], 0x0E)  # Brightness 14
-        self.assertEqual(frame[4], 0xFC)  # Feature mask
-        self.assertEqual(frame[5], 0x11)  # Speed text large white
-        self.assertEqual(frame[6], 0x00)
-        self.assertEqual(frame[7], 0x09)  # Alive counter
+        sub2_active = encode_egmp_tbt_sub2_0x63e(distance_meters=1900, active=True)
+        self.assertEqual(sub2_active, bytes([0x91, 0xFF, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x00]))
+        self.assertEqual(
+            encode_egmp_tbt_sub2_0x63e(0, active=False),
+            bytes([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00]),
+        )
 
-    def test_lane_guidance_isotp_payload(self) -> None:
-        """Verify 24-byte multi-lane guidance ISO-TP message."""
-        dirs = [1, 1, 3, 4]  # 4 lanes: straight, straight, right, sharp right
-        recs = [0, 1, 1, 0]  # Middle lanes recommended
-        payload = encode_hud_lane_guidance_isotp(4, dirs, recs)
+    def test_egmp_street_isotp_0xf0(self) -> None:
+        """Verify 0xF0 + UTF-16LE crossroad text matches live EV6 0x6E7/0x6DF captures."""
+        payload = encode_egmp_street_isotp("Via Alcorisa")
+        self.assertEqual(
+            payload,
+            bytes.fromhex("f0560069006100200041006c0063006f007200690073006100"),
+        )
+        self.assertEqual(encode_egmp_street_isotp(""), bytes([0xF0, 0x00, 0x00]))
 
-        self.assertEqual(len(payload), 24)
-        self.assertEqual(payload[0], 0x17)  # Length
-        self.assertEqual(payload[1], 0xF1)  # Opcode
-        self.assertEqual(payload[2], 0x40)  # (4 lanes << 4)
-        self.assertEqual(payload[3], 0x00)
+    def test_egmp_lane_guidance_81b_isotp(self) -> None:
+        """Verify 81-byte 0xF1 multi-lane guidance matches live EV6 0x680/0x681 layout."""
+        payload = encode_egmp_lane_guidance_isotp(
+            num_lanes=3,
+            lane_directions=[7, 1, 16],
+            lane_recommended=[0, 1, 0],
+        )
+        self.assertEqual(len(payload), 81)
+        self.assertEqual(payload[0:3], bytes([0xF1, 0x03, 0x00]))
+        self.assertEqual(payload[3:6], bytes([0x03, 0x01, 0x03]))
+        self.assertEqual(payload[19:28], bytes([7, 0, 0, 1, 0, 0, 16, 0, 0]))
 
-        # Shapes at bytes 4-11
-        self.assertEqual(payload[4:8], bytes([1, 1, 3, 4]))
-        self.assertEqual(payload[8:12], bytes([0, 0, 0, 0]))  # Unused lanes padded with 0
+        # 0-lane clear matches live EV6 `f1 00 00 ...`
+        cleared = encode_egmp_lane_guidance_isotp(0)
+        self.assertEqual(len(cleared), 81)
+        self.assertEqual(cleared[0], 0xF1)
+        self.assertEqual(cleared[1:], bytes(80))
 
-        # Highlights at bytes 12-19
-        self.assertEqual(payload[12:16], bytes([0, 1, 1, 0]))
-        self.assertEqual(payload[16:20], bytes([0, 0, 0, 0]))
+        # Clamp > 8 lanes to 8
+        clamped = encode_egmp_lane_guidance_isotp(12)
+        self.assertEqual(clamped[1], 8)
 
-        # Trailing padding
-        self.assertEqual(payload[20:24], bytes([0, 0, 0, 0]))
+    def test_catalog_and_firmware_use_verified_egmp_ids(self) -> None:
+        """Verify catalog and firmware migrated off legacy 0x29B/0x29C/0x6E2 to verified E-GMP IDs."""
+        catalog = json.loads((REPO_ROOT / "catalog" / "can_do_catalog.json").read_text(encoding="utf-8"))
+        by_id = {c["id"]: c for c in catalog["commands"]}
 
-    def test_lane_guidance_max_clamp(self) -> None:
-        """Verify lane counts > 8 are clamped to 8."""
-        payload = encode_hud_lane_guidance_isotp(12)
-        self.assertEqual(payload[2], 0x80)  # (8 << 4)
+        self.assertNotIn("hud_display_settings", by_id)
+        hud = by_id["hud_turn_by_turn_maneuver"]
+        self.assertEqual(hud["network"]["state_can_id"], "0x4CC")
+        self.assertEqual(hud["network"]["action_can_id"], "0x4CC")
+        self.assertEqual(hud["network"]["street_isotp_can_id"], "0x6E7")
+        self.assertEqual(hud["network"]["street_fc_can_id"], "0x6C5")
+        self.assertEqual(
+            hud["network"]["mitm"]["block_can_ids"],
+            ["0x4CC", "0x4E8", "0x63E", "0x6E7", "0x6DF", "0x680", "0x681"],
+        )
+        self.assertEqual(
+            hud["network"]["mitm"]["reverse_block_can_ids"],
+            ["0x6C5", "0x6F4", "0x6D0", "0x6AA"],
+        )
 
-    def test_primary_frame_inactive_distance_overrides_bar(self) -> None:
-        """Distance 0xFFFF must force bar graph to 0x0F even if caller passed non-zero bar."""
-        frame = encode_hud_primary_frame(1, 0, 0xFFFF, bar_graph=4, alive_counter=7, active=True)
-        self.assertEqual(frame[4], 0xFF)
-        self.assertEqual(frame[5], 0xFF)
-        self.assertEqual(frame[7], (0x0F << 4) | 7)
-
-    def test_lane_guidance_empty_payload(self) -> None:
-        """Zero lanes must produce a clean 24-byte payload with 0 lanes and zeroed arrays."""
-        payload = encode_hud_lane_guidance_isotp(0)
-        self.assertEqual(len(payload), 24)
-        self.assertEqual(payload[0], 0x17)
-        self.assertEqual(payload[1], 0xF1)
-        self.assertEqual(payload[2], 0x00)
-        self.assertEqual(payload[3:], bytes(21))
-
-    def test_platform_can_ids(self) -> None:
-        """Verify protocol arbitration IDs for E-GMP vs Gen 2 platforms."""
-        egmp_primary_id = 0x29B
-        egmp_cfg_id = 0x29C
-        gen2_primary_id = 0x562
-        gen2_cfg_id = 0x542
-        isotp_tx_id = 0x6E2
-        isotp_fc_id = 0x6C0
-
-        self.assertEqual(egmp_primary_id, 0x29B)
-        self.assertEqual(egmp_cfg_id, 0x29C)
-        self.assertEqual(gen2_primary_id, 0x562)
-        self.assertEqual(gen2_cfg_id, 0x542)
-        self.assertEqual(isotp_tx_id, 0x6E2)
-        self.assertEqual(isotp_fc_id, 0x6C0)
+        hud_c = (REPO_ROOT / "firmware" / "main" / "subsystems" / "hud_nav.c").read_text(encoding="utf-8")
+        self.assertIn("0x4CCU", hud_c)
+        self.assertIn("0x4E8U", hud_c)
+        self.assertIn("0x63EU", hud_c)
+        self.assertIn("0x6E7U", hud_c)
+        self.assertIn("0x6DFU", hud_c)
+        self.assertIn("0x680U", hud_c)
+        self.assertIn("0x681U", hud_c)
+        self.assertNotIn("0x29BU", hud_c)
+        self.assertNotIn("0x29CU", hud_c)
 
 
 if __name__ == "__main__":
     unittest.main()
-
-
