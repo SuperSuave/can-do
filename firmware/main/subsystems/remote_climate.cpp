@@ -79,6 +79,8 @@ static std::atomic<uint32_t> s_tick{0};
 static std::atomic<float>    s_target_temp_c{22.0f};
 static std::atomic<uint8_t>  s_setpoint_raw{0x10U};    // 22.0 C -> (220 - 140) / 5 = 16 (0x10)
 static std::atomic<uint16_t> s_options{0};
+static std::atomic<uint8_t>  s_front_seats{0};         // 0x4A2 D5: [7:4]=driver, [3:0]=passenger
+static std::atomic<uint8_t>  s_rear_seats{0};          // 0x4A2 D6: [7:4]=rear_left, [3:0]=rear_right
 static std::atomic<uint32_t> s_duration_sec{900};
 static std::atomic<uint32_t> s_start_time_ms{0};
 static std::atomic<uint8_t>  s_car_climate{0};         // 0=unknown, 1=ON (0x2AD 04 01), 2=OFF (0x2AD 00 02)
@@ -248,11 +250,21 @@ static uint8_t encode_setpoint_raw(float temp_c) {
     return static_cast<uint8_t>((tenths - CLIMATE_SETPOINT_MIN_TENTHS) / 5);
 }
 
-// Build 0x4A2 climate start payload from options (plain start, front defrost, rear/side defrost, steering heat)
-static void build_climate_payload(uint8_t out[8], bool apply, uint16_t options) {
+static uint8_t sanitize_seat_level(uint8_t level) {
+    if (level >= REMOTE_CLIMATE_SEAT_OFF && level <= REMOTE_CLIMATE_SEAT_HEAT_HIGH) {
+        return level;
+    }
+    return REMOTE_CLIMATE_SEAT_NONE;
+}
+
+// Build 0x4A2 climate start payload from options (plain start, front defrost, rear/side defrost,
+// steering heat, and optional front/rear seat heating/ventilation nibbles in D5/D6).
+static void build_climate_payload(uint8_t out[8], bool apply, uint16_t options,
+                                  uint8_t front_seats, uint8_t rear_seats) {
     uint8_t mask   = 0x0FU;
     uint8_t commit = 0x03U;
     uint8_t extra  = 0x00U;
+    const bool has_seats = (front_seats != 0U) || (rear_seats != 0U);
     if ((options & (REMOTE_CLIMATE_OPT_REAR_DEFROST | REMOTE_CLIMATE_OPT_STEERING_HEAT)) != 0U) {
         mask |= 0x40U | 0x10U;
     }
@@ -262,7 +274,7 @@ static void build_climate_payload(uint8_t out[8], bool apply, uint16_t options) 
     if ((options & REMOTE_CLIMATE_OPT_STEERING_HEAT) != 0U) {
         mask |= 0x80U;
     }
-    if (options != 0U) {
+    if (options != 0U || has_seats) {
         commit = 0xC3U;
         extra  = 0xF0U;
     }
@@ -270,8 +282,8 @@ static void build_climate_payload(uint8_t out[8], bool apply, uint16_t options) 
     out[1] = 0x00U;
     out[2] = apply ? 0xFFU : mask;
     out[3] = commit;
-    out[4] = apply ? 0xFFU : 0x00U;
-    out[5] = apply ? 0xFFU : 0x00U;
+    out[4] = apply ? 0xFFU : front_seats;
+    out[5] = apply ? 0xFFU : rear_seats;
     out[6] = extra;
     out[7] = 0x00U;
 }
@@ -437,10 +449,12 @@ static void remote_climate_step_tick(void) {
         // Sleeping car: no 0x4F1 within 2 s -> run the 3 s 00 C0 + F3 43/F3 C3 preamble.
         // Awake car: the head unit sends no F3 envelope, so neither do we.
         s_do_prewake.store(cmd == ClimateCmd::START && !awake, std::memory_order_relaxed);
-        ESP_LOGI(TAG, "Remote climate sequence started: %s (setpoint_raw=0x%02X, opts=0x%02X, awake=%d, prewake=%d)",
+        ESP_LOGI(TAG, "Remote climate sequence started: %s (setpoint_raw=0x%02X, opts=0x%02X, seats=0x%02X/0x%02X, awake=%d, prewake=%d)",
                  cmd == ClimateCmd::START ? "START" : "STOP",
                  s_setpoint_raw.load(std::memory_order_relaxed),
                  s_options.load(std::memory_order_relaxed),
+                 s_front_seats.load(std::memory_order_relaxed),
+                 s_rear_seats.load(std::memory_order_relaxed),
                  awake ? 1 : 0,
                  s_do_prewake.load(std::memory_order_relaxed) ? 1 : 0);
     }
@@ -496,14 +510,20 @@ static void remote_climate_step_tick(void) {
     } else if (t < app0) {
         if (cmd == ClimateCmd::START) {
             uint8_t payload[8];
-            build_climate_payload(payload, false, s_options.load(std::memory_order_relaxed));
+            build_climate_payload(payload, false,
+                                  s_options.load(std::memory_order_relaxed),
+                                  s_front_seats.load(std::memory_order_relaxed),
+                                  s_rear_seats.load(std::memory_order_relaxed));
             send_mcan_frame(CLIMATE_REQUEST_FRAME_ID, payload);
         }
         send_session_frames(cmd, t);
     } else if (t < tra0) {
         if (cmd == ClimateCmd::START) {
             uint8_t payload[8];
-            build_climate_payload(payload, true, s_options.load(std::memory_order_relaxed));
+            build_climate_payload(payload, true,
+                                  s_options.load(std::memory_order_relaxed),
+                                  s_front_seats.load(std::memory_order_relaxed),
+                                  s_rear_seats.load(std::memory_order_relaxed));
             send_mcan_frame(CLIMATE_REQUEST_FRAME_ID, payload);
             send_mcan_frame(CLIMATE_OPCODE_FRAME_ID, OPCODE_DATA);
         }
@@ -589,7 +609,8 @@ void remote_climate_init(void) {
     ESP_LOGI(TAG, "Remote climate subsystem initialized");
 }
 
-esp_err_t remote_climate_start_ex(float target_temp_c, uint16_t options, uint32_t duration_sec) {
+esp_err_t remote_climate_start_with_seats(float target_temp_c, uint16_t options,
+                                          remote_climate_seats_t seats, uint32_t duration_sec) {
     can_bus_t ican_bus = CAN_BUS_0;
     if (!get_ican_bus(&ican_bus)) {
         ESP_LOGW(TAG, "Cannot start remote climate: I-CAN is not configured or unavailable");
@@ -614,6 +635,10 @@ esp_err_t remote_climate_start_ex(float target_temp_c, uint16_t options, uint32_
         options & (REMOTE_CLIMATE_OPT_FRONT_DEFROST |
                    REMOTE_CLIMATE_OPT_REAR_DEFROST |
                    REMOTE_CLIMATE_OPT_STEERING_HEAT));
+    const uint8_t front_seats = static_cast<uint8_t>(
+        (sanitize_seat_level(seats.driver) << 4) | sanitize_seat_level(seats.passenger));
+    const uint8_t rear_seats = static_cast<uint8_t>(
+        (sanitize_seat_level(seats.rear_left) << 4) | sanitize_seat_level(seats.rear_right));
     const uint32_t eff_dur = duration_sec > 0 ? duration_sec : 900U;
 
     if (s_climate_mutex) {
@@ -640,6 +665,8 @@ esp_err_t remote_climate_start_ex(float target_temp_c, uint16_t options, uint32_
     s_target_temp_c.store(target_temp_c, std::memory_order_relaxed);
     s_setpoint_raw.store(sp_raw, std::memory_order_relaxed);
     s_options.store(clean_opts, std::memory_order_relaxed);
+    s_front_seats.store(front_seats, std::memory_order_relaxed);
+    s_rear_seats.store(rear_seats, std::memory_order_relaxed);
     s_duration_sec.store(eff_dur, std::memory_order_relaxed);
     s_start_time_ms.store(static_cast<uint32_t>(esp_timer_get_time() / 1000ULL), std::memory_order_relaxed);
     s_cmd.store(static_cast<uint8_t>(ClimateCmd::START), std::memory_order_release);
@@ -652,12 +679,17 @@ esp_err_t remote_climate_start_ex(float target_temp_c, uint16_t options, uint32_
         xTaskNotifyGive(s_climate_task_handle);
     }
 
-    ESP_LOGI(TAG, "Queued remote climate START (I-CAN=CAN%d, M-CAN=CAN%d): %.1f C (raw 0x%02X), opts=0x%02X, dur=%lu s",
+    ESP_LOGI(TAG, "Queued remote climate START (I-CAN=CAN%d, M-CAN=CAN%d): %.1f C (raw 0x%02X), opts=0x%02X, seats=0x%02X/0x%02X, dur=%lu s",
              static_cast<int>(ican_bus), static_cast<int>(mcan_bus),
-             target_temp_c, sp_raw, clean_opts, (unsigned long)eff_dur);
+             target_temp_c, sp_raw, clean_opts, front_seats, rear_seats, (unsigned long)eff_dur);
 
     publish_climate_state(true, false);
     return ESP_OK;
+}
+
+esp_err_t remote_climate_start_ex(float target_temp_c, uint16_t options, uint32_t duration_sec) {
+    const remote_climate_seats_t no_seats = { 0U, 0U, 0U, 0U };
+    return remote_climate_start_with_seats(target_temp_c, options, no_seats, duration_sec);
 }
 
 esp_err_t remote_climate_start(float target_temp_c, bool defrost, uint32_t duration_sec) {

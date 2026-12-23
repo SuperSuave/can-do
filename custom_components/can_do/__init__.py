@@ -150,6 +150,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         defrost = bool(data.get("defrost", False))
         rear_defrost = bool(data.get("rear_defrost", False))
         steering_heat = bool(data.get("steering_heat", False))
+        seat_kwargs: dict[str, Any] = {}
+        for seat_key in ("driver_seat", "passenger_seat", "rear_left_seat", "rear_right_seat"):
+            if data.get(seat_key) is not None:
+                seat_kwargs[seat_key] = data[seat_key]
         duration_min = data.get("duration_minutes", 15)
         duration_sec = int(float(duration_min) * 60)
         for coord in _get_target_coordinators(hass, call):
@@ -160,6 +164,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 rear_defrost=rear_defrost,
                 steering_heat=steering_heat,
                 duration_sec=duration_sec,
+                **seat_kwargs,
             )
 
     async def async_handle_stop_remote_climate(call: Any) -> None:

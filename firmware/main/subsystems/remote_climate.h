@@ -15,6 +15,23 @@ extern "C" {
 #define REMOTE_CLIMATE_OPT_REAR_DEFROST   (1U << 1)
 #define REMOTE_CLIMATE_OPT_STEERING_HEAT  (1U << 2)
 
+// 4-bit seat comfort level nibbles for M-CAN 0x4A2 D5 (front) / D6 (rear)
+#define REMOTE_CLIMATE_SEAT_NONE          0U  // Untouched / not requested
+#define REMOTE_CLIMATE_SEAT_OFF           2U  // Explicitly off
+#define REMOTE_CLIMATE_SEAT_COOL_LOW      3U  // Ventilation Level 1 (Low)
+#define REMOTE_CLIMATE_SEAT_COOL_MED      4U  // Ventilation Level 2 (Medium)
+#define REMOTE_CLIMATE_SEAT_COOL_HIGH     5U  // Ventilation Level 3 (High)
+#define REMOTE_CLIMATE_SEAT_HEAT_LOW      6U  // Heat Level 1 (Low)
+#define REMOTE_CLIMATE_SEAT_HEAT_MED      7U  // Heat Level 2 (Medium)
+#define REMOTE_CLIMATE_SEAT_HEAT_HIGH     8U  // Heat Level 3 (High)
+
+typedef struct {
+    uint8_t driver;     // 0x4A2 D5[7:4] (REMOTE_CLIMATE_SEAT_*)
+    uint8_t passenger;  // 0x4A2 D5[3:0] (REMOTE_CLIMATE_SEAT_*)
+    uint8_t rear_left;  // 0x4A2 D6[7:4] (REMOTE_CLIMATE_SEAT_*)
+    uint8_t rear_right; // 0x4A2 D6[3:0] (REMOTE_CLIMATE_SEAT_*)
+} remote_climate_seats_t;
+
 /**
  * @brief Initialize the remote climate subsystem and spawn background FreeRTOS task.
  */
@@ -39,6 +56,12 @@ esp_err_t remote_climate_start(float target_temp_c, bool defrost, uint32_t durat
  * @brief Extended start with full option bitmask (front defrost, rear/side defrost, steering heat).
  */
 esp_err_t remote_climate_start_ex(float target_temp_c, uint16_t options, uint32_t duration_sec);
+
+/**
+ * @brief Extended start with option bitmask plus M-CAN 0x4A2 seat heating/ventilation nibbles.
+ */
+esp_err_t remote_climate_start_with_seats(float target_temp_c, uint16_t options,
+                                          remote_climate_seats_t seats, uint32_t duration_sec);
 
 /**
  * @brief Stop active remote climate session via the I-CAN 0x39B stop telegram

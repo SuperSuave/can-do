@@ -271,6 +271,86 @@ start_remote_climate:
       required: false
       selector:
         boolean:
+    driver_seat:
+      name: Driver Seat Comfort
+      description: Optional driver seat heat or ventilation level on M-CAN 0x4A2 D5[7:4].
+      required: false
+      selector:
+        select:
+          options:
+            - label: Unchanged
+              value: none
+            - label: "Off"
+              value: "off"
+            - label: Low Cool
+              value: cool_low
+            - label: Medium Cool
+              value: cool_med
+            - label: High Cool
+              value: cool_high
+            - label: Low Heat
+              value: heat_low
+            - label: Medium Heat
+              value: heat_med
+            - label: High Heat
+              value: heat_high
+    passenger_seat:
+      name: Passenger Seat Comfort
+      description: Optional front passenger seat heat or ventilation level on M-CAN 0x4A2 D5[3:0].
+      required: false
+      selector:
+        select:
+          options:
+            - label: Unchanged
+              value: none
+            - label: "Off"
+              value: "off"
+            - label: Low Cool
+              value: cool_low
+            - label: Medium Cool
+              value: cool_med
+            - label: High Cool
+              value: cool_high
+            - label: Low Heat
+              value: heat_low
+            - label: Medium Heat
+              value: heat_med
+            - label: High Heat
+              value: heat_high
+    rear_left_seat:
+      name: Rear Left Seat Comfort
+      description: Optional rear left seat heat or ventilation level on M-CAN 0x4A2 D6[7:4].
+      required: false
+      selector:
+        select:
+          options:
+            - label: Unchanged
+              value: none
+            - label: "Off"
+              value: "off"
+            - label: Low Heat
+              value: heat_low
+            - label: Medium Heat
+              value: heat_med
+            - label: High Heat
+              value: heat_high
+    rear_right_seat:
+      name: Rear Right Seat Comfort
+      description: Optional rear right seat heat or ventilation level on M-CAN 0x4A2 D6[3:0].
+      required: false
+      selector:
+        select:
+          options:
+            - label: Unchanged
+              value: none
+            - label: "Off"
+              value: "off"
+            - label: Low Heat
+              value: heat_low
+            - label: Medium Heat
+              value: heat_med
+            - label: High Heat
+              value: heat_high
     duration_minutes:
       name: Duration (Minutes)
       description: Number of minutes to run remote climate before automatic shutdown.

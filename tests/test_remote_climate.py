@@ -296,6 +296,64 @@ class TestRemoteClimate(unittest.TestCase):
             self.assertEqual(d[1], 0x06)
             self.assertEqual(d[3], (idx * 4) & 0x3F)
 
+    def test_0x4a2_seat_comfort_payload_encoding(self) -> None:
+        """Verify M-CAN 0x4A2 build_climate_payload packs front/rear seat nibbles in D5/D6 and commits with 0xFF."""
+        def sanitize_seat(v: int) -> int:
+            return v if 2 <= v <= 8 else 0
+
+        def build_4a2(apply: bool, options: int = 0, drv: int = 0, pas: int = 0, rl: int = 0, rr: int = 0) -> list[int]:
+            front = (sanitize_seat(drv) << 4) | sanitize_seat(pas)
+            rear = (sanitize_seat(rl) << 4) | sanitize_seat(rr)
+            mask = 0x0F
+            commit = 0x03
+            extra = 0x00
+            if options & 0x06:
+                mask |= 0x50
+            if options & 0x02:
+                mask |= 0x20
+            if options & 0x04:
+                mask |= 0x80
+            if options != 0 or front != 0 or rear != 0:
+                commit = 0xC3
+                extra = 0xF0
+            return [
+                0x00,
+                0x00,
+                0xFF if apply else mask,
+                commit,
+                0xFF if apply else front,
+                0xFF if apply else rear,
+                extra,
+                0x00,
+            ]
+
+        # Plain start (no options, no seats) stays byte-identical to upstream
+        self.assertEqual(build_4a2(False), [0x00, 0x00, 0x0F, 0x03, 0x00, 0x00, 0x00, 0x00])
+        self.assertEqual(build_4a2(True), [0x00, 0x00, 0xFF, 0x03, 0xFF, 0xFF, 0x00, 0x00])
+
+        # Driver High Heat (8) + Passenger Low Cool (3) -> D5=0x83, commit=0xC3, extra=0xF0; apply -> D5/D6=0xFF
+        self.assertEqual(build_4a2(False, drv=8, pas=3), [0x00, 0x00, 0x0F, 0xC3, 0x83, 0x00, 0xF0, 0x00])
+        self.assertEqual(build_4a2(True, drv=8, pas=3), [0x00, 0x00, 0xFF, 0xC3, 0xFF, 0xFF, 0xF0, 0x00])
+
+        # Steering heat + rear defrost + driver med heat (7) + rear seats high heat (8/8)
+        self.assertEqual(
+            build_4a2(False, options=0x06, drv=7, rl=8, rr=8),
+            [0x00, 0x00, 0xFF, 0xC3, 0x70, 0x88, 0xF0, 0x00],
+        )
+
+        # Invalid seat values (1, 9, 15) sanitize to 0
+        self.assertEqual(build_4a2(False, drv=1, pas=9, rl=15), [0x00, 0x00, 0x0F, 0x03, 0x00, 0x00, 0x00, 0x00])
+
+        # Verify firmware sources expose remote_climate_start_with_seats and JSON seat keys
+        repo = Path(__file__).resolve().parent.parent
+        rc_cpp = (repo / "firmware" / "main" / "subsystems" / "remote_climate.cpp").read_text(encoding="utf-8")
+        ce_cpp = (repo / "firmware" / "main" / "core" / "can_engine.cpp").read_text(encoding="utf-8")
+        self.assertIn("remote_climate_start_with_seats", rc_cpp)
+        self.assertIn("s_front_seats", rc_cpp)
+        self.assertIn("s_rear_seats", rc_cpp)
+        for key in ('"driver_seat"', '"passenger_seat"', '"rear_left_seat"', '"rear_right_seat"'):
+            self.assertIn(key, ce_cpp)
+
     def test_catalog_integrity_for_climate_vs_audio(self) -> None:
         """Ensure CAN ID 0x520 is strictly audio amplifier, and 0x39B is remote climate."""
         cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"

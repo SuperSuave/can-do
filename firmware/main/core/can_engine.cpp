@@ -2989,8 +2989,32 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
         float temp_c = 22.0f;
         bool defrost = false;
         uint16_t opts = 0;
+        remote_climate_seats_t seats = { 0U, 0U, 0U, 0U };
         uint32_t duration_sec = 900;
         bool is_start = true;
+
+        auto parse_seat_json = [](cJSON* item) -> uint8_t {
+            if (!item) return REMOTE_CLIMATE_SEAT_NONE;
+            if (cJSON_IsNumber(item)) {
+                int v = item->valueint;
+                if (v >= REMOTE_CLIMATE_SEAT_OFF && v <= REMOTE_CLIMATE_SEAT_HEAT_HIGH) {
+                    return static_cast<uint8_t>(v);
+                }
+                return REMOTE_CLIMATE_SEAT_NONE;
+            }
+            if (cJSON_IsString(item) && item->valuestring) {
+                std::string s = item->valuestring;
+                std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+                if (s == "off") return REMOTE_CLIMATE_SEAT_OFF;
+                if (s == "cool_low" || s == "low cool" || s == "vent_low" || s == "cool1") return REMOTE_CLIMATE_SEAT_COOL_LOW;
+                if (s == "cool_med" || s == "cool_medium" || s == "medium cool" || s == "vent_med" || s == "cool2") return REMOTE_CLIMATE_SEAT_COOL_MED;
+                if (s == "cool_high" || s == "high cool" || s == "vent_high" || s == "cool3") return REMOTE_CLIMATE_SEAT_COOL_HIGH;
+                if (s == "heat_low" || s == "low heat" || s == "heat1") return REMOTE_CLIMATE_SEAT_HEAT_LOW;
+                if (s == "heat_med" || s == "heat_medium" || s == "medium heat" || s == "heat2") return REMOTE_CLIMATE_SEAT_HEAT_MED;
+                if (s == "heat_high" || s == "high heat" || s == "heat3") return REMOTE_CLIMATE_SEAT_HEAT_HIGH;
+            }
+            return REMOTE_CLIMATE_SEAT_NONE;
+        };
 
         if (!command_label.empty() && command_label[0] == '{') {
             cJSON* root = cJSON_Parse(command_label.c_str());
@@ -3018,6 +3042,22 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
                     opts |= REMOTE_CLIMATE_OPT_STEERING_HEAT;
                 }
 
+                cJSON* ds = cJSON_GetObjectItem(root, "driver_seat");
+                if (!ds) ds = cJSON_GetObjectItem(root, "drv_seat");
+                seats.driver = parse_seat_json(ds);
+
+                cJSON* ps = cJSON_GetObjectItem(root, "passenger_seat");
+                if (!ps) ps = cJSON_GetObjectItem(root, "ast_seat");
+                seats.passenger = parse_seat_json(ps);
+
+                cJSON* rls = cJSON_GetObjectItem(root, "rear_left_seat");
+                if (!rls) rls = cJSON_GetObjectItem(root, "rl_seat");
+                seats.rear_left = parse_seat_json(rls);
+
+                cJSON* rrs = cJSON_GetObjectItem(root, "rear_right_seat");
+                if (!rrs) rrs = cJSON_GetObjectItem(root, "rr_seat");
+                seats.rear_right = parse_seat_json(rrs);
+
                 cJSON* dur = cJSON_GetObjectItem(root, "duration");
                 if (dur && cJSON_IsNumber(dur)) duration_sec = (uint32_t)dur->valueint;
 
@@ -3036,7 +3076,7 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
         if (defrost) {
             opts |= REMOTE_CLIMATE_OPT_FRONT_DEFROST;
         }
-        esp_err_t rc = is_start ? remote_climate_start_ex(temp_c, opts, duration_sec)
+        esp_err_t rc = is_start ? remote_climate_start_with_seats(temp_c, opts, seats, duration_sec)
                                 : remote_climate_stop();
         return (rc == ESP_OK);
     }
