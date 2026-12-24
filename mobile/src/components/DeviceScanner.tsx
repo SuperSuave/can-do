@@ -293,8 +293,8 @@ export function DeviceScanner({
                 {remoteReady
                   ? remoteSettings.mode === 'mqtt'
                     ? `MQTT · ${remoteSettings.deviceId}`
-                    : `LAN / VPN · ${remoteSettings.lanBaseUrl}`
-                  : 'Use your own MQTT server or Tailscale/LAN when Bluetooth is out of range.'}
+                    : `Local Wi-Fi · ${remoteSettings.lanBaseUrl}`
+                  : 'Use your own MQTT server or Local Wi-Fi (LAN) when Bluetooth is out of range.'}
               </p>
             </div>
             <button

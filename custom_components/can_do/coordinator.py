@@ -83,6 +83,11 @@ class CanDoDataCoordinator:
         self._ble_beacon_listeners: list[Callable[[], None]] = []
         self._ble_device_listeners: list[Callable[[], None]] = []
 
+        # Companion app GPS location state (used by device_tracker)
+        self.phone_location: dict[str, Any] | None = None
+        self._has_atomic_location: bool = False
+        self._location_listeners: list[Callable[[], None]] = []
+
         self.enabled_categories: list[str] | None = entry_data.get(CONF_ENABLED_CATEGORIES)
         self.filter_active_ids: bool = entry_data.get(CONF_FILTER_ACTIVE_IDS, DEFAULT_FILTER_ACTIVE_IDS)
         self.active_can_ids: set[str] = set()
@@ -340,18 +345,23 @@ class CanDoDataCoordinator:
                         prev_val = self.can_states.get(can_id)
                         self.can_states[can_id] = val
                         self._record_state_seq(can_id, is_retained)
-                        delta_thresh = (
-                            0.05
-                            if ("." in clean_num or can_id in ("vbat", "cond_aux_12v_battery") or can_id.startswith("bms_"))
-                            else 0.001
-                        )
+                        if can_id in ("phone_latitude", "phone_longitude"):
+                            delta_thresh = 0.000001
+                        elif can_id == "phone_location_accuracy":
+                            delta_thresh = 0.5
+                        elif "." in clean_num or can_id in ("vbat", "cond_aux_12v_battery") or can_id.startswith("bms_"):
+                            delta_thresh = 0.05
+                        else:
+                            delta_thresh = 0.001
                         if (
                             not isinstance(prev_val, (int, float))
                             or isinstance(prev_val, bool)
                             or abs(prev_val - val) >= delta_thresh
                         ):
                             self._notify_can_listeners(can_id)
-                            if can_id in ("vbat", "cond_aux_12v_battery"):
+                            if can_id in ("phone_latitude", "phone_longitude", "phone_location_accuracy"):
+                                self._handle_phone_location_scalar(can_id, val)
+                            elif can_id in ("vbat", "cond_aux_12v_battery"):
                                 for k in ("vbat", "cond_aux_12v_battery"):
                                     if k == can_id:
                                         continue
@@ -416,6 +426,8 @@ class CanDoDataCoordinator:
             prev_val = self.can_states.get(can_id)
             self.can_states[can_id] = hex_payload
             self._record_state_seq(can_id, is_retained)
+            if can_id in ("phone_location", "phone_location_attrs"):
+                self._handle_phone_location_payload(hex_payload)
             if prev_val != hex_payload:
                 self._notify_can_listeners(can_id)
 
@@ -622,6 +634,141 @@ class CanDoDataCoordinator:
                 self._ble_device_listeners.remove(callback_fn)
         return remove_listener
 
+    def register_location_listener(self, callback_fn: Callable[[], None]) -> Callable[[], None]:
+        """Register entity callback for companion app GPS location updates."""
+        if callback_fn not in self._location_listeners:
+            self._location_listeners.append(callback_fn)
+        def remove_listener() -> None:
+            if callback_fn in self._location_listeners:
+                self._location_listeners.remove(callback_fn)
+        return remove_listener
+
+    def _notify_location_listeners(self) -> None:
+        """Notify registered location listeners (e.g. device_tracker)."""
+        for listener in list(self._location_listeners):
+            try:
+                listener()
+            except Exception as err:
+                _LOGGER.exception("Error in location listener: %s", err)
+
+    @staticmethod
+    def _parse_valid_coord(raw: Any, limit: float) -> float | None:
+        """Parse and range-check a latitude or longitude value."""
+        if isinstance(raw, bool):
+            return None
+        try:
+            val = float(raw)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(val) or val < -limit or val > limit:
+            return None
+        return val
+
+    @staticmethod
+    def _parse_valid_accuracy(raw: Any) -> int | None:
+        """Parse and validate GPS accuracy in meters."""
+        if isinstance(raw, bool) or raw is None:
+            return None
+        try:
+            val = float(raw)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(val) or val < 0.0 or val > 100000.0:
+            return None
+        return int(round(val))
+
+    def _set_phone_location(
+        self,
+        lat: float,
+        lon: float,
+        accuracy: int | None = None,
+        timestamp_ms: int | None = None,
+        *,
+        atomic: bool = False,
+    ) -> None:
+        """Store validated GPS coordinates and notify device_tracker listeners on change."""
+        if atomic:
+            self._has_atomic_location = True
+        prev = self.phone_location
+        eff_acc = accuracy
+        if eff_acc is None:
+            cached_acc = self.can_states.get("phone_location_accuracy")
+            eff_acc = self._parse_valid_accuracy(cached_acc)
+        if eff_acc is None and isinstance(prev, dict):
+            eff_acc = prev.get("accuracy")
+        eff_ts = timestamp_ms
+        if eff_ts is None and isinstance(prev, dict) and prev.get("latitude") == lat and prev.get("longitude") == lon:
+            eff_ts = prev.get("timestamp_ms")
+
+        next_loc: dict[str, Any] = {
+            "latitude": lat,
+            "longitude": lon,
+        }
+        if eff_acc is not None:
+            next_loc["accuracy"] = eff_acc
+        if eff_ts is not None:
+            next_loc["timestamp_ms"] = eff_ts
+
+        if next_loc != prev:
+            self.phone_location = next_loc
+            self._notify_location_listeners()
+
+    def _handle_phone_location_payload(self, raw_payload: str) -> None:
+        """Parse atomic 'lat,lon' or JSON GPS location payload."""
+        text = raw_payload.strip()
+        if not text:
+            return
+
+        if text.startswith("{"):
+            try:
+                data = json.loads(text)
+            except (json.JSONDecodeError, TypeError, ValueError):
+                return
+            if not isinstance(data, dict):
+                return
+            lat = self._parse_valid_coord(data.get("latitude", data.get("lat")), 90.0)
+            lon = self._parse_valid_coord(
+                data.get("longitude", data.get("lon", data.get("lng"))), 180.0
+            )
+            if lat is None or lon is None:
+                return
+            acc = self._parse_valid_accuracy(
+                data.get("gps_accuracy", data.get("accuracy", data.get("accuracy_m")))
+            )
+            ts_raw = data.get("timestamp_ms", data.get("timestamp"))
+            ts_ms: int | None = None
+            if isinstance(ts_raw, (int, float)) and not isinstance(ts_raw, bool) and math.isfinite(ts_raw) and ts_raw > 0:
+                ts_ms = int(ts_raw * 1000) if ts_raw < 1e12 else int(ts_raw)
+            self._set_phone_location(lat, lon, accuracy=acc, timestamp_ms=ts_ms, atomic=True)
+            return
+
+        parts = text.split(",")
+        if len(parts) == 2:
+            lat = self._parse_valid_coord(parts[0].strip(), 90.0)
+            lon = self._parse_valid_coord(parts[1].strip(), 180.0)
+            if lat is not None and lon is not None:
+                self._set_phone_location(lat, lon, atomic=True)
+
+    def _handle_phone_location_scalar(self, key: str, val: float) -> None:
+        """Handle scalar phone_latitude, phone_longitude, or phone_location_accuracy state updates."""
+        if key == "phone_location_accuracy":
+            acc = self._parse_valid_accuracy(val)
+            if acc is None or not isinstance(self.phone_location, dict):
+                return
+            if self.phone_location.get("accuracy") != acc:
+                self.phone_location = {**self.phone_location, "accuracy": acc}
+                self._notify_location_listeners()
+            return
+
+        # When atomic phone_location / phone_location_attrs is active, avoid tearing lat/lon across separate messages
+        if self._has_atomic_location:
+            return
+
+        lat = self._parse_valid_coord(self.can_states.get("phone_latitude"), 90.0)
+        lon = self._parse_valid_coord(self.can_states.get("phone_longitude"), 180.0)
+        if lat is not None and lon is not None:
+            self._set_phone_location(lat, lon, atomic=False)
+
     def _notify_can_listeners(self, can_id: str) -> None:
         """Notify listeners subscribed to a specific CAN ID."""
         can_id_norm = normalize_can_id(can_id)
@@ -643,6 +790,13 @@ class CanDoDataCoordinator:
                         listener()
                     except Exception as err:
                         _LOGGER.exception("Error in availability listener: %s", err)
+        for listener in list(self._location_listeners):
+            if listener not in seen:
+                seen.add(listener)
+                try:
+                    listener()
+                except Exception as err:
+                    _LOGGER.exception("Error in location availability listener: %s", err)
 
     def get_can_payload(self, can_id: str | None) -> list[int] | None:
         """Retrieve current cached 8-byte payload for a CAN ID."""

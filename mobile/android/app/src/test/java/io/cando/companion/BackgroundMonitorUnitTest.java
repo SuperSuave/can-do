@@ -155,7 +155,7 @@ public class BackgroundMonitorUnitTest {
         assertEquals("http://192.168.1.50", BackgroundMonitor.normalizeLanBaseUrl("192.168.1.50"));
         assertEquals("http://192.168.1.50", BackgroundMonitor.normalizeLanBaseUrl("  http://192.168.1.50/  "));
         assertEquals("http://car.local:8080", BackgroundMonitor.normalizeLanBaseUrl("car.local:8080/"));
-        assertEquals("https://car.tailnet.ts.net/base", BackgroundMonitor.normalizeLanBaseUrl("https://car.tailnet.ts.net/base///"));
+        assertEquals("https://car.home.arpa/base", BackgroundMonitor.normalizeLanBaseUrl("https://car.home.arpa/base///"));
         assertEquals("", BackgroundMonitor.normalizeLanBaseUrl(""));
         assertEquals("", BackgroundMonitor.normalizeLanBaseUrl(null));
         assertEquals("", BackgroundMonitor.normalizeLanBaseUrl("ftp://car.local"));

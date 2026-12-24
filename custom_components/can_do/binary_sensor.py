@@ -63,13 +63,13 @@ async def async_setup_entry(
 
 
 class CanDoBleBeaconPresenceSensor(BinarySensorEntity):
-    """Binary sensor representing BLE beacon / iBeacon presence."""
+    """Binary sensor representing BLE beacon / iBeacon proximity near the vehicle."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
     _attr_name = "BLE Beacon Presence"
     _attr_icon = "mdi:radar"
-    _attr_device_class = BinarySensorDeviceClass.PRESENCE
+    _attr_device_class = BinarySensorDeviceClass.OCCUPANCY
 
     def __init__(self, coordinator: CanDoDataCoordinator) -> None:
         """Initialize BLE beacon presence sensor."""

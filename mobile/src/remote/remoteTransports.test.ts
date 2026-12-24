@@ -72,9 +72,9 @@ test('normalizeLanBaseUrl normalizes bare IPs, .local hosts, and https -> wss', 
     httpUrl: 'http://cando.local',
     wsUrl: 'ws://cando.local/ws',
   });
-  assert.deepEqual(normalizeLanBaseUrl('https://ev6.tailnet.ts.net/'), {
-    httpUrl: 'https://ev6.tailnet.ts.net',
-    wsUrl: 'wss://ev6.tailnet.ts.net/ws',
+  assert.deepEqual(normalizeLanBaseUrl('https://ev6.home.arpa/'), {
+    httpUrl: 'https://ev6.home.arpa',
+    wsUrl: 'wss://ev6.home.arpa/ws',
   });
   assert.equal(normalizeLanBaseUrl('').httpUrl, null);
 });
@@ -229,7 +229,7 @@ test('LanWsRemoteClient hydrates /api/states + /api/system/status, receives /ws 
   }) as typeof fetch;
 
   const client = new LanWsRemoteClient({
-    baseUrl: '100.64.10.5',
+    baseUrl: '192.168.1.42',
     fetchImpl: fakeFetch,
     WebSocketCtor: FakeWs,
   });
@@ -245,7 +245,7 @@ test('LanWsRemoteClient hydrates /api/states + /api/system/status, receives /ws 
   assert.equal(client.getDeviceMeta()?.can1, 'i_can');
   assert.equal(client.getStates().bms_display_soc, '74%');
   assert.ok(wsInstance);
-  assert.equal((wsInstance as FakeWs).url, 'ws://100.64.10.5/ws');
+  assert.equal((wsInstance as FakeWs).url, 'ws://192.168.1.42/ws');
 
   // Incoming WebSocket live state update
   (wsInstance as FakeWs).onmessage?.({

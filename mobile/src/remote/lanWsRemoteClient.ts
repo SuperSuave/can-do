@@ -33,7 +33,7 @@ export interface LanWsRemoteClientOptions {
 
 export class LanWsRemoteClient implements RemoteTransportClient {
   readonly mode = 'lan' as const;
-  readonly label = 'LAN / VPN';
+  readonly label = 'Local Wi-Fi (LAN)';
 
   private readonly rawBaseUrl: string;
   private readonly fallbackDeviceId: string;
@@ -132,7 +132,7 @@ export class LanWsRemoteClient implements RemoteTransportClient {
   async connect(): Promise<void> {
     const norm = normalizeLanBaseUrl(this.rawBaseUrl);
     if (!norm.httpUrl || !norm.wsUrl) {
-      throw new Error(norm.error || 'Invalid LAN / Tailscale URL');
+      throw new Error(norm.error || 'Invalid Local Wi-Fi URL');
     }
 
     await this.disconnect();
@@ -190,7 +190,7 @@ export class LanWsRemoteClient implements RemoteTransportClient {
     } catch (err) {
       this.isConnected = false;
       this.isConnecting = false;
-      this.lastError = err instanceof Error ? err.message : 'Failed to reach CAN Do over LAN/VPN';
+      this.lastError = err instanceof Error ? err.message : 'Failed to reach CAN Do over Local Wi-Fi';
       this.emitStatus();
       throw err instanceof Error ? err : new Error(this.lastError);
     }

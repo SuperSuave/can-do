@@ -830,6 +830,26 @@ std::string can_engine_get_entity_state(const std::string& entity_id) {
     return "";
 }
 
+static bool format_phone_location_attrs_json(char* out, size_t out_sz, double lat, double lon, float accuracy_m, uint64_t timestamp_ms) {
+    if (!out || out_sz < 64 || !std::isfinite(lat) || !std::isfinite(lon)) return false;
+    int pos = snprintf(out, out_sz, "{\"latitude\":%.6f,\"longitude\":%.6f", lat, lon);
+    if (pos <= 0 || static_cast<size_t>(pos) >= out_sz) return false;
+    if (std::isfinite(accuracy_m) && accuracy_m >= 0.0f) {
+        int n = snprintf(out + pos, out_sz - static_cast<size_t>(pos), ",\"gps_accuracy\":%d",
+                         static_cast<int>(std::lround(accuracy_m)));
+        if (n <= 0 || static_cast<size_t>(pos + n) >= out_sz) return false;
+        pos += n;
+    }
+    if (timestamp_ms > 0) {
+        int n = snprintf(out + pos, out_sz - static_cast<size_t>(pos), ",\"timestamp_ms\":%llu",
+                         static_cast<unsigned long long>(timestamp_ms));
+        if (n <= 0 || static_cast<size_t>(pos + n) >= out_sz) return false;
+        pos += n;
+    }
+    int end_n = snprintf(out + pos, out_sz - static_cast<size_t>(pos), "}");
+    return end_n > 0 && static_cast<size_t>(pos + end_n) < out_sz;
+}
+
 void can_engine_publish_cached_entity_states_to_mqtt(void) {
     if (!mqtt_mgr_is_connected()) return;
 
@@ -855,7 +875,9 @@ void can_engine_publish_cached_entity_states_to_mqtt(void) {
     auto should_skip_id = [](const std::string& id) -> bool {
         return id.empty() || id == "system_time" || id == "vbat" ||
                id == "cond_aux_12v_battery" || id == "remote_climate" ||
-               id == "remote_climate_tmu";
+               id == "remote_climate_tmu" || id == "phone_location" ||
+               id == "phone_latitude" || id == "phone_longitude" ||
+               id == "phone_location_accuracy" || id == "phone_location_attrs";
     };
 
     int count = 0;
@@ -896,6 +918,29 @@ void can_engine_publish_cached_entity_states_to_mqtt(void) {
     const float vbat = vbat_sensor_get_last();
     if (std::isfinite(vbat) && vbat >= 5.0f && vbat <= 20.0f) {
         mqtt_mgr_publish_vbat(vbat);
+    }
+
+    PhoneLocationSnapshot loc_snap = {};
+    if (can_engine_get_phone_location_snapshot(&loc_snap) && loc_snap.valid) {
+        char coord_buf[48];
+        char lat_buf[24];
+        char lon_buf[24];
+        char attrs_buf[160];
+        snprintf(coord_buf, sizeof(coord_buf), "%.5f,%.5f", loc_snap.lat, loc_snap.lon);
+        snprintf(lat_buf, sizeof(lat_buf), "%.5f", loc_snap.lat);
+        snprintf(lon_buf, sizeof(lon_buf), "%.5f", loc_snap.lon);
+        mqtt_mgr_publish_entity_state("phone_location", coord_buf);
+        mqtt_mgr_publish_entity_state("phone_latitude", lat_buf);
+        mqtt_mgr_publish_entity_state("phone_longitude", lon_buf);
+        if (std::isfinite(loc_snap.accuracy_m) && loc_snap.accuracy_m >= 0.0f) {
+            char acc_buf[16];
+            snprintf(acc_buf, sizeof(acc_buf), "%d", static_cast<int>(std::lround(loc_snap.accuracy_m)));
+            mqtt_mgr_publish_entity_state("phone_location_accuracy", acc_buf);
+        }
+        if (format_phone_location_attrs_json(attrs_buf, sizeof(attrs_buf), loc_snap.lat, loc_snap.lon,
+                                             loc_snap.accuracy_m, loc_snap.timestamp_ms)) {
+            mqtt_mgr_publish_entity_state("phone_location_attrs", attrs_buf);
+        }
     }
 }
 
@@ -5496,6 +5541,7 @@ bool can_engine_update_phone_location(double lat, double lon, float accuracy_m, 
     char coord_buf[48];
     char lat_buf[24];
     char lon_buf[24];
+    char attrs_buf[160];
     snprintf(coord_buf, sizeof(coord_buf), "%.5f,%.5f", lat, lon);
     snprintf(lat_buf, sizeof(lat_buf), "%.5f", lat);
     snprintf(lon_buf, sizeof(lon_buf), "%.5f", lon);
@@ -5506,6 +5552,9 @@ bool can_engine_update_phone_location(double lat, double lon, float accuracy_m, 
         char acc_buf[16];
         snprintf(acc_buf, sizeof(acc_buf), "%d", static_cast<int>(std::lround(accuracy_m)));
         emit_live_entity_state("phone_location_accuracy", acc_buf);
+    }
+    if (format_phone_location_attrs_json(attrs_buf, sizeof(attrs_buf), lat, lon, accuracy_m, timestamp_ms)) {
+        mqtt_mgr_publish_entity_state("phone_location_attrs", attrs_buf);
     }
 
     const bool automations_active = are_automations_active();

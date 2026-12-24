@@ -315,7 +315,7 @@ export function Dashboard({
   const activeTransport = useMemo<DashboardExternalTransport>(
     () => ({
       connected: transportConnected,
-      label: transportMode === 'ble' ? 'Bluetooth' : transportMode === 'mqtt' ? 'MQTT' : 'LAN / VPN',
+      label: transportMode === 'ble' ? 'Bluetooth' : transportMode === 'mqtt' ? 'MQTT' : 'Local Wi-Fi',
       sendCommand,
       subscribeStates,
       initialStates: entityStates,
@@ -359,7 +359,7 @@ export function Dashboard({
           : 'Bluetooth'
       : transportMode === 'mqtt'
         ? `MQTT · ${remoteStatus?.deviceOnline ? 'Online' : 'Standby'}`
-        : 'LAN / VPN';
+        : 'Local Wi-Fi';
 
   const quickAccessSubtitle =
     quickAccessCaps.platform === 'android'
@@ -370,8 +370,8 @@ export function Dashboard({
   const remoteSubtitle = remoteReady
     ? remoteSettings.mode === 'mqtt'
       ? `MQTT · ${remoteSettings.deviceId || 'configured'}`
-      : 'LAN / VPN ready'
-    : 'Not set up · MQTT or Tailscale / LAN';
+      : 'Local Wi-Fi ready'
+    : 'Not set up · MQTT or Local Wi-Fi';
   const drivingActive = drivingSettings.navForwardingEnabled || abrpStats.active;
   const drivingSubtitle = drivingActive
     ? abrpStats.sentCount > 0
@@ -538,7 +538,7 @@ export function Dashboard({
           <div className="text-xs min-w-0">
             <p className="font-semibold flex items-center gap-1.5" style={{ color: 'var(--accent)' }}>
               <Cloud className="w-3.5 h-3.5 shrink-0" />
-              {transportMode === 'mqtt' ? 'Connected via Remote MQTT' : 'Connected via Tailscale / LAN'}
+              {transportMode === 'mqtt' ? 'Connected via Remote MQTT' : 'Connected via Local Wi-Fi (LAN)'}
             </p>
             <p className="leading-snug break-words" style={{ color: 'var(--muted)' }}>
               {remoteStatus?.error

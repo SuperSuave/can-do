@@ -236,7 +236,7 @@ export function RemoteAccessModal({
             }}
           >
             <Globe className="w-3.5 h-3.5" />
-            Tailscale / LAN
+            Local Wi-Fi (LAN)
           </button>
         </div>
 
@@ -362,18 +362,18 @@ export function RemoteAccessModal({
           </div>
         )}
 
-        {/* Tailscale / LAN Configuration */}
+        {/* Local Wi-Fi (LAN) Configuration */}
         {draft.mode === 'lan' && (
           <div className="space-y-2.5">
             <div>
               <label className="block text-xs font-medium mb-1" style={{ color: 'var(--muted)' }}>
-                Device URL on your home network or Tailscale
+                Device URL on your local network
               </label>
               <input
                 type="url"
                 value={draft.lanBaseUrl}
                 onChange={(e) => setDraft((p) => ({ ...p, lanBaseUrl: e.target.value }))}
-                placeholder="http://192.168.1.42 or http://100.x.y.z"
+                placeholder="http://192.168.1.42 or http://cando.local"
                 className="w-full px-3 py-2 rounded-xl text-xs font-mono border"
                 style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
               />
@@ -395,7 +395,7 @@ export function RemoteAccessModal({
             >
               <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: 'var(--success)' }} />
               <span>
-                Connects directly to CAN Do on your home Wi-Fi or a Tailscale/WireGuard VPN. No cloud server needed.
+                Connects directly to CAN Do on your home Wi-Fi or local network. No cloud server needed.
               </span>
             </div>
           </div>

@@ -425,7 +425,7 @@ public final class BackgroundMonitor {
         return sb.toString();
     }
 
-    /** Normalizes a LAN / Tailscale base URL to http(s)://host[:port][/path]. */
+    /** Normalizes a Local Wi-Fi (LAN) base URL to http(s)://host[:port][/path]. */
     public static String normalizeLanBaseUrl(String raw) {
         if (raw == null) return "";
         String candidate = raw.trim();

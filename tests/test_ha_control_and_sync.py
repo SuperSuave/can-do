@@ -287,6 +287,31 @@ if not hasattr(ha_number, "NumberEntity"):
 
     ha_number.NumberEntity = NumberEntity
 
+ha_dt = _ensure_mod("homeassistant.components.device_tracker")
+if not hasattr(ha_dt, "TrackerEntity"):
+    class SourceType:
+        GPS = "gps"
+        BLUETOOTH = "bluetooth"
+        BLUETOOTH_LE = "bluetooth_le"
+        ROUTER = "router"
+
+    class TrackerEntity:
+        async def async_added_to_hass(self):
+            return None
+
+        async def async_will_remove_from_hass(self):
+            return None
+
+        def async_write_ha_state(self):
+            return None
+
+    ha_dt.SourceType = SourceType
+    ha_dt.TrackerEntity = TrackerEntity
+
+ha_dt_ce = _ensure_mod("homeassistant.components.device_tracker.config_entry")
+if not hasattr(ha_dt_ce, "TrackerEntity"):
+    ha_dt_ce.TrackerEntity = ha_dt.TrackerEntity
+
 try:
     import yaml
 except ImportError:
@@ -303,6 +328,10 @@ from custom_components.can_do.catalog_loader import get_vehicle_commands
 from custom_components.can_do.climate import CanDoClimateEntity
 from custom_components.can_do.coordinator import CanDoDataCoordinator
 from custom_components.can_do.cover import CanDoCoverEntity
+from custom_components.can_do.device_tracker import (
+    CanDoDeviceTrackerEntity,
+    async_setup_entry as device_tracker_async_setup_entry,
+)
 from custom_components.can_do.event import CanDoBleButtonEventEntity
 from custom_components.can_do.light import CanDoLightEntity
 from custom_components.can_do.lock import CanDoLockEntity
@@ -1583,6 +1612,157 @@ class TestStateParsingAliasingAndCommands(unittest.TestCase):
         self.assertIn("max: 90.0", rc_section)
         self.assertIn("rear_defrost:", rc_section)
         self.assertIn("steering_heat:", rc_section)
+
+    def test_companion_gps_device_tracker_and_ble_beacon_not_home_presence(self) -> None:
+        """HA tracks vehicle location from companion GPS coordinates, not BLE phone connectivity/presence."""
+        # 1. BLE Beacon Presence uses OCCUPANCY (Detected/Clear), never PRESENCE (Home/Away)
+        bcn_presence = CanDoBleBeaconPresenceSensor(self.coordinator)
+        self.assertEqual(bcn_presence._attr_device_class, ha_bs.BinarySensorDeviceClass.OCCUPANCY)
+        self.assertNotEqual(bcn_presence._attr_device_class, ha_bs.BinarySensorDeviceClass.PRESENCE)
+
+        # 2. Platform setup registers CanDoDeviceTrackerEntity
+        async def _check_setup_and_lifecycle():
+            setup_hass = MagicMock()
+            entry = MagicMock()
+            entry.entry_id = "e_loc"
+            setup_hass.data = {"can_do": {"e_loc": self.coordinator}}
+            added = []
+            await device_tracker_async_setup_entry(setup_hass, entry, added.extend)
+            self.assertEqual(len(added), 1)
+            tracker = added[0]
+            self.assertIsInstance(tracker, CanDoDeviceTrackerEntity)
+            self.assertEqual(tracker.source_type, "gps")
+            self.assertEqual(tracker._attr_unique_id, "ev6_location")
+            self.assertIsNone(tracker.latitude)
+            self.assertIsNone(tracker.longitude)
+            self.assertEqual(tracker.location_accuracy, 0)
+
+            tracker.async_write_ha_state = MagicMock()
+            await tracker.async_added_to_hass()
+            self.assertEqual(tracker.async_write_ha_state.call_count, 1)
+
+            # 3. BLE phone connection/beacon presence must NOT set GPS coordinates or Home state
+            ble_dev_msg = MagicMock()
+            ble_dev_msg.topic = "cando/ev6/ble_device"
+            ble_dev_msg.payload = json.dumps({"address": "AA:BB", "event": "connected", "connected": True, "rssi": -50})
+            self.coordinator._handle_ble_device_message(ble_dev_msg)
+
+            ble_bcn_msg = MagicMock()
+            ble_bcn_msg.topic = "cando/ev6/ble_beacon"
+            ble_bcn_msg.payload = json.dumps({"uuid": "U1", "event": "enter", "is_present": True, "rssi": -52})
+            self.coordinator._handle_ble_beacon_message(ble_bcn_msg)
+
+            self.assertIsNone(tracker.latitude)
+            self.assertIsNone(tracker.longitude)
+            self.assertEqual(tracker.async_write_ha_state.call_count, 1)
+
+            # Offline before any GPS fix -> unavailable
+            offline_msg = MagicMock()
+            offline_msg.topic = "cando/ev6/status"
+            offline_msg.payload = "offline"
+            self.coordinator._handle_status_message(offline_msg)
+            self.assertFalse(tracker.available)
+            self.assertEqual(tracker.async_write_ha_state.call_count, 2)
+
+            self.hass.async_create_task = MagicMock(side_effect=lambda coro: coro.close())
+            online_msg = MagicMock()
+            online_msg.topic = "cando/ev6/status"
+            online_msg.payload = "online"
+            self.coordinator._handle_status_message(online_msg)
+            self.assertTrue(tracker.available)
+            self.assertEqual(tracker.async_write_ha_state.call_count, 3)
+
+            def _rx_state(suffix: str, payload: str, retain: bool = False):
+                m = MagicMock()
+                m.topic = f"cando/ev6/state/{suffix}"
+                m.payload = payload
+                m.retain = retain
+                self.coordinator._handle_can_state_message(m)
+
+            # 4. Companion app legacy/live state/phone_location + accuracy updates tracker
+            _rx_state("phone_location", "37.77490,-122.41940")
+            _rx_state("phone_location_accuracy", "15")
+            self.assertAlmostEqual(tracker.latitude, 37.77490, places=5)
+            self.assertAlmostEqual(tracker.longitude, -122.41940, places=5)
+            self.assertEqual(tracker.location_accuracy, 15)
+            self.assertEqual(tracker.extra_state_attributes["source"], "companion_app")
+            self.assertEqual(tracker.extra_state_attributes["coordinates"], "37.77490,-122.41940")
+            calls_after_first_fix = tracker.async_write_ha_state.call_count
+            self.assertGreaterEqual(calls_after_first_fix, 5)
+
+            # 5. Small coordinate move (< 0.05 deg deadband!) updates tracker cleanly
+            _rx_state("phone_location", "37.77540,-122.41890")
+            self.assertAlmostEqual(tracker.latitude, 37.77540, places=5)
+            self.assertAlmostEqual(tracker.longitude, -122.41890, places=5)
+            self.assertEqual(tracker.async_write_ha_state.call_count, calls_after_first_fix + 1)
+
+            # 6. Atomic JSON state/phone_location_attrs updates lat/lon/accuracy/timestamp_ms together
+            calls_before_attrs = tracker.async_write_ha_state.call_count
+            _rx_state(
+                "phone_location_attrs",
+                json.dumps({
+                    "latitude": 37.77600,
+                    "longitude": -122.41810,
+                    "gps_accuracy": 8.4,
+                    "timestamp_ms": 1735000000123,
+                }),
+            )
+            self.assertAlmostEqual(tracker.latitude, 37.77600, places=5)
+            self.assertAlmostEqual(tracker.longitude, -122.41810, places=5)
+            self.assertEqual(tracker.location_accuracy, 8)
+            self.assertEqual(tracker.extra_state_attributes["timestamp_ms"], 1735000000123)
+            self.assertEqual(tracker.async_write_ha_state.call_count, calls_before_attrs + 1)
+
+            # 7. Invalid / out-of-range coordinates are ignored without clobbering last valid fix
+            calls_before_bad = tracker.async_write_ha_state.call_count
+            _rx_state("phone_location", "95.00000,-122.41810")
+            _rx_state("phone_location", "37.77600,200.00000")
+            _rx_state("phone_location", "not-a-coord")
+            _rx_state("phone_location_attrs", json.dumps({"latitude": 999, "longitude": 0}))
+            self.assertAlmostEqual(tracker.latitude, 37.77600, places=5)
+            self.assertAlmostEqual(tracker.longitude, -122.41810, places=5)
+            self.assertEqual(tracker.async_write_ha_state.call_count, calls_before_bad)
+
+            # 8. Bridge going offline/sleeping preserves last known parked GPS fix as available
+            self.coordinator._handle_status_message(offline_msg)
+            self.assertFalse(self.coordinator.available)
+            self.assertTrue(tracker.available)
+            self.assertAlmostEqual(tracker.latitude, 37.77600, places=5)
+            self.assertAlmostEqual(tracker.longitude, -122.41810, places=5)
+
+            await tracker.async_will_remove_from_hass()
+            self.assertEqual(self.coordinator._location_listeners, [])
+
+        _run(_check_setup_and_lifecycle())
+
+        # 9. Fallback scalar phone_latitude / phone_longitude (fresh coordinator, small delta < 0.05)
+        coord_scalar = CanDoDataCoordinator(
+            self.hass,
+            {"device_id": "ev6_scalar", "vehicle_id": "kia_ev6", "base_topic": "cando"},
+        )
+        tracker_scalar = CanDoDeviceTrackerEntity(coord_scalar)
+        loc_cb = MagicMock()
+        coord_scalar.register_location_listener(loc_cb)
+
+        def _rx_scalar(suffix: str, payload: str):
+            m = MagicMock()
+            m.topic = f"cando/ev6_scalar/state/{suffix}"
+            m.payload = payload
+            m.retain = False
+            coord_scalar._handle_can_state_message(m)
+
+        _rx_scalar("phone_latitude", "34.05220")
+        self.assertIsNone(tracker_scalar.latitude)  # Need both lat & lon before exposing fix
+        _rx_scalar("phone_longitude", "-118.24370")
+        self.assertAlmostEqual(tracker_scalar.latitude, 34.05220, places=5)
+        self.assertAlmostEqual(tracker_scalar.longitude, -118.24370, places=5)
+        calls_scalar = loc_cb.call_count
+        self.assertGreaterEqual(calls_scalar, 1)
+
+        # Small 0.0005 deg shift (~55 m) must NOT be swallowed by 0.05 numeric deadband
+        _rx_scalar("phone_latitude", "34.05270")
+        self.assertAlmostEqual(tracker_scalar.latitude, 34.05270, places=5)
+        self.assertEqual(loc_cb.call_count, calls_scalar + 1)
 
 
 if __name__ == "__main__":

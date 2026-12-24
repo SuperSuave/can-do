@@ -75,7 +75,7 @@ export const MQTT_BROKER_PRESETS: readonly MqttBrokerPreset[] = [
   {
     id: 'mosquitto',
     label: 'Self-Hosted WS',
-    url: 'ws://<lan-or-tailscale-ip>:9001',
+    url: 'ws://<local-ip>:9001',
     esp32Hint: 'Enable listener 9001 / protocol websockets in mosquitto.conf',
   },
 ];
@@ -131,7 +131,7 @@ export function normalizeLanBaseUrl(raw: string): {
 } {
   const trimmed = raw.trim();
   if (!trimmed) {
-    return { httpUrl: null, wsUrl: null, error: 'Enter your CAN Do device address on your network or Tailscale.' };
+    return { httpUrl: null, wsUrl: null, error: 'Enter your CAN Do device address on your local network.' };
   }
   let candidate = trimmed;
   if (!/^[a-z]+:\/\//i.test(candidate)) {

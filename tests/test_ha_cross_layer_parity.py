@@ -258,6 +258,33 @@ class TestHaCrossLayerParity(unittest.TestCase):
             "item per 1000ms MQTT_POLL_READ_TIMEOUT_MS, throttling telemetry to ~1 msg/sec",
         )
 
+    def test_companion_location_device_tracker_cross_layer_parity(self):
+        """HA device_tracker platform and firmware GPS MQTT publishing/discovery stay aligned."""
+        self.assertIn("device_tracker", PLATFORMS)
+
+        can_engine_src = (FIRMWARE_MAIN_DIR / "core" / "can_engine.cpp").read_text(encoding="utf-8")
+        # Both live updates and reconnect cached republishing must emit phone_location_attrs
+        self.assertGreaterEqual(
+            can_engine_src.count('mqtt_mgr_publish_entity_state("phone_location_attrs"'),
+            2,
+            "can_engine.cpp must publish phone_location_attrs on both live updates and cached MQTT reconnect",
+        )
+        self.assertIn("can_engine_get_phone_location_snapshot(&loc_snap)", can_engine_src)
+
+        # Firmware HA MQTT discovery must expose GPS device_tracker with json_attributes_topic only
+        self.assertIn('"homeassistant/device_tracker/" + DEVICE_ID + "/location/config"', self.mqtt_mgr_src)
+        self.assertIn('"source_type", "gps"', self.mqtt_mgr_src)
+        self.assertIn("state/phone_location_attrs", self.mqtt_mgr_src)
+        self.assertIn("publish_ha_device_tracker_discovery(global_mqtt_client);", self.mqtt_mgr_src)
+        self.assertIn("clear_ha_device_tracker_discovery(global_mqtt_client);", self.mqtt_mgr_src)
+        dt_fn = re.search(
+            r"static\s+void\s+publish_ha_device_tracker_discovery\s*\([^)]*\)\s*\{(.*?)\n\}",
+            self.mqtt_mgr_src,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(dt_fn)
+        self.assertNotIn('"state_topic"', dt_fn.group(1))
+
 
 if __name__ == "__main__":
     unittest.main()

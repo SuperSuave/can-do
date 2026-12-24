@@ -37,6 +37,7 @@ PLATFORMS = [
     "select",
     "sensor",
     "binary_sensor",
+    "device_tracker",
     "event",
     "lock",
     "climate",

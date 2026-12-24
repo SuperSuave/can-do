@@ -9,6 +9,7 @@ The **CAN Do** Home Assistant integration connects your vehicle's ESP32 **CAN Do
 All entities are dynamically generated and mapped from the single-source-of-truth catalog:
 
 * **Binary Sensors (`binary_sensor.py`)**: Doors, trunk/frunk, hood, lock states, seatbelts, brake pedal, charging status, and preconditioning indicators.
+* **Device Tracker (`device_tracker.py`)**: GPS vehicle location (`source_type: gps`) fed from the CAN Do companion app so Home Assistant plots the car on the Map and evaluates zones from real coordinates.
 * **Sensors (`sensor.py`)**: SOC, HV battery temperatures, tire pressures/temperatures, odometer, speed, 12V auxiliary battery voltage (`vbat_sensor`), and gear selection.
 * **Climate (`climate.py`)**: Cabin HVAC controls and remote climate presets.
 * **Covers (`cover.py`)**: Windows, sunroof/sunshade, charge port door, and tailgate.

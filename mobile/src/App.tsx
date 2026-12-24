@@ -761,7 +761,7 @@ export function App() {
     async (overrideSettings?: RemoteAccessSettings) => {
       const cfg = overrideSettings ?? settingsRef.current.remote;
       if (!isRemoteConfigReady(cfg)) {
-        setScanError('Configure Remote Access (MQTT or Tailscale/LAN) first.');
+        setScanError('Configure Remote Access (MQTT or Local Wi-Fi) first.');
         setRemoteModalOpen(true);
         return;
       }

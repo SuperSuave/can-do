@@ -151,7 +151,7 @@ test('running Remote background monitor is not reported as Bluetooth PaaK listen
   );
   const byId = Object.fromEntries(report.items.map((item) => [item.id, item]));
   assert.equal(byId['phone-key'].tone, 'ok');
-  assert.match(byId['phone-key'].detail ?? '', /Remote background monitor is running over LAN/);
+  assert.match(byId['phone-key'].detail ?? '', /Remote background monitor is running over Local Wi-Fi \(LAN\)/);
   assert.doesNotMatch(byId['phone-key'].detail ?? '', /listening|connected and waiting/);
   assert.equal(
     describeBackgroundServiceStatus({ running: true, authenticated: false, transportMode: 'lan' }),
@@ -181,6 +181,6 @@ test('formatHealthReportText includes all sections and tags', () => {
   assert.match(text, /^CAN Do connection health/);
   assert.match(text, /Overall: All checks passed/);
   assert.match(text, /\[OK\] Bluetooth link: Connected · -62 dBm/);
-  assert.match(text, /\[INFO\] Remote link: LAN \/ VPN · Ready/);
+  assert.match(text, /\[INFO\] Remote link: Local Wi-Fi \(LAN\) · Ready/);
   assert.match(text, /\[OK\] Firmware: 2026\.12\.22-r001/);
 });

@@ -818,6 +818,47 @@ static void clear_ha_automation_topic(esp_mqtt_client_handle_t client, const std
     mqtt_enqueue_nonblocking(topic.c_str(), "", 0, 0, 1);
 }
 
+static void publish_ha_device_tracker_discovery(esp_mqtt_client_handle_t client) {
+    if (!client) return;
+
+    cJSON *root = cJSON_CreateObject();
+    if (!root) return;
+    cJSON_AddStringToObject(root, "name", "Location");
+
+    std::string unique_id = DEVICE_ID + "_location";
+    cJSON_AddStringToObject(root, "unique_id", unique_id.c_str());
+    cJSON_AddStringToObject(root, "object_id", "location");
+    cJSON_AddStringToObject(root, "icon", "mdi:car");
+    cJSON_AddStringToObject(root, "source_type", "gps");
+
+    std::string attrs_topic = std::string(MQTT_BASE_TOPIC) + "/" + DEVICE_ID + "/state/phone_location_attrs";
+    cJSON_AddStringToObject(root, "json_attributes_topic", attrs_topic.c_str());
+
+    cJSON *device = cJSON_AddObjectToObject(root, "device");
+    if (!device) {
+        cJSON_Delete(root);
+        return;
+    }
+    cJSON_AddStringToObject(device, "identifiers", DEVICE_ID.c_str());
+    cJSON_AddStringToObject(device, "name", ("CAN Do (" + DEVICE_ID + ")").c_str());
+    cJSON_AddStringToObject(device, "model", "Edge Engine");
+    cJSON_AddStringToObject(device, "manufacturer", "CAN Do");
+
+    char *payload = cJSON_PrintUnformatted(root);
+    if (payload) {
+        std::string topic = "homeassistant/device_tracker/" + DEVICE_ID + "/location/config";
+        mqtt_enqueue_nonblocking(topic.c_str(), payload, (int)strlen(payload), 0, 1);
+        free(payload);
+    }
+    cJSON_Delete(root);
+}
+
+static void clear_ha_device_tracker_discovery(esp_mqtt_client_handle_t client) {
+    if (!client) return;
+    std::string topic = "homeassistant/device_tracker/" + DEVICE_ID + "/location/config";
+    mqtt_enqueue_nonblocking(topic.c_str(), "", 0, 0, 1);
+}
+
 static void publish_automations_json_state(void) {
     if (!global_mqtt_client || !s_mqtt_connected.load()) return;
     std::string state_topic = std::string(MQTT_BASE_TOPIC) + "/" + DEVICE_ID + "/config/automations/state";
@@ -2373,6 +2414,7 @@ static void mqtt_mgr_publish_discovery(void) {
                 vTaskDelay(pdMS_TO_TICKS(25));
             }
         }
+        publish_ha_device_tracker_discovery(global_mqtt_client);
         {
             std::lock_guard<std::mutex> lock(s_mqtt_mutex);
             s_exposed_auto_ids.swap(new_exposed);
@@ -2395,6 +2437,7 @@ static void mqtt_mgr_clear_discovery(void) {
             clear_ha_automation_topic(global_mqtt_client, rule.id);
             vTaskDelay(pdMS_TO_TICKS(15));
         }
+        clear_ha_device_tracker_discovery(global_mqtt_client);
         {
             std::lock_guard<std::mutex> lock(s_mqtt_mutex);
             s_exposed_auto_ids.clear();

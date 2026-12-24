@@ -137,7 +137,7 @@ function buildPhoneKeyItem(input: HealthReportInput): HealthCheckItem {
       input.bgStatus.running && isRemoteBackgroundMode(input.bgStatus.transportMode);
     const serviceNote = remoteBackgroundRunning
       ? `Remote background monitor is running over ${
-          input.bgStatus.transportMode === 'lan' ? 'LAN / VPN' : 'MQTT'
+          input.bgStatus.transportMode === 'lan' ? 'Local Wi-Fi (LAN)' : 'MQTT'
         }. Bluetooth phone key is not active in the background.`
       : input.bgStatus.running
         ? input.bgStatus.authenticated
@@ -245,14 +245,14 @@ function buildQuickAccessItem(input: HealthReportInput): HealthCheckItem {
 }
 
 function buildRemoteItem(input: HealthReportInput): HealthCheckItem {
-  const modeLabel = input.remoteMode === 'mqtt' ? 'MQTT' : 'LAN / VPN';
+  const modeLabel = input.remoteMode === 'mqtt' ? 'MQTT' : 'Local Wi-Fi (LAN)';
   if (!input.remoteReady) {
     return {
       id: 'remote-link',
       label: 'Remote link',
       value: 'Not set up',
       tone: 'info',
-      detail: 'Optional. Add MQTT or Tailscale / LAN to control the car away from Bluetooth.',
+      detail: 'Optional. Add MQTT or Local Wi-Fi (LAN) to control the car away from Bluetooth.',
     };
   }
   const st = input.remoteStatus;
@@ -313,7 +313,7 @@ function buildRemoteItem(input: HealthReportInput): HealthCheckItem {
     return {
       id: 'remote-link',
       label: 'Remote link',
-      value: 'LAN / VPN · Connected',
+      value: 'Local Wi-Fi (LAN) · Connected',
       tone: 'ok',
       detail: 'Direct link to the car module is active.',
     };
@@ -322,14 +322,14 @@ function buildRemoteItem(input: HealthReportInput): HealthCheckItem {
     ? {
         id: 'remote-link',
         label: 'Remote link',
-        value: 'LAN / VPN · Not connected',
+        value: 'Local Wi-Fi (LAN) · Not connected',
         tone: 'warn',
-        detail: 'Check the device address and that Tailscale or Wi-Fi is connected.',
+        detail: 'Check the device address and that Wi-Fi is connected to the same network.',
       }
     : {
         id: 'remote-link',
         label: 'Remote link',
-        value: 'LAN / VPN · Ready',
+        value: 'Local Wi-Fi (LAN) · Ready',
         tone: 'info',
         detail: 'Configured, but the link is not connected now.',
       };
