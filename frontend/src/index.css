@@ -353,6 +353,27 @@
   }
 }
 
+.charge-bar-active {
+  background-image: linear-gradient(
+    105deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 65%
+  );
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: charge-bar-sweep 1.8s linear infinite;
+}
+
+@keyframes charge-bar-sweep {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0% 0;
+  }
+}
+
 .charge-dot-stream {
   stroke-dasharray: 4 14;
   animation: charge-dots-flow-inward 10.5s linear infinite;
@@ -691,6 +712,22 @@
   }
 }
 
+/* Hero quick-actions rail: same open-top bowl silhouette as the EV6 climate-bar nav.
+   The neutral divider above stays as the top line; the sides and bottom use the ambient color. */
+.hero-dock-rail {
+  border-radius: 0 0 22px 22px;
+  transform-origin: top center;
+  transform: perspective(200px) rotateX(-13deg);
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+@media (max-width: 767px) {
+  .hero-dock-rail {
+    border-radius: 0 0 16px 16px;
+    transform: perspective(200px) rotateX(-11deg);
+  }
+}
+
 /* ==========================================================================
    Kia "Opposites United" Start Animation (Remote Climate Ignition Burst)
    ========================================================================== */
@@ -856,6 +893,7 @@
   }
 
   .charge-dot-stream,
+  .charge-bar-active,
   .charge-port-ripple,
   .kia-streak-active,
   .kia-crosshair-active,

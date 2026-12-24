@@ -617,6 +617,36 @@ export class OptimisticHoldTracker {
  * Decodes E-GMP outdoor ambient temperature in °C from 0x31C (primary DATC_31_1000ms_2)
  * or 0x227 (CLU_02_100ms_2 °F) / 0x226 (CLU_02_100ms_1 °C) fallbacks.
  */
+export interface SpeedSmootherState {
+  valueKph: number;
+  atMs: number;
+}
+
+const SPEED_SMOOTH_TAU_MS = 500;
+const SPEED_SMOOTH_MAX_GAP_MS = 2000;
+
+/**
+ * Time-based low-pass filter for live vehicle speed (km/h).
+ * - Snaps on the first sample and after a long gap so it never lags stale data.
+ * - Snaps to 0 below 1 km/h so a stopped car reads 0 right away.
+ * - Otherwise blends toward each new sample over about 0.5 s, at any update rate.
+ */
+export function smoothSpeedKph(
+  prev: SpeedSmootherState | null,
+  rawKph: number,
+  nowMs: number,
+  tauMs = SPEED_SMOOTH_TAU_MS
+): number {
+  const raw = Math.min(300, Math.max(0, rawKph));
+  if (raw < 1) return 0;
+  if (!prev) return raw;
+  const dt = nowMs - prev.atMs;
+  if (dt <= 0) return prev.valueKph;
+  if (dt > SPEED_SMOOTH_MAX_GAP_MS) return raw;
+  const alpha = 1 - Math.exp(-dt / tauMs);
+  return prev.valueKph + alpha * (raw - prev.valueKph);
+}
+
 export function decodeOutdoorTempCanFrame(normId: string, bytes: number[]): number | null {
   const id = normId.toLowerCase().replace(/^0x/, '');
   if (id === '31c' && bytes.length >= 1) {

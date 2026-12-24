@@ -40,6 +40,8 @@ import {
   parseOdometerStateToKm,
   parsePluggedInEntityState,
   parseSingleCabinTempToF,
+  smoothSpeedKph,
+  type SpeedSmootherState,
   AIRFLOW_MODE_COMMAND_LABELS,
 } from '../utils/cockpitDecoders';
 import { deviceWs } from '../services/deviceWs';
@@ -93,7 +95,6 @@ import {
   type WindowPreset,
 } from '../utils/apertureControls';
 import {
-  drivingSafetyLabel,
   getDrivingBlockReason,
   type DrivingContext,
 } from '../utils/drivingSafety';
@@ -999,9 +1000,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   }, [activeOverlay, hvacPower, activeRemoteSession]);
   const [hasReceivedFrames, setHasReceivedFrames] = useState<boolean>(false);
   const [speedKph, setSpeedKph] = useState<number>(0);
+  const speedSmootherRef = useRef<SpeedSmootherState | null>(null);
   const drivingContextRef = useRef<DrivingContext>({ gear: 'P', speedKph: 0, ignitionOn: false });
   drivingContextRef.current = { gear, speedKph, ignitionOn: powerStateOn || evSystemReady };
-  const drivingSafetyText = drivingSafetyLabel(drivingContextRef.current);
   const [connectedDevice, setConnectedDevice] = useState<boolean>(() => deviceWs.getConnected());
   const [remoteMqttStatus, setRemoteMqttStatus] = useState<RemoteMqttSnapshot>(() => remoteMqtt.getSnapshot());
   const [remoteMqttModalOpen, setRemoteMqttModalOpen] = useState<boolean>(false);
@@ -1064,7 +1065,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   ].filter(Boolean) as string[];
 
   const openClosureCount = openClosureLabels.length;
-  const hasClosureAlert = openClosureCount > 0 || chargePortOpen || isCharging;
+  const hasClosureAlert = openClosureCount > 0 || (chargePortOpen && !isCharging);
   const showRearChargingView = isCharging || chargePortOpen;
 
   const cycleLightsPreview = () => {
@@ -2012,9 +2013,15 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     } else if (entity === 'cluster_vehicle_speed' || entity === 'vehicle_speed') {
       const match = stateStr.match(/(\d+(\.\d+)?)/);
       if (match) {
-        const spd = parseFloat(match[1]);
-        setSpeedKph(spd);
-        setSpeedMph(Math.round(spd * 0.621371));
+        const rawKph = parseFloat(match[1]);
+        if (Number.isFinite(rawKph)) {
+          // Smooth fast live speed updates so the readout does not flicker.
+          const now = Date.now();
+          const smoothedKph = smoothSpeedKph(speedSmootherRef.current, rawKph, now);
+          speedSmootherRef.current = { valueKph: smoothedKph, atMs: now };
+          setSpeedKph(Math.round(smoothedKph));
+          setSpeedMph(Math.round(smoothedKph * 0.621371));
+        }
       }
     } else if (entity === 'vehicle_odometer') {
       const km = parseOdometerStateToKm(stateStr);
@@ -2678,7 +2685,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   };
 
   const formatChargeSummary = () => {
-    if (isCharging) return `Charging${chargeRateKw > 0 ? ` +${chargeRateKw} kW` : ''}`;
+    if (isCharging) return 'Charging';
     if (gear === 'P') return 'Parked';
     if (gear === 'R') return 'Reverse';
     if (gear === 'N') return 'Neutral';
@@ -2852,8 +2859,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     {unitSystem === 'metric' ? 'km' : 'mi'}
                   </span>
                 </div>
+                {/* One font for the whole row so every item has the same size and baseline */}
                 <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-muted">
-                  <span className="font-mono tabular-nums font-semibold text-foreground">
+                  <span className="tabular-nums font-semibold text-foreground">
                     {soc !== null ? `${soc}%` : '--%'}
                   </span>
                   <span aria-hidden="true">·</span>
@@ -2861,22 +2869,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     {formatChargeSummary()}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums text-foreground">
+                  {/* Fixed-width, right-aligned slot anchors "MPH"; speed digits grow to the left */}
+                  <span className="inline-flex justify-end min-w-[3.5rem] whitespace-nowrap tabular-nums text-foreground">
                     {unitSystem === 'metric' ? `${speedKph} km/h` : `${speedMph} MPH`}
                   </span>
-                  {drivingSafetyText && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span
-                        data-testid="driving-safety-pill"
-                        className="inline-flex items-center gap-1 rounded-full border border-warning/45 bg-warning-soft/70 px-2 py-0.5 text-[11px] font-semibold text-warning-soft-foreground"
-                        title="Unlock and open controls are limited while the car is moving"
-                      >
-                        <AlertTriangle className="w-3 h-3 shrink-0 text-warning" />
-                        {drivingSafetyText}
-                      </span>
-                    </>
-                  )}
                   <span aria-hidden="true">·</span>
                   <span className={locked ? 'text-foreground' : 'text-warning font-semibold'}>
                     {locked ? 'Secured' : 'Unlocked'}
@@ -2884,7 +2880,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   {odometer !== null && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums">
+                      <span className="tabular-nums">
                         {odometer.toLocaleString()} {unitSystem === 'metric' ? 'km' : 'mi'}
                       </span>
                     </>
@@ -2903,7 +2899,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         className={`${soc !== null && soc <= 20
                           ? 'bg-danger'
                           : isCharging
-                            ? 'bg-success'
+                            ? 'bg-success charge-bar-active'
                             : 'bg-accent'
                           } h-1.5 rounded-full transition duration-300`}
                       />
@@ -2912,16 +2908,14 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 </div>
               </div>
 
-              {/* Contextual Closure / Charging Alert Strip */}
+              {/* Contextual Closure Alert Strip (charging alone is not an alert) */}
               {hasClosureAlert && (
                 <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-surface-secondary border border-border text-xs text-foreground min-w-0">
-                  <AlertTriangle className={`w-4 h-4 shrink-0 ${isCharging && openClosureCount === 0 ? 'text-success' : 'text-warning'}`} />
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-warning" />
                   <span className="font-medium truncate">
                     {openClosureCount > 0
                       ? `${openClosureLabels.join(' · ')} open`
-                      : isCharging
-                        ? `Charging active${chargeRateKw > 0 ? ` · +${chargeRateKw} kW` : ''}${activeRemainingChargeMin ? ` · ${formatChargeDuration(activeRemainingChargeMin)} left` : ''}`
-                        : 'Charge port door open'}
+                      : 'Charge port door open'}
                   </span>
                 </div>
               )}
@@ -2942,8 +2936,13 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       blinkState={blinkState}
                       onClick={() => setActiveOverlay('charging')}
                     />
-                    <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] text-muted font-mono tabular-nums">
-                      <span className={isCharging ? 'text-success font-semibold' : 'text-warning font-semibold'}>
+                    <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted font-mono tabular-nums">
+                      {/* Fixed-width, right-aligned rate slot anchors "kW DC"; digits grow to the left */}
+                      <span
+                        className={`inline-flex justify-end min-w-[5.25rem] whitespace-nowrap ${
+                          isCharging ? 'text-success font-semibold' : 'text-warning font-semibold'
+                        }`}
+                      >
                         {isCharging
                           ? chargeRateKw > 0
                             ? `+${chargeRateKw} kW${chargeType === 'dc' ? ' DC' : chargeType === 'ac' ? ' AC' : ''}`
@@ -2953,13 +2952,13 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       {activeRemainingChargeMin && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-foreground font-semibold">
+                          <span className="whitespace-nowrap text-foreground font-semibold">
                             {formatChargeDuration(activeRemainingChargeMin)} left
                           </span>
                         </>
                       )}
                       <span aria-hidden="true">·</span>
-                      <span>
+                      <span className="whitespace-nowrap">
                         {soc !== null ? `${soc}%` : '--%'} → {(chargeType === 'dc' ? dcChargeLimit : acChargeLimit) ?? 80}% limit
                       </span>
                     </div>
@@ -2984,7 +2983,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
               {/* Quick Actions Dock + Zero-Friction Single-Tap EV Start Button */}
               <div
-                className={`relative py-3.5 px-2 sm:px-3 border-t border-separator/80 transition-colors duration-300 ${climateStartAnim === 'starting'
+                className={`relative pb-3.5 px-2 sm:px-3 border-t border-separator/80 transition-colors duration-300 ${climateStartAnim === 'starting'
                   ? 'rounded-xl bg-zinc-950/95 shadow-inner'
                   : 'bg-transparent'
                   }`}
@@ -3080,11 +3079,17 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   </svg>
                 </div>
 
-                {/* Ambient line behind quick actions */}
+                {/* Colored rail around the icon row: same open-top bowl shape as the top nav bar.
+                    The neutral divider above is the top line; the sides and bottom use the ambient color. */}
                 <div
-                  className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-[2px] opacity-30 transition-colors duration-300"
+                  aria-hidden="true"
+                  className="hero-dock-rail pointer-events-none absolute inset-x-0 top-0 h-16 border-x-[1.5px] border-b-[1.5px] sm:h-[76px]"
                   style={{
-                    background: `linear-gradient(90deg, transparent 0%, ${activeColorHex} 22%, ${activeColorHex} 78%, transparent 100%)`
+                    borderColor: activeColorHex,
+                    boxShadow:
+                      ambientBrightness === null || ambientBrightness > 0
+                        ? `0 4px 16px -4px color-mix(in oklab, ${activeColorHex} 45%, transparent)`
+                        : undefined,
                   }}
                 />
 
@@ -3100,7 +3105,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 >
                   {/* 1. Lock / Unlock (Hold to toggle; tap to lock when unlocked) */}
                   <div className="relative flex w-full flex-col items-center gap-1.5 min-w-0">
-                    <div className="relative flex items-center justify-center">
+                    <div className="relative mt-2 mb-2 flex items-center justify-center sm:mt-[6px] sm:mb-2">
                       <HoldRing progress={lockHoldProgress} color="var(--accent)" glow="var(--accent)" />
                       <button
                         type="button"
@@ -3155,7 +3160,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   <div className="relative flex w-full flex-col items-center gap-1.5 min-w-0">
                     <Tooltip>
                       <Tooltip.Trigger>
-                        <div className="relative flex items-center justify-center">
+                        <div className="relative mt-2 mb-2 flex items-center justify-center sm:mt-[6px] sm:mb-2">
                           <HoldRing progress={windowHoldProgress} color="var(--accent)" glow="var(--accent)" />
                           <button
                             type="button"
@@ -3228,7 +3233,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     <div className="relative flex w-full flex-col items-center gap-1.5 min-w-0">
                       <Tooltip>
                         <Tooltip.Trigger>
-                          <div className="relative flex items-center justify-center">
+                          <div className="relative mt-1.5 mb-1.5 flex items-center justify-center sm:mt-[2px] sm:mb-1">
                             {/* Press-and-Hold Radial Progress Ring */}
                             <HoldRing progress={climateHoldProgress} color={activeColorHex} glow={activeColorHex} />
 
@@ -3428,7 +3433,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     <div className="relative flex w-full flex-col items-center gap-1.5 min-w-0">
                       <Tooltip>
                         <Tooltip.Trigger>
-                          <div className="relative flex items-center justify-center">
+                          <div className="relative mt-2 mb-2 flex items-center justify-center sm:mt-[6px] sm:mb-2">
                             <HoldRing progress={sunroofHoldProgress} color="var(--accent)" glow="var(--accent)" />
                             <button
                               type="button"
@@ -3507,7 +3512,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
                   {/* 5. Liftgate / Trunk (Hold to open; close remotely outside US-market trims) */}
                   <div className="relative flex w-full flex-col items-center gap-1.5 min-w-0">
-                    <div className="relative flex items-center justify-center">
+                    <div className="relative mt-2 mb-2 flex items-center justify-center sm:mt-[6px] sm:mb-2">
                       <HoldRing progress={trunkHoldProgress} color="var(--accent)" glow="var(--accent)" />
                       <button
                         type="button"
@@ -3585,7 +3590,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   {/* 6. Charge Port (Hold to open/close; tap to close when open; Start/Stop charging when plugged in; hidden when not parked) */}
                   {dockVisibility.showChargePort && (
                     <div className="relative flex w-full flex-col items-center gap-1.5 min-w-0">
-                      <div className="relative flex items-center justify-center">
+                      <div className="relative mt-2 mb-2 flex items-center justify-center sm:mt-[6px] sm:mb-2">
                         <HoldRing progress={portHoldProgress} color="var(--accent)" glow="var(--accent)" />
                         <button
                           type="button"
@@ -3774,10 +3779,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   </div>
                   <p className="text-xs text-muted mt-1.5 font-mono tabular-nums leading-snug">
                     {[
-                      isCharging ? (chargeRateKw > 0 ? `+${chargeRateKw} kW` : 'Active') : `AC Max: ${acChargeLimit ?? "--"}%`,
-                      isCharging && activeRemainingChargeMin
-                        ? `${formatChargeDuration(activeRemainingChargeMin)} left`
-                        : formattedDte || `DC Max: ${dcChargeLimit ?? "--"}%`,
+                      isCharging ? 'Charging' : `AC Max: ${acChargeLimit ?? "--"}%`,
+                      formattedDte || (isCharging ? null : `DC Max: ${dcChargeLimit ?? "--"}%`),
                       (powerGate.hasValid12vReading && powerGate.vbatVolts !== null ? powerGate.vbatVolts : aux12V) !== null
                         ? `12V: ${(powerGate.hasValid12vReading && powerGate.vbatVolts !== null ? powerGate.vbatVolts : aux12V)!.toFixed(1)}V`
                         : null
@@ -3812,7 +3815,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
               <div className="pt-3 mt-2 border-t border-separator space-y-2">
                 <div className="relative w-full h-1.5 rounded-full bg-surface-secondary overflow-hidden border border-border/50">
                   <div
-                    className={`h-full rounded-full transition duration-300 ${isCharging ? 'bg-success' : 'bg-accent'}`}
+                    className={`h-full rounded-full transition duration-300 ${isCharging ? 'bg-success charge-bar-active' : 'bg-accent'}`}
                     style={{ width: `${Math.min(100, Math.max(0, soc ?? 0))}%` }}
                   />
                   <span
@@ -4012,7 +4015,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     <p className="text-xs text-muted truncate">
                       {activeOverlay === 'charging'
                         ? isCharging
-                          ? `${chargeType === 'dc' ? 'DC fast charge' : chargeType === 'ac' ? 'AC charge' : 'Charging'}${chargeRateKw > 0 ? ` · +${chargeRateKw} kW` : ''}${activeRemainingChargeMin ? ` · ${formatChargeDuration(activeRemainingChargeMin)} left` : ''}`
+                          ? (chargeType === 'dc' ? 'DC fast charge' : chargeType === 'ac' ? 'AC charge' : 'Charging')
                           : formattedDte
                             ? `Est. range ${formattedDte} · Traction battery and 12V battery`
                             : 'Traction battery and 12V battery'
@@ -4408,7 +4411,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               {chargeType === 'dc' ? 'DC Fast Charging' : chargeType === 'ac' ? 'AC Level 2 Charging' : 'Charging Active'}
                             </span>
                             <div className="flex items-baseline gap-2 font-mono tabular-nums">
-                              <span className="text-xl font-bold text-foreground">
+                              <span className="text-xl font-bold text-foreground inline-block min-w-[7rem] text-right whitespace-nowrap">
                                 {chargeRateKw > 0 ? `+${chargeRateKw} kW` : 'Active'}
                               </span>
                               {hvVoltage !== null && hvCurrent !== null && Math.abs(hvCurrent) > 0 && (
@@ -4419,7 +4422,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                             </div>
                           </div>
                           {activeRemainingChargeMin && (
-                            <div className="text-right font-mono tabular-nums">
+                            <div className="text-right font-mono tabular-nums min-w-[6.5rem]">
                               <span className="text-sm font-bold text-foreground block">
                                 {formatChargeDuration(activeRemainingChargeMin)} left
                               </span>
