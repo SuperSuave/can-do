@@ -1,7 +1,7 @@
 {
   "name": "can-do-mobile",
   "private": true,
-  "version": "2026.12.24-r001",
+  "version": "2026.12.25-r001",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3001 --host=0.0.0.0",
