@@ -60,7 +60,7 @@ export function DayOfWeekPicker({
           </button>
         </div>
       </div>
-      <div className="flex items-center gap-1 flex-wrap">
+      <div className="flex items-center gap-1.5 flex-wrap">
         {ALL_DAYS.map(d => {
           const active = current.includes(d.id);
           return (
@@ -68,10 +68,10 @@ export function DayOfWeekPicker({
               key={d.id}
               type="button"
               onClick={() => toggleDay(d.id)}
-              className={`px-2 py-0.5 rounded text-[11px] font-bold transition border ${
+              className={`px-2 py-0.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                 active
-                  ? 'bg-accent text-accent-foreground border-accent'
-                  : 'bg-surface-tertiary text-foreground/85 border-border hover:text-foreground hover:bg-default-hover'
+                  ? 'dash-tactile-raised-accent bg-accent text-accent-foreground border border-accent'
+                  : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
               }`}
             >
               {d.label}

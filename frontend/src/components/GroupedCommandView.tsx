@@ -170,14 +170,14 @@ export const GroupedCommandView: React.FC<GroupedCommandViewProps> = ({
             key={catGroup.id}
             isExpanded={!isCollapsed}
             onExpandedChange={() => toggleGroupCollapse(catGroup.id)}
-            className={`rounded-2xl border border-border bg-surface overflow-hidden shadow-surface transition min-w-0 ${
+            className={`rounded-2xl dash-tactile-card overflow-hidden transition min-w-0 ${
               catIdx > 1 ? 'catalog-group-deferred' : ''
             }`}
           >
             {/* Top-Level Category Header */}
             <Disclosure.Heading className="m-0 p-0">
               <Disclosure.Trigger
-                className="w-full flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 bg-surface hover:bg-surface-secondary cursor-pointer border-b border-border transition select-none min-w-0 text-left"
+                className="w-full flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 bg-transparent hover:bg-surface-secondary/50 cursor-pointer border-b border-separator transition select-none min-w-0 text-left"
               >
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                   <Disclosure.Indicator className="text-accent shrink-0" />
@@ -188,7 +188,7 @@ export const GroupedCommandView: React.FC<GroupedCommandViewProps> = ({
                       <span className="text-sm sm:text-base font-bold text-foreground tracking-tight truncate">
                         {catGroup.categoryName}
                       </span>
-                      <span className="px-2 py-0.5 rounded-full bg-surface-secondary text-foreground font-mono text-[11px] font-semibold border border-border">
+                      <span className="px-2 py-0.5 rounded-full dash-tactile-well text-foreground font-mono text-[11px] font-semibold">
                         {catGroup.totalCommands} {catGroup.totalCommands === 1 ? 'cmd' : 'cmds'}
                       </span>
                       {catGroup.subgroups.length > 1 && (
@@ -282,7 +282,7 @@ export const GroupedCommandView: React.FC<GroupedCommandViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onSelectSubcategory(subgroup.name)}
-                                className="text-[11px] text-accent hover:underline px-1.5 py-0.5 font-medium ml-1"
+                                className="dash-tactile-btn text-[11px] text-accent px-2 py-0.5 rounded-lg font-semibold ml-1 cursor-pointer"
                                 title={`Filter strictly to ${subgroup.name}`}
                               >
                                 Focus

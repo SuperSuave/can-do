@@ -58,8 +58,8 @@ export function GarageModal({ open, entries, onSwitch, onClose }: GarageModalPro
       <div className="space-y-3 text-sm">
         {entries.length === 0 ? (
           <div
-            className="rounded-2xl border p-5 text-center text-xs"
-            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)', color: 'var(--muted)' }}
+            className="dash-tactile-well rounded-2xl p-5 text-center text-xs"
+            style={{ color: 'var(--muted)' }}
           >
             <Car className="mx-auto mb-2 h-5 w-5" aria-hidden="true" />
             No saved cars yet. Pair a CAN Do dongle and finish setup to add a car here.
@@ -71,23 +71,20 @@ export function GarageModal({ open, entries, onSwitch, onClose }: GarageModalPro
               return (
                 <li
                   key={entry.deviceId}
-                  className="rounded-2xl border p-3"
-                  style={{
-                    backgroundColor: 'var(--surface-secondary)',
-                    borderColor: entry.isCurrent
-                      ? 'color-mix(in oklch, var(--accent) 45%, var(--border))'
-                      : 'var(--border)',
-                  }}
+                  className="dash-tactile-well rounded-2xl p-3"
+                  style={
+                    entry.isCurrent
+                      ? {
+                          borderColor: 'color-mix(in oklch, var(--accent) 45%, var(--tactile-well-border))',
+                        }
+                      : undefined
+                  }
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 flex-1 items-start gap-2.5">
                       <span
-                        className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border"
-                        style={{
-                          backgroundColor: 'var(--surface)',
-                          borderColor: 'var(--border)',
-                          color: 'var(--accent)',
-                        }}
+                        className="mobile-icon-cap mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
+                        style={{ color: 'var(--accent)' }}
                       >
                         <Car className="h-4 w-4" aria-hidden="true" />
                       </span>
@@ -135,8 +132,7 @@ export function GarageModal({ open, entries, onSwitch, onClose }: GarageModalPro
                         type="button"
                         disabled={busyId !== null}
                         onClick={() => void handleSwitch(entry.deviceId)}
-                        className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
-                        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                        className="dash-tactile-btn inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
                       >
                         {busy ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />

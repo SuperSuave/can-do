@@ -1471,6 +1471,21 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
   hoodOpen = false,
   onClick
 }) => {
+  const uid = useId().replace(/:/g, '');
+  const tactileFilterId = `${uid}-tactile`;
+  const ledGlowFilterId = `${uid}-led-glow`;
+  const flatGlowFilterId = `${uid}-flat-glow`;
+  const drlOffGradId = `${uid}-drl-off`;
+  const emblemGradId = `${uid}-emblem`;
+  const rimGradId = `${uid}-rim`;
+
+  const tactileFilter = `url(#${tactileFilterId})`;
+  const ledGlowFilter = `url(#${ledGlowFilterId})`;
+  const flatGlowFilter = `url(#${flatGlowFilterId})`;
+  const drlOffFill = `url(#${drlOffGradId})`;
+  const emblemFill = hoodOpen ? 'currentColor' : `url(#${emblemGradId})`;
+  const rimStroke = `url(#${rimGradId})`;
+
   const isDrlOn = lights !== 'off';
   const isMainBeamOn =
     lights === 'low' ||
@@ -1506,30 +1521,30 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
   const leftDrlClass = leftBlink
     ? 'text-amber-500 dark:text-amber-400'
     : isDrlOn
-      ? 'text-sky-500 dark:text-sky-100'
+      ? 'text-sky-500 dark:text-slate-100'
       : 'text-foreground/30';
 
   const rightDrlClass = rightBlink
     ? 'text-amber-500 dark:text-amber-400'
     : isDrlOn
-      ? 'text-sky-500 dark:text-sky-100'
+      ? 'text-sky-500 dark:text-slate-100'
       : 'text-foreground/30';
 
   const lowBeamClass = isHighBeam
     ? 'text-sky-600 dark:text-white'
     : isMainBeamOn
-      ? 'text-sky-500 dark:text-sky-200'
-      : 'text-foreground/20';
+      ? 'text-sky-500 dark:text-slate-200'
+      : 'text-foreground/15';
 
   const highBeamClass = isHighBeam
     ? 'text-sky-600 dark:text-white'
     : isMainBeamOn
-      ? 'text-sky-500/60 dark:text-sky-200/55'
-      : 'text-foreground/20';
+      ? 'text-sky-500/60 dark:text-slate-200/55'
+      : 'text-foreground/15';
 
   const housingClass = hoodOpen
     ? 'text-amber-500/80 dark:text-amber-400/80'
-    : 'text-foreground/25';
+    : 'text-foreground/20';
 
   const emblemClass = hoodOpen
     ? 'text-amber-500/75 dark:text-amber-400/75'
@@ -1564,7 +1579,7 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
       strokeWidth={strokeWidth}
       fill={isActive ? 'currentColor' : 'none'}
       fillOpacity={isActive ? fillOpacity : 0}
-      filter={withGlow ? 'url(#fasciaLedGlow)' : undefined}
+      filter={withGlow ? flatGlowFilter : undefined}
     />
   );
 
@@ -1575,7 +1590,7 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
       onClick={onClick}
       aria-label={`${EGMP_MODELS[model].brand} ${EGMP_MODELS[model].name} ${signatureTitle}: ${beamLabel}. Click to cycle lights preview.`}
       title={`${EGMP_MODELS[model].brand} ${EGMP_MODELS[model].name} · ${signatureTitle} (${beamLabel}) — Click to cycle`}
-      className="group relative w-full flex items-center justify-center bg-transparent border-0 p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl cursor-pointer select-none"
+      className="group relative w-full flex items-center justify-center bg-transparent border-0 p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl cursor-pointer select-none fascia-tactile-btn"
     >
       <svg
         viewBox={viewBox}
@@ -1584,11 +1599,91 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
         xmlns="http://www.w3.org/2000/svg"
       >
         <defs>
-          <filter id="fasciaLedGlow" x="-40%" y="-40%" width="180%" height="180%">
+          <linearGradient id={drlOffGradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" className="fascia-stop-drl-top" />
+            <stop offset="48%" className="fascia-stop-drl-mid" />
+            <stop offset="100%" className="fascia-stop-drl-bot" />
+          </linearGradient>
+          <linearGradient id={emblemGradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" className="fascia-stop-emblem-top" />
+            <stop offset="50%" className="fascia-stop-emblem-mid" />
+            <stop offset="100%" className="fascia-stop-emblem-bot" />
+          </linearGradient>
+          <linearGradient id={rimGradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" className="fascia-stop-rim-top" />
+            <stop offset="48%" className="fascia-stop-rim-mid" />
+            <stop offset="100%" className="fascia-stop-rim-bot" />
+          </linearGradient>
+
+          <filter id={flatGlowFilterId} x="-40%" y="-40%" width="180%" height="180%">
             <feGaussianBlur stdDeviation="20" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+
+          <filter id={tactileFilterId} x="-18%" y="-40%" width="136%" height="220%">
+            <feOffset in="SourceAlpha" dx="0" dy="18" result="ambOff" />
+            <feGaussianBlur in="ambOff" stdDeviation="16" result="ambBlur" />
+            <feFlood className="fascia-flood-ambient" result="ambFlood" />
+            <feComposite in="ambFlood" in2="ambBlur" operator="in" result="ambShadow" />
+
+            <feOffset in="SourceAlpha" dx="0" dy="6" result="cntOff" />
+            <feGaussianBlur in="cntOff" stdDeviation="5" result="cntBlur" />
+            <feFlood className="fascia-flood-contact" result="cntFlood" />
+            <feComposite in="cntFlood" in2="cntBlur" operator="in" result="cntShadow" />
+
+            <feOffset in="SourceAlpha" dx="0" dy="4" result="topShift" />
+            <feComposite in="SourceAlpha" in2="topShift" operator="out" result="topEdge" />
+            <feGaussianBlur in="topEdge" stdDeviation="1.5" result="topEdgeSoft" />
+            <feFlood className="fascia-flood-rim-top" result="topRimFlood" />
+            <feComposite in="topRimFlood" in2="topEdgeSoft" operator="in" result="topRim" />
+            <feComposite in="topRim" in2="SourceAlpha" operator="in" result="topRimClipped" />
+
+            <feOffset in="SourceAlpha" dx="0" dy="-3" result="botShift" />
+            <feComposite in="SourceAlpha" in2="botShift" operator="out" result="botEdge" />
+            <feGaussianBlur in="botEdge" stdDeviation="1.5" result="botEdgeSoft" />
+            <feFlood className="fascia-flood-rim-bot" result="botRimFlood" />
+            <feComposite in="botRimFlood" in2="botEdgeSoft" operator="in" result="botRim" />
+            <feComposite in="botRim" in2="SourceAlpha" operator="in" result="botRimClipped" />
+
+            <feMerge>
+              <feMergeNode in="ambShadow" />
+              <feMergeNode in="cntShadow" />
+              <feMergeNode in="SourceGraphic" />
+              <feMergeNode in="botRimClipped" />
+              <feMergeNode in="topRimClipped" />
+            </feMerge>
+          </filter>
+
+          <filter id={ledGlowFilterId} x="-40%" y="-60%" width="180%" height="250%">
+            <feOffset in="SourceAlpha" dx="0" dy="18" result="litAmbOff" />
+            <feGaussianBlur in="litAmbOff" stdDeviation="16" result="litAmbBlur" />
+            <feFlood className="fascia-flood-ambient" result="litAmbFlood" />
+            <feComposite in="litAmbFlood" in2="litAmbBlur" operator="in" result="litShadow" />
+
+            <feGaussianBlur in="SourceGraphic" stdDeviation="14" result="outerGlowRaw" />
+            <feComponentTransfer in="outerGlowRaw" result="outerGlow">
+              <feFuncA type="linear" slope="0.48" />
+            </feComponentTransfer>
+            <feGaussianBlur in="SourceGraphic" stdDeviation="5" result="innerGlowRaw" />
+            <feComponentTransfer in="innerGlowRaw" result="innerGlow">
+              <feFuncA type="linear" slope="0.62" />
+            </feComponentTransfer>
+
+            <feOffset in="SourceAlpha" dx="0" dy="5" result="litTopShift" />
+            <feComposite in="SourceAlpha" in2="litTopShift" operator="out" result="litTopEdge" />
+            <feFlood className="fascia-flood-lit-rim" result="litTopFlood" />
+            <feComposite in="litTopFlood" in2="litTopEdge" operator="in" result="litTopRim" />
+            <feComposite in="litTopRim" in2="SourceAlpha" operator="in" result="litTopRimClipped" />
+
+            <feMerge>
+              <feMergeNode in="litShadow" />
+              <feMergeNode in="outerGlow" />
+              <feMergeNode in="innerGlow" />
+              <feMergeNode in="SourceGraphic" />
+              <feMergeNode in="litTopRimClipped" />
             </feMerge>
           </filter>
         </defs>
@@ -1599,8 +1694,9 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
             <path
               id="gv60-emblem"
               d={GV60_FASCIA.emblemPath}
-              fill="currentColor"
+              fill={emblemFill}
               className={emblemClass}
+              filter={tactileFilter}
             />
             {[
               { side: 'left', blink: leftBlink, drlClass: leftDrlClass, transform: undefined },
@@ -1610,17 +1706,17 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
                 <g
                   id={`gv60-drl-${side}`}
                   className={drlClass}
-                  filter={isDrlOn || blink ? 'url(#fasciaLedGlow)' : undefined}
+                  filter={isDrlOn || blink ? ledGlowFilter : tactileFilter}
                 >
                   {GV60_FASCIA.drlPaths.map((d, idx) => (
                     <path
                       key={`gv60-drl-${side}-${idx}`}
                       d={d}
-                      stroke="currentColor"
+                      stroke={isDrlOn || blink ? 'currentColor' : rimStroke}
                       strokeWidth={10}
                       strokeLinejoin="round"
-                      fill={isDrlOn || blink ? 'currentColor' : 'none'}
-                      fillOpacity={isDrlOn || blink ? 0.88 : 0}
+                      fill={isDrlOn || blink ? 'currentColor' : drlOffFill}
+                      fillOpacity={isDrlOn || blink ? 0.88 : 0.96}
                     />
                   ))}
                 </g>
@@ -1640,7 +1736,7 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
                   <g
                     id={side === 'left' ? 'gv60-low-beam-left' : 'gv60-low-beams-right'}
                     className={lowBeamClass}
-                    filter={isMainBeamOn ? 'url(#fasciaLedGlow)' : undefined}
+                    filter={isMainBeamOn ? flatGlowFilter : undefined}
                   >
                     {GV60_FASCIA.lowBeamPaths.map((d, idx) => (
                       <path
@@ -1657,7 +1753,7 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
                   <g
                     id={side === 'left' ? 'gv60-high-beam-left' : 'gv60-high-beams-right'}
                     className={highBeamClass}
-                    filter={isHighBeam ? 'url(#fasciaLedGlow)' : undefined}
+                    filter={isHighBeam ? flatGlowFilter : undefined}
                   >
                     {GV60_FASCIA.highBeamPaths.map((d, idx) => (
                       <path
@@ -1680,9 +1776,9 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
         {/* HYUNDAI IONIQ 6 — Pixel Matrix Headlamps */}
         {model === 'ioniq6' && (
           <g id="fascia-ioniq6">
-            <g id="ioniq6-emblem" transform={IONIQ6_FASCIA.emblemTransform} className={emblemClass}>
+            <g id="ioniq6-emblem" transform={IONIQ6_FASCIA.emblemTransform} className={emblemClass} filter={tactileFilter}>
               {IONIQ6_FASCIA.emblemPaths.map((d, idx) => (
-                <path key={`i6-emblem-${idx}`} d={d} fill="currentColor" />
+                <path key={`i6-emblem-${idx}`} d={d} fill={emblemFill} />
               ))}
             </g>
             {[
@@ -1707,7 +1803,7 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
                   id={`ioniq6-drl-${side}`}
                   transform={IONIQ6_FASCIA.drlGroupTransform}
                   className={drlClass}
-                  filter={isDrlOn || blink ? 'url(#fasciaLedGlow)' : undefined}
+                  filter={isDrlOn || blink ? ledGlowFilter : tactileFilter}
                 >
                   {IONIQ6_FASCIA.drlRectPositions.map(([x, y], idx) => (
                     <rect
@@ -1718,10 +1814,10 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
                       height={50}
                       rx={5}
                       ry={5}
-                      stroke="currentColor"
+                      stroke={isDrlOn || blink ? 'currentColor' : rimStroke}
                       strokeWidth={6}
-                      fill={isDrlOn || blink ? 'currentColor' : 'none'}
-                      fillOpacity={isDrlOn || blink ? 0.9 : 0}
+                      fill={isDrlOn || blink ? 'currentColor' : drlOffFill}
+                      fillOpacity={isDrlOn || blink ? 0.9 : 0.96}
                     />
                   ))}
                 </g>
@@ -1751,8 +1847,8 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
                   id={`ioniq6-pixels-upper-${side}`}
                   transform={IONIQ6_FASCIA.upperPixelsTransform}
                   className={drlClass}
-                  opacity={isDrlOn || blink ? 0.88 : 0.28}
-                  filter={isDrlOn || blink ? 'url(#fasciaLedGlow)' : undefined}
+                  opacity={isDrlOn || blink ? 0.88 : 0.72}
+                  filter={isDrlOn || blink ? ledGlowFilter : tactileFilter}
                 >
                   {IONIQ6_FASCIA.upperPixelRects.map(([x, y, width, height], idx) => (
                     <rect
@@ -1761,7 +1857,7 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
                       y={y}
                       width={width}
                       height={height}
-                      fill="currentColor"
+                      fill={isDrlOn || blink ? 'currentColor' : drlOffFill}
                     />
                   ))}
                 </g>
@@ -1773,9 +1869,9 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
         {/* HYUNDAI IONIQ 5 — Parametric Pixel DRL & Dual Projectors */}
         {model === 'ioniq5' && (
           <g id="fascia-ioniq5">
-            <g id="ioniq5-emblem" className={emblemClass}>
+            <g id="ioniq5-emblem" className={emblemClass} filter={tactileFilter}>
               {IONIQ5_FASCIA.emblemPaths.map((d, idx) => (
-                <path key={`i5-emblem-${idx}`} d={d} fill="currentColor" />
+                <path key={`i5-emblem-${idx}`} d={d} fill={emblemFill} />
               ))}
             </g>
             <g id="ioniq5-headlight-left">
@@ -1804,10 +1900,15 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
               <g
                 id="ioniq5-drl-left"
                 className={leftDrlClass}
-                filter={isDrlOn || leftBlink ? 'url(#fasciaLedGlow)' : undefined}
+                filter={isDrlOn || leftBlink ? ledGlowFilter : tactileFilter}
               >
                 {IONIQ5_FASCIA.leftDrlPaths.map((d, idx) => (
-                  <path key={`i5-drl-l-${idx}`} d={d} fill="currentColor" fillRule="evenodd" />
+                  <path
+                    key={`i5-drl-l-${idx}`}
+                    d={d}
+                    fill={isDrlOn || leftBlink ? 'currentColor' : drlOffFill}
+                    fillRule="evenodd"
+                  />
                 ))}
               </g>
             </g>
@@ -1837,10 +1938,15 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
               <g
                 id="ioniq5-drl-right"
                 className={rightDrlClass}
-                filter={isDrlOn || rightBlink ? 'url(#fasciaLedGlow)' : undefined}
+                filter={isDrlOn || rightBlink ? ledGlowFilter : tactileFilter}
               >
                 {IONIQ5_FASCIA.rightDrlPaths.map((d, idx) => (
-                  <path key={`i5-drl-r-${idx}`} d={d} fill="currentColor" fillRule="evenodd" />
+                  <path
+                    key={`i5-drl-r-${idx}`}
+                    d={d}
+                    fill={isDrlOn || rightBlink ? 'currentColor' : drlOffFill}
+                    fillRule="evenodd"
+                  />
                 ))}
               </g>
             </g>
@@ -1850,9 +1956,9 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
         {/* KIA EV6 — Digital Tiger Face Sequential DRLs */}
         {model === 'ev6' && (
           <g id="fascia-ev6">
-            <g id="ev6-emblem" transform="translate(-3.5, 0)" className={emblemClass}>
+            <g id="ev6-emblem" transform="translate(-3.5, 0)" className={emblemClass} filter={tactileFilter}>
               {EV6_FASCIA.emblemPaths.map((d, idx) => (
-                <path key={`ev6-emblem-${idx}`} d={d} fill="currentColor" />
+                <path key={`ev6-emblem-${idx}`} d={d} fill={emblemFill} />
               ))}
             </g>
             {[
@@ -1885,10 +1991,14 @@ export const FrontFasciaHeadlightSignature: React.FC<FrontFasciaHeadlightProps> 
                 <g
                   id={`ev6-drl-${side}`}
                   className={drlClass}
-                  filter={isDrlOn || blink ? 'url(#fasciaLedGlow)' : undefined}
+                  filter={isDrlOn || blink ? ledGlowFilter : tactileFilter}
                 >
                   {EV6_FASCIA.drlPaths.map((d, idx) => (
-                    <path key={`ev6-drl-${side}-${idx}`} d={d} fill="currentColor" />
+                    <path
+                      key={`ev6-drl-${side}-${idx}`}
+                      d={d}
+                      fill={isDrlOn || blink ? 'currentColor' : drlOffFill}
+                    />
                   ))}
                 </g>
               </g>

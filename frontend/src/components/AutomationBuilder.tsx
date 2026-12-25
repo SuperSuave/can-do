@@ -223,7 +223,7 @@ const PushFab: React.FC<PushFabProps> = ({ syncing, ruleCount, onPush, onDismiss
       size="sm"
       isDisabled={syncing}
       onPress={onPush}
-      className="ha-save-fab dirty !bg-warning !text-warning-foreground shadow-lg shadow-warning/25"
+      className="ha-save-fab dirty dirty-warning"
       aria-label="Save unsaved automation changes to the device"
     >
       {syncing ? (
@@ -241,7 +241,7 @@ const PushFab: React.FC<PushFabProps> = ({ syncing, ruleCount, onPush, onDismiss
     <CloseButton
       aria-label="Dismiss save changes button"
       onPress={onDismiss}
-      className="size-8 rounded-full bg-surface-secondary/90 hover:bg-surface-tertiary border border-border text-muted hover:text-foreground shadow-overlay backdrop-blur transition flex items-center justify-center shrink-0 cursor-pointer pointer-events-auto"
+      className="size-8 rounded-full dash-tactile-icon-btn text-muted hover:text-foreground shadow-overlay backdrop-blur flex items-center justify-center shrink-0 cursor-pointer pointer-events-auto"
     />
   </div>
 );
@@ -2643,7 +2643,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         {activeRule ? (
           <div className="order-2 lg:order-1 lg:col-span-8 space-y-4 min-w-0">
             {/* Active Rule Action Strip & Properties */}
-            <div className="p-2.5 sm:p-3.5 rounded-xl bg-surface border border-border shadow-sm space-y-3 min-w-0">
+            <div className="p-3 sm:p-4 rounded-2xl dash-tactile-card space-y-3 min-w-0">
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                   <span
@@ -2755,14 +2755,14 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
               {/* Automation Properties Bar */}
               <div className="pt-3 border-t border-separator grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
 
-                <div>
+                <div className="flex flex-col justify-end">
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-[11px] font-medium text-muted">Wait before repeat</label>
                     <span className="text-[11px] text-accent font-mono">
                       {activeRule.cooldown_ms || 0}ms
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 h-8">
                     <Slider
                       minValue={0}
                       maxValue={5000}
@@ -2787,19 +2787,19 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       value={activeRule.cooldown_ms !== undefined ? activeRule.cooldown_ms : 0}
                       onCommit={val => handleUpdateActiveRule({ cooldown_ms: val })}
                       placeholder="0"
-                      className="w-16 bg-surface-secondary border border-border rounded px-1.5 py-0.5 text-foreground font-mono text-xs focus:outline-none focus:border-focus text-right"
+                      className="w-16 h-8 border rounded-xl px-2 text-foreground font-mono text-xs focus:outline-none focus:border-focus text-right box-border"
                     />
                   </div>
                 </div>
 
-                <div>
+                <div className="flex flex-col justify-end">
                   <label className="block text-[11px] font-medium text-muted mb-1">Home Assistant icon</label>
                   <input
                     type="text"
                     value={activeRule.ha_icon || ''}
                     onChange={e => handleUpdateActiveRule({ ha_icon: e.target.value })}
                     placeholder="mdi:car-cog"
-                    className="w-full bg-surface-secondary border border-border rounded px-2 py-1 text-foreground text-xs focus:outline-none focus:border-focus"
+                    className="w-full h-8 border rounded-xl px-2.5 text-foreground font-mono text-xs focus:outline-none focus:border-focus box-border"
                   />
                 </div>
 
@@ -2809,7 +2809,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     onChange={(isSelected) => handleUpdateActiveRule({ ha_expose: isSelected })}
                     size="sm"
                     aria-label="Expose to Home Assistant"
-                    className="p-1.5 rounded-lg bg-surface-secondary border border-border hover:border-border-secondary transition"
+                    className="p-2 rounded-xl dash-tactile-well transition"
                   >
                     <Switch.Content>
                       <Switch.Control>
@@ -2824,7 +2824,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       onChange={(isSelected) => handleUpdateActiveRule({ hold_beep: isSelected })}
                       size="sm"
                       aria-label="Beep each second while a Bluetooth button is held"
-                      className="p-1.5 rounded-lg bg-surface-secondary border border-border hover:border-border-secondary transition"
+                      className="p-2 rounded-xl dash-tactile-well transition"
                     >
                       <Switch.Content>
                         <Switch.Control>
@@ -2863,7 +2863,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
               {!collapsedTriggers && (
                 <>
                   {activeRule.triggers.length === 0 ? (
-                    <div className="p-3 rounded-xl bg-surface-secondary border border-dashed border-border text-center text-xs text-muted italic">
+                    <div className="p-3.5 rounded-xl dash-tactile-well border-dashed text-center text-xs text-muted italic">
                       No triggers yet. This automation will not run.
                     </div>
                   ) : (
@@ -3014,11 +3014,11 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                           mode: 'any',
                         })
                       }
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
                         triggerLearnSession?.ruleId === activeRule.id &&
                         triggerLearnSession?.targetKey === '__new__'
-                          ? 'bg-warning text-warning-foreground border-warning shadow-sm animate-pulse'
-                          : 'bg-warning-soft/75 hover:bg-warning-soft text-warning-soft-foreground border-warning/40'
+                          ? 'dash-tactile-raised-accent bg-warning text-warning-foreground border border-warning animate-pulse'
+                          : 'dash-tactile-btn text-warning-soft-foreground'
                       }`}
                       title="Listen for 10 seconds to catch a vehicle button or Bluetooth remote press"
                     >
@@ -3247,7 +3247,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
           </div>
         ) : (
-          <div className="order-2 lg:order-1 lg:col-span-8 flex items-center justify-center p-12 rounded-2xl bg-surface border border-border text-muted text-sm">
+          <div className="order-2 lg:order-1 lg:col-span-8 flex items-center justify-center p-12 rounded-2xl dash-tactile-card text-muted text-sm">
             Select or create an automation rule to start editing.
           </div>
         )}
@@ -3255,7 +3255,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         {/* Right Column: Automations List & JSON Inspector (contents on mobile, 4 cols sidebar on desktop) */}
         <div className="contents lg:block lg:order-2 lg:col-span-4 lg:space-y-4">
           {/* Card 1: Automations List (Appears at top on single-column mobile) */}
-          <div className="order-1 lg:order-none p-4 rounded-2xl bg-surface border border-border shadow-sm space-y-3">
+          <div className="order-1 lg:order-none p-4 rounded-2xl dash-tactile-card space-y-3">
             {!isSelectMode ? (
               <div className="space-y-2.5">
                 {/* Header Top Row: Title + Primary Action */}
@@ -3267,7 +3267,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     variant="primary"
                     size="sm"
                     onPress={handleAddRule}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-accent-soft text-accent-soft-foreground hover:bg-accent hover:text-accent-foreground border border-accent/40 transition shadow-sm shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>New automation</span>
@@ -3281,7 +3281,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     size="sm"
                     onPress={() => { setCommunityModalTab('browse'); setShowCommunityModal(true); }}
                     aria-label="Explore Community Automations"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-warning-soft text-warning-soft-foreground hover:opacity-90 border border-warning/40 transition shadow-sm"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold text-warning-soft-foreground"
                   >
                     <Sparkles className="w-3 h-3 text-warning" />
                     <span>Community</span>
@@ -3291,7 +3291,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     size="sm"
                     onPress={() => handleSimulateRule()}
                     aria-label="Test run this automation"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-surface-secondary hover:bg-default-hover text-accent border border-border transition"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold text-accent"
                   >
                     <Play className="w-3 h-3 fill-current" />
                     <span>Test run</span>
@@ -3304,7 +3304,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       setSelectedRuleIdsForDelete(new Set());
                     }}
                     aria-label="Select automations to delete"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold bg-surface-secondary hover:bg-default-hover text-foreground border border-border transition"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold text-foreground"
                   >
                     <CheckSquare className="w-3 h-3 text-accent" />
                     <span>Select</span>
@@ -3314,7 +3314,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     size="sm"
                     onPress={() => setShowImportModal(true)}
                     aria-label="Import automations from file or paste JSON"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold bg-surface-secondary hover:bg-default-hover text-foreground border border-border transition"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold text-foreground"
                   >
                     <Upload className="w-3 h-3 text-accent" />
                     <span className="hidden sm:inline">Import</span>
@@ -3324,7 +3324,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     size="sm"
                     onPress={handleDownloadJson}
                     aria-label="Export and download automations.json"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold bg-surface-secondary hover:bg-default-hover text-foreground border border-border transition"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold text-foreground"
                   >
                     <Download className="w-3 h-3 text-accent" />
                     <span className="hidden sm:inline">Export</span>
@@ -3332,7 +3332,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="space-y-2 bg-surface-secondary -m-1 p-2.5 rounded-xl border border-border">
+              <div className="space-y-2 dash-tactile-well -m-1 p-2.5 rounded-xl">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold text-accent">
@@ -3368,7 +3368,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       setSelectedRuleIdsForDelete(new Set());
                       setShowBulkCategoryInput(false);
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-surface-tertiary hover:bg-default-hover text-foreground border border-border transition"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold text-foreground"
                   >
                     <span>Done</span>
                   </Button>
@@ -3379,7 +3379,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     <button
                       type="button"
                       onClick={() => handleBatchEnable(true)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-success-soft text-success border border-success/30 hover:opacity-90 transition cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold dash-tactile-btn text-success cursor-pointer"
                       title="Enable selected rules"
                     >
                       <CheckCircle2 className="w-3 h-3" />
@@ -3388,7 +3388,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     <button
                       type="button"
                       onClick={() => handleBatchEnable(false)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-surface-tertiary text-muted hover:text-foreground border border-border transition cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold dash-tactile-btn text-muted hover:text-foreground cursor-pointer"
                       title="Disable selected rules"
                     >
                       <Ban className="w-3 h-3" />
@@ -3397,10 +3397,10 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowBulkCategoryInput(v => !v)}
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
                         showBulkCategoryInput
-                          ? 'bg-accent-soft text-accent border-accent/40'
-                          : 'bg-surface-tertiary text-foreground border-border hover:bg-default-hover'
+                          ? 'dash-tactile-raised-accent bg-accent-soft text-accent border border-accent/55'
+                          : 'dash-tactile-btn text-foreground'
                       }`}
                       title="Assign category to selected rules"
                     >
@@ -3410,7 +3410,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     <button
                       type="button"
                       onClick={handleBatchExportSelected}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-surface-tertiary text-foreground border border-border hover:bg-default-hover transition cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold dash-tactile-btn text-foreground cursor-pointer"
                       title="Export selected rules"
                     >
                       <Download className="w-3 h-3 text-accent" />
@@ -3420,7 +3420,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       variant="danger"
                       size="sm"
                       onPress={handleBatchDelete}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-danger hover:bg-danger-hover text-danger-foreground transition ml-auto"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold ml-auto"
                     >
                       <Trash2 className="w-3 h-3" />
                       <span>Delete ({selectedRuleIdsForDelete.size})</span>
@@ -3438,84 +3438,85 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                         if (e.key === 'Enter') handleBatchAssignCategory();
                       }}
                       placeholder="Category name (blank clears)..."
-                      className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-surface border border-border text-xs text-foreground focus:outline-none focus:border-accent"
+                      className="flex-1 min-w-0 px-2.5 py-1 rounded-xl border text-xs text-foreground focus:outline-none focus:border-accent"
                     />
-                    <button
-                      type="button"
-                      onClick={handleBatchAssignCategory}
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-accent text-accent-foreground hover:bg-accent-hover transition cursor-pointer"
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onPress={handleBatchAssignCategory}
+                      className="px-2.5 py-1 rounded-xl text-[11px] font-bold"
                     >
                       Apply
-                    </button>
+                    </Button>
                   </div>
                 )}
               </div>
             )}
 
             {/* Device Sync Toolbar */}
-            <div className="p-2 rounded-xl bg-surface-secondary border border-border space-y-1.5">
-              <div className="flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                  <select
-                    value={useMqttSync ? 'mqtt' : 'rest'}
-                    onChange={e => setUseMqttSync(e.target.value === 'mqtt')}
-                    className="px-1.5 py-1 text-[11px] font-mono rounded-lg bg-surface-tertiary border border-border text-accent focus:outline-none focus:border-focus"
-                    title="Sync method"
-                  >
-                    <option value="rest">Local network</option>
-                    <option value="mqtt">Remote (MQTT)</option>
-                  </select>
+            <div className="p-2.5 rounded-xl dash-tactile-well space-y-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <select
+                  value={useMqttSync ? 'mqtt' : 'rest'}
+                  onChange={e => setUseMqttSync(e.target.value === 'mqtt')}
+                  className="px-2 py-1 text-[11px] font-mono rounded-xl border text-accent focus:outline-none focus:border-focus shrink-0"
+                  title="Sync method"
+                >
+                  <option value="rest">Local network</option>
+                  <option value="mqtt">Remote (MQTT)</option>
+                </select>
 
-                  {!useMqttSync ? (
-                    <input
-                      type="text"
-                      value={espIpDraft}
-                      onChange={e => {
-                        espIpDraftRef.current = e.target.value;
-                        setEspIpDraft(e.target.value);
-                      }}
-                      onBlur={() => {
+                {!useMqttSync ? (
+                  <input
+                    type="text"
+                    value={espIpDraft}
+                    onChange={e => {
+                      espIpDraftRef.current = e.target.value;
+                      setEspIpDraft(e.target.value);
+                    }}
+                    onBlur={() => {
+                      commitEspIp();
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
                         commitEspIp();
-                      }}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter') {
-                          commitEspIp();
-                          e.currentTarget.blur();
-                        }
-                      }}
-                      placeholder={getDefaultEspIp()}
-                      title="Device address or name (press Enter or leave the field to apply)"
-                      className="min-w-0 flex-1 px-2 py-0.5 text-xs font-mono rounded-lg bg-surface-tertiary border border-border text-accent placeholder:text-field-placeholder focus:outline-none focus:border-focus"
-                    />
-                  ) : (
-                    <span className="text-[11px] font-mono text-muted truncate flex-1">
-                      {mqttRemoteConfig.deviceId || 'mqtt-device'}
-                    </span>
-                  )}
-                </div>
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    placeholder={getDefaultEspIp()}
+                    title="Device address or name (press Enter or leave the field to apply)"
+                    className="min-w-0 flex-1 px-2.5 py-1 text-xs font-mono rounded-xl border text-accent placeholder:text-field-placeholder focus:outline-none focus:border-focus"
+                  />
+                ) : (
+                  <span className="text-[11px] font-mono text-muted truncate flex-1">
+                    {mqttRemoteConfig.deviceId || 'mqtt-device'}
+                  </span>
+                )}
+              </div>
 
-                <ButtonGroup size="sm" className="flex-shrink-0">
+              <div className="flex items-center justify-end">
+                <ButtonGroup size="sm" className="w-full">
                   <Button
                     variant="outline"
                     size="sm"
                     isDisabled={syncing}
                     onPress={handlePullFromEsp}
                     aria-label="Load automations from the device"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-surface-tertiary hover:bg-default-hover text-foreground border border-border transition disabled:opacity-50"
+                    className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-foreground disabled:opacity-50"
                   >
                     <ArrowDown className="w-3 h-3 text-accent" />
                     <span>Load</span>
                   </Button>
                   <Button
-                    variant={hasUnpushedChanges ? 'primary' : 'secondary'}
+                    variant="primary"
                     size="sm"
                     isDisabled={syncing}
                     onPress={handlePushToEsp}
                     aria-label={hasUnpushedChanges ? "Unsaved changes. Click to save to the device." : "Automations match the device"}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-50 shadow-sm ${
+                    className={`flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 text-[11px] font-bold disabled:opacity-50 ${
                       hasUnpushedChanges
                         ? 'bg-warning hover:bg-warning-hover text-warning-foreground ring-2 ring-warning/40'
-                        : 'bg-accent hover:bg-accent-hover text-accent-foreground'
+                        : ''
                     }`}
                   >
                     <ArrowUp className="w-3 h-3" />
@@ -3532,7 +3533,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     value={mqttRemoteConfig.wsUrl}
                     onChange={e => updateMqttConfig({ wsUrl: e.target.value })}
                     placeholder="wss://broker:port"
-                    className="px-2 py-0.5 text-[11px] font-mono rounded bg-surface-tertiary border border-border text-accent focus:outline-none focus:border-focus"
+                    className="px-2 py-1 text-[11px] font-mono rounded-lg border text-accent focus:outline-none focus:border-focus"
                     title="Broker WebSocket address. Use wss:// when this page uses HTTPS."
                   />
                   <input
@@ -3540,21 +3541,21 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     value={mqttRemoteConfig.deviceId}
                     onChange={e => updateMqttConfig({ deviceId: e.target.value })}
                     placeholder="Device ID (e.g. my_device)"
-                    className="px-2 py-0.5 text-[11px] font-mono rounded bg-surface-tertiary border border-border text-accent focus:outline-none focus:border-focus"
+                    className="px-2 py-1 text-[11px] font-mono rounded-lg border text-accent focus:outline-none focus:border-focus"
                   />
                   <input
                     type="text"
                     value={mqttRemoteConfig.user}
                     onChange={e => updateMqttConfig({ user: e.target.value })}
                     placeholder="Username (optional)"
-                    className="px-2 py-0.5 text-[11px] font-mono rounded bg-surface-tertiary border border-border text-accent focus:outline-none focus:border-focus"
+                    className="px-2 py-1 text-[11px] font-mono rounded-lg border text-accent focus:outline-none focus:border-focus"
                   />
                   <input
                     type="password"
                     value={mqttRemoteConfig.pass}
                     onChange={e => updateMqttConfig({ pass: e.target.value })}
                     placeholder="Password (optional)"
-                    className="px-2 py-0.5 text-[11px] font-mono rounded bg-surface-tertiary border border-border text-accent focus:outline-none focus:border-focus"
+                    className="px-2 py-1 text-[11px] font-mono rounded-lg border text-accent focus:outline-none focus:border-focus"
                   />
                 </div>
               )}
@@ -3576,7 +3577,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                 onChange={(e) => setRuleSearchQuery(e.target.value)}
                 placeholder="Search rules, CAN IDs, signals..."
                 aria-label="Filter automations"
-                className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-surface-secondary border border-border text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-accent"
+                className="w-full pl-8 pr-7 py-1.5 rounded-xl border text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-accent"
               />
               {ruleSearchQuery && (
                 <button
@@ -3590,12 +3591,12 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
               )}
             </div>
 
-            <div className="space-y-1.5 max-h-[380px] overflow-y-auto pr-1">
+            <div className="space-y-1.5 max-h-[380px] overflow-y-auto p-1.5 -mx-1.5">
               {(() => {
                 const filteredRules = rules.filter(r => matchesRuleSearch(r, ruleSearchQuery, catalog));
                 if (filteredRules.length === 0) {
                   return (
-                    <div className="p-4 text-center rounded-xl border border-dashed border-border text-xs text-muted space-y-1.5">
+                    <div className="p-4 text-center rounded-xl dash-tactile-well border-dashed text-xs text-muted space-y-1.5">
                       <div>No rules match &ldquo;{ruleSearchQuery.trim()}&rdquo;.</div>
                       {ruleSearchQuery && (
                         <button
@@ -3826,7 +3827,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       setPendingPullConfirmation(null);
                       showSyncStatus('Pull cancelled — local rules preserved.', 4000);
                     }}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-surface-secondary hover:bg-surface-tertiary text-foreground border border-border transition cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer"
                   >
                     Keep Local Rules
                   </Button>
@@ -3838,7 +3839,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       setPendingPullConfirmation(null);
                       commitPulledAutomations(pending.rules, pending.settings, pending.sourceLabel);
                     }}
-                    className="px-4 py-1.5 rounded-xl text-xs font-bold bg-danger hover:bg-danger/90 text-white transition cursor-pointer"
+                    className="px-4 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
                   >
                     Overwrite Local Rules
                   </Button>
@@ -3851,7 +3852,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
       {/* Floating Clipboard Indicator */}
       {clipboard && (
-        <div className="fixed bottom-5 right-5 z-40 max-w-sm flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-overlay text-overlay-foreground border border-accent/40 shadow-overlay backdrop-blur-md text-xs animate-in fade-in slide-in-from-bottom-2">
+        <div className="fixed bottom-5 right-5 z-40 max-w-sm flex items-center gap-3 px-3.5 py-2.5 rounded-xl dash-tactile-card text-overlay-foreground ring-1 ring-accent/45 shadow-overlay backdrop-blur-md text-xs animate-in fade-in slide-in-from-bottom-2">
           <div className="p-1.5 rounded-lg bg-accent-soft text-accent shrink-0">
             <ClipboardCheck className="w-4 h-4" />
           </div>

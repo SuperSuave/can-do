@@ -85,17 +85,17 @@ export const PrePushValidationModal: React.FC<PrePushValidationModalProps> = ({
             </ModalHeader>
 
             <Button
-              variant="ghost"
+              variant="secondary"
               size="sm"
               isIconOnly
               onPress={onClose}
               aria-label="Close validation dialog"
-              className="absolute top-3.5 right-3.5 z-20 !rounded-full w-8 h-8 flex items-center justify-center p-0 !bg-surface-secondary hover:!bg-surface-tertiary text-muted hover:text-foreground border border-border/50 shadow-sm transition-colors"
+              className="absolute top-3.5 right-3.5 z-20 rounded-full w-8 h-8 min-w-8 p-0 text-muted hover:text-foreground"
             >
               <X className="w-4 h-4" />
             </Button>
 
-            <ModalBody className="p-5 space-y-3 overflow-y-auto text-sm text-foreground bg-surface-secondary/40">
+            <ModalBody className="p-5 space-y-3 overflow-y-auto text-sm text-foreground">
               {groupedEntries.length === 0 ? (
                 <div className="p-6 text-center text-muted flex flex-col items-center gap-2">
                   <CheckCircle2 className="w-8 h-8 text-success" />
@@ -110,9 +110,9 @@ export const PrePushValidationModal: React.FC<PrePushValidationModalProps> = ({
                   return (
                     <div
                       key={ruleId}
-                      className="rounded-xl border border-border bg-surface overflow-hidden shadow-xs"
+                      className="rounded-xl dash-tactile-well overflow-hidden"
                     >
-                      <div className="px-3.5 py-2.5 bg-surface-secondary/70 border-b border-separator flex items-center justify-between gap-2">
+                      <div className="px-3.5 py-2.5 border-b border-separator flex items-center justify-between gap-2">
                         <div className="min-w-0 flex items-center gap-2">
                           <span className="font-semibold text-xs sm:text-sm text-foreground truncate">
                             {ruleName}
@@ -132,7 +132,7 @@ export const PrePushValidationModal: React.FC<PrePushValidationModalProps> = ({
                           variant="outline"
                           size="sm"
                           onPress={() => onJumpToRule(ruleId)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-surface hover:bg-default-hover text-foreground border border-border shrink-0 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold text-foreground shrink-0"
                         >
                           <span>Jump to Rule</span>
                           <ArrowUpRight className="w-3.5 h-3.5 text-accent" />
@@ -191,18 +191,16 @@ export const PrePushValidationModal: React.FC<PrePushValidationModalProps> = ({
                   variant="outline"
                   size="sm"
                   onPress={onClose}
-                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-surface-secondary hover:bg-surface-tertiary text-foreground border border-border transition cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold text-foreground"
                 >
                   Back to Editor
                 </Button>
                 <Button
-                  variant="primary"
+                  variant={hasErrors ? 'danger' : 'primary'}
                   size="sm"
                   onPress={onPushAnyway}
-                  className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    hasErrors
-                      ? 'bg-danger hover:bg-danger/90 text-white'
-                      : 'bg-warning hover:bg-warning-hover text-warning-foreground'
+                  className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold ${
+                    !hasErrors ? 'bg-warning hover:bg-warning-hover text-warning-foreground' : ''
                   }`}
                 >
                   <ArrowUp className="w-3.5 h-3.5" />

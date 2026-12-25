@@ -72,7 +72,7 @@ export const VehicleWiringView: React.FC<VehicleWiringViewProps> = ({
       {catalog && catalog.vehicles && catalog.vehicles.length > 0 && (
         <section
           id="vehicle-trim-features-card"
-          className="rounded-xl bg-surface border border-border p-4 sm:p-5 space-y-4"
+          className="rounded-2xl dash-tactile-card p-4 sm:p-5 space-y-4"
         >
           <div>
             <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
@@ -162,7 +162,7 @@ export const VehicleWiringView: React.FC<VehicleWiringViewProps> = ({
       {/* Section 2: CAN Bus Wiring & MITM Topology */}
       <section
         id="can-bus-wiring-card"
-        className="rounded-xl bg-surface border border-border p-4 sm:p-5 space-y-4"
+        className="rounded-2xl dash-tactile-card p-4 sm:p-5 space-y-4"
       >
         <div>
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">

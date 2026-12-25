@@ -79,10 +79,7 @@ export function FindMyCarModal({
     >
       <div className="space-y-3.5 text-sm">
         {/* Opt-in consent toggle */}
-        <div
-          className="flex items-start justify-between gap-3 p-3.5 rounded-2xl border"
-          style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-        >
+        <div className="dash-tactile-well flex items-start justify-between gap-3 p-3.5 rounded-2xl">
           <div className="min-w-0">
             <p className="font-semibold flex items-center gap-1.5">
               <MapPin className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
@@ -103,22 +100,15 @@ export function FindMyCarModal({
             aria-checked={enabled}
             aria-label="Save my parking spot"
             onClick={() => onToggleEnabled(!enabled)}
-            className="relative mt-0.5 inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors"
-            style={{ backgroundColor: enabled ? 'var(--success)' : 'var(--border)' }}
+            className="mobile-switch mt-0.5"
           >
-            <span
-              className="inline-block h-5 w-5 rounded-full bg-white shadow transition-transform"
-              style={{ transform: enabled ? 'translateX(24px)' : 'translateX(4px)' }}
-            />
+            <span className="mobile-switch-thumb" />
           </button>
         </div>
 
         {location && links ? (
           <>
-            <div
-              className="rounded-2xl border overflow-hidden"
-              style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-            >
+            <div className="dash-tactile-well rounded-2xl overflow-hidden">
               <iframe
                 title="Parked car map"
                 src={links.osmEmbedUrl}
@@ -150,8 +140,7 @@ export function FindMyCarModal({
               <button
                 type="button"
                 onClick={handleOpenMap}
-                className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold text-white"
-                style={{ backgroundColor: 'var(--accent)' }}
+                className="mobile-primary-btn inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
               >
                 <ExternalLink className="w-4 h-4 shrink-0" />
                 Open in Maps
@@ -165,8 +154,7 @@ export function FindMyCarModal({
                     ? 'Flash the exterior lights'
                     : 'Your car command list has no light-flash control'
                 }
-                className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold disabled:opacity-50"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                className="dash-tactile-btn inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold disabled:opacity-50"
               >
                 {flashBusy ? (
                   <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
@@ -185,14 +173,7 @@ export function FindMyCarModal({
             )}
 
             {flashMsg && (
-              <div
-                role="status"
-                className="rounded-xl p-2.5 text-xs border"
-                style={{
-                  backgroundColor: 'var(--surface-secondary)',
-                  borderColor: 'var(--border)',
-                }}
-              >
+              <div role="status" className="dash-tactile-well rounded-xl p-2.5 text-xs">
                 {flashMsg}
               </div>
             )}
@@ -203,22 +184,14 @@ export function FindMyCarModal({
                 setFlashMsg(null);
                 onDelete();
               }}
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border px-4 text-xs font-semibold"
-              style={{
-                backgroundColor: 'color-mix(in oklch, var(--danger) 10%, var(--surface))',
-                borderColor: 'color-mix(in oklch, var(--danger) 34%, transparent)',
-                color: 'var(--danger)',
-              }}
+              className="mobile-danger-soft-btn flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl px-4 text-xs font-semibold"
             >
               <Trash2 className="w-4 h-4 shrink-0" />
               Delete saved spot
             </button>
           </>
         ) : (
-          <div
-            className="rounded-2xl border p-6 text-center"
-            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-          >
+          <div className="dash-tactile-well rounded-2xl p-6 text-center">
             <MapPin className="w-6 h-6 mx-auto mb-2" style={{ color: 'var(--accent)' }} />
             <p className="text-sm font-semibold">No parking spot saved yet</p>
             <p className="text-xs mt-1 leading-snug" style={{ color: 'var(--muted)' }}>

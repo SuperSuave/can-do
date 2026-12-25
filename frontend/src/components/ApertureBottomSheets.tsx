@@ -86,7 +86,7 @@ const UnavailableBanner: React.FC<UnavailableBannerProps> = ({
             onDismiss();
             onNavigateToSettings();
           }}
-          className="px-2.5 py-1 rounded-lg bg-warning/20 hover:bg-warning/30 border border-warning/40 font-semibold text-[11px] cursor-pointer transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="px-3 py-1 rounded-full bg-warning-soft/70 hover:bg-warning-soft border border-warning/45 text-warning-soft-foreground font-semibold text-[11px] cursor-pointer transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           Bus Wiring Settings
         </button>
@@ -154,14 +154,14 @@ export const WindowsBottomSheet: React.FC<WindowsBottomSheetProps> = ({
               disabled={disabled}
               aria-pressed={isActive}
               onClick={() => onSelect(opt.value)}
-              className={`min-h-[44px] px-2 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+              className={`min-h-[44px] px-2 py-2 rounded-2xl text-xs font-semibold transition whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                 disabled
-                  ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                  ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border border-border'
                   : isActive
                     ? opt.value === 'closed'
-                      ? 'bg-foreground text-background border-foreground shadow-sm cursor-pointer'
-                      : 'bg-warning-soft text-warning-soft-foreground border-warning/50 shadow-sm cursor-pointer'
-                    : 'bg-surface-secondary text-foreground border-border hover:bg-surface-tertiary cursor-pointer'
+                      ? 'dash-tactile-lock-active cursor-pointer'
+                      : 'border bg-warning-soft text-warning-soft-foreground border-warning/45 dash-tactile-raised-accent cursor-pointer'
+                    : 'dash-tactile-btn text-foreground cursor-pointer'
               }`}
             >
               {opt.label}
@@ -182,7 +182,7 @@ export const WindowsBottomSheet: React.FC<WindowsBottomSheetProps> = ({
       />
 
       {/* Default Hold-to-Open Preset */}
-      <div className="p-4 rounded-2xl bg-surface-secondary border border-border space-y-2.5">
+      <div className="p-4 rounded-2xl dash-tactile-well space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
             Hold-to-Open Default
@@ -201,10 +201,10 @@ export const WindowsBottomSheet: React.FC<WindowsBottomSheetProps> = ({
                 id={`windows-default-${opt.value}`}
                 aria-pressed={isSelected}
                 onClick={() => onChangeDefaultPreset(opt.value)}
-                className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                className={`min-h-[42px] px-3 py-2 rounded-full text-xs font-semibold transition whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                   isSelected
-                    ? 'bg-accent text-accent-foreground border-accent shadow-sm'
-                    : 'bg-surface text-foreground border-border hover:bg-surface-tertiary'
+                    ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent'
+                    : 'dash-tactile-btn text-foreground/90 hover:text-foreground'
                 }`}
               >
                 {opt.label}
@@ -227,7 +227,7 @@ export const WindowsBottomSheet: React.FC<WindowsBottomSheetProps> = ({
         onSetFrontWindows
       )}
 
-      <div className="border-t border-separator pt-4 space-y-4">
+      <div className="border-t border-separator/60 pt-4 space-y-4">
         {/* Driver Window */}
         {renderPositionRow(
           'windows-driver',
@@ -275,7 +275,7 @@ export const WindowsBottomSheetFooter: React.FC<WindowsBottomSheetFooterProps> =
       <button
         type="button"
         onClick={onDismiss}
-        className="min-h-[44px] px-4 py-2 rounded-xl bg-surface hover:bg-surface-tertiary border border-border text-foreground text-xs font-bold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="min-h-[44px] px-5 py-2 rounded-full dash-tactile-btn text-foreground text-xs font-bold transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         Close
       </button>
@@ -288,7 +288,7 @@ export const WindowsBottomSheetFooter: React.FC<WindowsBottomSheetFooterProps> =
             onSetFrontWindows('closed');
             onDismiss();
           }}
-          className="flex-1 min-h-[44px] px-5 py-2.5 rounded-xl bg-foreground text-background text-xs font-bold hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="flex-1 min-h-[44px] px-5 py-2.5 rounded-full dash-tactile-lock-active text-xs font-bold hover:opacity-95 disabled:opacity-50 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           Close Both Windows
         </button>
@@ -301,7 +301,7 @@ export const WindowsBottomSheetFooter: React.FC<WindowsBottomSheetFooterProps> =
             onSetFrontWindows(defaultPreset);
             onDismiss();
           }}
-          className="flex-1 min-h-[44px] px-5 py-2.5 rounded-xl bg-accent text-accent-foreground text-xs font-bold hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="flex-1 min-h-[44px] px-5 py-2.5 rounded-full border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent text-xs font-bold hover:opacity-95 disabled:opacity-50 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           {`Open Windows · ${getWindowPresetLabel(defaultPreset)}`}
         </button>
@@ -344,7 +344,7 @@ export const SunroofBottomSheet: React.FC<SunroofBottomSheetProps> = ({
     />
 
     {/* Default Hold-to-Open Mode */}
-    <div className="p-4 rounded-2xl bg-surface-secondary border border-border space-y-2.5">
+    <div className="p-4 rounded-2xl dash-tactile-well space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
           Hold-to-Open Default
@@ -363,10 +363,10 @@ export const SunroofBottomSheet: React.FC<SunroofBottomSheetProps> = ({
               id={`sunroof-default-${opt.value}`}
               aria-pressed={isSelected}
               onClick={() => onChangeDefaultMode(opt.value)}
-              className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+              className={`min-h-[42px] px-3 py-2 rounded-full text-xs font-semibold transition whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                 isSelected
-                  ? 'bg-accent text-accent-foreground border-accent shadow-sm'
-                  : 'bg-surface text-foreground border-border hover:bg-surface-tertiary'
+                  ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent'
+                  : 'dash-tactile-btn text-foreground/90 hover:text-foreground'
               }`}
             >
               {opt.label}
@@ -400,14 +400,14 @@ export const SunroofBottomSheet: React.FC<SunroofBottomSheetProps> = ({
               disabled={!sunroofAvail.available}
               aria-pressed={isActive}
               onClick={() => onSetSunroof(opt.value)}
-              className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+              className={`min-h-[44px] px-3 py-2 rounded-2xl text-xs font-semibold transition whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                 !sunroofAvail.available
-                  ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                  ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border border-border'
                   : isActive
                     ? opt.value === 'closed'
-                      ? 'bg-foreground text-background border-foreground shadow-sm cursor-pointer'
-                      : 'bg-warning-soft text-warning-soft-foreground border-warning/50 shadow-sm cursor-pointer'
-                    : 'bg-surface-secondary text-foreground border-border hover:bg-surface-tertiary cursor-pointer'
+                      ? 'dash-tactile-lock-active cursor-pointer'
+                      : 'border bg-warning-soft text-warning-soft-foreground border-warning/45 dash-tactile-raised-accent cursor-pointer'
+                    : 'dash-tactile-btn text-foreground cursor-pointer'
               }`}
             >
               {opt.label}
@@ -418,7 +418,7 @@ export const SunroofBottomSheet: React.FC<SunroofBottomSheetProps> = ({
     </div>
 
     {/* Sunroof Shade */}
-    <div className="space-y-1.5 border-t border-separator pt-4">
+    <div className="space-y-1.5 border-t border-separator/60 pt-4">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
           Sunroof Shade
@@ -442,14 +442,14 @@ export const SunroofBottomSheet: React.FC<SunroofBottomSheetProps> = ({
               disabled={!blindAvail.available}
               aria-pressed={isActive}
               onClick={() => onSetSunroofBlind(opt.value)}
-              className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+              className={`min-h-[44px] px-3 py-2 rounded-2xl text-xs font-semibold transition whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                 !blindAvail.available
-                  ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                  ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border border-border'
                   : isActive
                     ? opt.value === 'closed'
-                      ? 'bg-foreground text-background border-foreground shadow-sm cursor-pointer'
-                      : 'bg-warning-soft text-warning-soft-foreground border-warning/50 shadow-sm cursor-pointer'
-                    : 'bg-surface-secondary text-foreground border-border hover:bg-surface-tertiary cursor-pointer'
+                      ? 'dash-tactile-lock-active cursor-pointer'
+                      : 'border bg-warning-soft text-warning-soft-foreground border-warning/45 dash-tactile-raised-accent cursor-pointer'
+                    : 'dash-tactile-btn text-foreground cursor-pointer'
               }`}
             >
               {opt.label}
@@ -482,7 +482,7 @@ export const SunroofBottomSheetFooter: React.FC<SunroofBottomSheetFooterProps> =
       <button
         type="button"
         onClick={onDismiss}
-        className="min-h-[44px] px-4 py-2 rounded-xl bg-surface hover:bg-surface-tertiary border border-border text-foreground text-xs font-bold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="min-h-[44px] px-5 py-2 rounded-full dash-tactile-btn text-foreground text-xs font-bold transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         Close
       </button>
@@ -495,7 +495,7 @@ export const SunroofBottomSheetFooter: React.FC<SunroofBottomSheetFooterProps> =
             onSetSunroof('closed');
             onDismiss();
           }}
-          className="flex-1 min-h-[44px] px-5 py-2.5 rounded-xl bg-foreground text-background text-xs font-bold hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="flex-1 min-h-[44px] px-5 py-2.5 rounded-full dash-tactile-lock-active text-xs font-bold hover:opacity-95 disabled:opacity-50 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           Close Sunroof
         </button>
@@ -508,7 +508,7 @@ export const SunroofBottomSheetFooter: React.FC<SunroofBottomSheetFooterProps> =
             onSetSunroof(defaultMode);
             onDismiss();
           }}
-          className="flex-1 min-h-[44px] px-5 py-2.5 rounded-xl bg-accent text-accent-foreground text-xs font-bold hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="flex-1 min-h-[44px] px-5 py-2.5 rounded-full border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent text-xs font-bold hover:opacity-95 disabled:opacity-50 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           {`Open Sunroof · ${getSunroofModeLabel(defaultMode)}`}
         </button>

@@ -54,8 +54,8 @@ export function ActivityLogModal({ open, entries, onClear, onClose }: ActivityLo
       <div className="space-y-3 text-sm">
         {entries.length === 0 ? (
           <div
-            className="rounded-2xl border p-5 text-center text-xs"
-            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)', color: 'var(--muted)' }}
+            className="dash-tactile-well rounded-2xl p-5 text-center text-xs"
+            style={{ color: 'var(--muted)' }}
           >
             <Activity className="mx-auto mb-2 h-5 w-5" style={{ color: 'var(--muted)' }} aria-hidden="true" />
             No commands yet. Lock, climate, or any control you use will show here with its result.
@@ -68,8 +68,7 @@ export function ActivityLogModal({ open, entries, onClear, onClose }: ActivityLo
               return (
                 <li
                   key={entry.id}
-                  className="rounded-2xl border p-3"
-                  style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+                  className="dash-tactile-well rounded-2xl p-3"
                 >
                   <div className="flex items-start gap-2.5">
                     <span className="mt-0.5">
@@ -119,12 +118,7 @@ export function ActivityLogModal({ open, entries, onClear, onClose }: ActivityLo
           <button
             type="button"
             onClick={onClear}
-            className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold"
-            style={{
-              backgroundColor: 'color-mix(in oklch, var(--danger) 8%, var(--surface))',
-              borderColor: 'color-mix(in oklch, var(--danger) 30%, transparent)',
-              color: 'var(--danger)',
-            }}
+            className="mobile-danger-soft-btn inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             Clear activity

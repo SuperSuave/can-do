@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Spinner } from '@heroui/react';
+import { Button, Spinner } from '@heroui/react';
 import {
   AlertTriangle,
   Check,
@@ -288,25 +288,27 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
 
         <div className="flex items-center gap-2 shrink-0">
           {gatt?.pairing_mode ? (
-            <button
-              type="button"
-              onClick={() => handleSetPairingMode(0)}
-              disabled={pairingBusy}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-surface-tertiary hover:bg-default-hover border border-border text-foreground font-semibold text-xs transition cursor-pointer disabled:opacity-50"
+            <Button
+              variant="outline"
+              size="sm"
+              onPress={() => handleSetPairingMode(0)}
+              isDisabled={pairingBusy}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-foreground font-semibold text-xs"
             >
               <XCircle className="w-3.5 h-3.5 text-danger" aria-hidden="true" />
               <span>Close pairing</span>
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
-              onClick={() => handleSetPairingMode(120)}
-              disabled={pairingBusy || !gatt?.enabled}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-foreground font-semibold text-xs shadow transition cursor-pointer"
+            <Button
+              variant="primary"
+              size="sm"
+              onPress={() => handleSetPairingMode(120)}
+              isDisabled={pairingBusy || !gatt?.enabled}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-accent-foreground font-semibold text-xs"
             >
               {pairingBusy ? <Spinner size="sm" /> : <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />}
               <span>Pair a phone</span>
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -340,7 +342,7 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
       )}
 
       {/* Companion Status Strip */}
-      <section className="rounded-xl bg-surface border border-border grid grid-cols-1 sm:grid-cols-3 overflow-hidden text-xs">
+      <section className="rounded-2xl dash-tactile-card grid grid-cols-1 sm:grid-cols-3 overflow-hidden text-xs">
         <div className="p-3.5 sm:p-4 space-y-1 border-b sm:border-b-0 sm:border-r border-separator min-w-0">
           <div className="text-[11px] text-muted">Phone service</div>
           <div className={`text-sm font-bold font-mono truncate ${
@@ -430,7 +432,7 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
       )}
 
       {/* Paired Phones Card */}
-      <section className="rounded-xl bg-surface border border-border p-4 sm:p-5 space-y-4">
+      <section className="rounded-2xl dash-tactile-card p-4 sm:p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Smartphone className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
@@ -446,7 +448,7 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
         </div>
 
         {enrolledPhones.length === 0 ? (
-          <div className="p-6 rounded-xl bg-surface-secondary border border-dashed border-border text-center space-y-1.5">
+          <div className="p-6 rounded-xl dash-tactile-well border-dashed text-center space-y-1.5">
             <p className="text-xs font-medium text-foreground">No phones paired yet</p>
             <p className="text-xs text-muted">
               Click <strong className="text-foreground">Pair a phone</strong> above, then open the CAN Do Companion app on your phone and tap Connect.
@@ -468,10 +470,8 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
               return (
                 <li
                   key={phone.phone_id}
-                  className={`p-3.5 rounded-xl border transition space-y-3 ${
-                    liveConn
-                      ? 'bg-surface-secondary border-success/40'
-                      : 'bg-surface-secondary border-border'
+                  className={`p-3.5 rounded-xl dash-tactile-well transition space-y-3 ${
+                    liveConn ? '!border-success/45' : ''
                   }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -552,51 +552,55 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={() => openPhoneTuning(phone)}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onPress={() => openPhoneTuning(phone)}
                         aria-expanded={isEditing}
                         aria-controls={panelId}
                         aria-label={`Adjust ${phone.name}`}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold ${
                           isEditing
-                            ? 'bg-accent-soft text-accent-soft-foreground border-accent/40'
-                            : 'bg-surface-tertiary hover:bg-default-hover text-foreground border-border'
+                            ? 'bg-accent-soft text-accent-soft-foreground border-accent/55 dash-tactile-raised-accent'
+                            : 'text-foreground'
                         }`}
                       >
                         <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{isEditing ? 'Close' : 'Adjust'}</span>
-                      </button>
+                      </Button>
 
                       {isConfirmingRevoke ? (
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleRevokePhone(phone.phone_id, phone.name)}
-                            disabled={revokingPhoneId === phone.phone_id}
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onPress={() => handleRevokePhone(phone.phone_id, phone.name)}
+                            isDisabled={revokingPhoneId === phone.phone_id}
                             aria-label={`Confirm remove ${phone.name}`}
-                            className="px-2.5 py-1.5 rounded-lg bg-danger text-danger-foreground text-xs font-bold hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-xl text-xs font-bold"
                           >
                             {revokingPhoneId === phone.phone_id ? 'Removing...' : 'Confirm'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmRevokeId(null)}
-                            className="px-2 py-1.5 rounded-lg bg-surface-tertiary hover:bg-default-hover border border-border text-xs font-semibold text-foreground transition cursor-pointer"
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onPress={() => setConfirmRevokeId(null)}
+                            className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-foreground"
                           >
                             Cancel
-                          </button>
+                          </Button>
                         </div>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRevokeId(phone.phone_id)}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onPress={() => setConfirmRevokeId(phone.phone_id)}
                           aria-label={`Remove ${phone.name}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-tertiary hover:bg-danger-soft text-muted hover:text-danger border border-border hover:border-danger/40 text-xs font-semibold transition cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-muted hover:text-danger text-xs font-semibold"
                         >
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Remove</span>
-                        </button>
+                        </Button>
                       )}
                     </div>
                   </div>
@@ -620,7 +624,7 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
                             maxLength={32}
                             value={editPhoneName}
                             onChange={e => setEditPhoneName(e.target.value)}
-                            className="w-full bg-surface-tertiary border border-border rounded px-2.5 py-1.5 text-foreground focus:outline-none focus:border-focus"
+                            className="w-full border rounded-xl px-2.5 py-1.5 text-foreground focus:outline-none"
                           />
                         </div>
 
@@ -648,7 +652,7 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
                             fallback={-64}
                             value={editEnterRssi}
                             onCommit={val => setEditEnterRssi(val)}
-                            className="w-full bg-surface-tertiary border border-border rounded px-2.5 py-1.5 text-foreground font-mono focus:outline-none focus:border-focus"
+                            className="w-full border rounded-xl px-2.5 py-1.5 text-foreground font-mono focus:outline-none"
                           />
                         </div>
 
@@ -667,7 +671,7 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
                             aria-describedby={hysteresisInvalid ? `phone-hyst-err-${phone.phone_id}` : undefined}
                             value={editExitRssi}
                             onCommit={val => setEditExitRssi(val)}
-                            className="w-full bg-surface-tertiary border border-border rounded px-2.5 py-1.5 text-foreground font-mono focus:outline-none focus:border-focus"
+                            className="w-full border rounded-xl px-2.5 py-1.5 text-foreground font-mono focus:outline-none"
                           />
                         </div>
 
@@ -684,7 +688,7 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
                             fallback={10}
                             value={editExitTimeout}
                             onCommit={val => setEditExitTimeout(val)}
-                            className="w-full bg-surface-tertiary border border-border rounded px-2.5 py-1.5 text-foreground font-mono focus:outline-none focus:border-focus"
+                            className="w-full border rounded-xl px-2.5 py-1.5 text-foreground font-mono focus:outline-none"
                           />
                         </div>
                       </div>
@@ -782,20 +786,23 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
                           </p>
 
                           <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setEditingPhoneId(null)}
-                              className="px-3 py-1.5 rounded-lg bg-surface-tertiary hover:bg-default-hover border border-border text-xs font-semibold text-foreground transition cursor-pointer"
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onPress={() => setEditingPhoneId(null)}
+                              className="px-3 py-1.5 rounded-xl text-xs font-semibold text-foreground"
                             >
                               Cancel
-                            </button>
-                            <button
+                            </Button>
+                            <Button
                               type="submit"
-                              disabled={savingPhoneId === phone.phone_id}
-                              className="px-3.5 py-1.5 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-foreground text-xs font-bold shadow transition cursor-pointer"
+                              variant="primary"
+                              size="sm"
+                              isDisabled={savingPhoneId === phone.phone_id}
+                              className="px-3.5 py-1.5 rounded-xl text-accent-foreground text-xs font-bold"
                             >
                               {savingPhoneId === phone.phone_id ? 'Saving...' : 'Save settings'}
-                            </button>
+                            </Button>
                           </div>
                         </div>
                       </div>
@@ -809,7 +816,7 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
       </section>
 
       {/* Last Known Vehicle Location Card (published by Companion App) */}
-      <section className="rounded-xl bg-surface border border-border p-4 sm:p-5 space-y-3.5">
+      <section className="rounded-2xl dash-tactile-card p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <MapPin className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
@@ -837,7 +844,7 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
         </div>
 
         {location ? (
-          <div className="p-3.5 rounded-xl bg-surface-secondary border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="p-3.5 rounded-xl dash-tactile-well flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <div className="text-sm font-bold font-mono tabular-nums text-foreground break-all">
                 {formatCoordinates(location.lat, location.lon, 5)}
@@ -851,10 +858,11 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
             </div>
 
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
-              <button
-                type="button"
-                onClick={handleCopyCoords}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-tertiary hover:bg-default-hover border border-border text-xs font-semibold text-foreground transition cursor-pointer"
+              <Button
+                variant="outline"
+                size="sm"
+                onPress={handleCopyCoords}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-foreground"
               >
                 {locationCopied ? (
                   <>
@@ -867,13 +875,13 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
                     <span>Copy</span>
                   </>
                 )}
-              </button>
+              </Button>
 
               <a
                 href={buildExternalMapsUrl(location.lat, location.lon)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-accent-foreground text-xs font-semibold shadow-xs transition"
+                className="button button--sm button--primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-accent-foreground text-xs font-semibold"
               >
                 <span>Open in Maps</span>
                 <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
@@ -881,7 +889,7 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
             </div>
           </div>
         ) : (
-          <div className="p-4 rounded-xl bg-surface-secondary border border-dashed border-border text-center space-y-1">
+          <div className="p-4 rounded-xl dash-tactile-well border-dashed text-center space-y-1">
             <p className="text-xs font-medium text-foreground">No location received yet</p>
             <p className="text-xs text-muted">
               The Companion App automatically sends your car&apos;s location when connected or parked.

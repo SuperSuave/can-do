@@ -71,7 +71,7 @@ export const SustainedDurationInput: React.FC<SustainedDurationInputProps> = ({
           value={displayVal}
           placeholder="0 (Instant)"
           onChange={e => applyDigits(e.target.value, unit)}
-          className="w-24 h-7 bg-surface-tertiary border border-border rounded px-2 text-xs text-accent font-mono text-center box-border focus:outline-none focus:border-focus"
+          className="w-24 h-7 border rounded-lg px-2 text-xs text-accent font-mono text-center box-border focus:outline-none focus:border-focus"
         />
         <label htmlFor={unitId} className="sr-only">Duration unit</label>
         <select
@@ -87,7 +87,7 @@ export const SustainedDurationInput: React.FC<SustainedDurationInputProps> = ({
               onChange({ for_sec: converted, for_ms: 0 });
             }
           }}
-          className="h-7 bg-surface-tertiary border border-border rounded px-1.5 text-[11px] text-foreground font-sans box-border focus:outline-none focus:border-focus"
+          className="select-compact h-7 min-w-[3.75rem] border rounded-lg pl-2 text-[11px] text-foreground font-sans box-border focus:outline-none focus:border-focus"
         >
           <option value="sec">sec</option>
           <option value="min">min</option>

@@ -91,7 +91,7 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
             isIconOnly
             onPress={onRefreshMqtt}
             isDisabled={mqttLoading}
-            className="p-1.5 rounded-lg bg-surface-secondary hover:bg-default-hover text-muted hover:text-foreground border border-border transition"
+            className="p-1.5 rounded-xl text-muted hover:text-foreground"
             aria-label="Refresh MQTT status"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${mqttLoading ? 'animate-spin text-accent' : ''}`} />
@@ -115,7 +115,7 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
         </div>
 
         <div className="xl:col-span-5 xl:sticky xl:top-6">
-          <section className="rounded-xl bg-surface border border-border p-4 sm:p-5 space-y-5">
+          <section className="rounded-2xl dash-tactile-card p-4 sm:p-5 space-y-5">
             <div className="pb-3 border-b border-separator">
               <h3 className="text-sm font-semibold text-foreground">
                 MQTT server settings
@@ -256,7 +256,7 @@ export const MqttSettingsView: React.FC<MqttSettingsViewProps> = ({
                   variant="primary"
                   size="sm"
                   isDisabled={mqttSaving}
-                  className="px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-foreground font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="px-4 py-2 rounded-xl text-accent-foreground font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
                   {mqttSaving ? (
                     <>

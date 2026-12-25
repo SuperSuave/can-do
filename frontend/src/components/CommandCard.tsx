@@ -119,12 +119,12 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
   return (
     <Card
       onClick={() => onSelect(command)}
-      className={`group relative flex flex-col justify-between gap-3 min-h-[160px] rounded-[12px] border bg-surface p-4 pl-5 transition duration-200 hover:border-border-secondary hover:shadow-md cursor-pointer min-w-0 ${
+      className={`group relative flex flex-col justify-between gap-3 min-h-[160px] rounded-xl dash-tactile-card p-4 pl-5 transition duration-200 hover:-translate-y-0.5 cursor-pointer min-w-0 ${
         isNew
-          ? 'border-success/50'
+          ? 'ring-1 ring-success/55'
           : isModified
-          ? 'border-warning/50'
-          : 'border-border'
+          ? 'ring-1 ring-warning/55'
+          : ''
       } ${isCardDimmed ? 'opacity-75 hover:opacity-100' : ''}`}
     >
       {/* Dynamic multi-role split left border indicator */}
@@ -188,7 +188,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
           {isSplitBus ? (
             <span
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border bg-surface-secondary border-border shrink-0"
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold dash-tactile-well shrink-0"
               title={`Reads: ${rxLabel} (${availability.rxAvailable ? 'connected' : 'not connected'}) · Sends: ${txLabel} (${availability.txAvailable ? 'connected' : availability.txDimmedReason || 'not connected'})`}
             >
               <span className={`inline-flex items-center gap-1 ${availability.rxAvailable ? 'text-foreground' : 'text-warning-soft-foreground'}`}>
@@ -203,10 +203,10 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
             </span>
           ) : (
             <span
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold shrink-0 ${
                 unifiedWired
-                  ? 'bg-surface-secondary text-foreground border-border'
-                  : 'bg-warning-soft/50 text-warning-soft-foreground border-warning/40'
+                  ? 'dash-tactile-well text-foreground'
+                  : 'bg-warning-soft/50 text-warning-soft-foreground border border-warning/40'
               }`}
               title={
                 unifiedWired
@@ -247,7 +247,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
           <div onClick={e => e.stopPropagation()} className="shrink-0">
             <Button
               size="sm"
-              variant="secondary"
+              variant="outline"
               isDisabled={isAddDisabled}
               onPress={() => onAddToAutomation(command)}
               aria-label={
@@ -255,10 +255,10 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
                   ? `${command.name || command.ha_metadata?.name || command.id} unavailable: ${availability.txDimmedReason || availability.rxDimmedReason}`
                   : `Add ${command.name || command.ha_metadata?.name || command.id} to automation`
               }
-              className={`h-7 min-w-0 px-2.5 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition ${
+              className={`h-7 min-w-0 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition ${
                 isAddDisabled
-                  ? 'opacity-50 cursor-not-allowed text-muted bg-surface-secondary border border-border'
-                  : 'text-accent-soft-foreground bg-accent-soft hover:bg-accent hover:text-accent-foreground border border-accent/30'
+                  ? 'opacity-50 cursor-not-allowed text-muted'
+                  : 'text-accent hover:text-accent'
               }`}
             >
               <Zap className="w-3 h-3 fill-current shrink-0" />

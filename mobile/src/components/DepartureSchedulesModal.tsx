@@ -67,13 +67,9 @@ function Toggle({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors disabled:opacity-50"
-      style={{ backgroundColor: checked ? 'var(--success)' : 'var(--border)' }}
+      className="mobile-switch"
     >
-      <span
-        className="inline-block h-5 w-5 rounded-full bg-white shadow transition-transform"
-        style={{ transform: checked ? 'translateX(24px)' : 'translateX(4px)' }}
-      />
+      <span className="mobile-switch-thumb" />
     </button>
   );
 }
@@ -212,12 +208,8 @@ export function DepartureSchedulesModal({
     >
       <div className="space-y-3.5 text-sm">
         <div
-          className="rounded-2xl p-3 border flex items-start gap-2 text-[11px] leading-snug"
-          style={{
-            backgroundColor: 'var(--surface-secondary)',
-            borderColor: 'var(--border)',
-            color: 'var(--muted)',
-          }}
+          className="dash-tactile-well rounded-2xl p-3 flex items-start gap-2 text-[11px] leading-snug"
+          style={{ color: 'var(--muted)' }}
         >
           <CalendarClock className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
           <span>
@@ -240,16 +232,13 @@ export function DepartureSchedulesModal({
         )}
 
         {draft ? (
-          <div
-            className="rounded-2xl border p-3.5 space-y-3"
-            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-          >
+          <div className="dash-tactile-well rounded-2xl p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-semibold">{editingId ? 'Edit schedule' : 'New schedule'}</p>
               <button
                 type="button"
                 onClick={cancelEdit}
-                className="inline-flex min-h-10 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold"
+                className="dash-tactile-btn inline-flex min-h-10 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold"
                 style={{ color: 'var(--muted)' }}
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -272,8 +261,7 @@ export function DepartureSchedulesModal({
                 value={draft.label}
                 onChange={(e) => updateDraft({ label: e.target.value })}
                 placeholder="Departure"
-                className="w-full min-h-11 px-3 rounded-xl text-sm border"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                className="w-full min-h-11 px-3 rounded-xl text-sm border outline-none"
               />
             </div>
 
@@ -290,8 +278,7 @@ export function DepartureSchedulesModal({
                 type="time"
                 value={draft.time}
                 onChange={(e) => updateDraft({ time: e.target.value })}
-                className="w-full min-h-11 px-3 rounded-xl text-sm border font-mono"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                className="w-full min-h-11 px-3 rounded-xl text-sm border font-mono outline-none"
               />
             </div>
 
@@ -299,7 +286,7 @@ export function DepartureSchedulesModal({
               <p className="text-xs font-medium mb-1.5" style={{ color: 'var(--muted)' }}>
                 Days
               </p>
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Schedule days">
+              <div className="grid grid-cols-7 gap-1" role="group" aria-label="Schedule days">
                 {WEEKDAY_LABELS.map((label, day) => {
                   const active = draft.days.includes(day);
                   return (
@@ -308,14 +295,9 @@ export function DepartureSchedulesModal({
                       type="button"
                       aria-pressed={active}
                       onClick={() => toggleDraftDay(day)}
-                      className="min-h-10 min-w-10 px-2 rounded-xl text-xs font-semibold border transition-colors"
-                      style={{
-                        backgroundColor: active
-                          ? 'var(--accent)'
-                          : 'var(--surface)',
-                        borderColor: active ? 'var(--accent)' : 'var(--border)',
-                        color: active ? 'var(--accent-foreground)' : 'var(--foreground)',
-                      }}
+                      className={`min-h-10 px-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
+                        active ? 'mobile-primary-btn' : 'dash-tactile-btn'
+                      }`}
                     >
                       {label}
                     </button>
@@ -338,8 +320,7 @@ export function DepartureSchedulesModal({
                   onClick={() =>
                     updateDraft({ tempC: stepRemoteClimateTempC(draft.tempC, -1, tempUnit) })
                   }
-                  className="flex h-10 w-10 items-center justify-center rounded-xl border"
-                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                  className="dash-tactile-icon-btn flex h-10 w-10 items-center justify-center rounded-xl"
                 >
                   <Minus className="w-4 h-4" />
                 </button>
@@ -352,8 +333,7 @@ export function DepartureSchedulesModal({
                   onClick={() =>
                     updateDraft({ tempC: stepRemoteClimateTempC(draft.tempC, 1, tempUnit) })
                   }
-                  className="flex h-10 w-10 items-center justify-center rounded-xl border"
-                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                  className="dash-tactile-icon-btn flex h-10 w-10 items-center justify-center rounded-xl"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
@@ -374,8 +354,7 @@ export function DepartureSchedulesModal({
                 onChange={(e) =>
                   updateDraft({ durationMinutes: Number(e.target.value) as DepartureDuration })
                 }
-                className="w-full min-h-11 px-3 rounded-xl text-sm border"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                className="w-full min-h-11 px-3 rounded-xl text-sm border outline-none"
               >
                 {DEPARTURE_DURATIONS.map((minutes) => (
                   <option key={minutes} value={minutes}>
@@ -385,15 +364,12 @@ export function DepartureSchedulesModal({
               </select>
             </div>
 
-            <div
-              className="rounded-xl border divide-y overflow-hidden"
-              style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-            >
+            <div className="dash-tactile-card mobile-divide rounded-xl overflow-hidden">
               {EDIT_TOGGLES.map((item) => (
                 <div
                   key={item.key}
                   className="flex items-center justify-between gap-3 px-3 py-2.5"
-                  style={{ borderColor: 'var(--border)' }}
+                  style={{ borderColor: 'color-mix(in oklab, var(--separator) 72%, transparent)' }}
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-semibold">{item.label}</p>
@@ -419,12 +395,9 @@ export function DepartureSchedulesModal({
                   type="button"
                   aria-pressed={draft.chargeTarget === null}
                   onClick={() => updateDraft({ chargeTarget: null })}
-                  className="min-h-10 px-3 rounded-xl text-xs font-semibold border"
-                  style={{
-                    backgroundColor: draft.chargeTarget === null ? 'var(--accent)' : 'var(--surface)',
-                    borderColor: draft.chargeTarget === null ? 'var(--accent)' : 'var(--border)',
-                    color: draft.chargeTarget === null ? 'var(--accent-foreground)' : 'var(--foreground)',
-                  }}
+                  className={`min-h-10 px-3 rounded-xl text-xs font-semibold transition-colors ${
+                    draft.chargeTarget === null ? 'mobile-primary-btn' : 'dash-tactile-btn'
+                  }`}
                 >
                   Off
                 </button>
@@ -436,12 +409,9 @@ export function DepartureSchedulesModal({
                       type="button"
                       aria-pressed={active}
                       onClick={() => updateDraft({ chargeTarget: target })}
-                      className="min-h-10 px-3 rounded-xl text-xs font-semibold border"
-                      style={{
-                        backgroundColor: active ? 'var(--accent)' : 'var(--surface)',
-                        borderColor: active ? 'var(--accent)' : 'var(--border)',
-                        color: active ? 'var(--accent-foreground)' : 'var(--foreground)',
-                      }}
+                      className={`min-h-10 px-3 rounded-xl text-xs font-semibold transition-colors ${
+                        active ? 'mobile-primary-btn' : 'dash-tactile-btn'
+                      }`}
                     >
                       {target}%
                     </button>
@@ -454,8 +424,7 @@ export function DepartureSchedulesModal({
               <button
                 type="button"
                 onClick={cancelEdit}
-                className="min-h-11 px-4 rounded-xl text-xs font-semibold border"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                className="dash-tactile-btn min-h-11 px-4 rounded-xl text-xs font-semibold"
               >
                 Cancel
               </button>
@@ -463,8 +432,7 @@ export function DepartureSchedulesModal({
                 type="button"
                 disabled={!canSaveDraft}
                 onClick={saveDraft}
-                className="min-h-11 px-4 rounded-xl text-xs font-semibold text-white disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
+                className="mobile-primary-btn min-h-11 px-4 rounded-xl text-xs font-semibold disabled:opacity-50"
               >
                 Save schedule
               </button>
@@ -479,8 +447,7 @@ export function DepartureSchedulesModal({
               <button
                 type="button"
                 onClick={startAdd}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-white"
-                style={{ backgroundColor: 'var(--accent)' }}
+                className="mobile-primary-btn inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
               >
                 <Plus className="w-4 h-4" />
                 Add schedule
@@ -488,10 +455,7 @@ export function DepartureSchedulesModal({
             </div>
 
             {schedules.length === 0 ? (
-              <div
-                className="rounded-2xl border p-6 text-center"
-                style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-              >
+              <div className="dash-tactile-well rounded-2xl p-6 text-center">
                 <CalendarClock className="w-6 h-6 mx-auto mb-2" style={{ color: 'var(--accent)' }} />
                 <p className="text-sm font-semibold">No departure schedules yet</p>
                 <p className="text-xs mt-1" style={{ color: 'var(--muted)' }}>
@@ -503,12 +467,8 @@ export function DepartureSchedulesModal({
                 {schedules.map((schedule) => (
                   <div
                     key={schedule.id}
-                    className="rounded-2xl border p-3.5 space-y-2"
-                    style={{
-                      backgroundColor: 'var(--surface-secondary)',
-                      borderColor: 'var(--border)',
-                      opacity: schedule.enabled ? 1 : 0.72,
-                    }}
+                    className="dash-tactile-well rounded-2xl p-3.5 space-y-2"
+                    style={{ opacity: schedule.enabled ? 1 : 0.72 }}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
@@ -536,8 +496,7 @@ export function DepartureSchedulesModal({
                         disabled={!connected || busyId !== null}
                         onClick={() => void runNow(schedule)}
                         title={connected ? 'Send this schedule now' : 'Not connected'}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-white disabled:opacity-50"
-                        style={{ backgroundColor: 'var(--accent)' }}
+                        className="mobile-primary-btn inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold disabled:opacity-50"
                       >
                         {busyId === schedule.id ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -549,8 +508,7 @@ export function DepartureSchedulesModal({
                       <button
                         type="button"
                         onClick={() => startEdit(schedule)}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold"
-                        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                        className="dash-tactile-btn inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                         Edit
@@ -559,12 +517,7 @@ export function DepartureSchedulesModal({
                         type="button"
                         onClick={() => deleteSchedule(schedule.id)}
                         aria-label={`Delete ${schedule.label}`}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold"
-                        style={{
-                          backgroundColor: 'var(--surface)',
-                          borderColor: 'var(--border)',
-                          color: 'var(--danger)',
-                        }}
+                        className="mobile-danger-soft-btn inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         Delete

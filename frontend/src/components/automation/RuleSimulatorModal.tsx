@@ -345,12 +345,12 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
             </ModalHeader>
 
             <Button
-              variant="ghost"
+              variant="secondary"
               size="sm"
               isIconOnly
               onPress={onClose}
               aria-label="Close test run dialog"
-              className="absolute top-3.5 right-3.5 z-20 !rounded-full w-8 h-8 flex items-center justify-center p-0 !bg-surface-secondary hover:!bg-surface-tertiary text-muted hover:text-foreground border border-border/50 shadow-sm transition-colors"
+              className="absolute top-3.5 right-3.5 z-20 rounded-full w-8 h-8 min-w-8 p-0 text-muted hover:text-foreground"
             >
               <X className="w-4 h-4" />
             </Button>
@@ -358,7 +358,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
             <ModalBody className="p-5 space-y-4 overflow-y-auto text-sm text-foreground">
               {/* Mock Bench Inputs */}
               {hasMockControls && (
-                <div className="p-3.5 rounded-xl bg-surface-secondary border border-border space-y-3">
+                <div className="p-3.5 rounded-xl dash-tactile-well space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-foreground uppercase tracking-wider">
                       <Sliders className="w-3.5 h-3.5 text-accent" />
@@ -367,7 +367,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                     <button
                       type="button"
                       onClick={resetMocksFromLive}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted hover:text-foreground cursor-pointer transition"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold dash-tactile-btn text-muted hover:text-foreground cursor-pointer transition"
                       title="Reset test values to live data"
                     >
                       <RotateCcw className="w-3 h-3" />
@@ -390,10 +390,10 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                               key={tId}
                               type="button"
                               onClick={() => setFiredTriggerId(tId)}
-                              className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition cursor-pointer flex items-center gap-1.5 ${
+                              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 ${
                                 isSelected
-                                  ? 'bg-accent-soft text-accent-soft-foreground border-accent font-semibold shadow-xs'
-                                  : 'bg-surface text-foreground/85 hover:bg-default-hover border-border'
+                                  ? 'dash-tactile-raised-accent bg-accent-soft text-accent-soft-foreground border border-accent/65 font-semibold'
+                                  : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                               }`}
                             >
                               <Zap className="w-3 h-3 text-warning shrink-0" />
@@ -412,10 +412,10 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setMultiTriggerSatisfied(v => !v)}
-                            className={`px-2.5 py-0.5 rounded-md font-semibold text-[11px] border cursor-pointer transition ${
+                            className={`px-2.5 py-0.5 rounded-lg font-semibold text-[11px] cursor-pointer transition ${
                               multiTriggerSatisfied
-                                ? 'bg-success-soft text-success border-success/40'
-                                : 'bg-danger-soft text-danger border-danger/40'
+                                ? 'dash-tactile-raised-accent bg-success-soft text-success border border-success/50'
+                                : 'dash-tactile-raised-accent bg-danger-soft text-danger border border-danger/50'
                             }`}
                           >
                             {multiTriggerSatisfied ? 'Window met' : 'Timed out or incomplete'}
@@ -450,10 +450,10 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                                 key={opt.label}
                                 type="button"
                                 onClick={() => handleSelectEntityOption(ent.entityId, opt.label)}
-                                className={`px-2 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
                                   active
-                                    ? 'bg-accent text-accent-foreground border-accent font-semibold shadow-xs'
-                                    : 'bg-surface text-foreground/80 hover:text-foreground hover:bg-default-hover border-border'
+                                    ? 'dash-tactile-raised-accent bg-accent text-accent-foreground border border-accent font-semibold'
+                                    : 'dash-tactile-btn text-foreground/80 hover:text-foreground'
                                 }`}
                               >
                                 {opt.label}
@@ -481,14 +481,14 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                             <button
                               type="button"
                               onClick={() => handleUpdateRawFrame(raw.canId, raw.samplePassBytes)}
-                              className="px-2 py-0.5 rounded text-[11px] font-semibold bg-success-soft text-success border border-success/30 cursor-pointer"
+                              className="px-2 py-0.5 rounded-lg text-[11px] font-semibold dash-tactile-btn text-success border-success/40 cursor-pointer"
                             >
                               Match Target
                             </button>
                             <button
                               type="button"
                               onClick={() => handleUpdateRawFrame(raw.canId, raw.defaultBytes)}
-                              className="px-2 py-0.5 rounded text-[11px] font-semibold bg-surface text-muted hover:text-foreground border border-border cursor-pointer"
+                              className="px-2 py-0.5 rounded-lg text-[11px] font-semibold dash-tactile-btn text-muted hover:text-foreground cursor-pointer"
                             >
                               Zero All
                             </button>
@@ -499,7 +499,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                           value={curHex}
                           onChange={(e) => handleUpdateRawFrame(raw.canId, e.target.value)}
                           placeholder="00 00 00 00 00 00 00 00"
-                          className="w-full px-2.5 py-1 rounded-lg bg-surface border border-border font-mono text-xs text-foreground focus:outline-none focus:border-accent"
+                          className="w-full px-2.5 py-1 rounded-xl border font-mono text-xs text-foreground focus:outline-none focus:border-accent"
                         />
                       </div>
                     );
@@ -518,14 +518,14 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                           value={mockPhoneLat}
                           onChange={(e) => setMockPhoneLat(e.target.value)}
                           placeholder="Latitude"
-                          className="w-24 px-2 py-0.5 rounded bg-surface border border-border text-xs font-mono text-foreground"
+                          className="w-24 h-7 px-2 rounded-lg border text-xs font-mono text-foreground box-border"
                         />
                         <input
                           type="text"
                           value={mockPhoneLon}
                           onChange={(e) => setMockPhoneLon(e.target.value)}
                           placeholder="Longitude"
-                          className="w-24 px-2 py-0.5 rounded bg-surface border border-border text-xs font-mono text-foreground"
+                          className="w-24 h-7 px-2 rounded-lg border text-xs font-mono text-foreground box-border"
                         />
                       </div>
                     </div>
@@ -546,7 +546,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                           max="16.0"
                           value={mockVbat}
                           onChange={(e) => setMockVbat(e.target.value)}
-                          className="w-20 px-2 py-0.5 rounded-lg bg-surface border border-border font-mono text-xs text-right text-foreground"
+                          className="w-20 h-7 px-2 rounded-lg border font-mono text-xs text-right text-foreground box-border"
                         />
                         <span className="text-xs text-muted font-mono">V</span>
                       </div>
@@ -564,10 +564,10 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setMockWifiConnected(v => !v)}
-                          className={`px-2 py-0.5 rounded text-[11px] font-semibold border cursor-pointer ${
+                          className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer inline-flex items-center box-border ${
                             mockWifiConnected
-                              ? 'bg-success-soft text-success border-success/30'
-                              : 'bg-surface text-muted border-border'
+                              ? 'dash-tactile-raised-accent bg-success-soft text-success border border-success/50'
+                              : 'dash-tactile-btn text-muted'
                           }`}
                         >
                           {mockWifiConnected ? 'Connected' : 'Disconnected'}
@@ -577,7 +577,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                           value={mockWifiSsid}
                           onChange={(e) => setMockWifiSsid(e.target.value)}
                           placeholder="SSID"
-                          className="w-28 px-2 py-0.5 rounded bg-surface border border-border text-xs font-mono text-foreground"
+                          className="w-28 h-7 px-2 rounded-lg border text-xs font-mono text-foreground box-border"
                         />
                         <DraftNumberInput
                           integer
@@ -586,7 +586,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                           fallback={-60}
                           value={mockWifiRssi}
                           onCommit={(val) => setMockWifiRssi(val)}
-                          className="w-16 px-1.5 py-0.5 rounded bg-surface border border-border text-xs font-mono text-right text-foreground"
+                          className="w-16 h-7 px-1.5 rounded-lg border text-xs font-mono text-right text-foreground box-border"
                           title="Simulated Wi-Fi signal (dBm)"
                         />
                       </div>
@@ -604,10 +604,10 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setMockBlePresent(v => !v)}
-                          className={`px-2 py-0.5 rounded text-[11px] font-semibold border cursor-pointer ${
+                          className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer inline-flex items-center box-border ${
                             mockBlePresent
-                              ? 'bg-success-soft text-success border-success/30'
-                              : 'bg-surface text-muted border-border'
+                              ? 'dash-tactile-raised-accent bg-success-soft text-success border border-success/50'
+                              : 'dash-tactile-btn text-muted'
                           }`}
                         >
                           {mockBlePresent ? 'Present / Connected' : 'Away / Disconnected'}
@@ -619,7 +619,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                           fallback={-60}
                           value={mockBleRssi}
                           onCommit={(val) => setMockBleRssi(val)}
-                          className="w-16 px-1.5 py-0.5 rounded bg-surface border border-border text-xs font-mono text-right text-foreground"
+                          className="w-16 h-7 px-1.5 rounded-lg border text-xs font-mono text-right text-foreground box-border"
                           title="Simulated Bluetooth signal (dBm)"
                         />
                         <span className="text-[11px] font-mono text-muted">dBm</span>
@@ -646,7 +646,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                   </span>
                 </div>
 
-                <div className="rounded-xl border border-border bg-surface divide-y divide-separator overflow-hidden">
+                <div className="rounded-xl dash-tactile-well divide-y divide-separator overflow-hidden">
                   {simResult.traces.map((item, idx) => (
                     <div
                       key={idx}
@@ -686,10 +686,10 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
 
               {hwStatus && (
                 <div
-                  className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                  className={`p-3 rounded-xl text-xs flex items-center justify-between gap-2 ${
                     hwStatus.passed
-                      ? 'bg-success-soft/50 border-success/30 text-foreground'
-                      : 'bg-surface-secondary border-border text-muted'
+                      ? 'dash-tactile-well bg-success-soft/50 border-success/35 text-foreground'
+                      : 'dash-tactile-well text-muted'
                   }`}
                 >
                   <div className="flex items-center gap-2">
@@ -710,7 +710,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                     variant="outline"
                     size="sm"
                     onPress={handleCheckHardware}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-surface-secondary hover:bg-surface-tertiary text-foreground border border-border transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-foreground"
                   >
                     <Cpu className="w-3.5 h-3.5 text-accent" />
                     <span>Check device</span>
@@ -721,11 +721,11 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
               <div className="flex items-center gap-2 ml-auto">
                 {simResult.passed && discovered.entities.length > 0 && (
                   <Button
-                    variant="secondary"
+                    variant="outline"
                     size="sm"
                     onPress={handleStepNextState}
                     aria-label="Apply the new states and run this rule again"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-accent-soft hover:bg-accent/20 text-accent border border-accent/30 transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-accent border-accent/45"
                   >
                     <StepForward className="w-3.5 h-3.5" />
                     <span>Simulate next trigger</span>
@@ -735,7 +735,7 @@ export const RuleSimulatorModal: React.FC<RuleSimulatorModalProps> = ({
                   variant="primary"
                   size="sm"
                   onPress={onClose}
-                  className="px-4 py-1.5 rounded-xl text-xs font-bold bg-accent hover:bg-accent-hover text-accent-foreground transition cursor-pointer"
+                  className="px-4 py-1.5 rounded-xl text-xs font-bold"
                 >
                   Done
                 </Button>

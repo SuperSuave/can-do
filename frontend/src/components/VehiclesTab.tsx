@@ -293,19 +293,19 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Search input */}
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             placeholder="Search make, model, trim, platform family, equipped feature..."
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="w-full pl-10 pr-10 py-2.5 rounded-full bg-field border border-border text-sm text-field-foreground placeholder:text-field-placeholder focus:outline-none focus:border-accent transition shadow-sm"
+            className="w-full pl-10 pr-10 py-2.5 rounded-xl border text-xs text-field-foreground placeholder:text-field-placeholder focus:outline-none focus:border-accent transition"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-muted hover:text-foreground rounded-full"
+              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-muted hover:text-foreground rounded-full cursor-pointer"
               title="Clear search"
             >
               <X className="w-4 h-4" />
@@ -319,7 +319,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
           <button
             type="button"
             onClick={() => setIsDiscoverModalOpen(true)}
-            className="dash-outline-btn flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 text-xs py-2 px-3 sm:px-3.5 whitespace-nowrap"
+            className="dash-tactile-btn flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-foreground py-2.5 px-3 sm:px-3.5 rounded-xl whitespace-nowrap cursor-pointer"
             title="Register newly discovered automotive equipment tag"
           >
             <Sparkles className="w-3.5 h-3.5 text-warning shrink-0" />
@@ -330,7 +330,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
           <button
             type="button"
             onClick={handleOpenAdd}
-            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-accent-foreground font-semibold text-xs transition shadow-sm whitespace-nowrap"
+            className="button button--primary flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2.5 rounded-xl bg-accent text-accent-foreground font-semibold text-xs whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
             <span>Add Vehicle</span>
@@ -412,7 +412,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
       </div>
 
       {/* Coordinated Vehicle Specifications & Equipment Filter Bar */}
-      <div className="rounded-xl border border-border bg-surface p-2.5 sm:p-3 space-y-2.5">
+      <div className="rounded-2xl dash-tactile-card p-2.5 sm:p-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Header label & active filter pills */}
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -522,7 +522,9 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
             <select
               value={selectedMake}
               onChange={e => handleMakeChange(e.target.value)}
-              className="w-full px-3 py-2 rounded-[8px] bg-surface-secondary border border-border text-foreground focus:outline-none focus:border-accent transition"
+              className={`w-full px-3 py-2 rounded-xl border text-xs focus:outline-none focus:border-accent transition ${
+                selectedMake !== 'all' ? '!border-accent text-accent font-semibold' : 'text-foreground'
+              }`}
             >
               <option value="all">All Makes ({catalog.vehicles.length} models)</option>
               {availableMakes.filter(m => m !== 'all').map(m => (
@@ -538,9 +540,9 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
             <select
               value={selectedFamily}
               onChange={e => handleFamilyChange(e.target.value)}
-              className={`w-full px-3 py-2 rounded-[8px] bg-surface-secondary border focus:outline-none transition ${selectedFamily !== 'all'
-                  ? 'border-accent text-accent font-semibold'
-                  : 'border-border text-foreground focus:border-accent'
+              className={`w-full px-3 py-2 rounded-xl border text-xs focus:outline-none transition ${selectedFamily !== 'all'
+                  ? '!border-accent text-accent font-semibold'
+                  : 'text-foreground focus:border-accent'
                 }`}
             >
               <option value="all">All Platform Families ({availableFamilies.length})</option>
@@ -557,7 +559,9 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
             <select
               value={selectedRegion}
               onChange={e => handleRegionChange(e.target.value)}
-              className="w-full px-3 py-2 rounded-[8px] bg-surface-secondary border border-border text-foreground focus:outline-none focus:border-accent transition"
+              className={`w-full px-3 py-2 rounded-xl border text-xs focus:outline-none focus:border-accent transition ${
+                selectedRegion !== 'all' ? '!border-accent text-accent font-semibold' : 'text-foreground'
+              }`}
             >
               <option value="all">All Regions</option>
               <option value="us">United States (us)</option>
@@ -572,9 +576,9 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
             <select
               value={activeFeatureFilter || 'all'}
               onChange={e => setActiveFeatureFilter(e.target.value === 'all' ? null : e.target.value)}
-              className={`w-full px-3 py-2 rounded-[8px] bg-surface-secondary border focus:outline-none transition ${activeFeatureFilter !== null
-                  ? 'border-success text-success font-semibold'
-                  : 'border-border text-foreground focus:border-accent'
+              className={`w-full px-3 py-2 rounded-xl border text-xs focus:outline-none transition ${activeFeatureFilter !== null
+                  ? '!border-success text-success font-semibold'
+                  : 'text-foreground focus:border-accent'
                 }`}
             >
               <option value="all">All Equipment Features ({combinedFeatures.length})</option>
@@ -622,7 +626,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
 
       {/* SECTION 3: Vehicle Cards Grid */}
       {filteredVehicles.length === 0 ? (
-        <div className="p-12 text-center rounded-[16px] border border-border bg-surface">
+        <div className="p-12 text-center rounded-2xl dash-tactile-card">
           <Car className="w-10 h-10 text-muted mx-auto mb-3" />
           <h3 className="text-base font-semibold text-foreground">No vehicles match your search</h3>
           <p className="text-xs text-muted mt-1 max-w-sm mx-auto">
@@ -631,7 +635,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
           <button
             type="button"
             onClick={handleResetFilters}
-            className="mt-4 px-4 py-2 rounded-full bg-surface-secondary border border-border text-accent hover:bg-surface-tertiary text-xs font-semibold"
+            className="mt-4 px-4 py-2 rounded-xl dash-tactile-btn text-accent text-xs font-semibold cursor-pointer"
           >
             Reset Filters
           </button>
@@ -649,11 +653,11 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
             return (
               <div
                 key={vehicle.id}
-                className={`p-4 sm:p-5 rounded-[12px] border transition flex flex-col justify-between overflow-hidden min-w-0 ${isAddedDraft
-                    ? 'border-success/60 bg-success-soft/40'
+                className={`p-4 sm:p-5 rounded-2xl dash-tactile-card transition flex flex-col justify-between overflow-hidden min-w-0 ${isAddedDraft
+                    ? 'ring-1 ring-success/60'
                     : isModifiedDraft
-                      ? 'border-warning/60 bg-warning-soft/40'
-                      : 'border-border bg-surface hover:border-border-secondary shadow-surface'
+                      ? 'ring-1 ring-warning/60'
+                      : ''
                   }`}
               >
                 <div className="min-w-0">
@@ -714,7 +718,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                   </div>
 
                   {/* ID & Family metadata */}
-                  <div className="text-[11px] font-mono text-muted mb-3 bg-surface-secondary px-2.5 py-1.5 rounded-[8px] border border-border flex items-center justify-between min-w-0 overflow-hidden">
+                  <div className="text-[11px] font-mono text-muted mb-3 dash-tactile-well px-2.5 py-1.5 rounded-xl flex items-center justify-between min-w-0 overflow-hidden">
                     <div className="truncate min-w-0 mr-2">
                       ID: <span className="text-accent" title={vehicle.id}>{vehicle.id}</span>
                     </div>
@@ -746,13 +750,13 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
 
                     {/* Quick Inline Feature Picker */}
                     {isInlinePickerOpen && (
-                      <div className="mb-2 p-2.5 rounded-[10px] bg-surface-secondary border border-accent/40 space-y-2 min-w-0">
+                      <div className="mb-2 p-2.5 rounded-xl dash-tactile-well !border-accent/40 space-y-2 min-w-0">
                         <div className="flex items-center justify-between text-[11px] font-semibold text-accent">
                           <span>Toggle Features on {vehicle.trim}:</span>
                           <button
                             type="button"
                             onClick={() => setInlineAddVehicleId(null)}
-                            className="text-muted hover:text-foreground"
+                            className="text-muted hover:text-foreground cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -762,7 +766,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                           placeholder="Filter feature to toggle..."
                           value={inlineFeatureSearch}
                           onChange={e => setInlineFeatureSearch(e.target.value)}
-                          className="w-full px-2.5 py-1 rounded-[6px] bg-surface-tertiary border border-border text-xs text-foreground placeholder:text-field-placeholder min-w-0"
+                          className="w-full px-2.5 py-1 rounded-lg border text-xs text-foreground placeholder:text-field-placeholder min-w-0"
                         />
                         <div className="max-h-36 overflow-y-auto grid grid-cols-2 gap-1 custom-scrollbar">
                           {combinedFeatures
@@ -774,9 +778,9 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                                   key={feat}
                                   type="button"
                                   onClick={() => handleToggleCardFeature(vehicle, feat)}
-                                  className={`flex items-center justify-between px-2 py-1 rounded text-[11px] font-mono border transition ${isChecked
-                                      ? 'bg-accent-soft text-accent-soft-foreground border-accent/40 font-bold'
-                                      : 'bg-surface-tertiary text-muted border-border hover:text-foreground'
+                                  className={`flex items-center justify-between px-2 py-1 rounded-lg text-[11px] font-mono transition cursor-pointer ${isChecked
+                                      ? 'dash-tactile-btn !border-accent/50 text-accent font-bold'
+                                      : 'dash-tactile-well text-muted hover:text-foreground'
                                     }`}
                                 >
                                   <span className="truncate">{feat}</span>
@@ -799,9 +803,9 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                               size="sm"
                               color={isFeatureFiltered ? 'success' : 'default'}
                               variant={isFeatureFiltered ? 'soft' : 'secondary'}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[11px] font-mono border transition ${isFeatureFiltered
-                                  ? 'bg-success-soft text-success-soft-foreground border-success font-semibold ring-1 ring-success/50'
-                                  : 'bg-surface-secondary text-success-soft-foreground border-border group hover:border-border-secondary'
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-mono transition ${isFeatureFiltered
+                                  ? 'bg-success-soft text-success-soft-foreground border border-success font-semibold ring-1 ring-success/50'
+                                  : 'dash-tactile-well text-success-soft-foreground group'
                                 }`}
                             >
                               <button
@@ -844,7 +848,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                       <button
                         type="button"
                         onClick={() => onSelectVehicleFilter(vehicle.id)}
-                        className="px-2.5 py-1 rounded-[6px] bg-surface-secondary hover:bg-surface-tertiary text-accent border border-border font-medium text-xs transition"
+                        className="dash-tactile-btn px-2.5 py-1 rounded-lg text-accent font-semibold text-xs cursor-pointer"
                         title="View commands compatible with this vehicle"
                       >
                         Commands
@@ -855,7 +859,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                     <button
                       type="button"
                       onClick={() => handleOpenEdit(vehicle)}
-                      className="p-1.5 rounded-[6px] bg-surface-secondary hover:bg-accent-soft text-muted hover:text-accent border border-border hover:border-accent/40 transition"
+                      className="dash-tactile-icon-btn p-1.5 rounded-lg text-muted hover:text-accent cursor-pointer"
                       title="Edit vehicle specifications and trim"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
@@ -865,7 +869,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                     <button
                       type="button"
                       onClick={() => handleCloneVehicle(vehicle)}
-                      className="p-1.5 rounded-[6px] bg-surface-secondary hover:bg-surface-tertiary text-muted hover:text-foreground border border-border transition"
+                      className="dash-tactile-icon-btn p-1.5 rounded-lg text-muted hover:text-foreground cursor-pointer"
                       title="Clone trim to create new variant"
                     >
                       <Copy className="w-3.5 h-3.5" />
@@ -874,7 +878,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                     {/* Delete Vehicle Button */}
                     {catalog.vehicles.length > 1 && (
                       confirmingVehicleId === vehicle.id ? (
-                        <div className="flex items-center gap-1 bg-danger-soft border border-danger/40 px-2 py-0.5 rounded-[6px] text-xs">
+                        <div className="flex items-center gap-1 bg-danger-soft border border-danger/40 px-2 py-0.5 rounded-lg text-xs">
                           <span className="text-[11px] text-danger-soft-foreground font-semibold">Delete?</span>
                           <button
                             type="button"
@@ -882,14 +886,14 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                               onUpdateVehicles(catalog.vehicles.filter(v => v.id !== vehicle.id));
                               setConfirmingVehicleId(null);
                             }}
-                            className="px-1.5 py-0.5 bg-danger hover:bg-danger-hover text-danger-foreground rounded font-bold text-[11px] transition"
+                            className="button button--danger px-1.5 py-0.5 bg-danger text-danger-foreground rounded-md font-bold text-[11px] cursor-pointer"
                           >
                             Yes
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmingVehicleId(null)}
-                            className="px-1.5 py-0.5 bg-surface-tertiary hover:bg-default-hover text-foreground rounded text-[11px] transition"
+                            className="dash-tactile-btn px-1.5 py-0.5 text-foreground rounded-md text-[11px] font-semibold cursor-pointer"
                           >
                             No
                           </button>
@@ -898,7 +902,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                         <button
                           type="button"
                           onClick={() => setConfirmingVehicleId(vehicle.id)}
-                          className="p-1.5 rounded-[6px] bg-surface-secondary hover:bg-danger-soft text-muted hover:text-danger border border-border hover:border-danger/40 transition"
+                          className="dash-tactile-icon-btn p-1.5 rounded-lg text-muted hover:text-danger cursor-pointer"
                           title="Remove vehicle from catalog"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -927,7 +931,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
       {/* Discover Feature Modal */}
       {isDiscoverModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-backdrop backdrop-blur-sm">
-          <div className="relative w-full max-w-md rounded-[16px] border border-border bg-overlay text-overlay-foreground shadow-overlay p-6 space-y-4">
+          <div className="relative w-full max-w-md rounded-2xl dash-tactile-card text-overlay-foreground shadow-overlay p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-separator pb-4">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-warning" />
@@ -935,9 +939,9 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
               </div>
               <button
                 onClick={() => setIsDiscoverModalOpen(false)}
-                className="p-1 text-muted hover:text-foreground rounded-full hover:bg-surface-secondary"
+                className="dash-tactile-icon-btn size-8 rounded-full flex items-center justify-center text-muted hover:text-foreground cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -952,7 +956,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                   placeholder="e.g. matrix_led, hud, digital_side_mirrors, v2l"
                   value={discoverFeatureInput}
                   onChange={e => setDiscoverFeatureInput(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[8px] bg-surface-secondary border border-border text-accent font-mono focus:outline-none focus:border-accent"
+                  className="w-full px-3 py-2 rounded-xl border text-accent font-mono focus:outline-none focus:border-accent"
                 />
                 <p className="text-xs text-muted mt-1">
                   Use lowercase letters, numbers, and underscores. This tag can be used in commands with{' '}
@@ -967,7 +971,7 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                 <select
                   value={discoverBulkTargetFamily}
                   onChange={e => setDiscoverBulkTargetFamily(e.target.value)}
-                  className="w-full px-3 py-2 rounded-[8px] bg-surface-secondary border border-border text-foreground focus:outline-none focus:border-accent"
+                  className="w-full px-3 py-2 rounded-xl border text-foreground focus:outline-none focus:border-accent"
                 >
                   <option value="none">Do not bulk-equip (register tag only)</option>
                   <option value="all">Equip to ALL vehicles in catalog</option>
@@ -983,13 +987,13 @@ export const VehiclesTab: React.FC<VehiclesTabProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsDiscoverModalOpen(false)}
-                  className="dash-outline-btn px-4 py-2 text-xs font-semibold"
+                  className="dash-tactile-btn px-4 py-2 rounded-xl text-xs font-semibold text-foreground cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-accent-foreground font-bold transition shadow-sm"
+                  className="button button--primary px-4 py-2 rounded-xl bg-accent text-accent-foreground font-bold cursor-pointer"
                 >
                   Register Feature
                 </button>

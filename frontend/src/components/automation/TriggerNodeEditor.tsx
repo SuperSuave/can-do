@@ -181,8 +181,8 @@ export function TriggerNodeEditor({
     ];
     const activeClasses =
       accentColor === 'accent'
-        ? 'bg-accent-soft text-accent-soft-foreground border-accent/60 font-semibold shadow-sm ring-1 ring-accent/30'
-        : 'bg-warning-soft text-warning-soft-foreground border-warning/60 font-semibold shadow-sm ring-1 ring-warning/30';
+        ? 'dash-tactile-raised-accent bg-accent-soft text-accent-soft-foreground border border-accent/65 font-semibold ring-1 ring-accent/35'
+        : 'dash-tactile-raised-accent bg-warning-soft text-warning-soft-foreground border border-warning/65 font-semibold ring-1 ring-warning/35';
 
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -208,10 +208,10 @@ export function TriggerNodeEditor({
                     ...(item.count > 1 ? { for_sec: 0, for_ms: 0 } : {})
                   });
                 }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition flex items-center justify-center gap-1 border cursor-pointer text-center ${
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer text-center ${
                   isSelected
                     ? activeClasses
-                    : 'bg-surface-tertiary text-foreground/85 hover:text-foreground hover:bg-default-hover border-border'
+                    : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                 }`}
               >
                 <span className="hidden sm:inline truncate">{item.label}</span>
@@ -288,7 +288,7 @@ export function TriggerNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-3.5 rounded-xl bg-surface-secondary border border-border space-y-2.5 text-xs transition ${dragClass}`}
+        className={`p-3.5 rounded-xl dash-tactile-well space-y-2.5 text-xs transition ${dragClass}`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -357,7 +357,7 @@ export function TriggerNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-3.5 rounded-xl bg-surface-secondary border border-accent/40 space-y-2.5 text-xs shadow-sm transition ${dragClass}`}
+        className={`p-3.5 rounded-xl dash-tactile-well border-accent/40 space-y-2.5 text-xs transition ${dragClass}`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -379,10 +379,10 @@ export function TriggerNodeEditor({
               <button
                 type="button"
                 onClick={() => onToggleLearn('ble')}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
                   isLearning
-                    ? 'bg-accent text-white border-accent shadow-sm animate-pulse'
-                    : 'bg-accent-soft/70 text-accent border-accent/35 hover:bg-accent-soft'
+                    ? 'dash-tactile-raised-accent bg-accent text-white border border-accent animate-pulse'
+                    : 'dash-tactile-btn text-accent'
                 }`}
                 title={
                   isLearning
@@ -498,7 +498,7 @@ export function TriggerNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-3.5 rounded-xl bg-surface-secondary border border-violet/40 space-y-2.5 text-xs shadow-sm transition ${dragClass}`}
+        className={`p-3.5 rounded-xl dash-tactile-well border-violet/40 space-y-2.5 text-xs transition ${dragClass}`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -675,7 +675,7 @@ export function TriggerNodeEditor({
               const liveRssi = matchedBle?.rssi;
 
               return (
-                <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-surface-tertiary border border-border">
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-surface/65 border border-border/70">
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] font-sans text-muted">
                       {isPaakMode ? 'Signal override:' : 'Distance threshold:'}
@@ -708,7 +708,7 @@ export function TriggerNodeEditor({
                       <button
                         type="button"
                         onClick={() => onUpdate({ ...trig, target_rssi: liveRssi })}
-                        className="px-2 py-0.5 text-[11px] font-sans rounded bg-violet-soft hover:bg-violet-soft-hover text-violet-soft-foreground border border-violet/30 font-bold transition flex items-center gap-1 cursor-pointer"
+                        className="px-2 py-0.5 text-[11px] font-sans rounded-lg dash-tactile-btn text-violet-soft-foreground font-bold flex items-center gap-1 cursor-pointer"
                         title="Use the current signal as the threshold"
                       >
                         📍 Use current ({liveRssi} dBm)
@@ -718,10 +718,10 @@ export function TriggerNodeEditor({
                     <button
                       type="button"
                       onClick={() => onUpdate({ ...trig, target_rssi: -60 })}
-                      className={`px-2 py-0.5 text-[11px] font-sans rounded border transition ${
+                      className={`px-2 py-0.5 text-[11px] font-sans rounded-lg cursor-pointer ${
                         (trig.target_rssi ?? -70) === -60
-                          ? 'bg-violet text-white border-violet'
-                          : 'bg-surface-secondary text-muted border-border hover:text-foreground'
+                          ? 'dash-tactile-raised-accent bg-violet text-white border border-violet font-semibold'
+                          : 'dash-tactile-btn text-muted hover:text-foreground'
                       }`}
                     >
                       In-Car (-60)
@@ -729,10 +729,10 @@ export function TriggerNodeEditor({
                     <button
                       type="button"
                       onClick={() => onUpdate({ ...trig, target_rssi: -75 })}
-                      className={`px-2 py-0.5 text-[11px] font-sans rounded border transition ${
+                      className={`px-2 py-0.5 text-[11px] font-sans rounded-lg cursor-pointer ${
                         (trig.target_rssi ?? -70) === -75
-                          ? 'bg-violet text-white border-violet'
-                          : 'bg-surface-secondary text-muted border-border hover:text-foreground'
+                          ? 'dash-tactile-raised-accent bg-violet text-white border border-violet font-semibold'
+                          : 'dash-tactile-btn text-muted hover:text-foreground'
                       }`}
                     >
                       Doors (-75)
@@ -740,10 +740,10 @@ export function TriggerNodeEditor({
                     <button
                       type="button"
                       onClick={() => onUpdate({ ...trig, target_rssi: -85 })}
-                      className={`px-2 py-0.5 text-[11px] font-sans rounded border transition ${
+                      className={`px-2 py-0.5 text-[11px] font-sans rounded-lg cursor-pointer ${
                         (trig.target_rssi ?? -70) === -85
-                          ? 'bg-violet text-white border-violet'
-                          : 'bg-surface-secondary text-muted border-border hover:text-foreground'
+                          ? 'dash-tactile-raised-accent bg-violet text-white border border-violet font-semibold'
+                          : 'dash-tactile-btn text-muted hover:text-foreground'
                       }`}
                     >
                       Walk-Up (-85)
@@ -771,7 +771,7 @@ export function TriggerNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-3.5 rounded-xl bg-surface-secondary border border-success/40 space-y-2.5 text-xs shadow-sm transition ${dragClass}`}
+        className={`p-3.5 rounded-xl dash-tactile-well border-success/40 space-y-2.5 text-xs transition ${dragClass}`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -884,7 +884,7 @@ export function TriggerNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-3.5 rounded-xl bg-surface-secondary border border-accent/40 space-y-2.5 text-xs shadow-sm transition ${dragClass}`}
+        className={`p-3.5 rounded-xl dash-tactile-well border-accent/40 space-y-2.5 text-xs transition ${dragClass}`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -979,7 +979,7 @@ export function TriggerNodeEditor({
                       <button
                         type="button"
                         onClick={() => onUpdate({ ...trig, target_rssi: liveWifiStatus.sta_rssi })}
-                        className="shrink-0 px-2 py-1 bg-accent-soft hover:bg-accent/20 text-accent-soft-foreground border border-accent/30 rounded text-[11px] font-sans font-bold transition flex items-center gap-1 cursor-pointer"
+                        className="shrink-0 px-2 py-1 dash-tactile-btn text-accent-soft-foreground rounded-lg text-[11px] font-sans font-bold flex items-center gap-1 cursor-pointer"
                         title="Use the current Wi-Fi signal"
                       >
                         <Signal className="w-3 h-3 text-accent" />
@@ -1078,10 +1078,10 @@ export function TriggerNodeEditor({
   return (
     <div
       {...cardDragProps}
-      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border space-y-2.5 text-xs transition shadow-sm min-w-0 overflow-hidden ${
+      className={`p-3 sm:p-3.5 rounded-xl dash-tactile-well space-y-2.5 text-xs transition min-w-0 overflow-hidden ${
         readAvailability && !readAvailability.available
           ? 'border-warning/60'
-          : 'border-border hover:border-border-secondary'
+          : 'hover:border-border-secondary'
       } ${dragClass}`}
     >
       {/* Header */}
@@ -1108,10 +1108,10 @@ export function TriggerNodeEditor({
             <button
               type="button"
               onClick={() => onToggleLearn('can')}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
                 isLearning
-                  ? 'bg-warning text-warning-foreground border-warning shadow-sm animate-pulse'
-                  : 'bg-warning-soft/75 text-warning-soft-foreground border-warning/40 hover:bg-warning-soft'
+                  ? 'dash-tactile-raised-accent bg-warning text-warning-foreground border border-warning animate-pulse'
+                  : 'dash-tactile-btn text-warning-soft-foreground'
               }`}
               title={
                 isLearning
@@ -1131,10 +1131,10 @@ export function TriggerNodeEditor({
             <button
               type="button"
               onClick={toggleAdvanced}
-              className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-medium border transition ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
                 showAdvanced
-                  ? 'bg-warning-soft text-warning-soft-foreground border-warning/50 shadow'
-                  : 'bg-surface-tertiary text-foreground/85 hover:text-foreground border-border hover:bg-default-hover'
+                  ? 'dash-tactile-raised-accent bg-warning-soft text-warning-soft-foreground border border-warning/60 font-semibold'
+                  : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
               }`}
               title="Toggle configuration details"
             >
@@ -1231,10 +1231,10 @@ export function TriggerNodeEditor({
                       }}
                       className={`${
                         itemCount === 1 ? 'px-4 min-w-[90px]' : 'w-full px-2'
-                      } py-1.5 rounded-lg text-xs font-medium transition flex items-center justify-center gap-1.5 border cursor-pointer text-center ${
+                      } py-1.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer text-center ${
                         isSelected
-                          ? 'bg-warning-soft text-warning-soft-foreground border-warning/60 font-semibold shadow-sm ring-1 ring-warning/30'
-                          : 'bg-surface-tertiary text-foreground/85 hover:text-foreground hover:bg-default-hover border-border'
+                          ? 'dash-tactile-raised-accent bg-warning-soft text-warning-soft-foreground border border-warning/65 font-semibold ring-1 ring-warning/35'
+                          : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                       }`}
                     >
                       <span className="truncate">{opt.label}</span>

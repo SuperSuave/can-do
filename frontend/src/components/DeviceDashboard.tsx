@@ -1464,11 +1464,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
           }}
         />
 
-        <main
-          className={`flex-1 min-w-0 w-full ${
-            activeSection === 'mqtt' ? '' : 'max-w-4xl'
-          }`}
-        >
+        <main className="flex-1 min-w-0 w-full">
           {activeSection === 'overview' && (
             <OverviewDiagnosticsView
               connected={connected}

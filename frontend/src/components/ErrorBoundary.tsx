@@ -28,6 +28,19 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Uncaught error in UI component:', error, errorInfo);
+    const msg = error?.message || '';
+    const isDynamicImportError =
+      /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError/i.test(msg);
+    if (isDynamicImportError && typeof window !== 'undefined') {
+      try {
+        const now = Date.now();
+        const lastAuto = parseInt(sessionStorage.getItem('cando_last_auto_reload') || '0', 10);
+        if (now - lastAuto > 10000) {
+          sessionStorage.setItem('cando_last_auto_reload', String(now));
+          window.location.reload();
+        }
+      } catch {}
+    }
   }
 
   private handleReset = () => {

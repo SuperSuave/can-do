@@ -36,14 +36,8 @@ export const HaToggleSwitch: React.FC<HaToggleSwitchProps> = ({
         className="cursor-pointer"
       >
         <Switch.Content>
-          <Switch.Control
-            className={`transition-colors duration-200 border ${
-              checked
-                ? '!bg-accent !border-accent'
-                : '!bg-default !border-border'
-            }`}
-          >
-            <Switch.Thumb className="!bg-accent-foreground shadow-sm" />
+          <Switch.Control>
+            <Switch.Thumb />
           </Switch.Control>
         </Switch.Content>
       </Switch>

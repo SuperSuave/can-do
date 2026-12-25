@@ -231,10 +231,10 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
 
     return (
       <div
-        className={`rounded-xl border transition-colors ${
+        className={`rounded-xl transition-colors ${
           hasConflict
-            ? 'border-danger/60 bg-danger-soft/20'
-            : 'border-border bg-surface-secondary/70'
+            ? 'border border-danger/60 bg-danger-soft/20'
+            : 'dash-tactile-well'
         } ${compact ? 'p-3 space-y-2' : 'p-4 space-y-3'}`}
       >
         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -307,7 +307,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
           }}
           className="w-full"
         >
-          <Select.Trigger className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-surface border border-border hover:border-border-secondary text-left transition cursor-pointer">
+          <Select.Trigger className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left cursor-pointer">
             <Select.Value className="flex items-center gap-2 min-w-0 text-xs font-semibold text-foreground">
               {() => (
                 <span className="flex items-center gap-2 min-w-0 truncate">
@@ -523,7 +523,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
           </div>
         )
       ) : (
-        <div className="rounded-xl border border-border bg-surface-secondary/40 px-3.5 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-xl dash-tactile-well px-3.5 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <Lock className="w-4 h-4 text-muted shrink-0" />
             <div className="min-w-0">
@@ -544,7 +544,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
       )}
 
       {/* Passive Bus Wiring Verification */}
-      <div className="rounded-xl border border-border bg-surface-secondary/50 p-3.5 space-y-3">
+      <div className="rounded-xl dash-tactile-well p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-start gap-2.5 min-w-0 flex-1">
             <Activity className="w-4 h-4 text-accent shrink-0 mt-0.5" />

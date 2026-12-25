@@ -51,7 +51,7 @@ export const ExportDropdown: React.FC<ExportDropdownProps> = ({
 
   const buttonClasses =
     variant === 'navbar'
-      ? 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-foreground bg-surface-secondary hover:bg-surface-tertiary border border-border transition select-none'
+      ? 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-foreground select-none'
       : 'dash-outline-btn inline-flex items-center gap-1.5 text-xs py-1.5 px-3.5 select-none';
 
   return (

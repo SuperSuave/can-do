@@ -40,20 +40,37 @@ import {
 import { SystemStatusSnapshot } from './utils/systemStatus';
 import { CatalogBusFilterValue, commandMatchesBusFilter } from './utils/busTopology';
 
-// Code-split dynamic imports for heavy tabs and secondary modals
-const AutomationBuilder = lazy(() => import('./components/AutomationBuilder').then(m => ({ default: m.AutomationBuilder })));
-const DeviceDashboard = lazy(() => import('./components/DeviceDashboard').then(m => ({ default: m.DeviceDashboard })));
-const VehicleDashboard = lazy(() => import('./components/VehicleDashboard').then(m => ({ default: m.VehicleDashboard })));
-const VehiclesTab = lazy(() => import('./components/VehiclesTab').then(m => ({ default: m.VehiclesTab })));
-const CommandDetailModal = lazy(() => import('./components/CommandDetailModal').then(m => ({ default: m.CommandDetailModal })));
-const CommandEditorModal = lazy(() => import('./components/CommandEditorModal').then(m => ({ default: m.CommandEditorModal })));
-const OnboardingWizardModal = lazy(() => import('./components/OnboardingWizardModal').then(m => ({ default: m.OnboardingWizardModal })));
-const NetworkSwitchModal = lazy(() => import('./components/NetworkSwitchModal').then(m => ({ default: m.NetworkSwitchModal })));
-const CatalogHealthModal = lazy(() => import('./components/CatalogHealthModal').then(m => ({ default: m.CatalogHealthModal })));
-const CategoryManagerModal = lazy(() => import('./components/CategoryManagerModal').then(m => ({ default: m.CategoryManagerModal })));
-const ExportModal = lazy(() => import('./components/ExportModal').then(m => ({ default: m.ExportModal })));
-const ImportModal = lazy(() => import('./components/ImportModal').then(m => ({ default: m.ImportModal })));
-const ContributeModal = lazy(() => import('./components/ContributeModal').then(m => ({ default: m.ContributeModal })));
+// Code-split dynamic imports with automatic single retry for transient chunk/HMR failures
+function isChunkLoadError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError/i.test(msg);
+}
+
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  factory: () => Promise<{ default: T }>
+): React.LazyExoticComponent<T> {
+  return lazy(() =>
+    factory().catch(async (err) => {
+      if (!isChunkLoadError(err)) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return factory();
+    })
+  );
+}
+
+const AutomationBuilder = lazyWithRetry(() => import('./components/AutomationBuilder').then(m => ({ default: m.AutomationBuilder })));
+const DeviceDashboard = lazyWithRetry(() => import('./components/DeviceDashboard').then(m => ({ default: m.DeviceDashboard })));
+const VehicleDashboard = lazyWithRetry(() => import('./components/VehicleDashboard').then(m => ({ default: m.VehicleDashboard })));
+const VehiclesTab = lazyWithRetry(() => import('./components/VehiclesTab').then(m => ({ default: m.VehiclesTab })));
+const CommandDetailModal = lazyWithRetry(() => import('./components/CommandDetailModal').then(m => ({ default: m.CommandDetailModal })));
+const CommandEditorModal = lazyWithRetry(() => import('./components/CommandEditorModal').then(m => ({ default: m.CommandEditorModal })));
+const OnboardingWizardModal = lazyWithRetry(() => import('./components/OnboardingWizardModal').then(m => ({ default: m.OnboardingWizardModal })));
+const NetworkSwitchModal = lazyWithRetry(() => import('./components/NetworkSwitchModal').then(m => ({ default: m.NetworkSwitchModal })));
+const CatalogHealthModal = lazyWithRetry(() => import('./components/CatalogHealthModal').then(m => ({ default: m.CatalogHealthModal })));
+const CategoryManagerModal = lazyWithRetry(() => import('./components/CategoryManagerModal').then(m => ({ default: m.CategoryManagerModal })));
+const ExportModal = lazyWithRetry(() => import('./components/ExportModal').then(m => ({ default: m.ExportModal })));
+const ImportModal = lazyWithRetry(() => import('./components/ImportModal').then(m => ({ default: m.ImportModal })));
+const ContributeModal = lazyWithRetry(() => import('./components/ContributeModal').then(m => ({ default: m.ContributeModal })));
 import {
   UserPreferences,
   FeatureOverridesConfig,
@@ -1662,12 +1679,18 @@ export default function App() {
           <div
             className="ev6-climate-bar max-w-full overflow-x-auto"
             style={{
-              borderColor: activeAmbientHex,
-              '--ambient-nav-border': activeAmbientHex,
+              '--ambient-nav-border':
+                ambientBrightness > 0
+                  ? `color-mix(in oklab, ${activeAmbientHex} 46%, var(--tactile-card-rim-top, var(--border)))`
+                  : 'var(--tactile-card-rim-mid, var(--border))',
+              '--ambient-nav-wash':
+                ambientBrightness > 0
+                  ? `color-mix(in oklab, ${activeAmbientHex} 5%, var(--tactile-card-bg, var(--surface)))`
+                  : 'var(--tactile-card-bg, var(--surface))',
               '--ambient-nav-glow':
                 ambientBrightness > 0
-                  ? `0 4px 16px -4px color-mix(in oklab, ${activeAmbientHex} 45%, transparent)`
-                  : undefined,
+                  ? `inset 0 -8px 16px -12px color-mix(in oklab, ${activeAmbientHex} 32%, transparent), 0 6px 18px -8px color-mix(in oklab, ${activeAmbientHex} 34%, transparent)`
+                  : 'var(--tactile-card-shadow, var(--surface-shadow))',
             } as React.CSSProperties}
           >
             <Tabs
@@ -1685,7 +1708,7 @@ export default function App() {
                   >
                     <Gauge className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 transition-colors ${activeMainTab === 'dashboard' ? 'text-accent' : 'text-muted'}`} />
                     <span>Dashboard</span>
-                    <Tabs.Indicator className="rounded-lg bg-segment border border-border shadow-sm" />
+                    <Tabs.Indicator className="rounded-lg" />
                   </Tabs.Tab>
 
                   <Tabs.Tab
@@ -1696,7 +1719,7 @@ export default function App() {
                   >
                     <Zap className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 transition-colors ${activeMainTab === 'automations' ? 'text-warning' : 'text-muted'}`} />
                     <span>Automations</span>
-                    <Tabs.Indicator className="rounded-lg bg-segment border border-border shadow-sm" />
+                    <Tabs.Indicator className="rounded-lg" />
                   </Tabs.Tab>
 
                   <Tabs.Tab
@@ -1707,7 +1730,7 @@ export default function App() {
                   >
                     <Layers className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 transition-colors ${activeMainTab === 'catalog' ? 'text-accent' : 'text-muted'}`} />
                     <span>Catalog</span>
-                    <Tabs.Indicator className="rounded-lg bg-segment border border-border shadow-sm" />
+                    <Tabs.Indicator className="rounded-lg" />
                   </Tabs.Tab>
 
                   <Tabs.Tab
@@ -1718,7 +1741,7 @@ export default function App() {
                   >
                     <Radio className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 transition-colors ${activeMainTab === 'device' ? 'text-success' : 'text-muted'}`} />
                     <span>Settings</span>
-                    <Tabs.Indicator className="rounded-lg bg-segment border border-border shadow-sm" />
+                    <Tabs.Indicator className="rounded-lg" />
                   </Tabs.Tab>
                 </Tabs.List>
               </Tabs.ListContainer>
@@ -1733,7 +1756,7 @@ export default function App() {
             size="sm"
             onPress={toggleTheme}
             aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-            className="dash-outline-btn inline-flex items-center gap-1.5 text-xs py-1.5 px-3 transition hover:border-accent"
+            className="inline-flex items-center gap-1.5 rounded-full text-xs font-semibold text-foreground py-1.5 px-3"
           >
             {theme === 'dark' ? (
               <>
@@ -1806,7 +1829,7 @@ export default function App() {
                 onSelectionChange={key => setCatalogSubTab(key as 'messages' | 'vehicles')}
                 aria-label="Catalog Sections"
               >
-                <Tabs.ListContainer className="bg-default border border-border rounded-xl">
+                <Tabs.ListContainer className="rounded-xl">
                   <Tabs.List className="gap-1 p-1">
                     <Tabs.Tab
                       id="messages"
@@ -1816,7 +1839,7 @@ export default function App() {
                     >
                       <Layers className={`w-3.5 h-3.5 ${catalogSubTab === 'messages' ? 'text-accent' : 'text-muted'}`} />
                       <span>Messages</span>
-                      <Tabs.Indicator className="rounded-lg bg-segment border border-border shadow-sm" />
+                      <Tabs.Indicator className="rounded-lg" />
                     </Tabs.Tab>
 
                     <Tabs.Tab
@@ -1827,7 +1850,7 @@ export default function App() {
                     >
                       <Car className={`w-3.5 h-3.5 ${catalogSubTab === 'vehicles' ? 'text-accent' : 'text-muted'}`} />
                       <span>Vehicles</span>
-                      <Tabs.Indicator className="rounded-lg bg-segment border border-border shadow-sm" />
+                      <Tabs.Indicator className="rounded-lg" />
                     </Tabs.Tab>
                   </Tabs.List>
                 </Tabs.ListContainer>
@@ -1854,10 +1877,10 @@ export default function App() {
                     size="sm"
                     onPress={() => persistCatalogToDevice(catalogRef.current)}
                     aria-label="Sync edited catalog to CAN Do device"
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition ${
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
                       catalogSyncStatus === 'error'
-                        ? 'bg-danger-soft text-danger-soft-foreground border-danger/30 hover:bg-danger/20'
-                        : 'bg-warning-soft text-warning-soft-foreground border-warning/30 hover:bg-warning/20'
+                        ? 'text-danger-soft-foreground ring-1 ring-danger/45'
+                        : 'text-warning-soft-foreground ring-1 ring-warning/45'
                     }`}
                   >
                     <Upload className="w-3.5 h-3.5" />
@@ -1873,10 +1896,10 @@ export default function App() {
                   size="sm"
                   onPress={() => setIsHealthOpen(true)}
                   aria-label="Open Catalog Validation Report"
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
                     validationReport.isValid
-                      ? 'bg-success-soft text-success-soft-foreground border-success/30 hover:bg-success/20'
-                      : 'bg-danger-soft text-danger-soft-foreground border-danger/30 hover:bg-danger/20 animate-pulse'
+                      ? 'text-success-soft-foreground ring-1 ring-success/40'
+                      : 'text-danger-soft-foreground ring-1 ring-danger/45 animate-pulse'
                   }`}
                 >
                   <span className={`status-dot ${validationReport.isValid ? 'green' : 'red'}`} />
@@ -2221,7 +2244,7 @@ export default function App() {
             <CloseButton
               aria-label="Dismiss staged contributions FAB"
               onPress={() => setIsContributeDismissed(true)}
-              className="size-8 rounded-full bg-surface-secondary/90 hover:bg-surface-tertiary border border-border text-muted hover:text-foreground shadow-overlay backdrop-blur transition flex items-center justify-center shrink-0 cursor-pointer pointer-events-auto"
+              className="size-8 rounded-full dash-tactile-icon-btn text-muted hover:text-foreground shadow-overlay backdrop-blur flex items-center justify-center shrink-0 cursor-pointer pointer-events-auto"
             />
           </div>
         )}
@@ -2235,14 +2258,14 @@ export default function App() {
                 size="sm"
                 onPress={() => setAutomationQueue([])}
                 aria-label="Clear queued automation items"
-                className="inline-flex items-center gap-1 h-9 px-3 rounded-full bg-overlay hover:bg-surface-secondary text-overlay-foreground border border-border text-xs font-semibold shadow-overlay backdrop-blur transition"
+                className="inline-flex items-center gap-1 h-9 px-3 rounded-full text-foreground text-xs font-semibold shadow-overlay backdrop-blur"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>Clear</span>
               </Button>
             )}
             <Button
-              variant="primary"
+              variant={automationQueue.length > 0 ? 'primary' : 'outline'}
               size="sm"
               onPress={() => {
                 if (automationQueue.length > 0) {

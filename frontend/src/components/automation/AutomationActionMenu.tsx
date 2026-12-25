@@ -188,7 +188,7 @@ export const AutomationActionMenu: React.FC<AutomationActionMenuProps> = ({
         left: menuCoords.left !== undefined ? `${menuCoords.left}px` : undefined,
         right: menuCoords.right !== undefined ? `${menuCoords.right}px` : undefined,
       }}
-      className="fixed z-[9999] w-[152px] max-w-[152px] min-w-[152px] box-border py-1.5 px-1 rounded-xl bg-overlay border border-border shadow-overlay backdrop-blur-md animate-in fade-in zoom-in-95 duration-100"
+      className="fixed z-[9999] w-[152px] max-w-[152px] min-w-[152px] box-border py-1.5 px-1 rounded-xl dash-tactile-card shadow-overlay backdrop-blur-md animate-in fade-in zoom-in-95 duration-100"
       onClick={(e) => e.stopPropagation()}
     >
       {/* 1. More info */}
@@ -306,20 +306,20 @@ export const AutomationActionMenu: React.FC<AutomationActionMenuProps> = ({
       {/* 3-dots kebab trigger button using HeroUI Button */}
       <Button
         ref={buttonRef}
-        variant="ghost"
+        variant="secondary"
         size={isSm ? 'sm' : 'md'}
         isIconOnly
         onPress={handleToggleOpen}
         aria-haspopup="true"
         aria-expanded={isOpen}
         aria-label={`Actions for automation ${rule.name || rule.id}`}
-        className={`!rounded-full flex items-center justify-center transition-colors duration-150 p-0 ${buttonDimensions} ${
+        className={`rounded-full flex items-center justify-center p-0 ${buttonDimensions} ${
           isOpen
-            ? '!bg-surface-tertiary text-foreground'
-            : '!bg-surface-secondary hover:!bg-surface-tertiary text-muted hover:text-foreground border-0'
+            ? 'text-foreground ring-1 ring-accent/55'
+            : 'text-muted hover:text-foreground'
         }`}
       >
-        <MoreVertical className={isSm ? 'w-4 h-4' : 'w-4 h-4'} />
+        <MoreVertical className="w-4 h-4" />
       </Button>
 
       {/* Portaled to document.body: on top layer, overlaps outer sidebar containers & cards */}

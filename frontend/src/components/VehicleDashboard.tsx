@@ -2749,7 +2749,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
           {/* HERO VEHICLE STAGE & QUICK ACTIONS CARD */}
           <Card
             id="unified-vehicle-cockpit-card"
-            className="overflow-hidden rounded-3xl bg-surface border border-border shadow-surface"
+            className="overflow-hidden rounded-3xl border"
           >
             {/* Dynamic Thermal Banner (Slides open when Remote Climate / HVAC is running, Rivian 3.0 style) */}
             {isThermalBannerActive && (
@@ -2819,14 +2819,14 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => setRemoteMqttModalOpen(true)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium transition cursor-pointer ${
                       remoteMqttActive
                         ? remoteMqttStatus.deviceOnline === false
-                          ? 'bg-warning-soft/70 text-warning-soft-foreground border-warning/40 hover:bg-warning-soft'
-                          : 'bg-success-soft/70 text-success-soft-foreground border-success/40 hover:bg-success-soft'
+                          ? 'border bg-warning-soft/70 text-warning-soft-foreground border-warning/40 hover:bg-warning-soft dash-tactile-raised-accent'
+                          : 'border bg-success-soft/70 text-success-soft-foreground border-success/40 hover:bg-success-soft dash-tactile-raised-accent'
                         : remoteMqttStatus.connecting
-                          ? 'bg-accent-soft/70 text-accent-soft-foreground border-accent/40'
-                          : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:border-accent/40'
+                          ? 'border bg-accent-soft/70 text-accent-soft-foreground border-accent/40'
+                          : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                     }`}
                   >
                     {remoteMqttActive || remoteMqttStatus.connecting ? (
@@ -2894,7 +2894,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     aria-label="Battery charge level"
                     className="w-full"
                   >
-                    <ProgressBar.Track className="w-full bg-surface-secondary rounded-full h-1.5 overflow-hidden border border-border/50">
+                    <ProgressBar.Track className="w-full rounded-full h-1.5 overflow-hidden">
                       <ProgressBar.Fill
                         className={`${soc !== null && soc <= 20
                           ? 'bg-danger'
@@ -2910,7 +2910,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
               {/* Contextual Closure Alert Strip (charging alone is not an alert) */}
               {hasClosureAlert && (
-                <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-surface-secondary border border-border text-xs text-foreground min-w-0">
+                <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl dash-tactile-well text-xs text-foreground min-w-0">
                   <AlertTriangle className="w-4 h-4 shrink-0 text-warning" />
                   <span className="font-medium truncate">
                     {openClosureCount > 0
@@ -3083,12 +3083,19 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     The neutral divider above is the top line; the sides and bottom use the ambient color. */}
                 <div
                   aria-hidden="true"
-                  className="hero-dock-rail pointer-events-none absolute inset-x-0 top-0 h-16 border-x-[1.5px] border-b-[1.5px] sm:h-[76px]"
+                  className="hero-dock-rail pointer-events-none absolute inset-x-0 top-0 h-16 border-x border-b sm:h-[76px]"
                   style={{
-                    borderColor: activeColorHex,
+                    borderColor:
+                      ambientBrightness === null || ambientBrightness > 0
+                        ? `color-mix(in oklab, ${activeColorHex} 46%, var(--tactile-card-rim-top, var(--border)))`
+                        : 'var(--tactile-card-rim-mid, var(--border))',
+                    background:
+                      ambientBrightness === null || ambientBrightness > 0
+                        ? `linear-gradient(180deg, transparent 20%, color-mix(in oklab, ${activeColorHex} 5%, transparent) 100%)`
+                        : 'transparent',
                     boxShadow:
                       ambientBrightness === null || ambientBrightness > 0
-                        ? `0 4px 16px -4px color-mix(in oklab, ${activeColorHex} 45%, transparent)`
+                        ? `inset 0 -8px 16px -12px color-mix(in oklab, ${activeColorHex} 30%, transparent), 0 6px 18px -8px color-mix(in oklab, ${activeColorHex} 30%, transparent)`
                         : undefined,
                   }}
                 />
@@ -3132,12 +3139,12 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           }
                         }}
                         onContextMenu={(e) => e.preventDefault()}
-                        className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition duration-150 border select-none touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                        className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition duration-150 select-none touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                           !doorLocksAvail.available
-                            ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                            ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border border-border'
                             : locked
-                            ? `cursor-pointer bg-foreground text-background border-foreground shadow-sm hover:opacity-90 ${lockHoldPressed ? 'scale-110' : ''}`
-                            : `cursor-pointer bg-warning-soft text-warning-soft-foreground border-warning/50 hover:bg-warning/20 ${lockHoldPressed ? 'scale-110' : ''}`
+                            ? `cursor-pointer dash-tactile-lock-active ${lockHoldPressed ? 'scale-110' : ''}`
+                            : `cursor-pointer bg-warning-soft text-warning-soft-foreground border border-warning/45 hover:bg-warning/20 dash-tactile-raised-accent ${lockHoldPressed ? 'scale-110' : ''}`
                         }`}
                         title={!doorLocksAvail.available ? doorLocksAvail.dimmedReason : locked ? 'Hold to unlock the car' : 'Tap to lock the car'}
                       >
@@ -3193,12 +3200,12 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               }
                             }}
                             onContextMenu={(e) => e.preventDefault()}
-                            className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition duration-150 border select-none touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                            className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition duration-150 select-none touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                               !frontWindowsAvail.available
-                                ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                                ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border border-border'
                                 : anyWindowOpen
-                                  ? `cursor-pointer bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm ${windowHoldPressed ? 'scale-110' : ''}`
-                                  : `cursor-pointer bg-surface text-foreground border-border hover:bg-surface-tertiary ${windowHoldPressed ? 'scale-110' : ''}`
+                                  ? `cursor-pointer bg-warning-soft text-warning-soft-foreground border border-warning/60 dash-tactile-raised-accent ${windowHoldPressed ? 'scale-110' : ''}`
+                                  : `cursor-pointer dash-tactile-icon-btn text-foreground ${windowHoldPressed ? 'scale-110' : ''}`
                             }`}
                           >
                             <FrontWindowsIcon className="w-5 h-5" />
@@ -3466,12 +3473,12 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 }
                               }}
                               onContextMenu={(e) => e.preventDefault()}
-                              className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition duration-150 border select-none touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                              className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition duration-150 select-none touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                                 !sunroofAvail.available
-                                  ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                                  ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border border-border'
                                   : isSunroofOpen
-                                    ? `cursor-pointer bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm ${sunroofHoldPressed ? 'scale-110' : ''}`
-                                    : `cursor-pointer bg-surface text-foreground border-border hover:bg-surface-tertiary ${sunroofHoldPressed ? 'scale-110' : ''}`
+                                    ? `cursor-pointer bg-warning-soft text-warning-soft-foreground border border-warning/60 dash-tactile-raised-accent ${sunroofHoldPressed ? 'scale-110' : ''}`
+                                    : `cursor-pointer dash-tactile-icon-btn text-foreground ${sunroofHoldPressed ? 'scale-110' : ''}`
                               }`}
                             >
                               <SunroofIcon className="w-5 h-5" />
@@ -3549,12 +3556,12 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           }
                         }}
                         onContextMenu={(e) => e.preventDefault()}
-                        className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition duration-150 border select-none touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                        className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition duration-150 select-none touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                           !trunkAvail.available
-                            ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                            ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border border-border'
                             : trunkOpen
-                              ? `cursor-pointer bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm ${trunkHoldPressed ? 'scale-110' : ''}`
-                              : `cursor-pointer bg-surface text-foreground border-border hover:bg-surface-tertiary ${trunkHoldPressed ? 'scale-110' : ''}`
+                              ? `cursor-pointer bg-warning-soft text-warning-soft-foreground border border-warning/60 dash-tactile-raised-accent ${trunkHoldPressed ? 'scale-110' : ''}`
+                              : `cursor-pointer dash-tactile-icon-btn text-foreground ${trunkHoldPressed ? 'scale-110' : ''}`
                         }`}
                         title={
                           !trunkAvail.available
@@ -3617,16 +3624,16 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                             }
                           }}
                           onContextMenu={(e) => e.preventDefault()}
-                          className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition duration-150 border select-none touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                          className={`w-11 h-11 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition duration-150 select-none touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                             !chargePortActionAvail.available || chargePortBusy
-                              ? 'opacity-60 pointer-events-none bg-surface-secondary text-muted border-border'
+                              ? 'opacity-60 pointer-events-none bg-surface-secondary text-muted border border-border'
                               : chargePortChargeMode
                                 ? chargePortActionMode === 'stop'
-                                  ? `cursor-pointer bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm ${portHoldPressed ? 'scale-110' : ''}`
-                                  : `cursor-pointer bg-success-soft text-success-soft-foreground border-success/60 shadow-sm ${portHoldPressed ? 'scale-110' : ''}`
+                                  ? `cursor-pointer bg-warning-soft text-warning-soft-foreground border border-warning/60 dash-tactile-raised-accent ${portHoldPressed ? 'scale-110' : ''}`
+                                  : `cursor-pointer bg-success-soft text-success-soft-foreground border border-success/60 dash-tactile-raised-accent ${portHoldPressed ? 'scale-110' : ''}`
                                 : chargePortOpen
-                                  ? `cursor-pointer bg-warning-soft text-warning-soft-foreground border-warning/60 shadow-sm ${portHoldPressed ? 'scale-110' : ''}`
-                                  : `cursor-pointer bg-surface text-foreground border-border hover:bg-surface-tertiary ${portHoldPressed ? 'scale-110' : ''}`
+                                  ? `cursor-pointer bg-warning-soft text-warning-soft-foreground border border-warning/60 dash-tactile-raised-accent ${portHoldPressed ? 'scale-110' : ''}`
+                                  : `cursor-pointer dash-tactile-icon-btn text-foreground ${portHoldPressed ? 'scale-110' : ''}`
                           }`}
                           title={chargePortTitle}
                         >
@@ -3667,7 +3674,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
             {/* LEFT SQUARE: CLIMATE (Tap opens full Climate overlay) */}
             <div
               id="climate-summary-square"
-              className="rounded-3xl bg-surface border border-border hover:border-accent/50 transition duration-200 shadow-surface flex flex-col justify-between p-4 sm:p-5 min-h-[176px]"
+              className="rounded-3xl dash-tactile-card dash-tactile-card-interactive flex flex-col justify-between p-4 sm:p-5 min-h-[176px]"
             >
               <button
                 type="button"
@@ -3677,11 +3684,11 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${hvacPower === true
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${hvacPower === true
                         ? isCoolingBanner
-                          ? 'bg-accent text-accent-foreground border-accent'
-                          : 'bg-warning text-warning-foreground border-warning'
-                        : 'bg-surface-secondary text-muted border-border'
+                          ? 'border bg-accent-soft text-accent border-accent/45 dash-tactile-raised-accent'
+                          : 'border bg-warning-soft text-warning border-warning/45 dash-tactile-raised-accent'
+                        : 'dash-tactile-badge text-muted'
                         }`}
                     >
                       <Wind className="w-4 h-4" />
@@ -3713,14 +3720,14 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 </div>
               </button>
 
-              <div className="pt-3 mt-2 border-t border-separator flex items-center justify-between gap-2 flex-wrap">
-                <div className={`flex items-center gap-1.5 ${!driverTempAvail.available ? 'opacity-50 pointer-events-none' : ''}`}>
+              <div className="pt-3 mt-2 border-t border-separator/60 flex items-center justify-between gap-2 flex-wrap">
+                <div className={`flex items-center gap-2 ${!driverTempAvail.available ? 'opacity-50 pointer-events-none' : ''}`}>
                   <button
                     type="button"
                     disabled={!driverTempAvail.available}
                     onClick={() => adjustTemp(true, -1)}
                     aria-label="Decrease target temperature"
-                    className="w-10 h-10 rounded-full bg-surface-secondary hover:bg-surface-tertiary border border-border flex items-center justify-center text-foreground transition-colors cursor-pointer"
+                    className="w-10 h-10 rounded-full dash-tactile-icon-btn flex items-center justify-center text-foreground cursor-pointer"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
@@ -3729,7 +3736,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     disabled={!driverTempAvail.available}
                     onClick={() => adjustTemp(true, 1)}
                     aria-label="Increase target temperature"
-                    className="w-10 h-10 rounded-full bg-surface-secondary hover:bg-surface-tertiary border border-border flex items-center justify-center text-foreground transition-colors cursor-pointer"
+                    className="w-10 h-10 rounded-full dash-tactile-icon-btn flex items-center justify-center text-foreground cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -3740,9 +3747,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveOverlay('climate')}
-                    className="text-xs font-semibold text-accent hover:underline cursor-pointer whitespace-nowrap px-1 py-2"
+                    className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full dash-tactile-btn text-xs font-semibold text-foreground cursor-pointer whitespace-nowrap"
                   >
-                    Open
+                    <span>Open</span>
                   </button>
                 )}
               </div>
@@ -3751,7 +3758,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
             {/* RIGHT SQUARE: CHARGING & ENERGY (Tap opens full Charging overlay) */}
             <div
               id="energy-summary-square"
-              className="rounded-3xl bg-surface border border-border hover:border-success/50 transition duration-200 shadow-surface flex flex-col justify-between p-4 sm:p-5 min-h-[176px]"
+              className="rounded-3xl dash-tactile-card dash-tactile-card-interactive flex flex-col justify-between p-4 sm:p-5 min-h-[176px]"
             >
               <button
                 type="button"
@@ -3761,9 +3768,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${isCharging
-                        ? 'bg-success text-success-foreground border-success'
-                        : 'bg-success-soft text-success border-success/30'
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${isCharging
+                        ? 'border bg-success-soft text-success border-success/45 dash-tactile-raised-accent'
+                        : 'dash-tactile-badge text-success'
                         }`}
                     >
                       <BatteryCharging className="w-4 h-4" />
@@ -3812,8 +3819,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 </div>
               </button>
 
-              <div className="pt-3 mt-2 border-t border-separator space-y-2">
-                <div className="relative w-full h-1.5 rounded-full bg-surface-secondary overflow-hidden border border-border/50">
+              <div className="pt-3 mt-2 border-t border-separator/60 space-y-2">
+                <div className="relative w-full h-1.5 rounded-full dash-tactile-well overflow-hidden">
                   <div
                     className={`h-full rounded-full transition duration-300 ${isCharging ? 'bg-success charge-bar-active' : 'bg-accent'}`}
                     style={{ width: `${Math.min(100, Math.max(0, soc ?? 0))}%` }}
@@ -3824,7 +3831,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     style={{ left: `${Math.min(99, acChargeLimit ?? 80)}%` }}
                   />
                 </div>
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="text-muted font-mono tabular-nums truncate">
                     {batteryMinTempC !== null && batteryMaxTempC !== null
                       ? `${batteryMinTempC}–${batteryMaxTempC}°C`
@@ -3833,9 +3840,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveOverlay('charging')}
-                    className="text-xs font-semibold text-accent hover:underline cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full dash-tactile-btn text-xs font-semibold text-foreground cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    Open
+                    <span>Open</span>
                   </button>
                 </div>
               </div>
@@ -3843,7 +3850,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
           </div>
 
           {/* SECONDARY ROWS BELOW THE 2 SQUARES */}
-          <div className="rounded-3xl bg-surface border border-border shadow-surface divide-y divide-separator overflow-hidden">
+          <div className="rounded-3xl dash-tactile-card divide-y divide-separator/80 overflow-hidden">
             {/* Ambient Mood Lighting Row (Opens Overlay) */}
             <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5">
               <button
@@ -3853,14 +3860,20 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl py-0.5"
               >
                 <span
-                  className="w-9 h-9 rounded-full border border-border flex items-center justify-center shrink-0 bg-surface-secondary"
+                  className="w-9 h-9 rounded-full dash-tactile-badge flex items-center justify-center shrink-0"
                   style={{
-                    boxShadow: ambientBrightness && ambientBrightness > 0 ? `0 0 10px ${activeColorHex}` : 'none'
+                    boxShadow:
+                      ambientBrightness && ambientBrightness > 0
+                        ? `0 0 10px -2px color-mix(in oklab, ${activeColorHex} 50%, transparent)`
+                        : undefined,
                   }}
                 >
                   <span
                     className="w-4 h-4 rounded-full"
-                    style={{ backgroundColor: activeColorHex }}
+                    style={{
+                      backgroundColor: activeColorHex,
+                      opacity: ambientBrightness === 0 ? 0.45 : 0.92,
+                    }}
                   />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -3880,15 +3893,30 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   id="ambient-light-power-toggle"
                   disabled={!ambientBrightnessAvail.available}
                   onClick={() => { if (ambientBrightnessAvail.available) handleToggleAmbientPower(); }}
-                  className={`px-3.5 min-h-[38px] rounded-xl text-xs font-bold transition-colors border shrink-0 ${
+                  style={
+                    ambientBrightnessAvail.available && ambientBrightness !== null && ambientBrightness > 0
+                      ? {
+                          borderColor: `color-mix(in oklab, ${activeColorHex} 45%, var(--tactile-btn-rim-top, var(--border)))`,
+                          background: `color-mix(in oklab, ${activeColorHex} 14%, var(--tactile-btn-bg, var(--surface-secondary)))`,
+                        }
+                      : undefined
+                  }
+                  className={`inline-flex items-center gap-2 px-4 min-h-[38px] rounded-full text-xs font-bold transition shrink-0 ${
                     !ambientBrightnessAvail.available
-                      ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border-border'
+                      ? 'opacity-50 pointer-events-none bg-surface-secondary text-muted border border-border'
                       : ambientBrightness !== null && ambientBrightness > 0
-                      ? 'cursor-pointer bg-accent text-accent-foreground border-accent shadow-sm'
-                      : 'cursor-pointer bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                      ? 'cursor-pointer border text-foreground dash-tactile-raised-accent'
+                      : 'cursor-pointer dash-tactile-btn text-foreground/85 hover:text-foreground'
                   }`}
                 >
-                  {ambientBrightness !== null && ambientBrightness > 0 ? 'On' : 'Off'}
+                  {ambientBrightness !== null && ambientBrightness > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: activeColorHex }}
+                    />
+                  )}
+                  <span>{ambientBrightness !== null && ambientBrightness > 0 ? 'On' : 'Off'}</span>
                 </button>
               </div>
             </div>
@@ -3915,10 +3943,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <span
-                    className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 ${
+                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
                       isLocationFresh(vehicleLocation)
-                        ? 'bg-accent-soft border-accent/30 text-accent'
-                        : 'bg-surface-secondary border-border text-muted'
+                        ? 'border bg-accent-soft border-accent/45 text-accent dash-tactile-raised-accent'
+                        : 'dash-tactile-badge text-muted'
                     }`}
                   >
                     <MapPin className="w-4 h-4" aria-hidden="true" />
@@ -3941,7 +3969,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Open last known vehicle location in Maps"
-                  className="inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl text-xs font-semibold bg-surface-secondary hover:bg-surface-tertiary text-foreground border border-border transition-colors shrink-0 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-full text-xs font-semibold dash-tactile-btn text-foreground shrink-0 whitespace-nowrap"
                 >
                   <span>Maps</span>
                   <ExternalLink className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
@@ -3961,29 +3989,29 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       >
         <ModalBackdrop variant="blur" className="bg-backdrop backdrop-blur-sm">
           <ModalContainer placement="center" scroll="inside" className="p-2 sm:p-6 justify-end sm:justify-center items-center">
-            <ModalDialog className="relative w-full max-w-xl rounded-t-3xl sm:rounded-3xl border border-border bg-surface text-foreground shadow-overlay overflow-hidden my-0 sm:my-auto p-0 flex flex-col max-h-[88vh]">
-              <ModalHeader className="px-5 py-4 pr-16 border-b border-separator bg-surface-secondary/60 flex flex-row items-center gap-3 shrink-0">
+            <ModalDialog className="relative w-full max-w-xl rounded-t-3xl sm:rounded-3xl border text-foreground overflow-hidden my-0 sm:my-auto p-0 flex flex-col max-h-[88vh]">
+              <ModalHeader className="px-5 py-4 pr-16 border-b border-separator/70 bg-transparent flex flex-row items-center gap-3 shrink-0">
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <span
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${activeOverlay === 'charging'
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${activeOverlay === 'charging'
                       ? isCharging
-                        ? 'bg-success text-success-foreground border-success'
-                        : 'bg-success-soft text-success border-success/30'
+                        ? 'bg-success-soft text-success border border-success/45 dash-tactile-raised-accent'
+                        : 'dash-tactile-badge text-success'
                       : activeOverlay === 'climate' || activeOverlay === 'remote_climate'
                         ? hvacPower === true
                           ? isCoolingBanner
-                            ? 'bg-accent text-accent-foreground border-accent'
-                            : 'bg-warning text-warning-foreground border-warning'
-                          : 'bg-accent-soft text-accent border-accent/30'
+                            ? 'bg-accent-soft text-accent border border-accent/45 dash-tactile-raised-accent'
+                            : 'bg-warning-soft text-warning border border-warning/45 dash-tactile-raised-accent'
+                          : 'dash-tactile-badge text-muted'
                         : activeOverlay === 'windows'
                           ? anyWindowOpen
-                            ? 'bg-warning-soft text-warning-soft-foreground border-warning/40'
-                            : 'bg-accent-soft text-accent border-accent/30'
+                            ? 'bg-warning-soft text-warning-soft-foreground border border-warning/45 dash-tactile-raised-accent'
+                            : 'dash-tactile-badge text-accent'
                           : activeOverlay === 'sunroof'
                             ? isSunroofOpen
-                              ? 'bg-warning-soft text-warning-soft-foreground border-warning/40'
-                              : 'bg-accent-soft text-accent border-accent/30'
-                            : 'bg-accent-soft text-accent border-accent/30'
+                              ? 'bg-warning-soft text-warning-soft-foreground border border-warning/45 dash-tactile-raised-accent'
+                              : 'dash-tactile-badge text-accent'
+                            : 'dash-tactile-badge text-accent'
                       }`}
                   >
                     {activeOverlay === 'charging' ? (
@@ -4045,7 +4073,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 type="button"
                 onClick={() => setActiveOverlay(null)}
                 aria-label="Close overlay"
-                className="absolute top-4 right-4 z-20 w-10 h-10 rounded-full bg-surface hover:bg-surface-tertiary border border-border flex items-center justify-center text-muted hover:text-foreground transition-colors cursor-pointer shrink-0 shadow-sm"
+                className="absolute top-4 right-4 z-20 w-10 h-10 rounded-full dash-tactile-icon-btn flex items-center justify-center text-muted hover:text-foreground cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -4083,7 +4111,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 setActiveOverlay(null);
                                 onNavigateToSettings();
                               }}
-                              className="px-2.5 py-1 rounded-lg bg-warning/20 hover:bg-warning/30 border border-warning/40 font-semibold text-[11px] cursor-pointer transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                              className="px-3 py-1 rounded-full bg-warning-soft/70 hover:bg-warning-soft border border-warning/45 text-warning-soft-foreground font-semibold text-[11px] cursor-pointer transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                             >
                               Bus wiring settings
                             </button>
@@ -4093,7 +4121,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
                       {hvacPower === true ? (
                         <div className="space-y-4">
-                          <div className="p-4 rounded-2xl bg-surface-secondary border border-border space-y-3">
+                          <div className="p-4 rounded-2xl dash-tactile-well space-y-3">
                             <div className="flex items-center justify-between gap-3">
                               <div className="flex items-center gap-2">
                                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-success-soft text-success-soft-foreground border border-success/40">
@@ -4142,7 +4170,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               </div>
                             </div>
 
-                            <p className="text-xs text-muted border-t border-separator pt-2.5">
+                            <p className="text-xs text-muted border-t border-separator/60 pt-2.5">
                               Temperature and defrost are fixed when the session starts.
                             </p>
                           </div>
@@ -4157,10 +4185,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 id="remote-climate-live-wheel-btn"
                                 aria-pressed={wheelIsOn}
                                 onClick={cycleSteeringHeat}
-                                className={`w-full min-h-[48px] px-4 py-2.5 rounded-2xl border flex items-center justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                className={`w-full min-h-[48px] px-4 py-2.5 rounded-2xl flex items-center justify-between gap-3 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                                   wheelIsOn
-                                    ? 'bg-warning-soft text-warning-soft-foreground border-warning/50'
-                                    : 'bg-surface-secondary text-foreground border-border hover:bg-surface-tertiary'
+                                    ? 'border bg-warning-soft text-warning-soft-foreground border-warning/45 dash-tactile-raised-accent'
+                                    : 'dash-tactile-btn text-foreground'
                                 }`}
                               >
                                 <span className="flex items-center gap-2.5 text-sm font-semibold">
@@ -4198,10 +4226,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                         sanitizeRemoteClimateSettings(preset.settings, { hasHeatedWheel })
                                       )
                                     }
-                                    className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                    className={`min-h-[40px] px-3 py-2 rounded-full text-xs font-semibold transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                                       isSelected
-                                        ? 'bg-accent text-accent-foreground border-accent shadow-sm'
-                                        : 'bg-surface-secondary text-foreground border-border hover:bg-surface-tertiary'
+                                        ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent'
+                                        : 'dash-tactile-btn text-foreground/90 hover:text-foreground'
                                     }`}
                                   >
                                     {preset.label}
@@ -4212,7 +4240,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           </div>
 
                           {/* Target Temperature Stepper */}
-                          <div className="p-4 rounded-2xl bg-surface-secondary border border-border">
+                          <div className="p-4 rounded-2xl dash-tactile-well">
                             <div className="flex items-center justify-between gap-2 mb-3">
                               <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
                                 Target Temperature
@@ -4234,7 +4262,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                     tempC: stepRemoteClimateTempC(prev.tempC, -1, tempUnit),
                                   }))
                                 }
-                                className="min-w-[44px] min-h-[44px] rounded-full bg-surface hover:bg-surface-tertiary text-foreground border border-border flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                                className="min-w-[44px] min-h-[44px] rounded-full dash-tactile-icon-btn text-foreground flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                               >
                                 <Minus className="w-4 h-4" />
                               </button>
@@ -4251,7 +4279,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                     tempC: stepRemoteClimateTempC(prev.tempC, 1, tempUnit),
                                   }))
                                 }
-                                className="min-w-[44px] min-h-[44px] rounded-full bg-surface hover:bg-surface-tertiary text-foreground border border-border flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                                className="min-w-[44px] min-h-[44px] rounded-full dash-tactile-icon-btn text-foreground flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                               >
                                 <Plus className="w-4 h-4" />
                               </button>
@@ -4274,10 +4302,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                     frontDefrost: !prev.frontDefrost,
                                   }))
                                 }
-                                className={`min-h-[60px] px-2.5 py-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                className={`min-h-[60px] px-2.5 py-2.5 rounded-2xl flex flex-col items-center justify-center gap-1.5 text-xs font-semibold transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                                   remoteClimateConfig.frontDefrost
-                                    ? 'bg-warning-soft text-warning-soft-foreground border-warning/50'
-                                    : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                                    ? 'border bg-warning-soft text-warning-soft-foreground border-warning/45 dash-tactile-raised-accent'
+                                    : 'dash-tactile-btn text-muted hover:text-foreground'
                                 }`}
                               >
                                 <FrontDefrostIcon className="w-5 h-5" />
@@ -4294,10 +4322,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                     rearDefrost: !prev.rearDefrost,
                                   }))
                                 }
-                                className={`min-h-[60px] px-2.5 py-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                className={`min-h-[60px] px-2.5 py-2.5 rounded-2xl flex flex-col items-center justify-center gap-1.5 text-xs font-semibold transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                                   remoteClimateConfig.rearDefrost
-                                    ? 'bg-warning-soft text-warning-soft-foreground border-warning/50'
-                                    : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                                    ? 'border bg-warning-soft text-warning-soft-foreground border-warning/45 dash-tactile-raised-accent'
+                                    : 'dash-tactile-btn text-muted hover:text-foreground'
                                 }`}
                               >
                                 <RearDefrostIcon className="w-5 h-5" />
@@ -4315,10 +4343,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                       steeringHeat: !prev.steeringHeat,
                                     }))
                                   }
-                                  className={`min-h-[60px] px-2.5 py-2.5 rounded-2xl border flex flex-col items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                  className={`min-h-[60px] px-2.5 py-2.5 rounded-2xl flex flex-col items-center justify-center gap-1.5 text-xs font-semibold transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                                     remoteClimateConfig.steeringHeat
-                                      ? 'bg-warning-soft text-warning-soft-foreground border-warning/50'
-                                      : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                                      ? 'border bg-warning-soft text-warning-soft-foreground border-warning/45 dash-tactile-raised-accent'
+                                      : 'dash-tactile-btn text-muted hover:text-foreground'
                                   }`}
                                 >
                                   <HeatedWheelIcon className="w-5 h-5" />
@@ -4347,10 +4375,10 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                         durationMinutes: mins,
                                       }))
                                     }
-                                    className={`min-h-[40px] px-2 py-2 rounded-xl border text-xs font-bold font-mono tabular-nums transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                    className={`min-h-[40px] px-2 py-2 rounded-full text-xs font-bold font-mono tabular-nums transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                                       active
-                                        ? 'bg-foreground text-background border-foreground'
-                                        : 'bg-surface-secondary text-foreground border-border hover:bg-surface-tertiary'
+                                        ? 'dash-tactile-lock-active'
+                                        : 'dash-tactile-btn text-foreground/90 hover:text-foreground'
                                     }`}
                                   >
                                     {mins}m
@@ -4405,7 +4433,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   <div id="energy-charging-card">
                     <div className="p-5 space-y-4">
                       {isCharging && (
-                        <div className="p-3.5 rounded-2xl bg-success-soft/60 border border-success/35 flex flex-wrap items-center justify-between gap-3">
+                        <div className="p-3.5 rounded-2xl bg-success-soft/45 border border-success/40 dash-tactile-raised-accent flex flex-wrap items-center justify-between gap-3">
                           <div className="space-y-0.5">
                             <span className="text-[11px] font-semibold uppercase tracking-wide text-success block">
                               {chargeType === 'dc' ? 'DC Fast Charging' : chargeType === 'ac' ? 'AC Level 2 Charging' : 'Charging Active'}
@@ -4435,7 +4463,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       )}
 
                       {/* Clean Hairline Telemetry Row */}
-                      <div className="grid grid-cols-4 gap-3 pb-3.5 border-b border-separator text-xs">
+                      <div className="grid grid-cols-4 gap-3 pb-3.5 border-b border-separator/60 text-xs">
                         <div>
                           <span className="text-muted block">HV State</span>
                           <span className="text-base font-bold font-mono tabular-nums text-foreground mt-0.5 block">
@@ -4495,7 +4523,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 setActiveOverlay(null);
                                 (onNavigateToPowerSettings || onNavigateToSettings)?.();
                               }}
-                              className="px-2.5 py-1 rounded-lg bg-surface hover:bg-surface-secondary text-foreground border border-border text-[11px] font-semibold transition cursor-pointer shrink-0"
+                              className="px-3 py-1 rounded-full dash-tactile-btn text-foreground text-[11px] font-semibold transition cursor-pointer shrink-0"
                             >
                               Power Settings
                             </button>
@@ -4515,7 +4543,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               {acChargeLimit !== null ? `${acChargeLimit}%` : '80%'}
                             </span>
                           </div>
-                          <div className={`grid grid-cols-5 gap-1 p-1 rounded-xl bg-surface-secondary border border-border ${!acChargeAvail.available ? 'opacity-50 pointer-events-none' : ''}`}>
+                          <div className={`grid grid-cols-5 gap-1 p-1 rounded-full dash-tactile-well ${!acChargeAvail.available ? 'opacity-50 pointer-events-none' : ''}`}>
                             {chargeLimitPresets.map(pct => {
                               const active = (acChargeLimit ?? 80) === pct;
                               return (
@@ -4525,9 +4553,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                   disabled={!acChargeAvail.available}
                                   id={pct === 80 ? 'cycle-ac-limit-btn' : `ac-limit-${pct}`}
                                   onClick={() => setDirectAcLimit(pct)}
-                                  className={`py-2 rounded-lg font-mono tabular-nums font-semibold transition-colors cursor-pointer ${active
-                                    ? 'bg-success text-success-foreground shadow-sm'
-                                    : 'text-muted hover:text-foreground hover:bg-surface-tertiary'
+                                  className={`py-2 rounded-full font-mono tabular-nums font-semibold transition cursor-pointer ${active
+                                    ? 'border bg-success-soft text-success-soft-foreground border-success/45 dash-tactile-raised-accent'
+                                    : 'text-muted hover:text-foreground hover:bg-foreground/5'
                                     }`}
                                 >
                                   {pct}%
@@ -4547,7 +4575,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               {dcChargeLimit !== null ? `${dcChargeLimit}%` : '80%'}
                             </span>
                           </div>
-                          <div className={`grid grid-cols-5 gap-1 p-1 rounded-xl bg-surface-secondary border border-border ${!dcChargeAvail.available ? 'opacity-50 pointer-events-none' : ''}`}>
+                          <div className={`grid grid-cols-5 gap-1 p-1 rounded-full dash-tactile-well ${!dcChargeAvail.available ? 'opacity-50 pointer-events-none' : ''}`}>
                             {chargeLimitPresets.map(pct => {
                               const active = (dcChargeLimit ?? 80) === pct;
                               return (
@@ -4557,9 +4585,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                   disabled={!dcChargeAvail.available}
                                   id={pct === 80 ? 'cycle-dc-limit-btn' : `dc-limit-${pct}`}
                                   onClick={() => setDirectDcLimit(pct)}
-                                  className={`py-2 rounded-lg font-mono tabular-nums font-semibold transition-colors cursor-pointer ${active
-                                    ? 'bg-accent text-accent-foreground shadow-sm'
-                                    : 'text-muted hover:text-foreground hover:bg-surface-tertiary'
+                                  className={`py-2 rounded-full font-mono tabular-nums font-semibold transition cursor-pointer ${active
+                                    ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent'
+                                    : 'text-muted hover:text-foreground hover:bg-foreground/5'
                                     }`}
                                 >
                                   {pct}%
@@ -4579,7 +4607,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               {acCurrentLimit ?? '--'}
                             </span>
                           </div>
-                          <div className={`grid grid-cols-3 gap-1 p-1 rounded-xl bg-surface-secondary border border-border ${!acCurrentLimitAvail.available ? 'opacity-50 pointer-events-none' : ''}`}>
+                          <div className={`grid grid-cols-3 gap-1 p-1 rounded-full dash-tactile-well ${!acCurrentLimitAvail.available ? 'opacity-50 pointer-events-none' : ''}`}>
                             {(['60%', '90%', '100%'] as const).map(pct => {
                               const active = acCurrentLimit === pct;
                               return (
@@ -4588,9 +4616,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                   type="button"
                                   disabled={!acCurrentLimitAvail.available}
                                   onClick={() => setDirectAcCurrentLimit(pct)}
-                                  className={`py-2 rounded-lg font-mono tabular-nums font-semibold transition-colors cursor-pointer ${active
-                                    ? 'bg-success text-success-foreground shadow-sm'
-                                    : 'text-muted hover:text-foreground hover:bg-surface-tertiary'
+                                  className={`py-2 rounded-full font-mono tabular-nums font-semibold transition cursor-pointer ${active
+                                    ? 'border bg-success-soft text-success-soft-foreground border-success/45 dash-tactile-raised-accent'
+                                    : 'text-muted hover:text-foreground hover:bg-foreground/5'
                                     }`}
                                 >
                                   {pct}
@@ -4640,9 +4668,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       <button
                         type="button"
                         onClick={executeRemoteClimateToggle}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${hvacPower === true
-                          ? 'bg-warning-soft text-warning border-warning/50'
-                          : 'bg-surface-secondary text-foreground border-border hover:bg-surface-tertiary'
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${hvacPower === true
+                          ? 'border bg-warning-soft text-warning border-warning/50 dash-tactile-raised-accent'
+                          : 'dash-tactile-btn text-foreground'
                           }`}
                       >
                         {hvacPower === true ? 'Turn Climate Off' : 'Start Remote Climate'}
@@ -4652,14 +4680,14 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     <div className="p-5 space-y-4">
                       {/* Unified or Split Temperature Dial + Quick Presets */}
                       {isSyncedMode ? (
-                        <div className="p-3.5 rounded-2xl bg-surface-secondary border border-border space-y-3">
+                        <div className="p-3.5 rounded-2xl dash-tactile-well space-y-3">
                           <div className="flex items-center justify-center gap-4">
                             <button
                               type="button"
                               id="driver-temp-down"
                               onClick={() => adjustTemp(true, -1)}
                               aria-label="Decrease cabin temperature"
-                              className="w-10 h-10 rounded-full bg-surface hover:bg-surface-tertiary text-foreground border border-border flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                              className="w-10 h-10 rounded-full dash-tactile-icon-btn text-foreground flex items-center justify-center cursor-pointer shrink-0"
                             >
                               <Minus className="w-4 h-4" />
                             </button>
@@ -4676,14 +4704,14 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               id="driver-temp-up"
                               onClick={() => adjustTemp(true, 1)}
                               aria-label="Increase cabin temperature"
-                              className="w-10 h-10 rounded-full bg-surface hover:bg-surface-tertiary text-foreground border border-border flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                              className="w-10 h-10 rounded-full dash-tactile-icon-btn text-foreground flex items-center justify-center cursor-pointer shrink-0"
                             >
                               <Plus className="w-4 h-4" />
                             </button>
                           </div>
 
                           {/* 1-Tap Temperature Quick Presets */}
-                          <div className="grid grid-cols-4 gap-1.5 text-xs">
+                          <div className="grid grid-cols-4 gap-2 text-xs">
                             {tempPresets.map(tVal => {
                               const active = driverTemp === tVal;
                               return (
@@ -4691,9 +4719,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                   key={tVal}
                                   type="button"
                                   onClick={() => setPresetTemp(tVal)}
-                                  className={`py-1.5 rounded-lg font-mono tabular-nums font-semibold border transition-colors cursor-pointer ${active
-                                    ? 'bg-accent text-accent-foreground border-accent shadow-sm'
-                                    : 'bg-surface text-muted border-border hover:text-foreground'
+                                  className={`py-2 rounded-full font-mono tabular-nums font-semibold transition cursor-pointer ${active
+                                    ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent'
+                                    : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                                     }`}
                                 >
                                   {tVal}°{tempUnit}
@@ -4704,7 +4732,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         </div>
                       ) : (
                         <div className="grid grid-cols-2 gap-3">
-                          <div className="p-3 rounded-2xl bg-surface-secondary border border-border flex flex-col items-center">
+                          <div className="p-3 rounded-2xl dash-tactile-well flex flex-col items-center">
                             <span className="text-[11px] text-muted font-semibold mb-1.5">Driver</span>
                             <div className="flex items-center justify-center gap-2.5">
                               <button
@@ -4712,7 +4740,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 id="driver-temp-down"
                                 aria-label="Decrease driver temperature"
                                 onClick={() => adjustTemp(true, -1)}
-                                className="w-11 h-11 sm:w-10 sm:h-10 rounded-full bg-surface hover:bg-surface-tertiary text-foreground border border-border flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                                className="w-11 h-11 sm:w-10 sm:h-10 rounded-full dash-tactile-icon-btn text-foreground flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                               >
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
@@ -4724,14 +4752,14 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 id="driver-temp-up"
                                 aria-label="Increase driver temperature"
                                 onClick={() => adjustTemp(true, 1)}
-                                className="w-11 h-11 sm:w-10 sm:h-10 rounded-full bg-surface hover:bg-surface-tertiary text-foreground border border-border flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                                className="w-11 h-11 sm:w-10 sm:h-10 rounded-full dash-tactile-icon-btn text-foreground flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </div>
 
-                          <div className="p-3 rounded-2xl bg-surface-secondary border border-border flex flex-col items-center">
+                          <div className="p-3 rounded-2xl dash-tactile-well flex flex-col items-center">
                             <span className="text-[11px] text-muted font-semibold mb-1.5">Passenger</span>
                             <div className="flex items-center justify-center gap-2.5">
                               <button
@@ -4739,7 +4767,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 id="pass-temp-down"
                                 aria-label="Decrease passenger temperature"
                                 onClick={() => adjustTemp(false, -1)}
-                                className="w-11 h-11 sm:w-10 sm:h-10 rounded-full bg-surface hover:bg-surface-tertiary text-foreground border border-border flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                                className="w-11 h-11 sm:w-10 sm:h-10 rounded-full dash-tactile-icon-btn text-foreground flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                               >
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
@@ -4751,7 +4779,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 id="pass-temp-up"
                                 aria-label="Increase passenger temperature"
                                 onClick={() => adjustTemp(false, 1)}
-                                className="w-11 h-11 sm:w-10 sm:h-10 rounded-full bg-surface hover:bg-surface-tertiary text-foreground border border-border flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                                className="w-11 h-11 sm:w-10 sm:h-10 rounded-full dash-tactile-icon-btn text-foreground flex items-center justify-center cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
@@ -4776,9 +4804,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               next ? 'Driver-Only Climate Activated' : 'Driver-Only Climate Inactive'
                             );
                           }}
-                          className={`px-3 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition flex items-center justify-center gap-1.5 cursor-pointer border ${driverOnly === true
-                            ? 'bg-accent-soft text-accent-soft-foreground border-accent/50 shadow-sm'
-                            : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                          className={`px-3.5 py-2.5 rounded-full text-xs font-semibold whitespace-nowrap transition flex items-center justify-center gap-1.5 cursor-pointer ${driverOnly === true
+                            ? 'border bg-accent-soft text-accent-soft-foreground border-accent/50 dash-tactile-raised-accent'
+                            : 'dash-tactile-btn text-muted hover:text-foreground'
                             }`}
                         >
                           <User className={`w-3.5 h-3.5 shrink-0 ${driverOnly === true ? 'text-accent' : 'text-muted'}`} />
@@ -4804,9 +4832,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               next ? 'Dual Climate Synced' : 'Dual Climate Split'
                             );
                           }}
-                          className={`px-3 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition flex items-center justify-center gap-1.5 cursor-pointer border ${isSyncedMode
-                            ? 'bg-accent-soft text-accent-soft-foreground border-accent/50 shadow-sm'
-                            : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                          className={`px-3.5 py-2.5 rounded-full text-xs font-semibold whitespace-nowrap transition flex items-center justify-center gap-1.5 cursor-pointer ${isSyncedMode
+                            ? 'border bg-accent-soft text-accent-soft-foreground border-accent/50 dash-tactile-raised-accent'
+                            : 'dash-tactile-btn text-muted hover:text-foreground'
                             }`}
                         >
                           <Link2 className={`w-3.5 h-3.5 shrink-0 ${isSyncedMode ? 'text-accent' : 'text-muted'}`} />
@@ -4815,12 +4843,12 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       </div>
 
                       {/* Clean Segmented Switch: Comfort vs Fan & Vents (Reduces visual overload) */}
-                      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface-secondary border border-border text-xs">
+                      <div className="grid grid-cols-2 gap-1 p-1 rounded-full dash-tactile-well text-xs">
                         <button
                           type="button"
                           onClick={() => setClimateTab('comfort')}
-                          className={`py-2 px-3 rounded-lg font-semibold transition-colors cursor-pointer whitespace-nowrap ${climateTab === 'comfort'
-                            ? 'bg-surface text-foreground shadow-sm border border-border/60'
+                          className={`py-2 px-3 rounded-full font-semibold transition cursor-pointer whitespace-nowrap ${climateTab === 'comfort'
+                            ? 'dash-tactile-btn text-foreground'
                             : 'text-muted hover:text-foreground'
                             }`}
                         >
@@ -4829,8 +4857,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         <button
                           type="button"
                           onClick={() => setClimateTab('vents')}
-                          className={`py-2 px-3 rounded-lg font-semibold transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 ${climateTab === 'vents'
-                            ? 'bg-surface text-foreground shadow-sm border border-border/60'
+                          className={`py-2 px-3 rounded-full font-semibold transition cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 ${climateTab === 'vents'
+                            ? 'dash-tactile-btn text-foreground'
                             : 'text-muted hover:text-foreground'
                             }`}
                         >
@@ -4858,9 +4886,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 );
                               }}
                               aria-pressed={heatActive === true}
-                              className={`h-12 px-3 rounded-xl border font-bold tracking-wide transition-colors cursor-pointer flex items-center justify-center gap-2 ${heatActive === true
-                                ? 'bg-warning-soft text-warning border-warning/50 shadow-sm'
-                                : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                              className={`h-12 px-4 rounded-full font-bold tracking-wide transition cursor-pointer flex items-center justify-center gap-2 ${heatActive === true
+                                ? 'border bg-warning-soft text-warning border-warning/50 dash-tactile-raised-accent'
+                                : 'dash-tactile-btn text-muted hover:text-foreground'
                                 }`}
                             >
                               <Flame className={`w-4 h-4 ${heatActive === true ? 'text-warning' : 'text-muted'}`} />
@@ -4882,9 +4910,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 );
                               }}
                               aria-pressed={acActive === true}
-                              className={`h-12 px-3 rounded-xl border font-bold tracking-wide transition-colors cursor-pointer flex items-center justify-center gap-2 ${acActive === true
-                                ? 'bg-accent-soft text-accent border-accent/50 shadow-sm'
-                                : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                              className={`h-12 px-4 rounded-full font-bold tracking-wide transition cursor-pointer flex items-center justify-center gap-2 ${acActive === true
+                                ? 'border bg-accent-soft text-accent border-accent/50 dash-tactile-raised-accent'
+                                : 'dash-tactile-btn text-muted hover:text-foreground'
                                 }`}
                             >
                               <Snowflake className={`w-4 h-4 ${acActive === true ? 'text-accent' : 'text-muted'}`} />
@@ -4899,15 +4927,15 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 <span className="font-semibold text-foreground">Driver Seat</span>
                                 <span className="text-[11px] text-muted">{seatLevelLabel(driverSeat)}</span>
                               </div>
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-2">
                                 <button
                                   type="button"
                                   id="driver-seat-heat-btn"
                                   onClick={() => cycleSeatHeat(driverSeat, true)}
                                   title="Driver Seat Heating (Off/Low/Med/High)"
-                                  className={`flex-1 h-12 rounded-xl border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${getSeatHeatLevel(driverSeat) > 0
-                                    ? 'bg-warning-soft text-warning border-warning/50 shadow-sm'
-                                    : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                                  className={`flex-1 h-12 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition cursor-pointer ${getSeatHeatLevel(driverSeat) > 0
+                                    ? 'border bg-warning-soft text-warning border-warning/45 dash-tactile-raised-accent'
+                                    : 'dash-tactile-btn text-muted hover:text-foreground'
                                     }`}
                                 >
                                   <Flame className={`w-4 h-4 ${getSeatHeatLevel(driverSeat) > 0 ? 'text-warning' : 'text-muted'}`} />
@@ -4915,7 +4943,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                     {[1, 2, 3].map(i => (
                                       <span
                                         key={i}
-                                        className={`w-2 h-1 rounded-full ${i <= getSeatHeatLevel(driverSeat) ? 'bg-warning' : 'bg-surface-tertiary border border-border'
+                                        className={`w-2 h-1 rounded-full ${i <= getSeatHeatLevel(driverSeat) ? 'bg-warning' : 'bg-foreground/15'
                                           }`}
                                       />
                                     ))}
@@ -4927,9 +4955,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                   id="driver-seat-cool-btn"
                                   onClick={() => cycleSeatCool(driverSeat, true)}
                                   title="Driver Seat Ventilation (Off/Low/Med/High)"
-                                  className={`flex-1 h-12 rounded-xl border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${getSeatCoolLevel(driverSeat) > 0
-                                    ? 'bg-accent-soft text-accent border-accent/50 shadow-sm'
-                                    : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                                  className={`flex-1 h-12 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition cursor-pointer ${getSeatCoolLevel(driverSeat) > 0
+                                    ? 'border bg-accent-soft text-accent border-accent/45 dash-tactile-raised-accent'
+                                    : 'dash-tactile-btn text-muted hover:text-foreground'
                                     }`}
                                 >
                                   <Snowflake className={`w-4 h-4 ${getSeatCoolLevel(driverSeat) > 0 ? 'text-accent' : 'text-muted'}`} />
@@ -4937,7 +4965,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                     {[1, 2, 3].map(i => (
                                       <span
                                         key={i}
-                                        className={`w-2 h-1 rounded-full ${i <= getSeatCoolLevel(driverSeat) ? 'bg-accent' : 'bg-surface-tertiary border border-border'
+                                        className={`w-2 h-1 rounded-full ${i <= getSeatCoolLevel(driverSeat) ? 'bg-accent' : 'bg-foreground/15'
                                           }`}
                                       />
                                     ))}
@@ -4951,15 +4979,15 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 <span className="font-semibold text-foreground">Pass. Seat</span>
                                 <span className="text-[11px] text-muted">{seatLevelLabel(passengerSeat)}</span>
                               </div>
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-2">
                                 <button
                                   type="button"
                                   id="pass-seat-heat-btn"
                                   onClick={() => cycleSeatHeat(passengerSeat, false)}
                                   title="Passenger Seat Heating (Off/Low/Med/High)"
-                                  className={`flex-1 h-12 rounded-xl border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${getSeatHeatLevel(passengerSeat) > 0
-                                    ? 'bg-warning-soft text-warning border-warning/50 shadow-sm'
-                                    : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                                  className={`flex-1 h-12 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition cursor-pointer ${getSeatHeatLevel(passengerSeat) > 0
+                                    ? 'border bg-warning-soft text-warning border-warning/45 dash-tactile-raised-accent'
+                                    : 'dash-tactile-btn text-muted hover:text-foreground'
                                     }`}
                                 >
                                   <Flame className={`w-4 h-4 ${getSeatHeatLevel(passengerSeat) > 0 ? 'text-warning' : 'text-muted'}`} />
@@ -4967,7 +4995,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                     {[1, 2, 3].map(i => (
                                       <span
                                         key={i}
-                                        className={`w-2 h-1 rounded-full ${i <= getSeatHeatLevel(passengerSeat) ? 'bg-warning' : 'bg-surface-tertiary border border-border'
+                                        className={`w-2 h-1 rounded-full ${i <= getSeatHeatLevel(passengerSeat) ? 'bg-warning' : 'bg-foreground/15'
                                           }`}
                                       />
                                     ))}
@@ -4979,9 +5007,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                   id="pass-seat-cool-btn"
                                   onClick={() => cycleSeatCool(passengerSeat, false)}
                                   title="Passenger Seat Ventilation (Off/Low/Med/High)"
-                                  className={`flex-1 h-12 rounded-xl border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${getSeatCoolLevel(passengerSeat) > 0
-                                    ? 'bg-accent-soft text-accent border-accent/50 shadow-sm'
-                                    : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                                  className={`flex-1 h-12 rounded-2xl flex flex-col items-center justify-center gap-1.5 transition cursor-pointer ${getSeatCoolLevel(passengerSeat) > 0
+                                    ? 'border bg-accent-soft text-accent border-accent/45 dash-tactile-raised-accent'
+                                    : 'dash-tactile-btn text-muted hover:text-foreground'
                                     }`}
                                 >
                                   <Snowflake className={`w-4 h-4 ${getSeatCoolLevel(passengerSeat) > 0 ? 'text-accent' : 'text-muted'}`} />
@@ -4989,7 +5017,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                     {[1, 2, 3].map(i => (
                                       <span
                                         key={i}
-                                        className={`w-2 h-1 rounded-full ${i <= getSeatCoolLevel(passengerSeat) ? 'bg-accent' : 'bg-surface-tertiary border border-border'
+                                        className={`w-2 h-1 rounded-full ${i <= getSeatCoolLevel(passengerSeat) ? 'bg-accent' : 'bg-foreground/15'
                                           }`}
                                       />
                                     ))}
@@ -5000,15 +5028,15 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           </div>
 
                           {/* Quick Comfort Toggles: Heated Wheel, Rear Defrost, Front Defrost */}
-                          <div className="grid grid-cols-3 gap-2 pt-3 border-t border-separator text-xs">
+                          <div className="grid grid-cols-3 gap-2 pt-3 border-t border-separator/60 text-xs">
                             <button
                               type="button"
                               id="steering-wheel-heat-btn"
                               aria-pressed={Boolean(steeringWheelHeat && steeringWheelHeat !== 'off')}
                               onClick={cycleSteeringHeat}
-                              className={`min-h-[62px] py-2 px-1 rounded-xl border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${steeringWheelHeat && steeringWheelHeat !== 'off'
-                                ? 'bg-warning-soft text-warning border-warning/50 shadow-sm'
-                                : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                              className={`min-h-[64px] py-2 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 transition cursor-pointer ${steeringWheelHeat && steeringWheelHeat !== 'off'
+                                ? 'border bg-warning-soft text-warning border-warning/45 dash-tactile-raised-accent'
+                                : 'dash-tactile-btn text-muted hover:text-foreground'
                                 }`}
                             >
                               <HeatedWheelIcon className="w-auto max-w-full h-[30px]" />
@@ -5030,9 +5058,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                   next ? 'Rear Defrost Activated' : 'Rear Defrost Deactivated'
                                 );
                               }}
-                              className={`min-h-[62px] py-2 px-1 rounded-xl border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${rearDefrost === true
-                                ? 'bg-warning-soft text-warning border-warning/50 shadow-sm'
-                                : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                              className={`min-h-[64px] py-2 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 transition cursor-pointer ${rearDefrost === true
+                                ? 'border bg-warning-soft text-warning border-warning/45 dash-tactile-raised-accent'
+                                : 'dash-tactile-btn text-muted hover:text-foreground'
                                 }`}
                             >
                               <RearDefrostIcon className="w-auto max-w-full h-[30px]" />
@@ -5050,9 +5078,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                   triggerNotice(nextF ? 'Front Defrost MAX Preview' : 'Front Defrost Off (Preview)');
                                 });
                               }}
-                              className={`min-h-[62px] py-2 px-1 rounded-xl border flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${frontDefrost === true
-                                ? 'bg-warning-soft text-warning border-warning/50 shadow-sm'
-                                : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                              className={`min-h-[64px] py-2 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 transition cursor-pointer ${frontDefrost === true
+                                ? 'border bg-warning-soft text-warning border-warning/45 dash-tactile-raised-accent'
+                                : 'dash-tactile-btn text-muted hover:text-foreground'
                                 }`}
                             >
                               <FrontDefrostIcon className="w-auto max-w-full h-[30px]" />
@@ -5061,14 +5089,14 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           </div>
 
                           {/* Rear Heated Seats Comfort */}
-                          <div className="grid grid-cols-2 gap-2 pt-3 border-t border-separator text-xs">
+                          <div className="grid grid-cols-2 gap-2 pt-3 border-t border-separator/60 text-xs">
                             <button
                               type="button"
                               id="rear-left-seat-comfort-btn"
                               onClick={() => cycleRearSeat(true)}
-                              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${rearLeftSeat?.startsWith('heat')
-                                ? 'bg-warning-soft text-warning-soft-foreground border-warning/50 shadow-sm'
-                                : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                              className={`p-3 rounded-2xl text-left transition cursor-pointer ${rearLeftSeat?.startsWith('heat')
+                                ? 'border bg-warning-soft text-warning-soft-foreground border-warning/45 dash-tactile-raised-accent'
+                                : 'dash-tactile-btn text-muted hover:text-foreground'
                                 }`}
                             >
                               <span className="text-[11px] block font-medium">Rear Left Seat</span>
@@ -5081,9 +5109,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               type="button"
                               id="rear-right-seat-comfort-btn"
                               onClick={() => cycleRearSeat(false)}
-                              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${rearRightSeat?.startsWith('heat')
-                                ? 'bg-warning-soft text-warning-soft-foreground border-warning/50 shadow-sm'
-                                : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                              className={`p-3 rounded-2xl text-left transition cursor-pointer ${rearRightSeat?.startsWith('heat')
+                                ? 'border bg-warning-soft text-warning-soft-foreground border-warning/45 dash-tactile-raised-accent'
+                                : 'dash-tactile-btn text-muted hover:text-foreground'
                                 }`}
                             >
                               <span className="text-[11px] block font-medium">Rear Right Seat</span>
@@ -5109,7 +5137,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 {fanSpeed === null ? '--' : fanSpeed === 0 ? 'Off' : `Level ${fanSpeed}`}
                               </span>
                             </div>
-                            <div className="grid grid-cols-8 gap-1">
+                            <div className="grid grid-cols-8 gap-1 p-1 rounded-2xl dash-tactile-well">
                               {[1, 2, 3, 4, 5, 6, 7, 8].map(step => (
                                 <button
                                   key={step}
@@ -5120,9 +5148,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                       triggerNotice(`Fan Speed Preview: Level ${step}`);
                                     });
                                   }}
-                                  className={`h-9 rounded-lg text-xs font-mono tabular-nums font-bold transition-colors cursor-pointer ${fanSpeed !== null && fanSpeed >= step
-                                    ? 'bg-accent text-accent-foreground'
-                                    : 'bg-surface-secondary text-muted border border-border hover:bg-surface-tertiary hover:text-foreground'
+                                  className={`h-9 rounded-xl text-xs font-mono tabular-nums font-bold transition cursor-pointer ${fanSpeed !== null && fanSpeed >= step
+                                    ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent'
+                                    : 'text-muted hover:text-foreground hover:bg-foreground/5'
                                     }`}
                                 >
                                   {step}
@@ -5149,28 +5177,28 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                             aria-label="Airflow Direction Modes"
                             className="w-full"
                           >
-                            <Tabs.ListContainer className="p-1 rounded-xl bg-default border border-border text-xs w-full">
+                            <Tabs.ListContainer className="p-1 rounded-2xl dash-tactile-well text-xs w-full">
                               <Tabs.List className="!grid grid-cols-5 gap-1 !w-full !min-w-0 !p-0">
                                 {(['auto', 'face', 'face_feet', 'feet', 'defrost'] as AirflowMode[]).map(mode => {
                                   const label = AIRFLOW_MODE_LABELS[mode];
                                   const shortLabel = mode === 'face_feet' ? 'Mix' : mode === 'feet' ? 'Floor' : mode.charAt(0).toUpperCase() + mode.slice(1);
                                   const isSelected = (airflow || 'auto') === mode;
                                   const activeColorClass = heatActive === true ? 'text-warning' : 'text-accent';
-                                  const indicatorClass = heatActive === true ? 'bg-warning-soft border-warning/50' : 'bg-accent-soft border-accent/50';
+                                  const indicatorClass = heatActive === true ? 'bg-warning-soft border-warning/45' : 'bg-accent-soft border-accent/45';
                                   return (
                                     <Tabs.Tab
                                       key={mode}
                                       id={mode}
                                       data-testid={`airflow-btn-${mode}`}
                                       aria-label={`Airflow: ${label}`}
-                                      className={`relative !min-w-0 w-full px-0.5 py-1.5 min-h-[58px] rounded-lg transition-colors cursor-pointer text-center flex flex-col items-center justify-center gap-0.5 ${isSelected ? activeColorClass : 'text-muted hover:text-foreground'
+                                      className={`relative !min-w-0 w-full px-0.5 py-1.5 min-h-[58px] rounded-xl transition-colors cursor-pointer text-center flex flex-col items-center justify-center gap-0.5 ${isSelected ? activeColorClass : 'text-muted hover:text-foreground'
                                         }`}
                                     >
                                       <span title={label} className="relative z-10 w-full flex items-center justify-center">
                                         <AirflowDirectionIcon mode={mode} className="w-[44px] max-w-full h-[32px]" />
                                       </span>
                                       <span className="relative z-10 text-[11px] font-semibold leading-none">{shortLabel}</span>
-                                      <Tabs.Indicator className={`rounded-lg border ${indicatorClass} shadow-sm`} />
+                                      <Tabs.Indicator className={`rounded-xl border ${indicatorClass}`} />
                                     </Tabs.Tab>
                                   );
                                 })}
@@ -5201,7 +5229,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               setActiveOverlay(null);
                               onNavigateToSettings();
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-warning/20 hover:bg-warning/30 border border-warning/40 font-semibold text-[11px] cursor-pointer transition"
+                            className="px-3 py-1 rounded-full bg-warning-soft/70 hover:bg-warning-soft border border-warning/45 text-warning-soft-foreground font-semibold text-[11px] cursor-pointer transition"
                           >
                             Bus Wiring Settings
                           </button>
@@ -5214,10 +5242,12 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         {ambientColor && (
                           <span className="inline-flex items-center gap-2 text-xs text-muted">
                             <span
-                              className="w-3 h-3 rounded-full ring-1 ring-border shrink-0"
+                              className="w-3 h-3 rounded-full shrink-0"
                               style={{
                                 backgroundColor: activeColorHex,
-                                boxShadow: ambientBrightness && ambientBrightness > 0 ? `0 0 8px ${activeColorHex}` : 'none'
+                                boxShadow: ambientBrightness && ambientBrightness > 0
+                                  ? `0 0 8px -1px color-mix(in oklab, ${activeColorHex} 55%, transparent)`
+                                  : 'none'
                               }}
                             />
                             <span className="font-semibold text-foreground">
@@ -5230,12 +5260,27 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       <button
                         type="button"
                         onClick={handleToggleAmbientPower}
-                        className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer border ${ambientBrightness !== null && ambientBrightness > 0
-                          ? 'bg-accent text-accent-foreground border-accent shadow-sm'
-                          : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                        style={
+                          ambientBrightness !== null && ambientBrightness > 0
+                            ? {
+                                borderColor: `color-mix(in oklab, ${activeColorHex} 45%, var(--tactile-btn-rim-top, var(--border)))`,
+                                background: `color-mix(in oklab, ${activeColorHex} 14%, var(--tactile-btn-bg, var(--surface-secondary)))`,
+                              }
+                            : undefined
+                        }
+                        className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${ambientBrightness !== null && ambientBrightness > 0
+                          ? 'border text-foreground dash-tactile-raised-accent'
+                          : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                           }`}
                       >
-                        {ambientBrightness !== null && ambientBrightness > 0 ? 'Turn Off' : 'Turn On'}
+                        {ambientBrightness !== null && ambientBrightness > 0 && (
+                          <span
+                            aria-hidden="true"
+                            className="w-1.5 h-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: activeColorHex }}
+                          />
+                        )}
+                        <span>{ambientBrightness !== null && ambientBrightness > 0 ? 'Turn Off' : 'Turn On'}</span>
                       </button>
                     </div>
 
@@ -5261,7 +5306,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                             const cmdLabel = next === 0 ? 'Off' : next === 10 ? 'Brightness Level 10 (Max)' : `Brightness Level ${next}`;
                             dispatchCommand('ambient_light_brightness', cmdLabel, next === 0 ? 'Ambient Light Turned OFF' : `Ambient Light: Level ${next}`);
                           }}
-                          className="w-11 h-11 sm:w-10 sm:h-10 rounded-xl bg-surface-secondary hover:bg-surface-tertiary border border-border flex items-center justify-center text-foreground cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                          className="w-11 h-11 sm:w-10 sm:h-10 rounded-full dash-tactile-icon-btn flex items-center justify-center text-foreground cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
@@ -5292,7 +5337,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                             const cmdLabel = next === 10 ? 'Brightness Level 10 (Max)' : `Brightness Level ${next}`;
                             dispatchCommand('ambient_light_brightness', cmdLabel, `Ambient Light: Level ${next}`);
                           }}
-                          className="w-11 h-11 sm:w-10 sm:h-10 rounded-xl bg-surface-secondary hover:bg-surface-tertiary border border-border flex items-center justify-center text-foreground cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                          className="w-11 h-11 sm:w-10 sm:h-10 rounded-full dash-tactile-icon-btn flex items-center justify-center text-foreground cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
@@ -5300,7 +5345,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     </div>
 
                     {/* Factory Themes (Single-Color OEM Presets) */}
-                    <div className="space-y-1.5 pt-2 border-t border-separator">
+                    <div className="space-y-1.5 pt-2 border-t border-separator/60">
                       <div className="flex items-center justify-between text-xs text-muted">
                         <span className="font-semibold">Factory Themes</span>
                       </div>
@@ -5325,9 +5370,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 dispatchCommand('ambient_light_colors', t.label, `Theme: ${t.name}`);
                               }}
                               title={t.label}
-                              className={`p-2 rounded-xl border flex items-center gap-2 transition cursor-pointer text-left ${isSelected
-                                ? 'bg-accent-soft text-accent border-accent/60 shadow-sm font-bold'
-                                : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                              className={`p-2.5 rounded-full flex items-center gap-2 transition cursor-pointer text-left ${isSelected
+                                ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent font-bold'
+                                : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                                 }`}
                             >
                               <span
@@ -5345,7 +5390,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     </div>
 
                     {/* Dynamic Effects (Offline Edge Animations) */}
-                    <div className="space-y-1.5 pt-2 border-t border-separator">
+                    <div className="space-y-1.5 pt-2 border-t border-separator/60">
                       <div className="flex items-center justify-between text-xs text-muted">
                         <span className="font-semibold flex items-center gap-1.5">
                           <Sparkles className="w-3.5 h-3.5 text-accent" />
@@ -5353,7 +5398,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         </span>
                         <span className="text-[11px] font-mono text-muted">Edge Offline</span>
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-xs">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                         {ambientLightEffects.map(eff => {
                           const isSelected = isSameAmbientColor(ambientColor, eff.label);
                           const effHex = eff.hex || '#00ffff';
@@ -5376,9 +5421,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 dispatchCommand('ambient_light_colors', eff.label, `Effect: ${effName}`);
                               }}
                               title={eff.description ? `${eff.label} — ${eff.description}` : eff.label}
-                              className={`p-2 rounded-xl border flex items-center gap-2 transition cursor-pointer text-left ${isSelected
-                                ? 'bg-accent-soft text-accent border-accent/60 shadow-sm font-bold'
-                                : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                              className={`p-2.5 rounded-full flex items-center gap-2 transition cursor-pointer text-left ${isSelected
+                                ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent font-bold'
+                                : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                                 }`}
                             >
                               <span
@@ -5396,11 +5441,11 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     </div>
 
                     {/* Popular Colors */}
-                    <div className="space-y-1.5 pt-2 border-t border-separator">
+                    <div className="space-y-1.5 pt-2 border-t border-separator/60">
                       <div className="flex items-center justify-between text-xs text-muted">
                         <span className="font-semibold">Quick Colors</span>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         {AMBIENT_QUICK_COLORS.map(c => {
                           const isSelected = isSameAmbientColor(ambientColor, c.label);
                           return (
@@ -5421,9 +5466,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 dispatchCommand('ambient_light_colors', c.label, `Color: ${c.name}`);
                               }}
                               title={`${c.name} (${c.label})`}
-                              className={`group relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${isSelected
-                                ? 'bg-accent-soft text-accent border-accent/60 shadow-sm font-bold'
-                                : 'bg-surface-secondary text-muted border-border hover:text-foreground hover:bg-surface-tertiary'
+                              className={`group relative flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition cursor-pointer ${isSelected
+                                ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent font-bold'
+                                : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                                 }`}
                             >
                               <span
@@ -5441,7 +5486,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     </div>
 
                     {/* Collapsible 64-Color OEM Palette */}
-                    <div className="pt-2 border-t border-separator">
+                    <div className="pt-2 border-t border-separator/60">
                       <button
                         type="button"
                         id="ambient-palette-toggle-btn"
@@ -5459,7 +5504,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       </button>
 
                       {ambientPaletteExpanded && (
-                        <div className="mt-2.5 p-2 rounded-xl bg-surface-secondary border border-border space-y-2">
+                        <div className="mt-2.5 p-2 rounded-xl dash-tactile-well space-y-2">
                           <div className="grid grid-cols-8 gap-1.5 max-h-[190px] overflow-y-auto p-1 scrollbar-thin">
                             {AMBIENT_PALETTE_64.map(p => {
                               const isSelected = isSameAmbientColor(ambientColor, p.label);
@@ -5512,13 +5557,13 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 )}
               </ModalBody>
 
-              <ModalFooter className="px-5 py-3.5 border-t border-separator bg-surface-secondary/40 flex items-center justify-end gap-2.5">
+              <ModalFooter className="px-5 py-3.5 border-t border-separator/70 bg-transparent flex items-center justify-end gap-2.5">
                 {activeOverlay === 'remote_climate' ? (
                   <>
                     <button
                       type="button"
                       onClick={() => setActiveOverlay(null)}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-surface hover:bg-surface-tertiary border border-border text-foreground text-xs font-bold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                      className="min-h-[44px] px-5 py-2 rounded-full dash-tactile-btn text-foreground text-xs font-bold cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                     >
                       Close
                     </button>
@@ -5531,7 +5576,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           stopRemoteClimate();
                           setActiveOverlay(null);
                         }}
-                        className="flex-1 min-h-[44px] px-5 py-2.5 rounded-xl bg-danger text-danger-foreground text-xs font-bold hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        className="flex-1 min-h-[44px] px-5 py-2.5 rounded-full border bg-danger-soft text-danger border-danger/45 text-xs font-bold dash-tactile-raised-accent disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                       >
                         Stop Remote Climate
                       </button>
@@ -5544,7 +5589,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           startRemoteClimate(remoteClimateConfig);
                           setActiveOverlay(null);
                         }}
-                        className="flex-1 min-h-[44px] px-5 py-2.5 rounded-xl bg-accent text-accent-foreground text-xs font-bold hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        className="flex-1 min-h-[44px] px-5 py-2.5 rounded-full border bg-accent-soft text-accent-soft-foreground border-accent/45 text-xs font-bold dash-tactile-raised-accent disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                       >
                         {`Start Remote Climate · ${formatRemoteClimateTemp(remoteClimateConfig.tempC, tempUnit)}`}
                       </button>
@@ -5571,7 +5616,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveOverlay(null)}
-                    className="px-5 py-2 rounded-xl bg-foreground text-background text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer"
+                    className="px-5 py-2 rounded-full dash-tactile-btn text-foreground text-xs font-bold cursor-pointer"
                   >
                     Done
                   </button>

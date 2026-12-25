@@ -519,7 +519,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
           </div>
         </div>
 
-        <div className="p-3.5 rounded-xl bg-surface-secondary border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-3.5 rounded-xl dash-tactile-well flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1 text-xs">
             {isEncrypted ? (
               <div className="flex items-start gap-2 text-success-soft-foreground">
@@ -560,7 +560,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                 setNvsError(null);
                 setNvsModalOpen(true);
               }}
-              className="shrink-0 border-warning/50 bg-warning-soft text-warning-soft-foreground hover:opacity-90 font-semibold text-xs px-3 py-2"
+              className="shrink-0 rounded-xl border-warning/50 text-warning font-semibold text-xs px-3 py-2"
             >
               <ShieldAlert className="w-3.5 h-3.5 mr-1.5 text-warning" />
               Turn on hardware encryption (uses 1 chip fuse)
@@ -583,7 +583,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Export Panel */}
-          <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-3 flex flex-col justify-between">
+          <div className="p-4 rounded-xl dash-tactile-well space-y-3 flex flex-col justify-between">
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
@@ -601,16 +601,16 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                   setIncludeSecrets(selected);
                   setExportError(null);
                 }}
-                className="items-start"
+                className="flex flex-row items-start gap-2.5"
               >
-                <Checkbox.Control>
+                <Checkbox.Control className="mt-0.5 shrink-0">
                   <Checkbox.Indicator />
                 </Checkbox.Control>
-                <Checkbox.Content>
-                  <span className="text-xs font-medium text-foreground">
+                <Checkbox.Content className="flex flex-col items-start gap-0.5">
+                  <span className="text-xs font-medium text-foreground leading-snug">
                     Include Wi-Fi &amp; MQTT passwords (encrypted)
                   </span>
-                  <span className="block text-[11px] text-muted">
+                  <span className="text-[11px] text-muted leading-snug">
                     Passwords are encrypted on the device before download.
                   </span>
                 </Checkbox.Content>
@@ -629,7 +629,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                         onChange={(e) => setExportPassphrase(e.target.value)}
                         placeholder="Enter a strong passphrase"
                         autoComplete="new-password"
-                        className="w-full px-3 py-1.5 pr-9 rounded-lg bg-surface border border-border text-xs text-foreground focus:outline-none focus:border-accent"
+                        className="w-full px-3 py-1.5 pr-9 rounded-xl border text-xs text-foreground focus:outline-none"
                       />
                       <button
                         type="button"
@@ -651,7 +651,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                       onChange={(e) => setExportPassphraseConfirm(e.target.value)}
                       placeholder="Re-enter passphrase"
                       autoComplete="new-password"
-                      className="w-full px-3 py-1.5 rounded-lg bg-surface border border-border text-xs text-foreground focus:outline-none focus:border-accent"
+                      className="w-full px-3 py-1.5 rounded-xl border text-xs text-foreground focus:outline-none"
                     />
                   </div>
                 </div>
@@ -669,7 +669,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
               size="sm"
               isDisabled={isExporting}
               onPress={handleExportBackup}
-              className="w-full py-2 rounded-xl bg-accent hover:bg-accent-hover text-accent-foreground font-bold text-xs flex items-center justify-center gap-1.5"
+              className="w-full py-2 rounded-xl text-accent-foreground font-bold text-xs flex items-center justify-center gap-1.5"
             >
               <Download className="w-3.5 h-3.5" />
               <span>
@@ -683,7 +683,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
           </div>
 
           {/* Restore Panel */}
-          <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-3 flex flex-col justify-between">
+          <div className="p-4 rounded-xl dash-tactile-well space-y-3 flex flex-col justify-between">
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
@@ -709,7 +709,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
               size="sm"
               isDisabled={!connected}
               onPress={() => fileInputRef.current?.click()}
-              className="w-full py-2 rounded-xl border-border bg-surface hover:bg-default-hover text-foreground font-bold text-xs flex items-center justify-center gap-1.5"
+              className="w-full py-2 rounded-xl text-foreground font-bold text-xs flex items-center justify-center gap-1.5"
             >
               <Upload className="w-3.5 h-3.5 text-accent" />
               <span>Select a backup file...</span>
@@ -1060,7 +1060,7 @@ export const DeviceSecurityBackupSection: React.FC<DeviceSecurityBackupSectionPr
                   size="sm"
                   isDisabled={isRestoring || (!restorePrefs && !restoreAutos && !restoreWifi && !restoreMqtt)}
                   onPress={handleConfirmRestore}
-                  className="bg-accent hover:bg-accent-hover text-accent-foreground font-bold"
+                  className="rounded-xl text-accent-foreground font-bold"
                 >
                   {isRestoring ? 'Restoring...' : 'Restore selected setup'}
                 </Button>

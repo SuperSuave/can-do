@@ -100,7 +100,7 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
   return (
     <div
       ref={stripRef}
-      className="relative w-full min-w-0 rounded-xl bg-surface border border-border px-3.5 py-2.5 sm:px-4 sm:py-3"
+      className="relative w-full min-w-0 rounded-2xl dash-tactile-card px-3.5 py-2.5 sm:px-4 sm:py-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         {/* Identity & Live Connection */}
@@ -135,10 +135,10 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
             onClick={() => setPopoverOpen(prev => !prev)}
             aria-expanded={popoverOpen}
             aria-haspopup="dialog"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition cursor-pointer whitespace-nowrap min-h-[34px] ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer whitespace-nowrap min-h-[34px] ${
               popoverOpen || isCustomHost
-                ? 'bg-accent-soft/70 border-accent/40 text-foreground'
-                : 'bg-surface-secondary border-border text-foreground hover:bg-default-hover'
+                ? 'border bg-accent-soft border-accent/55 text-foreground dash-tactile-raised-accent'
+                : 'dash-tactile-btn text-foreground'
             }`}
           >
             <Globe className="w-3.5 h-3.5 text-muted shrink-0" />
@@ -157,7 +157,7 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
             variant="outline"
             size="sm"
             onPress={onManualReboot}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-secondary hover:bg-default-hover text-foreground text-xs font-medium border border-border whitespace-nowrap min-h-[34px]"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-foreground text-xs font-medium whitespace-nowrap min-h-[34px]"
             aria-label="Restart CAN Do hardware processor"
           >
             <RotateCcw className="w-3.5 h-3.5 text-warning" />
@@ -267,7 +267,7 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
         <div
           role="dialog"
           aria-label="Device connection settings"
-          className="absolute left-0 right-0 sm:left-auto sm:right-3 top-full mt-2 sm:w-80 rounded-xl bg-overlay border border-border shadow-lg p-4 z-40 space-y-3.5"
+          className="absolute left-0 right-0 sm:left-auto sm:right-3 top-full mt-2 sm:w-80 rounded-2xl dash-tactile-card shadow-lg p-4 z-40 space-y-3.5"
         >
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-separator">
             <div className="min-w-0">
@@ -298,7 +298,7 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
                     onChangeDeviceHost(val);
                   }
                 }}
-                className="w-full px-2.5 py-2 rounded-lg bg-surface-secondary border border-border text-xs font-mono text-foreground focus:outline-none focus:border-focus cursor-pointer"
+                className="w-full px-3 py-2 rounded-xl border text-xs font-mono text-foreground focus:outline-none cursor-pointer"
               >
                 <option value="auto" className="bg-surface text-foreground">
                   Auto (Current Host)
@@ -325,7 +325,7 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
                 }
                 onChange={e => onChangeDeviceHost(e.target.value)}
                 placeholder="http://192.168.4.1"
-                className="w-full px-2.5 py-2 rounded-lg bg-surface-secondary border border-border text-foreground font-mono text-xs focus:outline-none focus:border-focus"
+                className="w-full px-3 py-2 rounded-xl border text-foreground font-mono text-xs focus:outline-none"
               />
             </div>
           </div>
@@ -338,7 +338,7 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
                 onReconnect();
                 setPopoverOpen(false);
               }}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-accent hover:bg-accent-hover text-accent-foreground text-xs font-semibold"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-accent-foreground text-xs font-semibold"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Reconnect</span>
@@ -351,7 +351,7 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
                 onDownloadLogs();
                 setPopoverOpen(false);
               }}
-              className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-surface-secondary hover:bg-default-hover border border-border text-foreground text-xs font-medium"
+              className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-foreground text-xs font-medium"
             >
               <Download className="w-3.5 h-3.5 text-muted" />
               <span>Logs (.txt)</span>

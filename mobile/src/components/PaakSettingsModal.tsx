@@ -64,10 +64,7 @@ export function PaakSettingsModal({
     >
       <div className="space-y-3.5 text-sm">
         {/* Master PaaK Toggle */}
-        <div
-          className="flex items-center justify-between gap-3 p-3.5 rounded-2xl border"
-          style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-        >
+        <div className="dash-tactile-well flex items-center justify-between gap-3 p-3.5 rounded-2xl">
           <div className="min-w-0">
             <p className="font-semibold flex items-center gap-1.5">
               <KeyRound className="w-4 h-4" style={{ color: 'var(--accent)' }} />
@@ -83,24 +80,16 @@ export function PaakSettingsModal({
             aria-checked={paak.enabled}
             disabled={busy}
             onClick={() => onToggleEnabled(!paak.enabled)}
-            className="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors disabled:opacity-50"
-            style={{
-              backgroundColor: paak.enabled ? 'var(--success)' : 'var(--border)',
-            }}
+            className="mobile-switch"
           >
-            <span
-              className="inline-block h-5 w-5 rounded-full bg-white shadow transition-transform"
-              style={{ transform: paak.enabled ? 'translateX(24px)' : 'translateX(4px)' }}
-            />
+            <span className="mobile-switch-thumb" />
           </button>
         </div>
 
         {/* Built-in Auto-Lock / Auto-Unlock Toggles */}
         <div
-          className="rounded-2xl border divide-y"
+          className="dash-tactile-well mobile-divide rounded-2xl"
           style={{
-            backgroundColor: 'var(--surface-secondary)',
-            borderColor: 'var(--border)',
             opacity: paak.enabled ? 1 : 0.6,
           }}
         >
@@ -120,18 +109,15 @@ export function PaakSettingsModal({
               aria-checked={paak.autoLock}
               disabled={busy || !paak.enabled}
               onClick={() => onToggleAutoLock(!paak.autoLock)}
-              className="relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors disabled:opacity-50"
-              style={{
-                backgroundColor: paak.autoLock ? 'var(--success)' : 'var(--border)',
-              }}
+              className="mobile-switch mobile-switch--sm"
             >
-              <span
-                className="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform"
-                style={{ transform: paak.autoLock ? 'translateX(20px)' : 'translateX(4px)' }}
-              />
+              <span className="mobile-switch-thumb" />
             </button>
           </div>
-          <div className="flex items-center justify-between gap-3 p-3" style={{ borderColor: 'var(--border)' }}>
+          <div
+            className="flex items-center justify-between gap-3 p-3"
+            style={{ borderColor: 'color-mix(in oklab, var(--separator) 72%, transparent)' }}
+          >
             <div className="min-w-0">
               <p className="text-xs font-semibold flex items-center gap-2">
                 <LockOpen className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
@@ -147,27 +133,24 @@ export function PaakSettingsModal({
               aria-checked={paak.autoUnlock}
               disabled={busy || !paak.enabled}
               onClick={() => onToggleAutoUnlock(!paak.autoUnlock)}
-              className="relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors disabled:opacity-50"
-              style={{
-                backgroundColor: paak.autoUnlock ? 'var(--success)' : 'var(--border)',
-              }}
+              className="mobile-switch mobile-switch--sm"
             >
-              <span
-                className="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform"
-                style={{ transform: paak.autoUnlock ? 'translateX(20px)' : 'translateX(4px)' }}
-              />
+              <span className="mobile-switch-thumb" />
             </button>
           </div>
-          <p className="px-3 py-2 text-[11px] leading-snug" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>
+          <p
+            className="px-3 py-2 text-[11px] leading-snug"
+            style={{
+              borderColor: 'color-mix(in oklab, var(--separator) 72%, transparent)',
+              color: 'var(--muted)',
+            }}
+          >
             Turn either one off to use Automations, Bluetooth beacons, or Home Assistant for lock and unlock instead.
           </p>
         </div>
 
         {/* Automatic Driver Profile Selection */}
-        <fieldset
-          className="rounded-2xl p-3.5 border space-y-2.5"
-          style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-        >
+        <fieldset className="dash-tactile-well rounded-2xl p-3.5 space-y-2.5">
           <legend className="sr-only">Driving profile for this phone</legend>
           <div>
             <p className="text-xs font-semibold flex items-center gap-1.5">
@@ -188,14 +171,17 @@ export function PaakSettingsModal({
                   htmlFor={inputId}
                   className={`relative flex items-center gap-2 px-3 py-2.5 min-h-12 rounded-xl border transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 ${
                     busy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
-                  }`}
-                  style={{
-                    backgroundColor: selected
-                      ? 'color-mix(in oklch, var(--accent) 14%, transparent)'
-                      : 'var(--surface)',
-                    borderColor: selected ? 'var(--accent)' : 'var(--border)',
-                    outlineColor: 'var(--accent)',
-                  }}
+                  } ${selected ? '' : 'dash-tactile-btn'}`}
+                  style={
+                    selected
+                      ? {
+                          backgroundColor: 'color-mix(in oklch, var(--accent) 14%, var(--tactile-card-bg))',
+                          borderColor: 'var(--accent)',
+                          outlineColor: 'var(--accent)',
+                          boxShadow: 'var(--tactile-btn-shadow)',
+                        }
+                      : { outlineColor: 'var(--accent)' }
+                  }
                 >
                   <input
                     id={inputId}
@@ -255,8 +241,7 @@ export function PaakSettingsModal({
             <button
               type="button"
               onClick={onRequestBatteryExemption}
-              className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-white"
-              style={{ backgroundColor: 'var(--accent)' }}
+              className="mobile-primary-btn w-full py-2 px-3 rounded-xl text-xs font-semibold"
             >
               Allow background Bluetooth
             </button>
@@ -264,13 +249,10 @@ export function PaakSettingsModal({
         )}
 
         {/* Current Thresholds + Calibration Wizard Launch */}
-        <div
-          className="rounded-2xl p-3.5 border space-y-2.5"
-          style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-        >
-          <div className="flex items-center justify-between">
+        <div className="dash-tactile-well rounded-2xl p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
             <span className="text-xs font-semibold">Unlock and lock signal levels</span>
-            <span className="text-[11px] font-mono" style={{ color: 'var(--muted)' }}>
+            <span className="text-[11px] font-mono whitespace-nowrap shrink-0" style={{ color: 'var(--muted)' }}>
               {paak.enterRssi} / {paak.exitRssi} dBm · {paak.exitTimeoutS}s
             </span>
           </div>
@@ -278,8 +260,7 @@ export function PaakSettingsModal({
             type="button"
             disabled={!connected}
             onClick={onOpenCalibration}
-            className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold text-white disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
-            style={{ backgroundColor: 'var(--accent)' }}
+            className="mobile-primary-btn w-full py-2.5 px-3 rounded-xl text-xs font-semibold disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             {connected ? 'Open calibration' : 'Connect by Bluetooth to calibrate'}
@@ -287,13 +268,7 @@ export function PaakSettingsModal({
         </div>
 
         {/* Local Push & Haptic Feedback Toggles */}
-        <div
-          className="rounded-2xl border divide-y"
-          style={{
-            backgroundColor: 'var(--surface-secondary)',
-            borderColor: 'var(--border)',
-          }}
-        >
+        <div className="dash-tactile-well mobile-divide rounded-2xl">
           <div className="flex items-center justify-between p-3">
             <span className="text-xs font-medium flex items-center gap-2">
               <Bell className="w-3.5 h-3.5" style={{ color: 'var(--muted)' }} />
@@ -304,18 +279,15 @@ export function PaakSettingsModal({
               role="switch"
               aria-checked={paak.notifyLockUnlock}
               onClick={() => onToggleNotifications(!paak.notifyLockUnlock)}
-              className="relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors"
-              style={{
-                backgroundColor: paak.notifyLockUnlock ? 'var(--accent)' : 'var(--border)',
-              }}
+              className="mobile-switch mobile-switch--sm mobile-switch--accent"
             >
-              <span
-                className="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform"
-                style={{ transform: paak.notifyLockUnlock ? 'translateX(20px)' : 'translateX(4px)' }}
-              />
+              <span className="mobile-switch-thumb" />
             </button>
           </div>
-          <div className="flex items-center justify-between p-3" style={{ borderColor: 'var(--border)' }}>
+          <div
+            className="flex items-center justify-between p-3"
+            style={{ borderColor: 'color-mix(in oklab, var(--separator) 72%, transparent)' }}
+          >
             <span className="text-xs font-medium flex items-center gap-2">
               <Vibrate className="w-3.5 h-3.5" style={{ color: 'var(--muted)' }} />
               Haptic Confirmation
@@ -325,21 +297,18 @@ export function PaakSettingsModal({
               role="switch"
               aria-checked={paak.hapticFeedback}
               onClick={() => onToggleHaptics(!paak.hapticFeedback)}
-              className="relative inline-flex h-6 w-10 shrink-0 items-center rounded-full transition-colors"
-              style={{
-                backgroundColor: paak.hapticFeedback ? 'var(--accent)' : 'var(--border)',
-              }}
+              className="mobile-switch mobile-switch--sm mobile-switch--accent"
             >
-              <span
-                className="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform"
-                style={{ transform: paak.hapticFeedback ? 'translateX(20px)' : 'translateX(4px)' }}
-              />
+              <span className="mobile-switch-thumb" />
             </button>
           </div>
           {bgStatus.supported && (
             <div
               className="flex items-center justify-between p-3 text-xs"
-              style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}
+              style={{
+                borderColor: 'color-mix(in oklab, var(--separator) 72%, transparent)',
+                color: 'var(--muted)',
+              }}
             >
               <span className="flex items-center gap-2">
                 <Smartphone className="w-3.5 h-3.5" />
@@ -353,10 +322,7 @@ export function PaakSettingsModal({
         </div>
 
         {/* Standby vs. deep sleep note */}
-        <div
-          className="rounded-2xl p-3.5 border space-y-1.5 text-xs"
-          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-        >
+        <div className="dash-tactile-well rounded-2xl p-3.5 space-y-1.5 text-xs">
           <p className="font-semibold flex items-center gap-1.5">
             <Info className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
             Power modes &amp; 12V battery protection

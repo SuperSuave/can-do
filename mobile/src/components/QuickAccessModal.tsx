@@ -120,10 +120,7 @@ export function QuickAccessModal({
     >
       <div className="space-y-3.5 text-sm">
         {/* Synced Climate Preset Summary */}
-        <div
-          className="rounded-2xl p-3 border flex items-center justify-between gap-2"
-          style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-        >
+        <div className="dash-tactile-well rounded-2xl p-3 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <p className="text-xs font-semibold flex items-center gap-1.5">
               <Zap className="w-3.5 h-3.5" style={{ color: 'var(--success)' }} />
@@ -150,10 +147,7 @@ export function QuickAccessModal({
         {/* Android Home Screen Widget + Quick Settings Tiles */}
         {capabilities.platform === 'android' && (
           <>
-            <div
-              className="rounded-2xl p-3.5 border space-y-2.5"
-              style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-            >
+            <div className="dash-tactile-well rounded-2xl p-3.5 space-y-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-semibold flex items-center gap-1.5">
@@ -169,8 +163,7 @@ export function QuickAccessModal({
                 type="button"
                 disabled={busyKey !== null}
                 onClick={() => void handlePinWidget()}
-                className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)' }}
+                className="mobile-primary-btn w-full py-2 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {busyKey === 'widget' ? 'Opening Prompt…' : 'Add Home Screen Widget'}
@@ -184,8 +177,7 @@ export function QuickAccessModal({
               {TILE_ITEMS.map((item) => (
                 <div
                   key={item.id}
-                  className="rounded-2xl p-3 border flex items-center justify-between gap-2.5"
-                  style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+                  className="dash-tactile-well rounded-2xl p-3 flex items-center justify-between gap-2.5"
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
                     <div className="mt-0.5">{renderIcon(item.icon)}</div>
@@ -200,8 +192,7 @@ export function QuickAccessModal({
                     type="button"
                     disabled={busyKey !== null}
                     onClick={() => void handleAddTile(item.id, item.title)}
-                    className="px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0 disabled:opacity-50"
-                    style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                    className="dash-tactile-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold shrink-0 disabled:opacity-50"
                   >
                     {capabilities.supportsPinTile ? 'Add' : 'How'}
                   </button>
@@ -213,10 +204,7 @@ export function QuickAccessModal({
 
         {/* iOS Lock Screen Widgets & Siri Shortcuts */}
         {capabilities.platform === 'ios' && (
-          <div
-            className="rounded-2xl p-3.5 border space-y-2.5"
-            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-          >
+          <div className="dash-tactile-well rounded-2xl p-3.5 space-y-2.5">
             <p className="font-semibold flex items-center gap-1.5">
               <Mic className="w-4 h-4" style={{ color: 'var(--accent)' }} />
               Lock Screen Widgets &amp; Siri Shortcuts
@@ -234,10 +222,7 @@ export function QuickAccessModal({
 
         {/* Web Preview */}
         {capabilities.platform === 'web' && (
-          <div
-            className="rounded-2xl p-3.5 border space-y-2"
-            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-          >
+          <div className="dash-tactile-well rounded-2xl p-3.5 space-y-2">
             <p className="font-semibold flex items-center gap-1.5">
               <Smartphone className="w-4 h-4" style={{ color: 'var(--accent)' }} />
               Native Quick Access Preview

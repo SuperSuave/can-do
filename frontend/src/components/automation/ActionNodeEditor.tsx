@@ -512,7 +512,7 @@ const ClimateTargetActionConfig: React.FC<ClimateTargetActionConfigProps> = ({ a
   };
 
   return (
-    <div className="col-span-full grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-lg bg-surface-tertiary border border-danger/30 font-sans text-[11px] items-start">
+    <div className="col-span-full grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl dash-tactile-well border-danger/30 font-sans text-[11px] items-start">
       {/* Target Temperature (°C / °F) */}
       <div className="sm:col-span-2 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
@@ -521,12 +521,12 @@ const ClimateTargetActionConfig: React.FC<ClimateTargetActionConfigProps> = ({ a
           </label>
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-accent font-mono">{secondaryTempLabel}</span>
-            <div className="flex items-center rounded bg-surface-secondary border border-border p-0.5 text-[11px] font-bold">
+            <div className="flex items-center rounded-lg dash-tactile-well p-0.5 text-[11px] font-bold">
               <button
                 type="button"
                 onClick={() => setTempUnit('°C')}
-                className={`px-1.5 py-0.5 rounded transition ${
-                  tempUnit === '°C' ? 'bg-accent text-white' : 'text-muted hover:text-foreground'
+                className={`px-1.5 py-0.5 rounded-md transition cursor-pointer ${
+                  tempUnit === '°C' ? 'dash-tactile-raised-accent bg-accent text-accent-foreground border border-accent' : 'text-muted hover:text-foreground'
                 }`}
               >
                 °C
@@ -534,8 +534,8 @@ const ClimateTargetActionConfig: React.FC<ClimateTargetActionConfigProps> = ({ a
               <button
                 type="button"
                 onClick={() => setTempUnit('°F')}
-                className={`px-1.5 py-0.5 rounded transition ${
-                  tempUnit === '°F' ? 'bg-accent text-white' : 'text-muted hover:text-foreground'
+                className={`px-1.5 py-0.5 rounded-md transition cursor-pointer ${
+                  tempUnit === '°F' ? 'dash-tactile-raised-accent bg-accent text-accent-foreground border border-accent' : 'text-muted hover:text-foreground'
                 }`}
               >
                 °F
@@ -1507,13 +1507,13 @@ const NumericActionRangeControl: React.FC<NumericActionRangeControlProps> = ({
         </div>
 
         {isTemperature && (
-          <div className="flex items-center rounded-md bg-surface-tertiary border border-border p-0.5 text-[11px] font-bold">
+          <div className="flex items-center rounded-lg dash-tactile-well p-0.5 text-[11px] font-bold">
             <button
               type="button"
               onClick={() => setDisplayTempUnit('°F')}
-              className={`px-2 py-0.5 rounded transition ${
+              className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
                 displayTempUnit === '°F'
-                  ? 'bg-success text-white shadow-sm'
+                  ? 'dash-tactile-raised-accent bg-success text-success-foreground border border-success'
                   : 'text-muted hover:text-foreground'
               }`}
             >
@@ -1522,9 +1522,9 @@ const NumericActionRangeControl: React.FC<NumericActionRangeControlProps> = ({
             <button
               type="button"
               onClick={() => setDisplayTempUnit('°C')}
-              className={`px-2 py-0.5 rounded transition ${
+              className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
                 displayTempUnit === '°C'
-                  ? 'bg-success text-white shadow-sm'
+                  ? 'dash-tactile-raised-accent bg-success text-success-foreground border border-success'
                   : 'text-muted hover:text-foreground'
               }`}
             >
@@ -1538,7 +1538,7 @@ const NumericActionRangeControl: React.FC<NumericActionRangeControlProps> = ({
         <button
           type="button"
           onClick={() => updateActionSetpoint(currentPhys - sliderStep)}
-          className="px-2.5 py-1.5 rounded bg-surface-tertiary hover:bg-default-hover border border-border text-foreground font-bold text-xs cursor-pointer"
+          className="px-2.5 py-1.5 rounded-lg dash-tactile-btn text-foreground font-bold text-xs cursor-pointer"
           title="Decrement step"
         >
           -
@@ -1576,7 +1576,7 @@ const NumericActionRangeControl: React.FC<NumericActionRangeControlProps> = ({
             fallback={isNaN(currentPhys) ? (sliderMin ?? 0) : currentPhys}
             value={isNaN(currentPhys) ? undefined : currentPhys}
             onCommit={val => updateActionSetpoint(val)}
-            className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-success font-mono font-bold text-sm text-center focus:outline-none focus:ring-1 focus:ring-success"
+            className="w-full border rounded-lg px-2 py-1 text-success font-mono font-bold text-sm text-center focus:outline-none focus:ring-1 focus:ring-success"
           />
           <span className="text-xs font-bold text-muted shrink-0 font-sans">
             {activeUnit}
@@ -1586,7 +1586,7 @@ const NumericActionRangeControl: React.FC<NumericActionRangeControlProps> = ({
         <button
           type="button"
           onClick={() => updateActionSetpoint(currentPhys + sliderStep)}
-          className="px-2.5 py-1.5 rounded bg-surface-tertiary hover:bg-default-hover border border-border text-foreground font-bold text-xs cursor-pointer"
+          className="px-2.5 py-1.5 rounded-lg dash-tactile-btn text-foreground font-bold text-xs cursor-pointer"
           title="Increment step"
         >
           +
@@ -1853,10 +1853,10 @@ export function ActionNodeEditor({
           type="button"
           onClick={handleTestTrigger}
           disabled={testFiring}
-          className={`p-1 sm:p-1.5 rounded-lg border transition flex items-center gap-1 shrink-0 ${
+          className={`p-1 sm:p-1.5 rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer ${
             testFiring
-              ? 'bg-success text-success-foreground border-success animate-pulse'
-              : 'bg-success-soft text-success-soft-foreground hover:bg-success/20 border-success/40 hover:border-success'
+              ? 'dash-tactile-raised-accent bg-success text-success-foreground border border-success animate-pulse'
+              : 'dash-tactile-btn text-success-soft-foreground border-success/45 hover:border-success'
           }`}
           title="Manual Trigger: Test this individual action now"
         >
@@ -2006,7 +2006,7 @@ export function ActionNodeEditor({
         {!collapsed && (
           <div className="space-y-3 min-w-0">
             {/* IF CONDITIONS */}
-            <div className="p-2 sm:p-2.5 rounded-lg bg-surface-secondary border border-border space-y-2 min-w-0 overflow-hidden">
+            <div className="p-2.5 rounded-xl dash-tactile-well space-y-2 min-w-0 overflow-hidden">
               <ConditionListEditor
                 conditions={ifConds}
                 depth={depth + 1}
@@ -2029,8 +2029,8 @@ export function ActionNodeEditor({
 
             {/* THEN ACTIONS */}
             <div
-              className={`p-2 sm:p-2.5 rounded-lg bg-surface-secondary border space-y-2 min-w-0 overflow-hidden transition-colors ${
-                ifGateEval.state === 'valid' ? 'border-success/50' : 'border-border'
+              className={`p-2.5 rounded-xl dash-tactile-well space-y-2 min-w-0 overflow-hidden transition-colors ${
+                ifGateEval.state === 'valid' ? 'border-success/50' : ''
               }`}
             >
               <ActionListEditor
@@ -2058,8 +2058,8 @@ export function ActionNodeEditor({
 
             {/* ELSE ACTIONS */}
             <div
-              className={`p-2 sm:p-2.5 rounded-lg bg-surface-secondary border space-y-2 min-w-0 overflow-hidden transition-colors ${
-                ifGateEval.state === 'invalid' ? 'border-warning/50' : 'border-border'
+              className={`p-2.5 rounded-xl dash-tactile-well space-y-2 min-w-0 overflow-hidden transition-colors ${
+                ifGateEval.state === 'invalid' ? 'border-warning/50' : ''
               }`}
             >
               <ActionListEditor
@@ -2205,7 +2205,7 @@ export function ActionNodeEditor({
                       setBranchDragOverIdx(null);
                     }}
                     onPointerUp={() => setArmedBranchIdx(null)}
-                    className={`p-2 sm:p-2.5 rounded-lg bg-surface-secondary border border-border space-y-2 transition min-w-0 overflow-hidden ${branchDragClass}`}
+                    className={`p-2.5 rounded-xl dash-tactile-well space-y-2 transition min-w-0 overflow-hidden ${branchDragClass}`}
                   >
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-1.5 flex-1 min-w-0">
@@ -2269,7 +2269,7 @@ export function ActionNodeEditor({
                         <button
                           type="button"
                           onClick={duplicateBranch}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-surface-tertiary hover:bg-default-hover text-accent border border-border hover:border-accent transition shrink-0 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold dash-tactile-btn text-accent transition shrink-0 cursor-pointer"
                           title="Duplicate this branch and all its conditions & sequence actions"
                         >
                           <Copy className="w-3 h-3" />
@@ -2404,7 +2404,7 @@ export function ActionNodeEditor({
             </div>
 
             {/* DEFAULT SEQUENCE */}
-            <div className="p-2 sm:p-2.5 rounded-lg bg-surface-secondary border border-border space-y-2 min-w-0 overflow-hidden">
+            <div className="p-2.5 rounded-xl dash-tactile-well space-y-2 min-w-0 overflow-hidden">
               <ActionListEditor
                 actions={act.default || []}
                 depth={depth + 1}
@@ -2525,30 +2525,30 @@ export function ActionNodeEditor({
               aria-label="Delay Execution Mode"
               className="w-full"
             >
-              <Tabs.ListContainer className="p-1 bg-default border border-border rounded-lg w-full">
-                <Tabs.List className="gap-2 w-full">
+              <Tabs.ListContainer className="p-1 rounded-xl w-full">
+                <Tabs.List className="gap-1.5 w-full">
                   <Tabs.Tab
                     id="delay"
-                    className={`relative flex-1 py-1 px-2.5 rounded text-xs font-medium transition cursor-pointer flex items-center justify-center ${
+                    className={`relative flex-1 py-1.5 px-2.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center justify-center ${
                       isDelayMode
                         ? 'text-white'
                         : 'text-muted hover:text-foreground'
                     }`}
                   >
                     <span>Fixed Delay Duration</span>
-                    <Tabs.Indicator className="rounded bg-violet shadow-sm" />
+                    <Tabs.Indicator className="rounded-lg bg-violet" />
                   </Tabs.Tab>
 
                   <Tabs.Tab
                     id="wait_for"
-                    className={`relative flex-1 py-1 px-2.5 rounded text-xs font-medium transition cursor-pointer flex items-center justify-center ${
+                    className={`relative flex-1 py-1.5 px-2.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center justify-center ${
                       !isDelayMode
                         ? 'text-white'
                         : 'text-muted hover:text-foreground'
                     }`}
                   >
                     <span>Wait For Condition / Button Press</span>
-                    <Tabs.Indicator className="rounded bg-violet shadow-sm" />
+                    <Tabs.Indicator className="rounded-lg bg-violet" />
                   </Tabs.Tab>
                 </Tabs.List>
               </Tabs.ListContainer>
@@ -2570,7 +2570,7 @@ export function ActionNodeEditor({
                         onUpdate({ ...act, type: 'delay', delay_ms: total, ms: total });
                       }}
                       placeholder="0"
-                      className="w-full h-8 bg-surface-secondary border border-border rounded px-2.5 text-foreground font-mono text-xs focus:outline-none focus:border-violet box-border"
+                      className="w-full h-8 border rounded-xl px-2.5 text-foreground font-mono text-xs focus:outline-none focus:border-violet box-border"
                     />
                   </div>
                   <div className="flex flex-col justify-end">
@@ -2583,7 +2583,7 @@ export function ActionNodeEditor({
                         const total = Math.round(displayVal * newFactor);
                         onUpdate({ ...act, type: 'delay', delay_ms: total, ms: total });
                       }}
-                      className="w-full h-8 bg-surface-secondary border border-border rounded px-2 text-violet-soft-foreground font-sans text-xs focus:outline-none focus:border-violet box-border"
+                      className="w-full h-8 border rounded-xl px-2 text-violet-soft-foreground font-sans text-xs focus:outline-none focus:border-violet box-border"
                     >
                       <option value="ms">Milliseconds (ms)</option>
                       <option value="s">Seconds (s)</option>
@@ -2608,10 +2608,10 @@ export function ActionNodeEditor({
                       key={p.label}
                       type="button"
                       onClick={() => onUpdate({ ...act, type: 'delay', delay_ms: p.val, ms: p.val })}
-                      className={`px-2 py-0.5 rounded border transition ${
+                      className={`px-2 py-0.5 rounded-lg transition cursor-pointer ${
                         currentTotalMs === p.val
-                          ? 'bg-violet text-violet-foreground border-violet font-bold'
-                          : 'bg-surface-tertiary text-foreground/85 border-border hover:text-foreground hover:bg-default-hover'
+                          ? 'dash-tactile-raised-accent bg-violet text-violet-foreground border border-violet font-bold'
+                          : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                       }`}
                     >
                       {p.label}
@@ -2654,7 +2654,7 @@ export function ActionNodeEditor({
                 </div>
 
                 {/* Target Condition in WAIT_FOR */}
-                <div className="p-2 sm:p-2.5 rounded-lg bg-surface-secondary border border-border space-y-2 min-w-0 overflow-hidden">
+                <div className="p-2.5 rounded-xl dash-tactile-well space-y-2 min-w-0 overflow-hidden">
                   <ConditionListEditor
                     conditions={condList}
                     depth={depth + 1}
@@ -2761,7 +2761,7 @@ export function ActionNodeEditor({
               </div>
             </div>
 
-            <div className="p-2 sm:p-2.5 rounded-lg bg-surface-secondary border border-border space-y-2 min-w-0 overflow-hidden">
+            <div className="p-2.5 rounded-xl dash-tactile-well space-y-2 min-w-0 overflow-hidden">
               <ActionListEditor
                 actions={act.sequence || []}
                 depth={depth + 1}
@@ -2785,7 +2785,7 @@ export function ActionNodeEditor({
               />
             </div>
 
-            <div className="p-2 sm:p-2.5 rounded-lg bg-surface-secondary border border-border space-y-2 min-w-0 overflow-hidden">
+            <div className="p-2.5 rounded-xl dash-tactile-well space-y-2 min-w-0 overflow-hidden">
               <ConditionListEditor
                 conditions={condList}
                 depth={depth + 1}
@@ -2920,10 +2920,10 @@ export function ActionNodeEditor({
   return (
     <div
       {...cardDragProps}
-      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border space-y-2.5 text-xs transition shadow-sm min-w-0 overflow-hidden ${
+      className={`p-3 sm:p-3.5 rounded-xl dash-tactile-well space-y-2.5 text-xs transition min-w-0 overflow-hidden ${
         actionAvailability && !actionAvailability.available
           ? 'border-warning/60'
-          : 'border-border hover:border-border-secondary'
+          : 'hover:border-border-secondary'
       } ${dragClass}`}
     >
       {/* Header */}
@@ -2942,8 +2942,14 @@ export function ActionNodeEditor({
           </span>
           <span className="font-semibold text-foreground text-xs sm:text-sm tracking-tight truncate">{actionName}</span>
           {actionAvailability?.available && actionAvailability.warningBadge && (
-            <span className="px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-warning-soft/60 text-warning-soft-foreground border border-warning/35 shrink-0">
-              {actionAvailability.warningBadge}
+            <span
+              className="px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-warning-soft/60 text-warning-soft-foreground border border-warning/35 shrink-0 cursor-help"
+              title={actionAvailability.warningBadge}
+              aria-label={actionAvailability.warningBadge}
+            >
+              {actionAvailability.warningBadge.includes('in-line bridge')
+                ? 'MITM'
+                : actionAvailability.warningBadge}
             </span>
           )}
         </div>
@@ -2953,10 +2959,10 @@ export function ActionNodeEditor({
             <button
               type="button"
               onClick={() => setShowAdvanced(!showAdvanced)}
-              className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
                 showAdvanced
-                  ? 'bg-success-soft text-success-soft-foreground border-success/50 shadow'
-                  : 'bg-surface-tertiary text-foreground/85 hover:text-foreground border-border hover:bg-default-hover'
+                  ? 'dash-tactile-raised-accent bg-success-soft text-success-soft-foreground border border-success/60 font-semibold'
+                  : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
               }`}
               title="Toggle configuration details"
             >
@@ -3022,10 +3028,10 @@ export function ActionNodeEditor({
                       onUpdate(updated);
                     }}
                     title={eff.description || eff.label}
-                    className={`w-full px-2 py-1.5 rounded-lg text-xs font-medium transition flex items-center justify-center gap-1.5 border cursor-pointer text-center ${
+                    className={`w-full px-2 py-1.5 rounded-lg text-xs font-medium transition flex items-center justify-center gap-1.5 cursor-pointer text-center ${
                       isEffSelected
-                        ? 'bg-accent-soft text-accent-soft-foreground border-accent/60 font-semibold shadow-sm ring-1 ring-accent/30'
-                        : 'bg-surface-tertiary text-foreground/85 hover:text-foreground hover:bg-default-hover border-border'
+                        ? 'dash-tactile-raised-accent bg-accent-soft text-accent-soft-foreground border border-accent/65 font-semibold ring-1 ring-accent/35'
+                        : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                     }`}
                   >
                     {eff.hex && (
@@ -3076,10 +3082,10 @@ export function ActionNodeEditor({
                       }}
                       className={`${
                         itemCount === 1 ? 'px-4 min-w-[90px]' : 'w-full px-2'
-                      } py-1.5 rounded-lg text-xs font-medium transition flex items-center justify-center gap-1.5 border cursor-pointer text-center ${
+                      } py-1.5 rounded-lg text-xs font-medium transition flex items-center justify-center gap-1.5 cursor-pointer text-center ${
                         isSelected
-                          ? 'bg-success-soft text-success-soft-foreground border-success/60 font-semibold shadow-sm ring-1 ring-success/30'
-                          : 'bg-surface-tertiary text-foreground/85 hover:text-foreground hover:bg-default-hover border-border'
+                          ? 'dash-tactile-raised-accent bg-success-soft text-success-soft-foreground border border-success/65 font-semibold ring-1 ring-success/35'
+                          : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                       }`}
                     >
                       <span className="truncate">{opt.label}</span>
@@ -3107,7 +3113,7 @@ export function ActionNodeEditor({
 
       {/* Compact Catalog Action Card for 0-option catalog commands (e.g. surround_view_camera) */}
       {isCanTxAction && catalogCmd && !hasPills && !hasEffects && !isRangeEntity && !showAdvanced && (
-        <div className="p-2.5 rounded-lg bg-surface-tertiary/60 border border-border flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="p-2.5 rounded-xl dash-tactile-card flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 min-w-0">
             <span className="px-2 py-0.5 rounded bg-success-soft text-success-soft-foreground border border-success/40 font-semibold text-[11px] uppercase tracking-wider shrink-0">
               {catalogCmd.ha_metadata?.domain || 'Command'}
@@ -3487,7 +3493,7 @@ export function ActionNodeEditor({
                       steps: [currentStep, secondStep]
                     });
                   }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-surface-tertiary hover:bg-default-hover text-foreground border border-border transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold dash-tactile-btn text-foreground transition cursor-pointer"
                 >
                   <Plus className="w-3 h-3 text-success" />
                   <span>Add step (use a sequence)</span>
@@ -3523,7 +3529,7 @@ export function ActionNodeEditor({
                       steps: [...effectiveSteps!, newStep]
                     });
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-success-soft text-success-soft-foreground border border-success/40 hover:bg-success/20 transition cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold dash-tactile-btn text-success-soft-foreground border-success/45 hover:border-success transition cursor-pointer"
                 >
                   <Plus className="w-3 h-3" />
                   <span>Add Step</span>
@@ -3599,7 +3605,7 @@ export function ActionNodeEditor({
                   };
 
                   return (
-                    <div key={sIdx} className="p-2.5 rounded-lg bg-surface-tertiary border border-border space-y-2">
+                    <div key={sIdx} className="p-2.5 rounded-xl dash-tactile-card space-y-2">
                       <div className="flex items-center justify-between text-xs">
                         <div className="flex items-center gap-1.5">
                           <span className="w-5 h-5 rounded-full bg-success-soft text-success-soft-foreground font-bold text-[11px] flex items-center justify-center border border-success/40">
@@ -3771,7 +3777,7 @@ export function ActionListEditor({
       )}
 
       {actions.length === 0 ? (
-        <div className="p-3 rounded-xl bg-surface-secondary/60 border border-dashed border-border text-center text-xs text-muted italic">
+        <div className="p-3.5 rounded-xl dash-tactile-well border-dashed text-center text-xs text-muted italic">
           {emptyText}
         </div>
       ) : (

@@ -99,7 +99,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
               size="sm"
               onPress={onDeploy}
               isDisabled={isDeployingRules}
-              className="px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-foreground font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="px-3 py-1.5 rounded-xl text-accent-foreground font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <ArrowUpFromLine className={`w-3.5 h-3.5 ${isDeployingRules ? 'animate-pulse' : ''}`} />
               <span>Send rules</span>
@@ -111,7 +111,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
               size="sm"
               onPress={onPull}
               isDisabled={isPullingRules}
-              className="px-3 py-1.5 rounded-lg bg-surface-secondary hover:bg-default-hover border border-border text-foreground font-medium text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="px-3 py-1.5 rounded-xl text-foreground font-medium text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <ArrowDownToLine className={`w-3.5 h-3.5 ${isPullingRules ? 'animate-pulse' : ''}`} />
               <span>Get rules</span>
@@ -123,7 +123,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
             isIconOnly
             onPress={onRefreshDiagnostics}
             isDisabled={automationsLoading}
-            className="p-1.5 rounded-lg bg-surface-secondary hover:bg-default-hover border border-border text-foreground"
+            className="p-1.5 rounded-xl text-foreground"
             aria-label="Refresh diagnostics"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${automationsLoading ? 'animate-spin' : ''}`} />
@@ -146,7 +146,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
       {/* Hardware & Engine Control Deck (2x2 clean grid) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {/* Control 1: Automations Engine */}
-        <div className="rounded-xl bg-surface border border-border p-4 flex flex-col justify-between gap-3">
+        <div className="rounded-2xl dash-tactile-card p-4 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between text-xs text-muted">
             <span className="font-medium">Automations</span>
             <Zap className="w-4 h-4 text-warning" />
@@ -181,7 +181,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
         </div>
 
         {/* Control 2: CAN HAT Channels & Listen-Only */}
-        <div className="rounded-xl bg-surface border border-border p-4 flex flex-col justify-between gap-3">
+        <div className="rounded-2xl dash-tactile-card p-4 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between text-xs text-muted">
             <span className="font-medium">{status?.can0 || status?.can1 ? 'CAN ports' : 'CAN bus wiring'}</span>
             <Activity className="w-4 h-4 text-accent" />
@@ -253,7 +253,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
         </div>
 
         {/* Control 3: Wi-Fi Link Summary */}
-        <div className="rounded-xl bg-surface border border-border p-4 flex flex-col justify-between gap-3">
+        <div className="rounded-2xl dash-tactile-card p-4 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between text-xs text-muted">
             <span className="font-medium">Wi-Fi connection</span>
             {wifi?.sta_rssi ? getSignalIcon(wifi.sta_rssi) : <Wifi className="w-4 h-4 text-accent" />}
@@ -272,7 +272,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
         </div>
 
         {/* Control 4: Bus Protection & MITM Bridge */}
-        <div className="rounded-xl bg-surface border border-border p-4 flex flex-col justify-between gap-3">
+        <div className="rounded-2xl dash-tactile-card p-4 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between text-xs text-muted">
             <span className="font-medium">Bus Protection</span>
             <Shield className={`w-4 h-4 ${status?.sniffer_mode ? 'text-warning' : 'text-success'}`} />
@@ -362,7 +362,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
       </div>
 
       {/* Automation status list */}
-      <section className="rounded-xl bg-surface border border-border overflow-hidden">
+      <section className="rounded-2xl dash-tactile-card overflow-hidden">
         <div className="px-4 py-3.5 border-b border-separator flex items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-foreground">
@@ -392,7 +392,7 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
                   variant="outline"
                   size="sm"
                   onPress={onNavigateToAutomations}
-                  className="px-4 py-1.5 rounded-lg bg-surface-secondary hover:bg-default-hover border border-border text-xs font-semibold text-accent"
+                  className="px-4 py-1.5 rounded-xl text-xs font-semibold text-accent"
                 >
                   Open Automation Builder
                 </Button>

@@ -70,7 +70,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
       </div>
 
       {/* Unified Active Network Interfaces Strip */}
-      <section className="rounded-xl bg-surface border border-border grid grid-cols-2 lg:grid-cols-4 overflow-hidden text-xs">
+      <section className="rounded-2xl dash-tactile-card grid grid-cols-2 lg:grid-cols-4 overflow-hidden text-xs">
         <div className="p-3.5 sm:p-4 space-y-1 border-b border-r lg:border-b-0 border-separator min-w-0">
           <div className="text-[11px] text-muted">Connection</div>
           <div className="text-sm font-bold text-foreground font-mono truncate">
@@ -120,7 +120,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
       </section>
 
       {/* Add Known Network Form */}
-      <section className="rounded-xl bg-surface border border-border p-4 sm:p-5 space-y-3.5">
+      <section className="rounded-2xl dash-tactile-card p-4 sm:p-5 space-y-3.5">
         <div>
           <h3 className="text-sm font-semibold text-foreground">
             Add Wi-Fi Network
@@ -160,7 +160,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
             type="submit"
             variant="primary"
             size="sm"
-            className="px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-accent-foreground font-semibold text-xs whitespace-nowrap"
+            className="px-4 py-2 rounded-xl text-accent-foreground font-semibold text-xs whitespace-nowrap"
           >
             {connectNowOnSave ? 'Save & Connect' : 'Save Network'}
           </Button>
@@ -180,7 +180,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
       </section>
 
       {/* Saved Networks */}
-      <section className="rounded-xl bg-surface border border-border overflow-hidden">
+      <section className="rounded-2xl dash-tactile-card overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 border-b border-separator flex items-center justify-between">
           <h3 className="text-sm font-semibold text-foreground">
             Saved Networks
@@ -244,7 +244,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
                         size="sm"
                         aria-label={`Connect to ${net.ssid}`}
                         onPress={() => onConnectNetwork(net.ssid)}
-                        className="px-3 py-1.5 rounded-lg bg-surface-secondary hover:bg-default-hover border border-border text-foreground text-xs font-medium h-auto"
+                        className="px-3 py-1.5 rounded-xl text-foreground text-xs font-medium h-auto"
                       >
                         Connect
                       </Button>
@@ -267,7 +267,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
       </section>
 
       {/* Nearby Network Scanner */}
-      <section className="rounded-xl bg-surface border border-border p-4 sm:p-5 space-y-4">
+      <section className="rounded-2xl dash-tactile-card p-4 sm:p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-foreground">Nearby Wi-Fi Networks</h3>
@@ -280,7 +280,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
             size="sm"
             isDisabled={scanning}
             onPress={onScanWifi}
-            className="px-3 py-1.5 rounded-lg bg-surface-secondary hover:bg-default-hover border border-border text-foreground text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="px-3 py-1.5 rounded-xl text-foreground text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
             <span>{scanning ? 'Scanning...' : 'Scan Networks'}</span>
@@ -300,7 +300,7 @@ export const WifiSettingsView: React.FC<WifiSettingsViewProps> = ({
                 key={`${res.ssid}-${i}`}
                 type="button"
                 onClick={() => onChangeNewSsid(res.ssid)}
-                className="p-3 rounded-lg bg-surface-secondary/50 border border-border hover:border-accent cursor-pointer transition text-left text-xs space-y-1"
+                className="p-3 rounded-xl dash-tactile-btn cursor-pointer text-left text-xs space-y-1"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">

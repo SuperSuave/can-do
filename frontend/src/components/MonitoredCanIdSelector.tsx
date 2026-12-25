@@ -512,7 +512,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
             variant="secondary"
             onPress={onRefresh}
             isDisabled={loading}
-            className="p-1.5 text-xs rounded-lg border border-border"
+            className="p-1.5 text-xs rounded-xl"
             aria-label="Refresh monitored signals"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-accent' : ''}`} />
@@ -522,7 +522,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
               size="sm"
               variant="secondary"
               onPress={handleReset}
-              className="px-2.5 py-1 text-xs text-muted hover:text-danger rounded-lg border border-border font-semibold transition"
+              className="px-2.5 py-1 text-xs text-muted hover:text-danger rounded-xl font-semibold"
             >
               Reset to defaults
             </Button>
@@ -532,7 +532,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
 
       {/* Detected on Bus Banner */}
       {activeBusIds.length > 0 && (
-        <div className="flex items-center justify-between p-2.5 rounded-xl bg-surface-secondary border border-border text-xs">
+        <div className="flex items-center justify-between p-2.5 rounded-xl dash-tactile-well text-xs">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
             <span className="text-muted">
@@ -612,7 +612,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
       {/* Category Accordion Tree */}
       <div className="space-y-2">
         {filteredCategories.length === 0 ? (
-          <div className="p-6 text-center text-xs text-muted rounded-xl bg-surface-secondary border border-border">
+          <div className="p-6 text-center text-xs text-muted rounded-xl dash-tactile-well">
             No vehicle signals matching &ldquo;{searchQuery}&rdquo;
           </div>
         ) : (
@@ -849,7 +849,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
         </button>
 
         {isAdvancedOpen && (
-          <div className="mt-3 p-3 rounded-xl bg-surface-secondary border border-border space-y-3">
+          <div className="mt-3 p-3 rounded-xl dash-tactile-well space-y-3">
             <span className="text-[11px] text-muted block">
               Add any CAN ID to watch or debug a signal that is not in the catalog yet.
             </span>
@@ -860,7 +860,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                 value={newCustomIdInput}
                 onChange={(e) => setNewCustomIdInput(e.target.value)}
                 placeholder="e.g. 0x7EC or 4CE"
-                className="px-3 py-1.5 text-xs rounded-xl bg-surface border border-border text-foreground font-mono flex-1 focus:outline-none focus:border-focus"
+                className="px-3 py-1.5 text-xs rounded-xl border text-foreground font-mono flex-1 focus:outline-none"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
@@ -884,7 +884,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                   }
                   setNewCustomIdInput('');
                 }}
-                className="px-3 py-1.5 text-xs rounded-xl bg-surface border border-border font-bold text-foreground"
+                className="px-3 py-1.5 text-xs rounded-xl font-bold text-foreground"
               >
                 <Plus className="w-3.5 h-3.5 mr-1" />
                 Add ID
@@ -931,7 +931,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                 size="sm"
                 variant="secondary"
                 onPress={handleRevert}
-                className="ha-save-fab !bg-surface-secondary !text-muted hover:!text-foreground !border !border-border text-xs font-semibold"
+                className="ha-save-fab !text-muted hover:!text-foreground text-xs font-semibold"
                 aria-label="Discard changes and go back"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -962,7 +962,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
               <CloseButton
                 aria-label="Dismiss save choices button"
                 onPress={() => setIsSaveFabDismissed(true)}
-                className="size-8 rounded-full bg-surface-secondary/90 hover:bg-surface-tertiary border border-border text-muted hover:text-foreground shadow-overlay backdrop-blur transition flex items-center justify-center shrink-0 cursor-pointer pointer-events-auto"
+                className="size-8 rounded-full dash-tactile-icon-btn text-muted hover:text-foreground shadow-overlay backdrop-blur flex items-center justify-center shrink-0 cursor-pointer pointer-events-auto"
               />
             </div>,
             portalTarget
@@ -974,7 +974,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
                 size="sm"
                 variant="secondary"
                 onPress={handleRevert}
-                className="ha-save-fab !bg-surface-secondary !text-muted hover:!text-foreground !border !border-border text-xs font-semibold"
+                className="ha-save-fab !text-muted hover:!text-foreground text-xs font-semibold"
                 aria-label="Discard changes and go back"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -1005,7 +1005,7 @@ export const MonitoredCanIdSelector: React.FC<MonitoredCanIdSelectorProps> = ({
               <CloseButton
                 aria-label="Dismiss save choices button"
                 onPress={() => setIsSaveFabDismissed(true)}
-                className="size-8 rounded-full bg-surface-secondary/90 hover:bg-surface-tertiary border border-border text-muted hover:text-foreground shadow-overlay backdrop-blur transition flex items-center justify-center shrink-0 cursor-pointer pointer-events-auto"
+                className="size-8 rounded-full dash-tactile-icon-btn text-muted hover:text-foreground shadow-overlay backdrop-blur flex items-center justify-center shrink-0 cursor-pointer pointer-events-auto"
               />
             </div>
           </div>

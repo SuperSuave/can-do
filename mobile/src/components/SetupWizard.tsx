@@ -232,8 +232,7 @@ export function SetupWizard({
           <button
             type="button"
             onClick={onCancel}
-            className="text-xs font-medium px-3 py-1.5 rounded-lg"
-            style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
+            className="dash-tactile-btn text-xs font-medium px-3 py-1.5 rounded-xl"
           >
             Close
           </button>
@@ -272,15 +271,13 @@ export function SetupWizard({
 
       {/* STEP 1: PAIR */}
       {step === 'pair' && (
-        <div
-          className="rounded-2xl p-5 border flex-1 flex flex-col justify-between gap-6"
-          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-        >
+        <div className="dash-tactile-card rounded-2xl p-5 flex-1 flex flex-col justify-between gap-6">
           <div>
             <div
-              className="w-12 h-12 rounded-xl flex items-center justify-center mb-4"
+              className="mobile-icon-cap w-12 h-12 rounded-xl flex items-center justify-center mb-4"
               style={{
-                backgroundColor: 'color-mix(in oklch, var(--accent) 16%, transparent)',
+                backgroundColor: 'color-mix(in oklch, var(--accent) 16%, var(--tactile-card-bg))',
+                borderColor: 'color-mix(in oklch, var(--accent) 28%, var(--tactile-btn-rim-mid))',
                 color: 'var(--accent)',
               }}
             >
@@ -308,8 +305,7 @@ export function SetupWizard({
                 <button
                   type="button"
                   onClick={handleCheckPairingAgain}
-                  className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg"
-                  style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
+                  className="dash-tactile-btn mt-3 inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   Check again
@@ -365,14 +361,19 @@ export function SetupWizard({
                         <label
                           key={opt.value}
                           htmlFor={inputId}
-                          className="relative flex items-center gap-2.5 px-3 py-2.5 min-h-12 rounded-xl border cursor-pointer transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2"
-                          style={{
-                            backgroundColor: selected
-                              ? 'color-mix(in oklch, var(--accent) 14%, transparent)'
-                              : 'var(--surface-secondary)',
-                            borderColor: selected ? 'var(--accent)' : 'var(--border)',
-                            outlineColor: 'var(--accent)',
-                          }}
+                          className={`relative flex items-center gap-2.5 px-3 py-2.5 min-h-12 rounded-xl border cursor-pointer transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 ${
+                            selected ? '' : 'dash-tactile-btn'
+                          }`}
+                          style={
+                            selected
+                              ? {
+                                  backgroundColor: 'color-mix(in oklch, var(--accent) 14%, var(--tactile-card-bg))',
+                                  borderColor: 'var(--accent)',
+                                  outlineColor: 'var(--accent)',
+                                  boxShadow: 'var(--tactile-btn-shadow)',
+                                }
+                              : { outlineColor: 'var(--accent)' }
+                          }
                         >
                           <input
                             id={inputId}
@@ -435,8 +436,7 @@ export function SetupWizard({
             type="submit"
             form="pair-form"
             disabled={!isPairingOpen || pairingBusy || phoneName.trim().length === 0}
-            className="w-full py-3.5 rounded-xl font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)' }}
+            className="mobile-primary-btn w-full py-3.5 rounded-xl font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50"
           >
             <ShieldCheck className="w-4 h-4" />
             {pairingBusy ? 'Saving key...' : 'Pair and save key'}
@@ -446,10 +446,7 @@ export function SetupWizard({
 
       {/* STEP 2: WI-FI (OPTIONAL) */}
       {step === 'wifi' && (
-        <div
-          className="rounded-2xl p-5 border flex-1 flex flex-col gap-4"
-          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-        >
+        <div className="dash-tactile-card rounded-2xl p-5 flex-1 flex flex-col gap-4">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold flex items-center gap-2">
@@ -464,8 +461,7 @@ export function SetupWizard({
               type="button"
               onClick={runWifiScan}
               disabled={wifiScanning}
-              className="shrink-0 p-2 rounded-lg"
-              style={{ backgroundColor: 'var(--surface-secondary)' }}
+              className="dash-tactile-icon-btn shrink-0 p-2 rounded-xl"
               aria-label="Rescan Wi-Fi networks"
             >
               <RefreshCw className={`w-4 h-4 ${wifiScanning ? 'animate-spin' : ''}`} />
@@ -486,7 +482,7 @@ export function SetupWizard({
             </div>
           )}
 
-          <div className="flex-1 space-y-2 max-h-80 overflow-y-auto pr-0.5">
+          <div className="flex-1 space-y-2 max-h-80 overflow-y-auto p-1.5 -mx-1.5">
             {wifiScanning && wifiAps.length === 0 ? (
               <div className="py-10 text-center text-sm" style={{ color: 'var(--muted)' }}>
                 Scanning nearby 2.4 GHz Wi-Fi networks...
@@ -505,11 +501,7 @@ export function SetupWizard({
                     setWifiPassword('');
                     setWifiError(null);
                   }}
-                  className="w-full text-left px-3.5 py-3 rounded-xl border flex items-center justify-between gap-2 transition-colors"
-                  style={{
-                    backgroundColor: 'var(--surface-secondary)',
-                    borderColor: 'var(--border)',
-                  }}
+                  className="dash-tactile-btn w-full text-left px-3.5 py-3 rounded-xl flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0 flex items-center gap-2.5">
                     {ap.auth > 0 ? (
@@ -544,11 +536,7 @@ export function SetupWizard({
               setBleOnlyChosen(true);
               setStep('vehicle');
             }}
-            className="w-full py-3 rounded-xl text-sm font-medium inline-flex items-center justify-center gap-2 border"
-            style={{
-              backgroundColor: 'var(--surface-secondary)',
-              borderColor: 'var(--border)',
-            }}
+            className="dash-tactile-btn w-full py-3 rounded-xl text-sm font-medium inline-flex items-center justify-center gap-2"
           >
             <WifiOff className="w-4 h-4" />
             Skip — use Bluetooth only
@@ -626,16 +614,14 @@ export function SetupWizard({
               type="button"
               disabled={wifiConnecting}
               onClick={() => setSelectedAp(null)}
-              className="px-4 py-2.5 rounded-xl text-sm font-medium"
-              style={{ backgroundColor: 'var(--surface-secondary)' }}
+              className="dash-tactile-btn px-4 py-2.5 rounded-xl text-sm font-medium"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={wifiConnecting || (Boolean(selectedAp && selectedAp.auth > 0) && wifiPassword.length < 8)}
-              className="px-4 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
+              className="mobile-primary-btn px-4 py-2.5 rounded-xl text-sm font-semibold disabled:opacity-50"
             >
               {wifiConnecting ? 'Connecting…' : 'Connect'}
             </button>
@@ -645,10 +631,7 @@ export function SetupWizard({
 
       {/* STEP 3: VEHICLE & TRIM */}
       {step === 'vehicle' && (
-        <div
-          className="rounded-2xl p-5 border flex-1 flex flex-col gap-4"
-          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-        >
+        <div className="dash-tactile-card rounded-2xl p-5 flex-1 flex flex-col gap-4">
           <div>
             <h2 className="text-lg font-semibold flex items-center gap-2">
               <Car className="w-5 h-5" style={{ color: 'var(--accent)' }} />
@@ -659,24 +642,22 @@ export function SetupWizard({
             </p>
           </div>
 
-          <div className="flex gap-1.5 overflow-x-auto pb-1">
+          <div className="flex gap-1.5 overflow-x-auto py-1.5 px-1 -mx-1">
             {makes.map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setMakeFilter(m)}
-                className="shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors"
-                style={{
-                  backgroundColor: makeFilter === m ? 'var(--accent)' : 'var(--surface-secondary)',
-                  color: makeFilter === m ? '#fff' : 'var(--foreground)',
-                }}
+                className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                  makeFilter === m ? 'mobile-primary-btn' : 'dash-tactile-btn'
+                }`}
               >
                 {m}
               </button>
             ))}
           </div>
 
-          <div className="flex-1 space-y-2 max-h-80 overflow-y-auto pr-0.5">
+          <div className="flex-1 space-y-2 max-h-80 overflow-y-auto p-1.5 -mx-1.5">
             {filteredVehicles.map((v) => {
               const active = v.id === selectedVehicleId;
               return (
@@ -684,13 +665,18 @@ export function SetupWizard({
                   key={v.id}
                   type="button"
                   onClick={() => setSelectedVehicleId(v.id)}
-                  className="w-full text-left p-3.5 rounded-xl border transition-colors"
-                  style={{
-                    backgroundColor: active
-                      ? 'color-mix(in oklch, var(--accent) 12%, var(--surface))'
-                      : 'var(--surface-secondary)',
-                    borderColor: active ? 'var(--accent)' : 'var(--border)',
-                  }}
+                  className={`w-full text-left p-3.5 rounded-xl border transition-colors ${
+                    active ? '' : 'dash-tactile-btn'
+                  }`}
+                  style={
+                    active
+                      ? {
+                          backgroundColor: 'color-mix(in oklch, var(--accent) 12%, var(--tactile-card-bg))',
+                          borderColor: 'var(--accent)',
+                          boxShadow: 'var(--tactile-btn-shadow)',
+                        }
+                      : undefined
+                  }
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div>
@@ -698,8 +684,8 @@ export function SetupWizard({
                         {v.make === 'Universal' ? v.name : `${v.make} ${v.model} · ${v.trim}`}
                       </span>
                       <span
-                        className="ml-2 text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded"
-                        style={{ backgroundColor: 'var(--surface)', color: 'var(--muted)' }}
+                        className="dash-tactile-well ml-2 text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded"
+                        style={{ color: 'var(--muted)' }}
                       >
                         {v.region}
                       </span>
@@ -711,8 +697,8 @@ export function SetupWizard({
                       {v.features.slice(0, 5).map((f) => (
                         <span
                           key={f}
-                          className="text-[10px] px-1.5 py-0.5 rounded"
-                          style={{ backgroundColor: 'var(--surface)', color: 'var(--muted)' }}
+                          className="dash-tactile-well text-[10px] px-1.5 py-0.5 rounded"
+                          style={{ color: 'var(--muted)' }}
                         >
                           {f.replace(/_/g, ' ')}
                         </span>
@@ -733,8 +719,7 @@ export function SetupWizard({
             type="button"
             disabled={lanSyncing}
             onClick={handleVehicleContinue}
-            className="w-full py-3.5 rounded-xl font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-60"
-            style={{ backgroundColor: 'var(--accent)' }}
+            className="mobile-primary-btn w-full py-3.5 rounded-xl font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60"
           >
             {lanSyncing ? 'Saving Preferences…' : 'Continue'}
             <ArrowRight className="w-4 h-4" />
@@ -744,15 +729,13 @@ export function SetupWizard({
 
       {/* STEP 4: ALL SET */}
       {step === 'done' && (
-        <div
-          className="rounded-2xl p-6 border flex-1 flex flex-col justify-between gap-6 text-center"
-          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-        >
+        <div className="dash-tactile-card rounded-2xl p-6 flex-1 flex flex-col justify-between gap-6 text-center">
           <div className="pt-4">
             <div
-              className="w-16 h-16 mx-auto rounded-full flex items-center justify-center mb-4"
+              className="mobile-icon-cap w-16 h-16 mx-auto rounded-full flex items-center justify-center mb-4"
               style={{
-                backgroundColor: 'color-mix(in oklch, var(--success) 18%, transparent)',
+                backgroundColor: 'color-mix(in oklch, var(--success) 16%, var(--tactile-card-bg))',
+                borderColor: 'color-mix(in oklch, var(--success) 28%, var(--tactile-btn-rim-mid))',
                 color: 'var(--success)',
               }}
             >
@@ -763,10 +746,7 @@ export function SetupWizard({
               Your phone is paired and can control the car without internet over Bluetooth.
             </p>
 
-            <dl
-              className="mt-6 rounded-xl p-4 text-left text-xs space-y-2.5 border"
-              style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-            >
+            <dl className="dash-tactile-well mt-6 rounded-xl p-4 text-left text-xs space-y-2.5">
               <div className="flex justify-between gap-2">
                 <dt style={{ color: 'var(--muted)' }}>Paired key ID</dt>
                 <dd className="font-mono font-semibold">{pairedPhoneId ?? 'Authenticated'}</dd>
@@ -812,8 +792,7 @@ export function SetupWizard({
           <button
             type="button"
             onClick={() => onComplete({ vehicleId: selectedVehicleId, wifiStatus })}
-            className="w-full py-3.5 rounded-xl font-semibold text-white"
-            style={{ backgroundColor: 'var(--accent)' }}
+            className="mobile-primary-btn w-full py-3.5 rounded-xl font-semibold"
           >
             Open remote control
           </button>

@@ -85,7 +85,7 @@ export const VehicleFeatureOverridesSection: React.FC<VehicleFeatureOverridesSec
   };
 
   return (
-    <div className="rounded-2xl bg-surface-secondary border border-border overflow-hidden">
+    <div className="rounded-2xl dash-tactile-well overflow-hidden">
       <button
         type="button"
         onClick={() => setExpanded(prev => !prev)}
@@ -207,7 +207,7 @@ export const VehicleFeatureOverridesSection: React.FC<VehicleFeatureOverridesSec
                 variant="outline"
                 size="sm"
                 onPress={() => onOpenContributeForTrim(vehicle, { add: diff.added, remove: diff.removed })}
-                className="px-2.5 py-1 rounded-lg bg-surface hover:bg-surface-tertiary text-foreground border border-border text-[11px] font-semibold inline-flex items-center gap-1"
+                className="px-2.5 py-1 rounded-xl text-foreground text-[11px] font-semibold inline-flex items-center gap-1"
               >
                 <span>Open Contribute</span>
               </Button>
@@ -216,7 +216,7 @@ export const VehicleFeatureOverridesSection: React.FC<VehicleFeatureOverridesSec
               href={feedbackIssue.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-accent-foreground text-[11px] font-bold transition shadow-sm whitespace-nowrap"
+              className="button button--sm button--primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-accent-foreground text-[11px] font-bold whitespace-nowrap"
             >
               <Github className="w-3.5 h-3.5" />
               <span>Report Trim Diff</span>

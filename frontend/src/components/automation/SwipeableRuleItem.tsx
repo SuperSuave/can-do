@@ -102,14 +102,14 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
           handleClick();
         }
       }}
-      className={`relative z-10 p-2.5 rounded-xl cursor-pointer border text-left flex items-start justify-between gap-2.5 transition-colors duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
+      className={`relative z-10 p-2.5 rounded-xl cursor-pointer text-left flex items-start justify-between gap-2.5 transition duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
         isRecentlyFired
-          ? 'bg-success-soft/30 border-success ring-2 ring-success/40 shadow-sm text-foreground'
+          ? 'dash-tactile-btn ring-2 ring-success/65 text-foreground'
           : isSelected
-            ? 'bg-surface-secondary border-accent shadow-sm text-foreground ring-1 ring-accent/30'
+            ? 'dash-tactile-btn ring-1 ring-accent/70 text-foreground'
             : compatibility?.status === 'blocked'
-              ? 'bg-surface/75 border-warning/35 text-foreground/85 hover:bg-surface-secondary hover:border-warning/50'
-              : 'bg-surface border-border text-foreground hover:bg-surface-secondary hover:border-border-secondary'
+              ? 'dash-tactile-well border-warning/40 text-foreground/85 hover:border-warning/60'
+              : 'dash-tactile-well text-foreground hover:border-border-secondary'
       }`}
     >
       {/* Left side: Selection Checkbox / Status Indicator + Title + Badges + Inline Diagnostics */}
@@ -209,7 +209,10 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
                 >
                   <AlertTriangle className="w-2.5 h-2.5 flex-shrink-0 text-warning" />
                   <span className="truncate">
-                    {compatibility.reasons[0]?.label}
+                    {compatibility.reasons[0]?.kind === 'mitm_recommended' ||
+                    compatibility.reasons[0]?.kind === 'mitm_required'
+                      ? 'MITM'
+                      : compatibility.reasons[0]?.label}
                     {compatibility.reasons.length > 1 ? ` +${compatibility.reasons.length - 1}` : ''}
                   </span>
                 </span>
@@ -256,7 +259,7 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
                 <button
                   type="button"
                   onClick={() => setExpandedConds(true)}
-                  className="px-1.5 py-0.5 rounded-md border border-border bg-surface-tertiary hover:bg-default-hover text-[11px] font-sans font-semibold text-muted hover:text-foreground leading-none cursor-pointer"
+                  className="px-1.5 py-0.5 rounded-md dash-tactile-btn text-[11px] font-sans font-semibold text-muted hover:text-foreground leading-none cursor-pointer"
                   title="Show condition details"
                 >
                   +{hiddenChipCount} more
@@ -267,7 +270,7 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
                 <button
                   type="button"
                   onClick={() => setExpandedConds(false)}
-                  className="px-1.5 py-0.5 rounded-md border border-border bg-surface-tertiary hover:bg-default-hover text-[11px] font-sans font-medium text-muted hover:text-foreground leading-none cursor-pointer"
+                  className="px-1.5 py-0.5 rounded-md dash-tactile-btn text-[11px] font-sans font-medium text-muted hover:text-foreground leading-none cursor-pointer"
                 >
                   Less
                 </button>

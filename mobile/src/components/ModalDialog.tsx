@@ -18,6 +18,7 @@ interface ModalDialogProps {
  */
 export function ModalDialog({ open, title, subtitle, onClose, children }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
   const titleId = useId();
   const pressedOutsideRef = useRef(false);
 
@@ -26,6 +27,7 @@ export function ModalDialog({ open, title, subtitle, onClose, children }: ModalD
     if (!dialog) return;
     if (open && !dialog.open) {
       dialog.showModal();
+      titleRef.current?.focus({ preventScroll: true });
     } else if (!open && dialog.open) {
       dialog.close();
     }
@@ -71,12 +73,17 @@ export function ModalDialog({ open, title, subtitle, onClose, children }: ModalD
       <div
         className="sticky top-0 z-10 flex items-start justify-between gap-3 px-5 pt-5 pb-3.5"
         style={{
-          backgroundColor: 'var(--surface)',
-          borderBottom: '1px solid color-mix(in oklch, var(--border) 65%, transparent)',
+          backgroundColor: 'var(--tactile-card-bg)',
+          borderBottom: '1px solid color-mix(in oklab, var(--separator) 75%, transparent)',
         }}
       >
         <div className="min-w-0">
-          <h1 id={titleId} className="text-lg font-semibold leading-tight">
+          <h1
+            ref={titleRef}
+            id={titleId}
+            tabIndex={-1}
+            className="text-lg font-semibold leading-tight outline-none"
+          >
             {title}
           </h1>
           {subtitle && (
@@ -89,11 +96,7 @@ export function ModalDialog({ open, title, subtitle, onClose, children }: ModalD
           type="button"
           onClick={() => dialogRef.current?.close()}
           aria-label="Close dialog"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors"
-          style={{
-            backgroundColor: 'var(--surface-secondary)',
-            border: '1px solid var(--border)',
-          }}
+          className="dash-tactile-icon-btn flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
         >
           <X className="w-4 h-4" />
         </button>

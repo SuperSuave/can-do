@@ -164,15 +164,11 @@ function SettingsRow({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="flex min-h-12 w-full items-center gap-2.5 px-3.5 py-3 text-left disabled:opacity-50"
+      className="flex min-h-12 w-full items-center gap-2.5 px-3.5 py-3 text-left transition-colors hover:bg-[color-mix(in_oklab,var(--foreground)_3%,transparent)] active:bg-[color-mix(in_oklab,var(--foreground)_6%,transparent)] disabled:opacity-50"
     >
       <span
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border"
-        style={{
-          backgroundColor: 'var(--surface)',
-          borderColor: 'var(--border)',
-          color: 'var(--accent)',
-        }}
+        className="mobile-icon-cap flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
+        style={{ color: 'var(--accent)' }}
       >
         {icon}
       </span>
@@ -509,8 +505,7 @@ export function Dashboard({
             onClick={onRefresh}
             disabled={syncing || !transportConnected}
             aria-label="Sync vehicle state"
-            className="flex h-11 w-11 items-center justify-center rounded-2xl border transition-transform active:scale-95 disabled:opacity-50"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+            className="dash-tactile-icon-btn flex h-11 w-11 items-center justify-center rounded-2xl disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
           </button>
@@ -518,8 +513,7 @@ export function Dashboard({
             type="button"
             onClick={() => onSettingsOpenChange(true)}
             aria-label="Companion settings"
-            className="flex h-11 w-11 items-center justify-center rounded-2xl border transition-transform active:scale-95"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+            className="dash-tactile-icon-btn flex h-11 w-11 items-center justify-center rounded-2xl"
           >
             <Settings className="w-4 h-4" />
           </button>
@@ -553,8 +547,7 @@ export function Dashboard({
           <button
             type="button"
             onClick={onSwitchToBle}
-            className="px-3 py-2 rounded-xl text-xs font-semibold border shrink-0"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+            className="dash-tactile-btn px-3 py-2 rounded-xl text-xs font-semibold shrink-0"
           >
             Switch to Bluetooth
           </button>
@@ -585,8 +578,7 @@ export function Dashboard({
                 type="button"
                 disabled={remoteConnecting}
                 onClick={onSwitchToRemote}
-                className="px-3 py-2 rounded-xl text-xs font-semibold border disabled:opacity-50"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                className="dash-tactile-btn px-3 py-2 rounded-xl text-xs font-semibold disabled:opacity-50"
               >
                 {remoteConnecting ? 'Connecting…' : 'Use Remote'}
               </button>
@@ -594,8 +586,7 @@ export function Dashboard({
             <button
               type="button"
               onClick={onReconnect}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white"
-              style={{ backgroundColor: 'var(--accent)' }}
+              className="mobile-primary-btn px-3.5 py-2 rounded-xl text-xs font-semibold"
             >
               Reconnect
             </button>
@@ -645,8 +636,7 @@ export function Dashboard({
                 ? onRequestBatteryExemption
                 : () => void onUpdatePaakSettings({ enabled: true }, true)
             }
-            className="inline-flex min-h-10 shrink-0 items-center rounded-xl border px-3.5 py-2 text-xs font-semibold"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+            className="dash-tactile-btn inline-flex min-h-10 shrink-0 items-center rounded-xl px-3.5 py-2 text-xs font-semibold"
           >
             {paakNeedsBatteryAccess ? 'Allow' : 'Turn on'}
           </button>
@@ -684,12 +674,8 @@ export function Dashboard({
               <div className="flex items-center justify-between gap-3 px-3.5 py-3">
                 <span className="flex min-w-0 items-center gap-2.5">
                   <span
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border"
-                    style={{
-                      backgroundColor: 'var(--surface)',
-                      borderColor: 'var(--border)',
-                      color: 'var(--accent)',
-                    }}
+                    className="mobile-icon-cap flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
+                    style={{ color: 'var(--accent)' }}
                   >
                     <Thermometer className="h-4 w-4" />
                   </span>
@@ -706,10 +692,9 @@ export function Dashboard({
                   </span>
                 </span>
                 <span
-                  className="inline-flex shrink-0 rounded-xl p-0.5"
+                  className="dash-tactile-well inline-flex shrink-0 gap-0.5 rounded-xl p-0.5"
                   role="group"
                   aria-label="Temperature units"
-                  style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
                 >
                   {(['imperial', 'metric'] as const).map((unit) => {
                     const active = unitSystem === unit;
@@ -724,9 +709,10 @@ export function Dashboard({
                         onClick={() => {
                           if (!active) onToggleUnitSystem();
                         }}
-                        className="rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors"
+                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold leading-none transition-colors ${
+                          active ? 'mobile-primary-btn' : ''
+                        }`}
                         style={{
-                          backgroundColor: active ? 'var(--accent)' : 'transparent',
                           color: active ? 'var(--accent-foreground)' : 'var(--muted)',
                         }}
                       >
@@ -874,12 +860,7 @@ export function Dashboard({
                 onSettingsOpenChange(false);
                 onDisconnect();
               }}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border px-4 py-3 text-sm font-semibold"
-              style={{
-                backgroundColor: 'color-mix(in oklch, var(--danger) 10%, var(--surface))',
-                borderColor: 'color-mix(in oklch, var(--danger) 34%, transparent)',
-                color: 'var(--danger)',
-              }}
+              className="mobile-danger-soft-btn flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold"
             >
               <LogOut className="h-4 w-4 shrink-0" />
               Disconnect &amp; switch device

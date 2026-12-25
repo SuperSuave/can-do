@@ -679,7 +679,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
     >
       <div
         onClick={e => e.stopPropagation()}
-        className={`relative w-full max-w-2xl bg-overlay text-overlay-foreground border border-border rounded-2xl shadow-overlay overflow-hidden flex flex-col max-h-[88vh] transition duration-200 ease-out transform ${isOpen ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 translate-y-3'
+        className={`relative w-full max-w-2xl dash-tactile-card text-overlay-foreground rounded-2xl shadow-overlay overflow-hidden flex flex-col max-h-[88vh] transition duration-200 ease-out transform ${isOpen ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 translate-y-3'
           }`}
       >
         {/* Header */}
@@ -699,7 +699,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
           type="button"
           onClick={handleClose}
           aria-label="Close modal"
-          className="absolute top-3.5 right-3.5 z-20 w-8 h-8 rounded-full bg-surface-secondary hover:bg-surface-tertiary text-muted hover:text-foreground flex items-center justify-center transition border border-border/50 shadow-sm"
+          className="absolute top-3.5 right-3.5 z-20 w-8 h-8 rounded-full dash-tactile-icon-btn text-muted hover:text-foreground flex items-center justify-center cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -707,20 +707,20 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
         {/* Search Bar & Nav Filter */}
         <div className="p-3 border-b border-separator bg-surface flex flex-col gap-2">
           <div className="relative w-full">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder={`Search ${target.type} options or vehicle commands...`}
               autoFocus
-              className="w-full h-9 bg-surface-secondary border border-border rounded-xl pl-8 pr-8 text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus transition"
+              className="w-full h-9 border rounded-xl pl-8 pr-8 text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus transition"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-foreground"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-foreground cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -733,14 +733,14 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
               onSelectionChange={key => setActiveTab(key as 'all' | 'blocks' | 'catalog')}
               className="w-fit max-w-full min-w-0"
             >
-              <Tabs.ListContainer className="rounded-xl bg-surface-secondary border border-border">
+              <Tabs.ListContainer className="rounded-xl">
                 <Tabs.List aria-label="Filter options" className="gap-1 p-1">
                   <Tabs.Tab
                     id="all"
                     className="relative w-auto h-7 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 text-muted hover:text-foreground data-[selected=true]:text-accent-foreground data-[selected=true]:hover:text-accent-foreground"
                   >
                     <span>All</span>
-                    <Tabs.Indicator className="rounded-lg bg-accent shadow-sm" />
+                    <Tabs.Indicator className="rounded-lg bg-accent" />
                   </Tabs.Tab>
 
                   <Tabs.Tab
@@ -748,7 +748,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                     className="relative w-auto h-7 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 text-muted hover:text-foreground data-[selected=true]:text-accent-foreground data-[selected=true]:hover:text-accent-foreground"
                   >
                     <span>Blocks ({filteredBlocks.length})</span>
-                    <Tabs.Indicator className="rounded-lg bg-accent shadow-sm" />
+                    <Tabs.Indicator className="rounded-lg bg-accent" />
                   </Tabs.Tab>
 
                   <Tabs.Tab
@@ -756,7 +756,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                     className="relative w-auto h-7 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 text-muted hover:text-foreground data-[selected=true]:text-accent-foreground data-[selected=true]:hover:text-accent-foreground"
                   >
                     <span>Catalog ({filteredCatalog.length})</span>
-                    <Tabs.Indicator className="rounded-lg bg-accent shadow-sm" />
+                    <Tabs.Indicator className="rounded-lg bg-accent" />
                   </Tabs.Tab>
                 </Tabs.List>
               </Tabs.ListContainer>
@@ -767,7 +767,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                 value={selectedCategory}
                 onChange={e => setSelectedCategory(e.target.value)}
                 aria-label="Filter by category"
-                className="h-9 max-w-full sm:max-w-[200px] bg-surface-secondary border border-border rounded-xl px-2.5 text-xs text-foreground focus:outline-none focus:border-focus"
+                className="h-9 max-w-full sm:max-w-[200px] border rounded-xl px-2.5 text-xs text-foreground focus:outline-none focus:border-focus"
               >
                 <option value="all">All categories</option>
                 {categories.map(c => (
@@ -797,10 +797,10 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                   return (
                     <div
                       key={block.id}
-                      className={`group p-3 rounded-xl bg-surface-secondary border border-border transition text-left flex items-start gap-2.5 ${
+                      className={`group p-3 rounded-xl transition text-left flex items-start gap-2.5 ${
                         isDimmed
-                          ? 'opacity-55 border-warning/35'
-                          : 'hover:border-accent hover:bg-surface-tertiary cursor-pointer'
+                          ? 'dash-tactile-well opacity-55 border-warning/35'
+                          : 'dash-tactile-btn cursor-pointer'
                       }`}
                       onClick={() => {
                         if (!isDimmed) handleSelectBlock(block);
@@ -869,7 +869,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
               </div>
 
               {filteredCatalog.length === 0 ? (
-                <div className="p-6 rounded-xl bg-surface-secondary border border-dashed border-border text-center text-xs text-muted">
+                <div className="p-6 rounded-xl dash-tactile-well border-dashed text-center text-xs text-muted">
                   No vehicle commands match your search.
                 </div>
               ) : (
@@ -889,10 +889,10 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                     return (
                       <div
                         key={cmd.id}
-                        className={`p-3 rounded-xl bg-surface-secondary border transition flex flex-col gap-2 ${
+                        className={`p-3 rounded-xl dash-tactile-well transition flex flex-col gap-2 ${
                           isRoleBlocked
                             ? 'opacity-55 border-warning/35'
-                            : 'border-border hover:border-border-secondary'
+                            : ''
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -956,8 +956,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                               onClick={() => handleSelectCatalogItem(cmd)}
                               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
                                 isRoleBlocked
-                                  ? 'bg-surface-tertiary text-muted border border-border cursor-not-allowed'
-                                  : 'bg-accent text-accent-foreground hover:bg-accent-hover cursor-pointer'
+                                  ? 'dash-tactile-well text-muted cursor-not-allowed'
+                                  : 'dash-tactile-raised-accent bg-accent text-accent-foreground border border-accent cursor-pointer'
                               }`}
                             >
                               Select
@@ -975,7 +975,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                                 type="button"
                                 disabled={isRoleBlocked}
                                 onClick={() => handleSelectCatalogItem(cmd, opt)}
-                                className="px-2 py-0.5 rounded text-[11px] font-mono text-accent bg-surface-tertiary hover:bg-accent-soft hover:text-accent-soft-foreground border border-border hover:border-accent/40 transition"
+                                className="px-2 py-0.5 rounded-lg text-[11px] font-mono text-accent dash-tactile-btn transition cursor-pointer"
                               >
                                 {opt.label}
                               </button>

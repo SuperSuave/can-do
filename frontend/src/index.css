@@ -19,35 +19,35 @@
 [data-theme="default"] {
   color-scheme: light;
 
-  /* Theme Colors (Light Mode) */
+  /* Theme Colors (Light Mode - soft matte tactile) */
   --accent: oklch(46.00% 0.1450 241.97);
   --accent-foreground: oklch(99.11% 0 0);
   --background: oklch(96.20% 0.0015 241.97);
-  --border: oklch(81.00% 0.0015 241.97);
+  --border: rgba(15, 23, 42, 0.11);
   --danger: oklch(65.32% 0.2335 24.32);
   --danger-foreground: oklch(99.11% 0 0);
-  --default: oklch(90.50% 0.0015 241.97);
+  --default: #e6e9ef;
   --default-foreground: oklch(21.03% 0.0059 241.97);
-  --field-background: oklch(100.00% 0.0008 241.97);
-  --field-border: transparent;
+  --field-background: #eceef2;
+  --field-border: rgba(15, 23, 42, 0.10);
   --field-foreground: oklch(21.03% 0.0015 241.97);
   --field-placeholder: oklch(46.00% 0.0030 241.97);
   --focus: oklch(46.00% 0.1450 241.97);
   --foreground: oklch(21.03% 0.0015 241.97);
   --muted: oklch(46.00% 0.0030 241.97);
-  --overlay: oklch(100.00% 0.0004 241.97);
+  --overlay: #ffffff;
   --overlay-foreground: oklch(21.03% 0.0015 241.97);
   --scrollbar: oklch(87.10% 0.0015 241.97);
-  --segment: oklch(100.00% 0.0015 241.97);
-  --segment-foreground: oklch(21.03% 0.0015 241.97);
-  --separator: oklch(88.00% 0.0015 241.97);
+  --segment: #ffffff;
+  --segment-foreground: oklch(18.00% 0.0020 241.97);
+  --separator: rgba(15, 23, 42, 0.09);
   --success: oklch(73.29% 0.1941 149.39);
   --success-foreground: oklch(21.03% 0.0059 149.39);
-  --surface: oklch(100.00% 0.0008 241.97);
+  --surface: #ffffff;
   --surface-foreground: oklch(21.03% 0.0015 241.97);
-  --surface-secondary: oklch(95.00% 0.0012 241.97);
+  --surface-secondary: #eceef2;
   --surface-secondary-foreground: oklch(21.03% 0.0015 241.97);
-  --surface-tertiary: oklch(88.00% 0.0015 241.97);
+  --surface-tertiary: #e5e7ec;
   --surface-tertiary-foreground: oklch(21.03% 0.0015 241.97);
   --warning: oklch(78.19% 0.1590 70.91);
   --warning-foreground: oklch(21.03% 0.0059 70.91);
@@ -56,6 +56,14 @@
   --violet-soft: oklch(47.00% 0.2100 302.00 / 0.12);
   --violet-soft-hover: oklch(47.00% 0.2100 302.00 / 0.20);
   --violet-soft-foreground: oklch(43.00% 0.2100 302.00);
+  --surface-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.90),
+    0 10px 26px -8px rgba(15, 23, 42, 0.08),
+    0 2px 6px rgba(15, 23, 42, 0.04);
+  --overlay-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 18px 42px -12px rgba(15, 23, 42, 0.14),
+    0 4px 12px rgba(15, 23, 42, 0.06);
 
   /* Border Radius */
   --radius: 0.5rem;
@@ -71,43 +79,51 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  /* Theme Colors (Dark Mode) */
-  --accent: oklch(60.50% 0.1650 241.97);
+  /* Theme Colors (Dark Mode - soft neutral matte charcoal) */
+  --accent: oklch(60.50% 0.1550 241.97);
   --accent-foreground: oklch(99.11% 0 0);
-  --background: oklch(12.00% 0.0015 241.97);
-  --border: oklch(38.00% 0.0015 241.97);
+  --background: oklch(21.30% 0 0);
+  --border: #333333;
   --danger: oklch(59.40% 0.1973 23.21);
   --danger-foreground: oklch(99.11% 0 0);
-  --default: oklch(25.00% 0.0015 241.97);
-  --default-foreground: oklch(99.11% 0 0);
-  --field-background: oklch(21.03% 0.0030 241.97);
-  --field-border: transparent;
-  --field-foreground: oklch(99.11% 0.0015 241.97);
-  --field-placeholder: oklch(75.00% 0.0030 241.97);
-  --focus: oklch(60.50% 0.1650 241.97);
-  --foreground: oklch(99.11% 0.0015 241.97);
-  --muted: oklch(75.00% 0.0030 241.97);
-  --overlay: oklch(21.03% 0.0030 241.97);
-  --overlay-foreground: oklch(99.11% 0.0015 241.97);
-  --scrollbar: oklch(70.50% 0.0015 241.97);
-  --segment: oklch(42.00% 0.0015 241.97);
-  --segment-foreground: oklch(99.11% 0 0);
-  --separator: oklch(29.00% 0.0015 241.97);
-  --success: oklch(73.29% 0.1941 149.39);
+  --default: #1c1c1c;
+  --default-foreground: oklch(96.00% 0 0);
+  --field-background: #1e1e1e;
+  --field-border: rgba(255, 255, 255, 0.07);
+  --field-foreground: oklch(96.00% 0 0);
+  --field-placeholder: oklch(68.00% 0 0);
+  --focus: oklch(60.50% 0.1550 241.97);
+  --foreground: oklch(95.50% 0 0);
+  --muted: oklch(69.00% 0 0);
+  --overlay: #242424;
+  --overlay-foreground: oklch(96.00% 0 0);
+  --scrollbar: oklch(62.00% 0 0);
+  --segment: #383838;
+  --segment-foreground: oklch(98.50% 0 0);
+  --separator: #303030;
+  --success: oklch(73.29% 0.1750 149.39);
   --success-foreground: oklch(21.03% 0.0059 149.39);
-  --surface: oklch(20.00% 0.0030 241.97);
-  --surface-foreground: oklch(99.11% 0.0015 241.97);
-  --surface-secondary: oklch(24.00% 0.0023 241.97);
-  --surface-secondary-foreground: oklch(99.11% 0.0015 241.97);
-  --surface-tertiary: oklch(34.00% 0.0023 241.97);
-  --surface-tertiary-foreground: oklch(99.11% 0.0015 241.97);
-  --warning: oklch(82.03% 0.1392 74.92);
+  --surface: #242424;
+  --surface-foreground: oklch(96.00% 0 0);
+  --surface-secondary: #1e1e1e;
+  --surface-secondary-foreground: oklch(96.00% 0 0);
+  --surface-tertiary: #313131;
+  --surface-tertiary-foreground: oklch(96.00% 0 0);
+  --warning: oklch(82.03% 0.1300 74.92);
   --warning-foreground: oklch(21.03% 0.0059 74.92);
-  --violet: oklch(72.00% 0.1800 302.00);
+  --violet: oklch(72.00% 0.1700 302.00);
   --violet-foreground: oklch(99.11% 0 0);
-  --violet-soft: oklch(64.00% 0.2000 302.00 / 0.16);
-  --violet-soft-hover: oklch(64.00% 0.2000 302.00 / 0.25);
-  --violet-soft-foreground: oklch(80.00% 0.1500 302.00);
+  --violet-soft: oklch(64.00% 0.1800 302.00 / 0.16);
+  --violet-soft-hover: oklch(64.00% 0.1800 302.00 / 0.25);
+  --violet-soft-foreground: oklch(80.00% 0.1400 302.00);
+  --surface-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 8px 20px -6px rgba(0, 0, 0, 0.34),
+    0 1px 4px rgba(0, 0, 0, 0.22);
+  --overlay-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 18px 40px -12px rgba(0, 0, 0, 0.50),
+    0 4px 12px rgba(0, 0, 0, 0.28);
 }
 
 @layer base {
@@ -235,15 +251,18 @@
 
 /* --- CAN DO CARD STYLING --- */
 .can-do-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--tactile-card-bg);
+  border: 1px solid var(--tactile-card-rim-mid);
+  border-top-color: var(--tactile-card-rim-top);
+  border-bottom-color: var(--tactile-card-rim-bot);
   border-radius: calc(var(--radius) * 1.5);
   transition: border-color var(--duration-quick) var(--ease-smooth-out), box-shadow var(--duration-quick) var(--ease-smooth-out), background-color var(--duration-quick) var(--ease-smooth-out);
-  box-shadow: var(--surface-shadow);
+  box-shadow: var(--tactile-card-shadow);
 }
 
 .can-do-card:hover {
-  border-color: var(--border-secondary);
+  background: var(--tactile-card-hover-bg);
+  border-top-color: color-mix(in oklab, var(--tactile-card-rim-top) 88%, white 12%);
   box-shadow: var(--overlay-shadow);
 }
 
@@ -278,8 +297,8 @@
 /* Home Assistant Style Segmented Group */
 .ha-segmented-group {
   display: inline-flex;
-  background: var(--surface-secondary);
-  border: 1px solid var(--border);
+  background: linear-gradient(180deg, var(--tactile-well-shade) 0%, transparent 14px), var(--tactile-well-bg);
+  border: 1px solid var(--tactile-well-border);
   border-radius: calc(var(--radius) * 1.5);
   padding: 3px;
   gap: 2px;
@@ -287,19 +306,28 @@
 
 /* Home Assistant Outline Buttons */
 .dash-outline-btn {
-  border: 1px solid var(--border);
-  background: var(--surface-secondary);
+  border: 1px solid var(--tactile-btn-rim-mid);
+  border-top-color: var(--tactile-btn-rim-top);
+  border-bottom-color: var(--tactile-btn-rim-bot);
+  background-color: var(--tactile-btn-bg);
   color: var(--foreground);
   border-radius: 9999px;
   font-weight: 600;
   padding: 0.4rem 1rem;
-  transition: background-color var(--duration-quick) var(--ease-smooth-out), border-color var(--duration-quick) var(--ease-smooth-out), color var(--duration-quick) var(--ease-smooth-out);
+  box-shadow: var(--tactile-btn-shadow);
+  transition: background-color 150ms var(--ease-smooth-out), border-color 150ms var(--ease-smooth-out), box-shadow 150ms var(--ease-smooth-out), transform 120ms var(--ease-smooth-out), color 150ms ease;
 }
 
 .dash-outline-btn:hover {
-  background: var(--surface-tertiary);
-  border-color: var(--accent);
+  background-color: var(--tactile-btn-hover-bg);
+  border-top-color: color-mix(in oklab, var(--tactile-btn-rim-top) 88%, white 12%);
+  box-shadow: var(--tactile-btn-hover-shadow);
   color: var(--accent);
+}
+
+.dash-outline-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 2px 6px -1px rgba(0, 0, 0, 0.28);
 }
 
 .dash-outline-btn:focus-visible {
@@ -400,7 +428,7 @@
   pointer-events: auto;
 }
 
-/* Floating Save FAB */
+/* Floating Save FAB (sculpted matte tactile cap) */
 .ha-save-fab {
   display: inline-flex;
   align-items: center;
@@ -410,22 +438,31 @@
   min-width: 44px;
   padding: 0 18px;
   border-radius: 24px;
-  background-color: var(--surface-secondary);
+  background-color: var(--tactile-btn-bg);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    transparent 55%,
+    rgba(0, 0, 0, 0.04) 100%
+  );
   color: var(--foreground);
-  border: 1px solid var(--border);
+  border: 1px solid var(--tactile-btn-rim-mid);
+  border-top-color: var(--tactile-btn-rim-top);
+  border-bottom-color: var(--tactile-btn-rim-bot);
   font-size: 0.88rem;
   font-weight: 600;
   letter-spacing: 0.3px;
-  box-shadow: var(--overlay-shadow);
+  box-shadow: var(--tactile-btn-hover-shadow), 0 10px 26px -10px rgba(15, 23, 42, 0.24);
   cursor: pointer;
   outline: none;
   transition: opacity var(--duration-fast) var(--ease-smooth-out), transform var(--duration-fast) var(--ease-smooth-out), box-shadow var(--duration-quick) ease, filter var(--duration-quick) ease, background-color var(--duration-quick) ease, border-color var(--duration-quick) ease;
 }
 
 .ha-save-fab:hover {
-  background-color: var(--surface-tertiary);
-  border-color: var(--accent);
+  background-color: var(--tactile-btn-hover-bg);
+  border-top-color: color-mix(in oklab, var(--tactile-btn-rim-top) 88%, white 12%);
   color: var(--foreground);
+  box-shadow: var(--tactile-btn-hover-shadow), 0 14px 30px -10px rgba(15, 23, 42, 0.3);
   transform: translateY(-2px) scale(1.02);
 }
 
@@ -437,12 +474,53 @@
 
 .ha-save-fab.dirty {
   background-color: var(--accent);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.03) 45%,
+    rgba(0, 0, 0, 0.15) 100%
+  );
   color: var(--accent-foreground);
-  border-color: transparent;
+  border: 1px solid color-mix(in oklab, var(--accent) 76%, black 24%);
+  border-top-color: color-mix(in oklab, var(--accent) 55%, white 45%);
+  border-bottom-color: color-mix(in oklab, var(--accent) 52%, black 48%);
+  box-shadow: var(--tactile-accent-shadow);
   animation: ha-fab-dirty-glow 1.8s infinite alternate ease-in-out;
 }
 
-/* Floating Automate FAB */
+.ha-save-fab.dirty:hover {
+  background-color: var(--accent);
+  color: var(--accent-foreground);
+  filter: brightness(1.06);
+}
+
+.ha-save-fab.dirty-warning {
+  background-color: var(--warning);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.04) 48%,
+    rgba(0, 0, 0, 0.14) 100%
+  );
+  color: var(--warning-foreground);
+  border: 1px solid color-mix(in oklab, var(--warning) 74%, black 26%);
+  border-top-color: color-mix(in oklab, var(--warning) 56%, white 44%);
+  border-bottom-color: color-mix(in oklab, var(--warning) 50%, black 50%);
+  animation: ha-fab-warning-glow 1.8s infinite alternate ease-in-out;
+}
+
+.ha-save-fab.dirty-warning:hover {
+  background-color: var(--warning);
+  color: var(--warning-foreground);
+  filter: brightness(1.05);
+}
+
+.ha-save-fab:active,
+.ha-automate-fab:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+/* Floating Automate FAB (sculpted matte tactile cap) */
 .ha-automate-fab {
   display: inline-flex;
   align-items: center;
@@ -452,36 +530,54 @@
   min-width: 44px;
   padding: 0 18px;
   border-radius: 24px;
-  background-color: var(--surface-secondary);
+  background-color: var(--tactile-btn-bg);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    transparent 55%,
+    rgba(0, 0, 0, 0.04) 100%
+  );
   color: var(--accent);
-  border: 1px solid var(--border);
+  border: 1px solid var(--tactile-btn-rim-mid);
+  border-top-color: var(--tactile-btn-rim-top);
+  border-bottom-color: var(--tactile-btn-rim-bot);
   font-size: 0.88rem;
   font-weight: 600;
   letter-spacing: 0.3px;
-  box-shadow: var(--overlay-shadow);
+  box-shadow: var(--tactile-btn-hover-shadow), 0 10px 26px -10px rgba(15, 23, 42, 0.24);
   cursor: pointer;
   outline: none;
   transition: opacity var(--duration-fast) var(--ease-smooth-out), transform var(--duration-fast) var(--ease-smooth-out), box-shadow var(--duration-quick) ease, filter var(--duration-quick) ease, background-color var(--duration-quick) ease, border-color var(--duration-quick) ease;
 }
 
 .ha-automate-fab:hover {
-  background-color: var(--surface-tertiary);
-  border-color: var(--accent);
-  color: var(--foreground);
+  background-color: var(--tactile-btn-hover-bg);
+  border-top-color: color-mix(in oklab, var(--tactile-btn-rim-top) 88%, white 12%);
+  color: var(--accent);
+  box-shadow: var(--tactile-btn-hover-shadow), 0 14px 30px -10px rgba(15, 23, 42, 0.3);
   transform: translateY(-2px) scale(1.02);
 }
 
 .ha-automate-fab.active {
   background-color: var(--accent);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.03) 45%,
+    rgba(0, 0, 0, 0.15) 100%
+  );
   color: var(--accent-foreground);
   font-weight: 700;
-  border-color: var(--accent);
-  box-shadow: 0 4px 20px color-mix(in oklab, var(--accent) 45%, transparent), 0 0 0 2px color-mix(in oklab, var(--accent) 35%, transparent);
+  border: 1px solid color-mix(in oklab, var(--accent) 76%, black 24%);
+  border-top-color: color-mix(in oklab, var(--accent) 55%, white 45%);
+  border-bottom-color: color-mix(in oklab, var(--accent) 52%, black 48%);
+  box-shadow: var(--tactile-accent-shadow), 0 8px 22px -6px color-mix(in oklab, var(--accent) 45%, transparent);
 }
 
 .ha-automate-fab.active:hover {
-  background-color: var(--accent-hover);
+  background-color: var(--accent);
   color: var(--accent-foreground);
+  filter: brightness(1.06);
   transform: translateY(-2px) scale(1.03);
 }
 
@@ -491,6 +587,15 @@
   }
   100% {
     box-shadow: 0 6px 24px color-mix(in oklab, var(--accent) 65%, transparent), 0 0 0 5px color-mix(in oklab, var(--accent) 30%, transparent);
+  }
+}
+
+@keyframes ha-fab-warning-glow {
+  0% {
+    box-shadow: 0 4px 14px color-mix(in oklab, var(--warning) 40%, transparent), 0 0 0 0 color-mix(in oklab, var(--warning) 40%, transparent);
+  }
+  100% {
+    box-shadow: 0 6px 24px color-mix(in oklab, var(--warning) 62%, transparent), 0 0 0 5px color-mix(in oklab, var(--warning) 28%, transparent);
   }
 }
 
@@ -514,9 +619,12 @@
    ========================================================================== */
 .can-do-section-box {
   position: relative;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 14px;
+  background: var(--tactile-card-bg);
+  border: 1px solid var(--tactile-card-rim-mid);
+  border-top-color: var(--tactile-card-rim-top);
+  border-bottom-color: var(--tactile-card-rim-bot);
+  box-shadow: var(--tactile-card-shadow);
+  border-radius: 16px;
   padding: 1.15rem;
   transition: border-color var(--duration-quick) var(--ease-smooth-out), box-shadow var(--duration-quick) var(--ease-smooth-out);
   min-width: 0;
@@ -526,24 +634,32 @@
 @media (max-width: 640px) {
   .can-do-section-box {
     padding: 0.75rem;
-    border-radius: 10px;
+    border-radius: 12px;
   }
 }
 
 .can-do-section-box.trig-section {
-  border-color: color-mix(in oklab, var(--warning) 40%, var(--border));
+  border-color: color-mix(in oklab, var(--warning) 30%, var(--tactile-card-rim-mid));
+  border-top-color: color-mix(in oklab, var(--warning) 42%, var(--tactile-card-rim-top));
+  border-bottom-color: color-mix(in oklab, var(--warning) 20%, var(--tactile-card-rim-bot));
 }
 
 .can-do-section-box.cond-section {
-  border-color: color-mix(in oklab, var(--accent) 40%, var(--border));
+  border-color: color-mix(in oklab, var(--accent) 30%, var(--tactile-card-rim-mid));
+  border-top-color: color-mix(in oklab, var(--accent) 42%, var(--tactile-card-rim-top));
+  border-bottom-color: color-mix(in oklab, var(--accent) 20%, var(--tactile-card-rim-bot));
 }
 
 .can-do-section-box.act-section {
-  border-color: color-mix(in oklab, var(--success) 40%, var(--border));
+  border-color: color-mix(in oklab, var(--success) 30%, var(--tactile-card-rim-mid));
+  border-top-color: color-mix(in oklab, var(--success) 42%, var(--tactile-card-rim-top));
+  border-bottom-color: color-mix(in oklab, var(--success) 20%, var(--tactile-card-rim-bot));
 }
 
 .can-do-section-box.off-act-section {
-  border-color: color-mix(in oklab, var(--danger) 40%, var(--border));
+  border-color: color-mix(in oklab, var(--danger) 30%, var(--tactile-card-rim-mid));
+  border-top-color: color-mix(in oklab, var(--danger) 42%, var(--tactile-card-rim-top));
+  border-bottom-color: color-mix(in oklab, var(--danger) 20%, var(--tactile-card-rim-bot));
 }
 
 .can-do-section-box:hover {
@@ -551,19 +667,23 @@
 }
 
 .can-do-section-box.trig-section:hover {
-  border-color: color-mix(in oklab, var(--warning) 62%, var(--border));
+  border-color: color-mix(in oklab, var(--warning) 52%, var(--tactile-card-rim-mid));
+  border-top-color: color-mix(in oklab, var(--warning) 62%, var(--tactile-card-rim-top));
 }
 
 .can-do-section-box.cond-section:hover {
-  border-color: color-mix(in oklab, var(--accent) 62%, var(--border));
+  border-color: color-mix(in oklab, var(--accent) 52%, var(--tactile-card-rim-mid));
+  border-top-color: color-mix(in oklab, var(--accent) 62%, var(--tactile-card-rim-top));
 }
 
 .can-do-section-box.act-section:hover {
-  border-color: color-mix(in oklab, var(--success) 62%, var(--border));
+  border-color: color-mix(in oklab, var(--success) 52%, var(--tactile-card-rim-mid));
+  border-top-color: color-mix(in oklab, var(--success) 62%, var(--tactile-card-rim-top));
 }
 
 .can-do-section-box.off-act-section:hover {
-  border-color: color-mix(in oklab, var(--danger) 62%, var(--border));
+  border-color: color-mix(in oklab, var(--danger) 52%, var(--tactile-card-rim-mid));
+  border-top-color: color-mix(in oklab, var(--danger) 62%, var(--tactile-card-rim-top));
 }
 
 .ha-section-add-btn {
@@ -571,23 +691,34 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 38px;
-  padding: 6px 16px;
-  font-size: 0.8rem;
+  min-height: 36px;
+  padding: 6px 15px;
+  font-size: 0.78rem;
   font-weight: 600;
   line-height: 1.25;
   border-radius: 9999px;
-  border: 1px solid var(--border);
-  background: var(--surface-secondary);
+  border: 1px solid var(--tactile-btn-rim-mid);
+  border-top-color: var(--tactile-btn-rim-top);
+  border-bottom-color: var(--tactile-btn-rim-bot);
+  background-color: var(--tactile-btn-bg);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, transparent 55%, rgba(0, 0, 0, 0.06) 100%);
+  box-shadow: var(--tactile-btn-shadow);
   color: var(--foreground);
   cursor: pointer;
-  transition: background-color var(--duration-quick) var(--ease-smooth-out), border-color var(--duration-quick) var(--ease-smooth-out), color var(--duration-quick) var(--ease-smooth-out), transform var(--duration-quick) var(--ease-smooth-out), box-shadow var(--duration-quick) var(--ease-smooth-out);
+  transition: background-color var(--duration-quick) var(--ease-smooth-out), border-color var(--duration-quick) var(--ease-smooth-out), color var(--duration-quick) var(--ease-smooth-out), transform 120ms var(--ease-smooth-out), box-shadow var(--duration-quick) var(--ease-smooth-out), filter 150ms ease;
   outline: none;
 }
 
 .ha-section-add-btn:hover {
   transform: translateY(-1px);
-  box-shadow: var(--surface-shadow);
+  filter: brightness(1.05);
+  box-shadow: var(--tactile-btn-hover-shadow);
+}
+
+.ha-section-add-btn:active,
+.ha-section-paste-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 2px 6px -1px rgba(0, 0, 0, 0.34);
 }
 
 .ha-section-paste-btn {
@@ -595,20 +726,23 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 38px;
+  min-height: 36px;
   padding: 6px 14px;
   font-size: 0.78rem;
   font-weight: 600;
   line-height: 1.25;
   border-radius: 9999px;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, transparent 55%, rgba(0, 0, 0, 0.06) 100%);
+  box-shadow: var(--tactile-btn-shadow);
   cursor: pointer;
-  transition: background-color var(--duration-quick) var(--ease-smooth-out), border-color var(--duration-quick) var(--ease-smooth-out), color var(--duration-quick) var(--ease-smooth-out), transform var(--duration-quick) var(--ease-smooth-out), box-shadow var(--duration-quick) var(--ease-smooth-out);
+  transition: background-color var(--duration-quick) var(--ease-smooth-out), border-color var(--duration-quick) var(--ease-smooth-out), color var(--duration-quick) var(--ease-smooth-out), transform 120ms var(--ease-smooth-out), box-shadow var(--duration-quick) var(--ease-smooth-out), filter 150ms ease;
   outline: none;
 }
 
 .ha-section-paste-btn:hover {
   transform: translateY(-1px);
-  box-shadow: var(--surface-shadow);
+  filter: brightness(1.05);
+  box-shadow: var(--tactile-btn-hover-shadow);
 }
 
 .ha-section-add-btn:focus-visible,
@@ -626,42 +760,50 @@
 
 .ha-section-add-btn.accent-trig {
   color: var(--warning-soft-foreground);
-  background: var(--warning-soft);
-  border-color: color-mix(in oklab, var(--warning) 35%, transparent);
+  background-color: var(--warning-soft);
+  border-color: color-mix(in oklab, var(--warning) 36%, transparent);
+  border-top-color: color-mix(in oklab, var(--warning) 48%, white 22%);
+  border-bottom-color: color-mix(in oklab, var(--warning) 34%, black 22%);
 }
 .ha-section-add-btn.accent-trig:hover {
-  background: var(--warning-soft-hover);
-  border-color: var(--warning);
+  background-color: var(--warning-soft-hover);
+  border-color: color-mix(in oklab, var(--warning) 62%, transparent);
 }
 
 .ha-section-add-btn.accent-cond {
   color: var(--accent-soft-foreground);
-  background: var(--accent-soft);
-  border-color: color-mix(in oklab, var(--accent) 35%, transparent);
+  background-color: var(--accent-soft);
+  border-color: color-mix(in oklab, var(--accent) 36%, transparent);
+  border-top-color: color-mix(in oklab, var(--accent) 48%, white 22%);
+  border-bottom-color: color-mix(in oklab, var(--accent) 34%, black 22%);
 }
 .ha-section-add-btn.accent-cond:hover {
-  background: var(--accent-soft-hover);
-  border-color: var(--accent);
+  background-color: var(--accent-soft-hover);
+  border-color: color-mix(in oklab, var(--accent) 62%, transparent);
 }
 
 .ha-section-add-btn.accent-act {
   color: var(--success-soft-foreground);
-  background: var(--success-soft);
-  border-color: color-mix(in oklab, var(--success) 35%, transparent);
+  background-color: var(--success-soft);
+  border-color: color-mix(in oklab, var(--success) 36%, transparent);
+  border-top-color: color-mix(in oklab, var(--success) 48%, white 22%);
+  border-bottom-color: color-mix(in oklab, var(--success) 34%, black 22%);
 }
 .ha-section-add-btn.accent-act:hover {
-  background: var(--success-soft-hover);
-  border-color: var(--success);
+  background-color: var(--success-soft-hover);
+  border-color: color-mix(in oklab, var(--success) 62%, transparent);
 }
 
 .ha-section-add-btn.accent-opt {
   color: var(--violet-soft-foreground);
-  background: var(--violet-soft);
-  border-color: color-mix(in oklab, var(--violet) 35%, transparent);
+  background-color: var(--violet-soft);
+  border-color: color-mix(in oklab, var(--violet) 36%, transparent);
+  border-top-color: color-mix(in oklab, var(--violet) 48%, white 22%);
+  border-bottom-color: color-mix(in oklab, var(--violet) 34%, black 22%);
 }
 .ha-section-add-btn.accent-opt:hover {
-  background: var(--violet-soft-hover);
-  border-color: var(--violet);
+  background-color: var(--violet-soft-hover);
+  border-color: color-mix(in oklab, var(--violet) 62%, transparent);
 }
 
 /* Defer layout/paint for off-screen catalog category groups below the initial fold */
@@ -685,15 +827,15 @@
   border-radius: 0 0 22px 22px;
   background: linear-gradient(
     180deg,
-    color-mix(in oklab, var(--surface-secondary) 80%, var(--foreground) 4%) 0%,
-    var(--surface) 100%
+    var(--tactile-card-bg, var(--surface)) 0%,
+    var(--ambient-nav-wash, var(--tactile-card-bg, var(--surface))) 100%
   );
-  border: 1.5px solid var(--ambient-nav-border, var(--border));
+  border: 1px solid var(--ambient-nav-border, var(--tactile-card-rim-mid, var(--border)));
   border-top: none;
-  box-shadow: var(--ambient-nav-glow, var(--surface-shadow));
+  box-shadow: var(--ambient-nav-glow, var(--tactile-card-shadow, var(--surface-shadow)));
   transform-origin: top center;
   transform: perspective(200px) rotateX(-13deg);
-  transition: border-color 0.35s ease, box-shadow 0.35s ease;
+  transition: border-color 0.35s ease, box-shadow 0.35s ease, background 0.35s ease;
   pointer-events: none;
 }
 
@@ -704,21 +846,21 @@
 
   .ev6-climate-bar::before {
     border-radius: 7px 7px 16px 16px;
-    border-top: 1.5px solid var(--ambient-nav-border, var(--border));
+    border-top: 1px solid var(--ambient-nav-border, var(--tactile-card-rim-top, var(--border)));
     box-shadow:
-      inset 0 1px 0 color-mix(in oklab, var(--foreground) 8%, transparent),
-      var(--ambient-nav-glow, var(--surface-shadow));
+      inset 0 1px 0 color-mix(in oklab, var(--foreground) 6%, transparent),
+      var(--ambient-nav-glow, var(--tactile-card-shadow, var(--surface-shadow)));
     transform: perspective(200px) rotateX(-11deg);
   }
 }
 
 /* Hero quick-actions rail: same open-top bowl silhouette as the EV6 climate-bar nav.
-   The neutral divider above stays as the top line; the sides and bottom use the ambient color. */
+   The neutral divider above stays as the top line; the sides and bottom carry a soft ambient light pipe. */
 .hero-dock-rail {
   border-radius: 0 0 22px 22px;
   transform-origin: top center;
   transform: perspective(200px) rotateX(-13deg);
-  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+  transition: border-color 0.35s ease, box-shadow 0.35s ease, background 0.35s ease;
 }
 
 @media (max-width: 767px) {
@@ -883,9 +1025,719 @@
 }
 
 /* ==========================================================================
+   Vehicle Dashboard Tactile Elevation System (Top-Lit Matte Surfaces & Pills)
+   ========================================================================== */
+:root,
+.light,
+.default,
+[data-theme="light"],
+[data-theme="default"] {
+  --tactile-card-bg: #ffffff;
+  --tactile-card-hover-bg: #fcfcfd;
+  --tactile-card-rim-top: rgba(15, 23, 42, 0.10);
+  --tactile-card-rim-mid: rgba(15, 23, 42, 0.08);
+  --tactile-card-rim-bot: rgba(15, 23, 42, 0.14);
+  --tactile-card-shadow:
+    0 10px 26px -8px rgba(15, 23, 42, 0.08),
+    0 2px 6px rgba(15, 23, 42, 0.04);
+
+  --tactile-btn-bg: #f6f7f9;
+  --tactile-btn-hover-bg: #eef0f4;
+  --tactile-btn-rim-top: rgba(255, 255, 255, 0.95);
+  --tactile-btn-rim-mid: rgba(15, 23, 42, 0.10);
+  --tactile-btn-rim-bot: rgba(15, 23, 42, 0.16);
+  --tactile-btn-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 4px 10px -3px rgba(15, 23, 42, 0.08),
+    0 1px 2px rgba(15, 23, 42, 0.06);
+  --tactile-btn-hover-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 6px 14px -3px rgba(15, 23, 42, 0.11),
+    0 2px 4px rgba(15, 23, 42, 0.07);
+
+  --tactile-icon-bg: #f3f4f6;
+  --tactile-icon-hover-bg: #e7e9ee;
+  --tactile-accent-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    0 6px 14px -4px rgba(15, 23, 42, 0.18),
+    0 1px 3px rgba(15, 23, 42, 0.10);
+  --tactile-lock-active-bg: #27272a;
+  --tactile-lock-active-fg: #f4f4f5;
+  --tactile-lock-active-rim-top: #4b4b52;
+  --tactile-lock-active-rim-bot: #18181b;
+  --tactile-well-bg: #eceef2;
+  --tactile-well-shade: rgba(15, 23, 42, 0.06);
+  --tactile-well-border: rgba(15, 23, 42, 0.12);
+  --tactile-well-rim-top: rgba(15, 23, 42, 0.18);
+  --tactile-well-rim-bot: rgba(255, 255, 255, 0.88);
+  --tactile-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --tactile-segment-rim-top: rgba(255, 255, 255, 0.98);
+  --tactile-segment-rim-mid: rgba(15, 23, 42, 0.12);
+  --tactile-segment-rim-bot: rgba(15, 23, 42, 0.18);
+  --tactile-switch-thumb-off-top: #ffffff;
+  --tactile-switch-thumb-off-bot: #eef1f5;
+  --tactile-switch-thumb-off-rim-top: rgba(255, 255, 255, 0.98);
+  --tactile-switch-thumb-off-rim-bot: rgba(15, 23, 42, 0.22);
+  --tactile-switch-thumb-on-top: #ffffff;
+  --tactile-switch-thumb-on-bot: #f2f5fa;
+  --tactile-switch-thumb-shadow:
+    0 2px 5px rgba(15, 23, 42, 0.20),
+    0 1px 2px rgba(15, 23, 42, 0.12);
+
+  /* Front headlight fascia tactile relief tokens (Light mode) */
+  --fascia-shadow-ambient: rgba(15, 23, 42, 0.14);
+  --fascia-shadow-contact: rgba(15, 23, 42, 0.10);
+  --fascia-rim-top: rgba(255, 255, 255, 0.90);
+  --fascia-rim-bot: rgba(15, 23, 42, 0.18);
+  --fascia-lit-rim-top: rgba(255, 255, 255, 0.78);
+  --fascia-drl-off-top: #edf0f5;
+  --fascia-drl-off-mid: #dde2eb;
+  --fascia-drl-off-bot: #cbd3df;
+  --fascia-emblem-top: #8f98a6;
+  --fascia-emblem-mid: #747e8d;
+  --fascia-emblem-bot: #606977;
+  --fascia-stroke-rim-top: rgba(255, 255, 255, 0.92);
+  --fascia-stroke-rim-mid: rgba(15, 23, 42, 0.16);
+  --fascia-stroke-rim-bot: rgba(15, 23, 42, 0.24);
+}
+
+.dark,
+[data-theme="dark"] {
+  --tactile-card-bg: #242424;
+  --tactile-card-hover-bg: #292929;
+  --tactile-card-rim-top: #383838;
+  --tactile-card-rim-mid: #2b2b2b;
+  --tactile-card-rim-bot: #222222;
+  --tactile-card-shadow:
+    0 8px 20px -6px rgba(0, 0, 0, 0.34),
+    0 1px 4px rgba(0, 0, 0, 0.22);
+
+  --tactile-btn-bg: #2c2c2c;
+  --tactile-btn-hover-bg: #353535;
+  --tactile-btn-rim-top: #444444;
+  --tactile-btn-rim-mid: #323232;
+  --tactile-btn-rim-bot: #272727;
+  --tactile-btn-shadow:
+    0 5px 12px -3px rgba(0, 0, 0, 0.34),
+    0 1px 3px rgba(0, 0, 0, 0.22);
+  --tactile-btn-hover-shadow:
+    0 7px 16px -3px rgba(0, 0, 0, 0.40),
+    0 2px 5px rgba(0, 0, 0, 0.26);
+
+  --tactile-icon-bg: #313131;
+  --tactile-icon-hover-bg: #3b3b3b;
+  --tactile-lock-active-bg: #3e3e40;
+  --tactile-lock-active-fg: #f3f3f4;
+  --tactile-lock-active-rim-top: #646468;
+  --tactile-lock-active-rim-bot: #303032;
+  --tactile-accent-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 5px 12px -3px rgba(0, 0, 0, 0.32),
+    0 1px 3px rgba(0, 0, 0, 0.20);
+  --tactile-well-bg: #1a1a1a;
+  --tactile-well-shade: rgba(0, 0, 0, 0.34);
+  --tactile-well-border: rgba(255, 255, 255, 0.08);
+  --tactile-well-rim-top: rgba(0, 0, 0, 0.55);
+  --tactile-well-rim-bot: rgba(255, 255, 255, 0.13);
+  --tactile-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --tactile-segment-rim-top: #565656;
+  --tactile-segment-rim-mid: #404040;
+  --tactile-segment-rim-bot: #282828;
+  --tactile-switch-thumb-off-top: #6d6d73;
+  --tactile-switch-thumb-off-bot: #525258;
+  --tactile-switch-thumb-off-rim-top: rgba(255, 255, 255, 0.26);
+  --tactile-switch-thumb-off-rim-bot: rgba(0, 0, 0, 0.50);
+  --tactile-switch-thumb-on-top: #ffffff;
+  --tactile-switch-thumb-on-bot: #e4e7ec;
+  --tactile-switch-thumb-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.48),
+    0 1px 2px rgba(0, 0, 0, 0.34);
+
+  /* Front headlight fascia tactile relief tokens (Dark mode - soft matte trim) */
+  --fascia-shadow-ambient: rgba(0, 0, 0, 0.38);
+  --fascia-shadow-contact: rgba(0, 0, 0, 0.28);
+  --fascia-rim-top: rgba(255, 255, 255, 0.13);
+  --fascia-rim-bot: rgba(0, 0, 0, 0.20);
+  --fascia-lit-rim-top: rgba(255, 255, 255, 0.42);
+  --fascia-drl-off-top: #404040;
+  --fascia-drl-off-mid: #323232;
+  --fascia-drl-off-bot: #292929;
+  --fascia-emblem-top: #525252;
+  --fascia-emblem-mid: #424242;
+  --fascia-emblem-bot: #363636;
+  --fascia-stroke-rim-top: #484848;
+  --fascia-stroke-rim-mid: #343434;
+  --fascia-stroke-rim-bot: #262626;
+}
+
+/* Global HeroUI Matte Tactile Theme + Shared Dashboard Helpers
+   Placed in @layer components so Tailwind utilities (e.g. bg-accent-soft,
+   border-warning/45, bg-transparent) still win cleanly when specified. */
+@layer components {
+  /* Raised matte cards, modals, dialogs, and popovers */
+  .card,
+  .card--default,
+  .modal__dialog,
+  .alert-dialog__dialog,
+  .popover__dialog,
+  .dropdown__popover,
+  .select__popover,
+  .combo-box__popover {
+    background-color: var(--tactile-card-bg);
+    border-color: var(--tactile-card-rim-mid);
+    border-top-color: var(--tactile-card-rim-top);
+    border-bottom-color: var(--tactile-card-rim-bot);
+    box-shadow: var(--tactile-card-shadow);
+  }
+
+  .modal__dialog,
+  .alert-dialog__dialog,
+  .popover__dialog,
+  .dropdown__popover,
+  .select__popover,
+  .combo-box__popover {
+    box-shadow: var(--overlay-shadow);
+  }
+
+  .card--transparent {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  .card--secondary {
+    background: linear-gradient(180deg, var(--tactile-well-shade) 0%, transparent 14px), var(--tactile-well-bg);
+    border: 1px solid var(--tactile-well-border);
+    box-shadow: none;
+  }
+
+  .modal__header,
+  .alert-dialog__header {
+    border-bottom-color: color-mix(in oklab, var(--separator) 75%, transparent);
+  }
+
+  .modal__footer,
+  .alert-dialog__footer {
+    border-top-color: color-mix(in oklab, var(--separator) 75%, transparent);
+  }
+
+  /* Raised matte buttons */
+  .button--secondary,
+  .button--outline,
+  .button--tertiary {
+    background-color: var(--tactile-btn-bg);
+    border: 1px solid var(--tactile-btn-rim-mid);
+    border-top-color: var(--tactile-btn-rim-top);
+    border-bottom-color: var(--tactile-btn-rim-bot);
+    box-shadow: var(--tactile-btn-shadow);
+    transition: background-color 150ms var(--ease-smooth-out), border-color 150ms var(--ease-smooth-out), box-shadow 150ms var(--ease-smooth-out), transform 120ms var(--ease-smooth-out), color 150ms ease;
+  }
+
+  /* Raised active tab / segmented control pill (clear contrast over recessed wells) */
+  .tabs__indicator:not([class*="bg-"]),
+  .tactile-segment-active {
+    background-color: var(--segment);
+    border: 1px solid var(--tactile-segment-rim-mid);
+    border-top-color: var(--tactile-segment-rim-top);
+    border-bottom-color: var(--tactile-segment-rim-bot);
+    box-shadow: var(--tactile-btn-shadow);
+    transition: background-color 150ms var(--ease-smooth-out), border-color 150ms var(--ease-smooth-out), box-shadow 150ms var(--ease-smooth-out), color 150ms ease;
+  }
+
+  .button--secondary:hover:not(:disabled):not([aria-disabled="true"]),
+  .button--outline:hover:not(:disabled):not([aria-disabled="true"]),
+  .button--tertiary:hover:not(:disabled):not([aria-disabled="true"]) {
+    background-color: var(--tactile-btn-hover-bg);
+    border-top-color: color-mix(in oklab, var(--tactile-btn-rim-top) 88%, white 12%);
+    box-shadow: var(--tactile-btn-hover-shadow);
+  }
+
+  .button--secondary:active:not(:disabled):not([aria-disabled="true"]),
+  .button--outline:active:not(:disabled):not([aria-disabled="true"]),
+  .button--tertiary:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: translateY(1px);
+    box-shadow: 0 3px 8px -2px rgba(0, 0, 0, 0.36);
+  }
+
+  .tabs__indicator[class*="bg-"] {
+    box-shadow: var(--tactile-accent-shadow);
+  }
+
+  /* Raised circular/square icon caps (keeps ghost buttons flat & lightweight) */
+  .button--icon-only:not(.button--ghost):not(.button--primary):not(.button--danger):not(.button--danger-soft),
+  .modal__close-trigger,
+  .alert-dialog__close-trigger {
+    background-color: var(--tactile-icon-bg);
+    border: 1px solid var(--tactile-btn-rim-mid);
+    border-top-color: var(--tactile-btn-rim-top);
+    border-bottom-color: var(--tactile-btn-rim-bot);
+    box-shadow: var(--tactile-btn-shadow);
+    transition: background-color 150ms var(--ease-smooth-out), box-shadow 150ms var(--ease-smooth-out), transform 120ms var(--ease-smooth-out), color 150ms ease;
+  }
+
+  .button--icon-only:not(.button--ghost):not(.button--primary):not(.button--danger):not(.button--danger-soft):hover:not(:disabled):not([aria-disabled="true"]),
+  .modal__close-trigger:hover,
+  .alert-dialog__close-trigger:hover {
+    background-color: var(--tactile-icon-hover-bg);
+    box-shadow: var(--tactile-btn-hover-shadow);
+  }
+
+  .button--icon-only:not(.button--ghost):active:not(:disabled):not([aria-disabled="true"]),
+  .modal__close-trigger:active,
+  .alert-dialog__close-trigger:active {
+    transform: translateY(1px) scale(0.97);
+  }
+
+  /* Raised colored actions (sculpted matte cap with directional bevel rim) */
+  .button--primary {
+    background-image: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.15) 0%,
+      rgba(255, 255, 255, 0.03) 44%,
+      rgba(0, 0, 0, 0.14) 100%
+    );
+    border: 1px solid color-mix(in oklab, var(--accent) 78%, black 22%);
+    border-top-color: color-mix(in oklab, var(--accent) 56%, white 44%);
+    border-bottom-color: color-mix(in oklab, var(--accent) 54%, black 46%);
+    box-shadow: var(--tactile-accent-shadow);
+    transition: filter 150ms ease, box-shadow 150ms var(--ease-smooth-out), transform 120ms var(--ease-smooth-out);
+  }
+
+  .button--danger {
+    background-image: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(255, 255, 255, 0.02) 44%,
+      rgba(0, 0, 0, 0.14) 100%
+    );
+    border: 1px solid color-mix(in oklab, var(--danger) 78%, black 22%);
+    border-top-color: color-mix(in oklab, var(--danger) 58%, white 42%);
+    border-bottom-color: color-mix(in oklab, var(--danger) 54%, black 46%);
+    box-shadow: var(--tactile-accent-shadow);
+    transition: filter 150ms ease, box-shadow 150ms var(--ease-smooth-out), transform 120ms var(--ease-smooth-out);
+  }
+
+  .button--danger-soft {
+    border: 1px solid color-mix(in oklab, var(--danger) 30%, transparent);
+    border-top-color: color-mix(in oklab, var(--danger) 42%, white 18%);
+    border-bottom-color: color-mix(in oklab, var(--danger) 36%, black 24%);
+    box-shadow: var(--tactile-btn-shadow);
+    transition: filter 150ms ease, box-shadow 150ms var(--ease-smooth-out), transform 120ms var(--ease-smooth-out);
+  }
+
+  .button--primary:hover:not(:disabled):not([aria-disabled="true"]),
+  .button--danger:hover:not(:disabled):not([aria-disabled="true"]),
+  .button--danger-soft:hover:not(:disabled):not([aria-disabled="true"]) {
+    filter: brightness(1.07);
+    box-shadow: var(--tactile-btn-hover-shadow);
+  }
+
+  .button--primary:active:not(:disabled):not([aria-disabled="true"]),
+  .button--danger:active:not(:disabled):not([aria-disabled="true"]),
+  .button--danger-soft:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: translateY(1px);
+    box-shadow: 0 2px 6px -1px rgba(0, 0, 0, 0.36);
+  }
+
+  /* Recessed matte wells (no inset box-shadow to avoid Chromium Skia ghost artifacts) */
+  .input,
+  .textarea,
+  .input-group,
+  .search-field__group,
+  .number-field__group,
+  .select__trigger,
+  .combo-box__input-group,
+  .progress-bar__track,
+  .tabs__list-container:not(.bg-transparent) {
+    background-color: var(--tactile-well-bg);
+    background-image: linear-gradient(180deg, var(--tactile-well-shade) 0%, transparent 14px);
+    border: 1px solid var(--tactile-well-border);
+    border-top-color: var(--tactile-well-rim-top);
+    border-bottom-color: var(--tactile-well-rim-bot);
+    transition: border-color 150ms var(--ease-smooth-out), box-shadow 150ms var(--ease-smooth-out), background-color 150ms var(--ease-smooth-out);
+  }
+
+  .select__trigger:hover:not(:disabled):not([aria-disabled="true"]) {
+    border-color: color-mix(in oklab, var(--focus) 45%, var(--tactile-well-border));
+  }
+
+  .input:focus,
+  .textarea:focus,
+  .input-group:focus-within,
+  .search-field__group:focus-within,
+  .number-field__group:focus-within,
+  .select__trigger:focus-visible,
+  .select__trigger[aria-expanded="true"],
+  .combo-box__input-group:focus-within {
+    border-color: var(--focus);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--focus) 22%, transparent);
+  }
+
+  /* Tactile matte switches (recessed slot track + raised top-lit cap thumb) */
+  .switch__control {
+    height: 1.375rem;
+    width: 2.625rem;
+    background-color: var(--tactile-well-bg);
+    background-image: linear-gradient(180deg, var(--tactile-well-shade) 0%, transparent 72%);
+    border: 1px solid var(--tactile-well-border);
+    border-top-color: var(--tactile-well-rim-top);
+    border-bottom-color: var(--tactile-well-rim-bot);
+    transition:
+      background-color 220ms var(--ease-smooth-out),
+      border-color 180ms var(--ease-smooth-out),
+      box-shadow 150ms var(--ease-smooth-out),
+      filter 150ms ease;
+  }
+
+  .switch--sm .switch__control {
+    height: 1.125rem;
+    width: 2.125rem;
+  }
+
+  .switch--lg .switch__control {
+    height: 1.625rem;
+    width: 3.125rem;
+  }
+
+  .switch:hover:not([data-disabled="true"]):not([aria-checked="true"]):not([data-selected="true"]) .switch__control {
+    border-color: color-mix(in oklab, var(--focus) 38%, var(--tactile-well-border));
+    border-top-color: var(--tactile-well-rim-top);
+  }
+
+  .switch[aria-checked="true"] .switch__control,
+  .switch[data-selected="true"] .switch__control {
+    background-color: var(--switch-control-bg-checked, var(--accent));
+    background-image: linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0.24) 0%,
+      rgba(0, 0, 0, 0.04) 58%,
+      rgba(255, 255, 255, 0.12) 100%
+    );
+    border-color: color-mix(in oklab, var(--accent) 72%, black 28%);
+    border-top-color: color-mix(in oklab, var(--accent) 50%, black 50%);
+    border-bottom-color: color-mix(in oklab, var(--accent) 70%, white 30%);
+  }
+
+  .switch[aria-checked="true"]:hover:not([data-disabled="true"]) .switch__control,
+  .switch[data-selected="true"]:hover:not([data-disabled="true"]) .switch__control {
+    filter: brightness(1.06);
+  }
+
+  .switch__thumb {
+    background-color: var(--tactile-switch-thumb-off-top);
+    background-image: linear-gradient(
+      180deg,
+      var(--tactile-switch-thumb-off-top) 0%,
+      var(--tactile-switch-thumb-off-bot) 100%
+    );
+    border: 1px solid var(--tactile-switch-thumb-off-rim-bot);
+    border-top-color: var(--tactile-switch-thumb-off-rim-top);
+    border-bottom-color: var(--tactile-switch-thumb-off-rim-bot);
+    box-shadow: var(--tactile-switch-thumb-shadow);
+    transition:
+      inset-inline-start 260ms var(--ease-smooth-out),
+      background-color 180ms var(--ease-smooth-out),
+      border-color 180ms var(--ease-smooth-out),
+      box-shadow 180ms var(--ease-smooth-out),
+      transform 120ms var(--ease-smooth-out);
+  }
+
+  .switch[aria-checked="true"] .switch__thumb,
+  .switch[data-selected="true"] .switch__thumb {
+    background-color: var(--tactile-switch-thumb-on-top);
+    background-image: linear-gradient(
+      180deg,
+      var(--tactile-switch-thumb-on-top) 0%,
+      var(--tactile-switch-thumb-on-bot) 100%
+    );
+    border-color: rgba(15, 23, 42, 0.16);
+    border-top-color: rgba(255, 255, 255, 0.98);
+    border-bottom-color: rgba(15, 23, 42, 0.24);
+    box-shadow: var(--tactile-switch-thumb-shadow);
+  }
+
+  .switch:active:not([data-disabled="true"]) .switch__thumb,
+  .switch[data-pressed="true"]:not([data-disabled="true"]) .switch__thumb {
+    transform: scale(0.94);
+  }
+
+  /* Tactile matte checkboxes (recessed well unchecked + sculpted accent bevel checked) */
+  .checkbox__control {
+    background-color: var(--tactile-well-bg);
+    background-image: linear-gradient(180deg, var(--tactile-well-shade) 0%, transparent 72%);
+    border-color: color-mix(in oklab, var(--foreground) 24%, var(--tactile-well-border));
+    border-top-color: color-mix(in oklab, var(--foreground) 16%, var(--tactile-well-rim-top));
+    border-bottom-color: color-mix(in oklab, var(--foreground) 26%, var(--tactile-well-rim-bot));
+    box-shadow: none;
+  }
+
+  .checkbox:hover:not([data-disabled="true"]):not([aria-checked="true"]):not([data-selected="true"]) .checkbox__control {
+    border-color: color-mix(in oklab, var(--focus) 45%, var(--tactile-well-border));
+  }
+
+  .checkbox[aria-checked="true"] .checkbox__control,
+  .checkbox[data-selected="true"] .checkbox__control,
+  .checkbox[data-indeterminate="true"] .checkbox__control {
+    border-color: color-mix(in oklab, var(--accent) 76%, black 24%);
+    border-top-color: color-mix(in oklab, var(--accent) 56%, white 44%);
+    border-bottom-color: color-mix(in oklab, var(--accent) 52%, black 48%);
+    box-shadow: var(--tactile-accent-shadow);
+  }
+
+  .checkbox[aria-checked="true"] .checkbox__control::before,
+  .checkbox[data-selected="true"] .checkbox__control::before,
+  .checkbox[data-indeterminate="true"] .checkbox__control::before {
+    background-image: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(255, 255, 255, 0.02) 48%,
+      rgba(0, 0, 0, 0.14) 100%
+    );
+  }
+
+  /* Shared helper classes for raw dashboard controls (press-and-hold, swatches, seat grids) */
+  .dash-tactile-card {
+    border: 1px solid transparent;
+    background:
+      linear-gradient(var(--tactile-card-bg), var(--tactile-card-bg)) padding-box,
+      linear-gradient(
+        180deg,
+        var(--tactile-card-rim-top) 0%,
+        var(--tactile-card-rim-mid) 42%,
+        var(--tactile-card-rim-bot) 100%
+      ) border-box;
+    box-shadow: var(--tactile-card-shadow);
+    transition: background 160ms var(--ease-smooth-out), box-shadow 160ms var(--ease-smooth-out), transform 140ms var(--ease-smooth-out);
+  }
+
+  .dash-tactile-card-interactive:hover {
+    background:
+      linear-gradient(var(--tactile-card-hover-bg), var(--tactile-card-hover-bg)) padding-box,
+      linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--tactile-card-rim-top) 88%, white 12%) 0%,
+        var(--tactile-card-rim-mid) 48%,
+        var(--tactile-card-rim-bot) 100%
+      ) border-box;
+  }
+
+  .dash-tactile-btn {
+    border: 1px solid transparent;
+    background:
+      linear-gradient(var(--tactile-btn-bg), var(--tactile-btn-bg)) padding-box,
+      linear-gradient(
+        180deg,
+        var(--tactile-btn-rim-top) 0%,
+        var(--tactile-btn-rim-mid) 48%,
+        var(--tactile-btn-rim-bot) 100%
+      ) border-box;
+    box-shadow: var(--tactile-btn-shadow);
+    transition: background 150ms var(--ease-smooth-out), box-shadow 150ms var(--ease-smooth-out), transform 120ms var(--ease-smooth-out), color 150ms ease;
+  }
+
+  .dash-tactile-btn:hover:not(:disabled) {
+    background:
+      linear-gradient(var(--tactile-btn-hover-bg), var(--tactile-btn-hover-bg)) padding-box,
+      linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--tactile-btn-rim-top) 88%, white 12%) 0%,
+        var(--tactile-btn-rim-mid) 52%,
+        var(--tactile-btn-rim-bot) 100%
+      ) border-box;
+    box-shadow: var(--tactile-btn-hover-shadow);
+  }
+
+  .dash-tactile-btn:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: 0 3px 8px -2px rgba(0, 0, 0, 0.42);
+  }
+
+  .dash-tactile-icon-btn {
+    border: 1px solid transparent;
+    background:
+      linear-gradient(var(--tactile-icon-bg), var(--tactile-icon-bg)) padding-box,
+      linear-gradient(
+        180deg,
+        var(--tactile-btn-rim-top) 0%,
+        var(--tactile-btn-rim-mid) 52%,
+        var(--tactile-btn-rim-bot) 100%
+      ) border-box;
+    box-shadow: var(--tactile-btn-shadow);
+    transition: background 150ms var(--ease-smooth-out), box-shadow 150ms var(--ease-smooth-out), transform 120ms var(--ease-smooth-out), color 150ms ease;
+  }
+
+  .dash-tactile-icon-btn:hover:not(:disabled) {
+    background:
+      linear-gradient(var(--tactile-icon-hover-bg), var(--tactile-icon-hover-bg)) padding-box,
+      linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--tactile-btn-rim-top) 88%, white 12%) 0%,
+        var(--tactile-btn-rim-mid) 55%,
+        var(--tactile-btn-rim-bot) 100%
+      ) border-box;
+    box-shadow: var(--tactile-btn-hover-shadow);
+  }
+
+  .dash-tactile-icon-btn:active:not(:disabled) {
+    transform: translateY(1px) scale(0.97);
+    box-shadow: 0 3px 8px -2px rgba(0, 0, 0, 0.42);
+  }
+
+  .dash-tactile-raised-accent {
+    box-shadow: var(--tactile-accent-shadow);
+    transition: filter 150ms ease, box-shadow 150ms var(--ease-smooth-out), transform 120ms var(--ease-smooth-out);
+  }
+
+  .dash-tactile-raised-accent:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+
+  .dash-tactile-raised-accent:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .dash-tactile-lock-active {
+    color: var(--tactile-lock-active-fg);
+    border: 1px solid transparent;
+    background:
+      linear-gradient(var(--tactile-lock-active-bg), var(--tactile-lock-active-bg)) padding-box,
+      linear-gradient(
+        180deg,
+        var(--tactile-lock-active-rim-top) 0%,
+        color-mix(in oklab, var(--tactile-lock-active-rim-top) 35%, var(--tactile-lock-active-rim-bot) 65%) 55%,
+        var(--tactile-lock-active-rim-bot) 100%
+      ) border-box;
+    box-shadow: var(--tactile-accent-shadow);
+    transition: filter 150ms ease, box-shadow 150ms var(--ease-smooth-out), transform 120ms var(--ease-smooth-out);
+  }
+
+  .dash-tactile-lock-active:hover:not(:disabled) {
+    filter: brightness(1.07);
+  }
+
+  .dash-tactile-lock-active:active:not(:disabled) {
+    transform: translateY(1px) scale(0.97);
+  }
+
+  .dash-tactile-badge {
+    background: linear-gradient(180deg, var(--tactile-well-shade) 0%, transparent 10px), var(--tactile-well-bg);
+    border: 1px solid var(--tactile-well-border);
+  }
+
+  .dash-tactile-well {
+    background-color: var(--tactile-well-bg);
+    background-image: linear-gradient(180deg, var(--tactile-well-shade) 0%, transparent 14px);
+    border: 1px solid var(--tactile-well-border);
+    border-top-color: var(--tactile-well-rim-top);
+    border-bottom-color: var(--tactile-well-rim-bot);
+  }
+}
+
+/* Global Recessed Matte Tactile Fields for Native <input>, <textarea>, and <select>
+   Placed outside @layer so legacy bg-surface-secondary / border-border utilities on
+   native form controls unify cleanly with HeroUI tactile wells while preserving
+   transparent inner inputs, semantic alert borders, and focus states. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]):not(.bg-transparent):not([class*="bg-accent"]):not([class*="bg-success"]):not([class*="bg-warning"]):not([class*="bg-danger"]):not([class*="bg-violet"]):not(.no-tactile-field),
+textarea:not(.bg-transparent):not([class*="bg-accent"]):not([class*="bg-success"]):not([class*="bg-warning"]):not([class*="bg-danger"]):not([class*="bg-violet"]):not(.no-tactile-field) {
+  background-color: var(--tactile-well-bg);
+  background-image: linear-gradient(180deg, var(--tactile-well-shade) 0%, transparent 14px);
+  transition: border-color 150ms var(--ease-smooth-out), box-shadow 150ms var(--ease-smooth-out), background-color 150ms var(--ease-smooth-out);
+}
+
+select:not(.bg-transparent):not([class*="bg-accent"]):not([class*="bg-success"]):not([class*="bg-warning"]):not([class*="bg-danger"]):not([class*="bg-violet"]):not(.no-tactile-field) {
+  background-color: var(--tactile-well-bg);
+  background-image: linear-gradient(180deg, var(--tactile-well-shade) 0%, transparent 14px);
+  transition: border-color 150ms var(--ease-smooth-out), box-shadow 150ms var(--ease-smooth-out), background-color 150ms var(--ease-smooth-out);
+}
+
+select:not(.appearance-none):not(.bg-transparent):not([class*="bg-accent"]):not([class*="bg-success"]):not([class*="bg-warning"]):not([class*="bg-danger"]):not([class*="bg-violet"]):not(.no-tactile-field) {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image:
+    var(--tactile-select-chevron),
+    linear-gradient(180deg, var(--tactile-well-shade) 0%, transparent 14px);
+  background-position: right 0.625rem center, 0 0;
+  background-repeat: no-repeat, no-repeat;
+  background-size: 0.95rem 0.95rem, 100% 100%;
+  padding-right: 2.15rem;
+}
+
+select.select-compact:not(.appearance-none):not(.bg-transparent):not([class*="bg-accent"]):not([class*="bg-success"]):not([class*="bg-warning"]):not([class*="bg-danger"]):not([class*="bg-violet"]):not(.no-tactile-field) {
+  background-position: right 0.45rem center, 0 0;
+  background-size: 0.85rem 0.85rem, 100% 100%;
+  padding-right: 1.55rem;
+}
+
+select option {
+  background-color: var(--surface);
+  color: var(--foreground);
+}
+
+:is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),
+  textarea,
+  select
+):not(.bg-transparent):not(.border-0):not(.border-transparent):not([class*="border-accent"]):not([class*="border-danger"]):not([class*="border-warning"]):not([class*="border-success"]):not([class*="border-violet"]):not(.no-tactile-field):not(.field-input):not(:user-invalid):not(.user-invalid-fallback):not(:focus):not(:focus-visible) {
+  border-color: var(--tactile-well-border);
+  border-top-color: var(--tactile-well-rim-top);
+  border-bottom-color: var(--tactile-well-rim-bot);
+}
+
+select:not(.bg-transparent):not(.no-tactile-field):hover:not(:disabled):not(:focus) {
+  border-color: color-mix(in oklab, var(--focus) 45%, var(--tactile-well-border));
+}
+
+:is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),
+  textarea,
+  select
+):not(.bg-transparent):not(.no-tactile-field):focus {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--focus) 22%, transparent);
+}
+
+.fascia-flood-ambient { flood-color: var(--fascia-shadow-ambient); }
+.fascia-flood-contact { flood-color: var(--fascia-shadow-contact); }
+.fascia-flood-rim-top { flood-color: var(--fascia-rim-top); }
+.fascia-flood-rim-bot { flood-color: var(--fascia-rim-bot); }
+.fascia-flood-lit-rim { flood-color: var(--fascia-lit-rim-top); }
+
+.fascia-stop-drl-top { stop-color: var(--fascia-drl-off-top); }
+.fascia-stop-drl-mid { stop-color: var(--fascia-drl-off-mid); }
+.fascia-stop-drl-bot { stop-color: var(--fascia-drl-off-bot); }
+
+.fascia-stop-emblem-top { stop-color: var(--fascia-emblem-top); }
+.fascia-stop-emblem-mid { stop-color: var(--fascia-emblem-mid); }
+.fascia-stop-emblem-bot { stop-color: var(--fascia-emblem-bot); }
+
+.fascia-stop-rim-top { stop-color: var(--fascia-stroke-rim-top); }
+.fascia-stop-rim-mid { stop-color: var(--fascia-stroke-rim-mid); }
+.fascia-stop-rim-bot { stop-color: var(--fascia-stroke-rim-bot); }
+
+.fascia-tactile-btn {
+  transition: transform 120ms var(--ease-smooth-out), filter 160ms var(--ease-smooth-out);
+}
+
+.fascia-tactile-btn:hover svg {
+  filter: brightness(1.06);
+}
+
+.fascia-tactile-btn:active {
+  transform: translateY(1px);
+}
+
+/* ==========================================================================
    Reduced-Motion Alternatives (preserve state clarity without continuous motion)
    ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
+  .button:active:not(:disabled),
+  .dash-tactile-btn:active:not(:disabled),
+  .dash-tactile-icon-btn:active:not(:disabled),
+  .dash-tactile-raised-accent:active:not(:disabled),
+  .dash-tactile-lock-active:active:not(:disabled),
+  .fascia-tactile-btn:active {
+    transform: none !important;
+  }
   .can-do-save-btn.dirty,
   .ha-save-fab.dirty {
     animation: none !important;

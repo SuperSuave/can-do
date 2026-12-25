@@ -110,7 +110,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
           size="sm"
           isDisabled={isCheckingUpdate || isExecutingUpdate}
           onPress={onCheckForUpdates}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-foreground text-xs font-semibold whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-accent-foreground text-xs font-semibold whitespace-nowrap shrink-0"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isCheckingUpdate ? 'animate-spin' : ''}`} />
           <span>{isCheckingUpdate ? 'Checking...' : 'Check for Updates'}</span>
@@ -118,7 +118,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
       </div>
 
       {/* Unified Installed Versions Strip */}
-      <section className="rounded-xl bg-surface border border-border grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-separator overflow-hidden">
+      <section className="rounded-2xl dash-tactile-card grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-separator overflow-hidden">
         {/* Component 1: ESP32 Firmware */}
         <div className="p-4 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
@@ -237,7 +237,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                   href={updateResult.assets.firmware_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-surface hover:bg-default-hover text-foreground border border-border text-xs font-medium transition whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl dash-tactile-btn text-foreground text-xs font-medium whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5 text-accent" />
                   <span>{binLabel}</span>
@@ -247,7 +247,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                 variant="primary"
                 size="sm"
                 onPress={onInstallCloudUpdates}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-accent-foreground text-xs font-semibold whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-accent-foreground text-xs font-semibold whitespace-nowrap"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>{updateResult.is_rebuild ? 'Sync and update' : 'Install updates'}</span>
@@ -281,7 +281,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
 
       {/* Up to date strip */}
       {updateResult && !updateResult.has_update && !isExecutingUpdate && (
-        <div className="px-4 py-3 rounded-xl bg-surface border border-border flex flex-wrap items-center justify-between gap-3">
+        <div className="px-4 py-3 rounded-2xl dash-tactile-card flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs text-muted">
             <Check className="w-4 h-4 text-success shrink-0" />
             <span>
@@ -300,7 +300,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
       )}
 
       {/* Update Policy & Scheduling */}
-      <section className="rounded-xl bg-surface border border-border p-4 sm:p-5 space-y-4">
+      <section className="rounded-2xl dash-tactile-card p-4 sm:p-5 space-y-4">
         <div>
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
             <Sliders className="w-4 h-4 text-accent" />
@@ -325,10 +325,10 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                 key={option.id}
                 type="button"
                 onClick={() => onSavePreferences({ update_policy: option.id })}
-                className={`p-3 rounded-lg border text-left transition cursor-pointer ${
+                className={`p-3 rounded-xl text-left cursor-pointer ${
                   active
-                    ? 'bg-accent-soft/70 border-accent text-foreground'
-                    : 'bg-surface-secondary/50 border-border text-muted hover:bg-default-hover'
+                    ? 'border bg-accent-soft border-accent/55 text-foreground dash-tactile-raised-accent'
+                    : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                 }`}
               >
                 <div className="flex items-center justify-between text-xs font-semibold text-foreground">
@@ -481,7 +481,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
       </section>
 
       {/* Collapsible Advanced Drawer: Manual Firmware Binary Flash */}
-      <section className="rounded-xl bg-surface border border-border overflow-hidden">
+      <section className="rounded-2xl dash-tactile-card overflow-hidden">
         <button
           type="button"
           onClick={() => setManualOtaOpen(prev => !prev)}
@@ -568,7 +568,7 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                 variant="primary"
                 size="sm"
                 isDisabled={!otaFile || otaUploading}
-                className="px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-foreground font-semibold text-xs"
+                className="px-4 py-2 rounded-xl text-accent-foreground font-semibold text-xs"
               >
                 {otaUploading ? 'Installing firmware...' : 'Install firmware'}
               </Button>

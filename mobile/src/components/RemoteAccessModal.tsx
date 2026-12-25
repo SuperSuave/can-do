@@ -155,10 +155,7 @@ export function RemoteAccessModal({
     >
       <div className="space-y-3.5 text-sm">
         {/* Enable Toggle */}
-        <div
-          className="flex items-center justify-between gap-3 p-3 rounded-2xl border"
-          style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-        >
+        <div className="dash-tactile-well flex items-center justify-between gap-3 p-3 rounded-2xl">
           <div className="min-w-0">
             <p className="font-semibold flex items-center gap-1.5">
               <Cloud className="w-4 h-4" style={{ color: 'var(--accent)' }} />
@@ -173,21 +170,14 @@ export function RemoteAccessModal({
             role="switch"
             aria-checked={draft.enabled}
             onClick={() => setDraft((p) => ({ ...p, enabled: !p.enabled }))}
-            className="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors"
-            style={{ backgroundColor: draft.enabled ? 'var(--success)' : 'var(--border)' }}
+            className="mobile-switch"
           >
-            <span
-              className="inline-block h-5 w-5 rounded-full bg-white shadow transition-transform"
-              style={{ transform: draft.enabled ? 'translateX(24px)' : 'translateX(4px)' }}
-            />
+            <span className="mobile-switch-thumb" />
           </button>
         </div>
 
         {/* Auto-Fallback Toggle */}
-        <div
-          className="flex items-center justify-between gap-3 p-3 rounded-2xl border"
-          style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-        >
+        <div className="dash-tactile-well flex items-center justify-between gap-3 p-3 rounded-2xl">
           <div className="min-w-0">
             <p className="text-xs font-semibold">Switch automatically when Bluetooth drops</p>
             <p className="text-[11px] mt-0.5" style={{ color: 'var(--muted)' }}>
@@ -199,28 +189,22 @@ export function RemoteAccessModal({
             role="switch"
             aria-checked={draft.autoFallback}
             onClick={() => setDraft((p) => ({ ...p, autoFallback: !p.autoFallback }))}
-            className="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors"
-            style={{ backgroundColor: draft.autoFallback ? 'var(--accent)' : 'var(--border)' }}
+            className="mobile-switch mobile-switch--sm mobile-switch--accent"
           >
-            <span
-              className="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform"
-              style={{ transform: draft.autoFallback ? 'translateX(22px)' : 'translateX(4px)' }}
-            />
+            <span className="mobile-switch-thumb" />
           </button>
         </div>
 
         {/* Mode Segmented Selector */}
-        <div
-          className="grid grid-cols-2 gap-1.5 p-1 rounded-xl border"
-          style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-        >
+        <div className="dash-tactile-well grid grid-cols-2 gap-1.5 p-1 rounded-xl">
           <button
             type="button"
             onClick={() => setMode('mqtt')}
-            className="py-2 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+            className={`py-2 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              draft.mode === 'mqtt' ? 'mobile-primary-btn' : ''
+            }`}
             style={{
-              backgroundColor: draft.mode === 'mqtt' ? 'var(--accent)' : 'transparent',
-              color: draft.mode === 'mqtt' ? '#fff' : 'var(--foreground)',
+              color: draft.mode === 'mqtt' ? 'var(--accent-foreground)' : 'var(--foreground)',
             }}
           >
             <Radio className="w-3.5 h-3.5" />
@@ -229,10 +213,11 @@ export function RemoteAccessModal({
           <button
             type="button"
             onClick={() => setMode('lan')}
-            className="py-2 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+            className={`py-2 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              draft.mode === 'lan' ? 'mobile-primary-btn' : ''
+            }`}
             style={{
-              backgroundColor: draft.mode === 'lan' ? 'var(--accent)' : 'transparent',
-              color: draft.mode === 'lan' ? '#fff' : 'var(--foreground)',
+              color: draft.mode === 'lan' ? 'var(--accent-foreground)' : 'var(--foreground)',
             }}
           >
             <Globe className="w-3.5 h-3.5" />
@@ -253,8 +238,7 @@ export function RemoteAccessModal({
                     setTestResult(null);
                   }}
                   title={preset.esp32Hint}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-medium border"
-                  style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+                  className="dash-tactile-btn px-2.5 py-1 rounded-lg text-[11px] font-medium"
                 >
                   {preset.label}
                 </button>
@@ -270,8 +254,7 @@ export function RemoteAccessModal({
                 value={draft.deviceId}
                 onChange={(e) => setDraft((p) => ({ ...p, deviceId: e.target.value }))}
                 placeholder="e.g. can_do_a1b2c3"
-                className="w-full px-3 py-2 rounded-xl text-xs font-mono border"
-                style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+                className="w-full px-3 py-2 rounded-xl text-xs font-mono border outline-none"
               />
             </div>
 
@@ -284,8 +267,7 @@ export function RemoteAccessModal({
                 value={draft.mqttBrokerUrl}
                 onChange={(e) => setDraft((p) => ({ ...p, mqttBrokerUrl: e.target.value }))}
                 placeholder="wss://cluster.s1.eu.hivemq.cloud:8884/mqtt"
-                className="w-full px-3 py-2 rounded-xl text-xs font-mono border"
-                style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+                className="w-full px-3 py-2 rounded-xl text-xs font-mono border outline-none"
               />
               {mqttValidation?.error && (
                 <div className="mt-1.5 text-[11px] space-y-0.5">
@@ -308,8 +290,7 @@ export function RemoteAccessModal({
                   onChange={(e) => setDraft((p) => ({ ...p, mqttUsername: e.target.value }))}
                   placeholder="Optional"
                   autoCapitalize="none"
-                  className="w-full px-3 py-2 rounded-xl text-xs border"
-                  style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+                  className="w-full px-3 py-2 rounded-xl text-xs border outline-none"
                 />
               </div>
               <div>
@@ -324,8 +305,7 @@ export function RemoteAccessModal({
                     setClearPassword(false);
                   }}
                   placeholder={hasSavedPassword && !clearPassword ? '•••••••• (saved)' : 'Optional'}
-                  className="w-full px-3 py-2 rounded-xl text-xs border"
-                  style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+                  className="w-full px-3 py-2 rounded-xl text-xs border outline-none"
                 />
               </div>
             </div>
@@ -350,8 +330,8 @@ export function RemoteAccessModal({
             </div>
 
             <div
-              className="rounded-xl p-2.5 text-[11px] border flex items-start gap-2"
-              style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)', color: 'var(--muted)' }}
+              className="dash-tactile-well rounded-xl p-2.5 text-[11px] flex items-start gap-2"
+              style={{ color: 'var(--muted)' }}
             >
               <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
               <span>
@@ -374,8 +354,7 @@ export function RemoteAccessModal({
                 value={draft.lanBaseUrl}
                 onChange={(e) => setDraft((p) => ({ ...p, lanBaseUrl: e.target.value }))}
                 placeholder="http://192.168.1.42 or http://cando.local"
-                className="w-full px-3 py-2 rounded-xl text-xs font-mono border"
-                style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+                className="w-full px-3 py-2 rounded-xl text-xs font-mono border outline-none"
               />
               {lanValidation?.error && (
                 <p className="mt-1 text-[11px]" style={{ color: 'var(--danger)' }}>
@@ -390,8 +369,8 @@ export function RemoteAccessModal({
             </div>
 
             <div
-              className="rounded-xl p-2.5 text-[11px] border flex items-start gap-2"
-              style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)', color: 'var(--muted)' }}
+              className="dash-tactile-well rounded-xl p-2.5 text-[11px] flex items-start gap-2"
+              style={{ color: 'var(--muted)' }}
             >
               <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: 'var(--success)' }} />
               <span>
@@ -430,8 +409,7 @@ export function RemoteAccessModal({
             type="button"
             disabled={!canTest || testing || saving}
             onClick={() => void handleTest()}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 disabled:opacity-50"
-            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+            className="dash-tactile-btn px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
           >
             {testing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             Test Connection
@@ -440,8 +418,7 @@ export function RemoteAccessModal({
             type="button"
             disabled={saving}
             onClick={() => void handleSave()}
-            className="px-4 py-2 rounded-xl text-xs font-semibold text-white disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)' }}
+            className="mobile-primary-btn px-4 py-2 rounded-xl text-xs font-semibold disabled:opacity-50"
           >
             {saving ? 'Saving…' : 'Save'}
           </button>

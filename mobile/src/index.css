@@ -10,6 +10,16 @@
   accent-color: var(--accent);
 }
 
+:root.dark,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root.light,
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
 html,
 body {
   -webkit-tap-highlight-color: transparent;
@@ -44,13 +54,191 @@ button {
 
 .mobile-list {
   overflow: hidden;
-  background-color: var(--surface-secondary);
-  border: 1px solid var(--border);
+  background-color: var(--tactile-well-bg);
+  background-image: linear-gradient(180deg, var(--tactile-well-shade) 0%, transparent 14px);
+  border: 1px solid var(--tactile-well-border);
+  border-top-color: var(--tactile-well-rim-top);
+  border-bottom-color: var(--tactile-well-rim-bot);
   border-radius: 1.5rem;
 }
 
-.mobile-list > * + * {
-  border-top: 1px solid var(--border);
+.mobile-list > * + *,
+.mobile-divide > * + * {
+  border-top: 1px solid color-mix(in oklab, var(--separator) 72%, transparent);
+}
+
+/* Reusable sculpted tactile switches (matches HeroUI .switch__control / .switch__thumb) */
+.mobile-switch {
+  position: relative;
+  display: inline-flex;
+  height: 1.625rem;
+  width: 2.875rem;
+  flex-shrink: 0;
+  align-items: center;
+  border-radius: 9999px;
+  cursor: pointer;
+  background-color: var(--tactile-well-bg);
+  background-image: linear-gradient(180deg, var(--tactile-well-shade) 0%, transparent 72%);
+  border: 1px solid var(--tactile-well-border);
+  border-top-color: var(--tactile-well-rim-top);
+  border-bottom-color: var(--tactile-well-rim-bot);
+  transition:
+    background-color 200ms var(--ease-smooth-out),
+    border-color 180ms var(--ease-smooth-out),
+    filter 150ms ease,
+    opacity 150ms ease;
+}
+
+.mobile-switch--sm {
+  height: 1.375rem;
+  width: 2.5rem;
+}
+
+.mobile-switch[aria-checked="true"] {
+  background-color: var(--success);
+  background-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.22) 0%,
+    rgba(0, 0, 0, 0.04) 58%,
+    rgba(255, 255, 255, 0.14) 100%
+  );
+  border-color: color-mix(in oklab, var(--success) 72%, black 28%);
+  border-top-color: color-mix(in oklab, var(--success) 50%, black 50%);
+  border-bottom-color: color-mix(in oklab, var(--success) 70%, white 30%);
+}
+
+.mobile-switch--accent[aria-checked="true"] {
+  background-color: var(--accent);
+  border-color: color-mix(in oklab, var(--accent) 72%, black 28%);
+  border-top-color: color-mix(in oklab, var(--accent) 50%, black 50%);
+  border-bottom-color: color-mix(in oklab, var(--accent) 70%, white 30%);
+}
+
+.mobile-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.mobile-switch-thumb {
+  display: inline-block;
+  height: 1.25rem;
+  width: 1.25rem;
+  border-radius: 9999px;
+  transform: translateX(2px);
+  background-color: var(--tactile-switch-thumb-off-top);
+  background-image: linear-gradient(
+    180deg,
+    var(--tactile-switch-thumb-off-top) 0%,
+    var(--tactile-switch-thumb-off-bot) 100%
+  );
+  border: 1px solid var(--tactile-switch-thumb-off-rim-bot);
+  border-top-color: var(--tactile-switch-thumb-off-rim-top);
+  border-bottom-color: var(--tactile-switch-thumb-off-rim-bot);
+  box-shadow: var(--tactile-switch-thumb-shadow);
+  transition:
+    transform 220ms var(--ease-smooth-out),
+    background-color 180ms var(--ease-smooth-out),
+    border-color 180ms var(--ease-smooth-out);
+}
+
+.mobile-switch[aria-checked="true"] .mobile-switch-thumb {
+  transform: translateX(22px);
+  background-color: var(--tactile-switch-thumb-on-top);
+  background-image: linear-gradient(
+    180deg,
+    var(--tactile-switch-thumb-on-top) 0%,
+    var(--tactile-switch-thumb-on-bot) 100%
+  );
+  border-color: rgba(15, 23, 42, 0.16);
+  border-top-color: rgba(255, 255, 255, 0.98);
+  border-bottom-color: rgba(15, 23, 42, 0.24);
+}
+
+.mobile-switch--sm .mobile-switch-thumb {
+  height: 1rem;
+  width: 1rem;
+  transform: translateX(2px);
+}
+
+.mobile-switch--sm[aria-checked="true"] .mobile-switch-thumb {
+  transform: translateX(20px);
+}
+
+.mobile-switch:active:not(:disabled) .mobile-switch-thumb {
+  scale: 0.94;
+}
+
+/* Raised matte action buttons matching HeroUI .button--primary / .button--danger-soft */
+.mobile-primary-btn,
+.mobile-success-btn {
+  color: var(--accent-foreground);
+  background-color: var(--accent);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.15) 0%,
+    rgba(255, 255, 255, 0.03) 44%,
+    rgba(0, 0, 0, 0.14) 100%
+  );
+  border: 1px solid color-mix(in oklab, var(--accent) 78%, black 22%);
+  border-top-color: color-mix(in oklab, var(--accent) 56%, white 44%);
+  border-bottom-color: color-mix(in oklab, var(--accent) 54%, black 46%);
+  box-shadow: var(--tactile-accent-shadow);
+  transition: filter 150ms ease, box-shadow 150ms var(--ease-smooth-out), transform 120ms var(--ease-smooth-out);
+}
+
+.mobile-success-btn {
+  color: #ffffff;
+  background-color: var(--success);
+  border-color: color-mix(in oklab, var(--success) 78%, black 22%);
+  border-top-color: color-mix(in oklab, var(--success) 56%, white 44%);
+  border-bottom-color: color-mix(in oklab, var(--success) 54%, black 46%);
+}
+
+.mobile-primary-btn:hover:not(:disabled),
+.mobile-success-btn:hover:not(:disabled) {
+  filter: brightness(1.07);
+  box-shadow: var(--tactile-btn-hover-shadow);
+}
+
+.mobile-primary-btn:active:not(:disabled),
+.mobile-success-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 2px 6px -1px rgba(0, 0, 0, 0.36);
+}
+
+.mobile-danger-soft-btn {
+  color: var(--danger);
+  background-color: color-mix(in oklch, var(--danger) 10%, var(--tactile-card-bg));
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    transparent 52%,
+    rgba(0, 0, 0, 0.08) 100%
+  );
+  border: 1px solid color-mix(in oklab, var(--danger) 30%, transparent);
+  border-top-color: color-mix(in oklab, var(--danger) 42%, white 18%);
+  border-bottom-color: color-mix(in oklab, var(--danger) 36%, black 24%);
+  box-shadow: var(--tactile-btn-shadow);
+  transition: filter 150ms ease, box-shadow 150ms var(--ease-smooth-out), transform 120ms var(--ease-smooth-out);
+}
+
+.mobile-danger-soft-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: var(--tactile-btn-hover-shadow);
+}
+
+.mobile-danger-soft-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 2px 6px -1px rgba(0, 0, 0, 0.36);
+}
+
+/* Raised matte icon cap (non-button display container inside rows) */
+.mobile-icon-cap {
+  background-color: var(--tactile-icon-bg);
+  border: 1px solid var(--tactile-btn-rim-mid);
+  border-top-color: var(--tactile-btn-rim-top);
+  border-bottom-color: var(--tactile-btn-rim-bot);
+  box-shadow: var(--tactile-btn-shadow);
 }
 
 /* Quick-action sublabel, hold-label, and <=389px grid rules are inherited from ../../frontend/src/index.css */
@@ -71,16 +259,18 @@ button {
 dialog.cando-dialog {
   margin: auto;
   padding: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--tactile-card-rim-mid);
+  border-top-color: var(--tactile-card-rim-top);
+  border-bottom-color: var(--tactile-card-rim-bot);
   border-radius: 1.5rem;
-  background-color: var(--surface);
+  background-color: var(--tactile-card-bg);
   color: var(--foreground);
   width: min(calc(100vw - 1.25rem), 28rem);
   max-height: calc(
     100dvh - max(1.5rem, env(safe-area-inset-top)) - max(1.5rem, env(safe-area-inset-bottom))
   );
   overflow-y: auto;
-  box-shadow: 0 24px 60px oklch(0% 0 0 / 0.35);
+  box-shadow: var(--overlay-shadow);
 }
 
 dialog.cando-dialog[open] {
@@ -102,6 +292,16 @@ dialog.cando-dialog[open] {
   dialog.cando-dialog[open] {
     animation: none;
   }
+
+  .mobile-primary-btn:active:not(:disabled),
+  .mobile-success-btn:active:not(:disabled),
+  .mobile-danger-soft-btn:active:not(:disabled) {
+    transform: none !important;
+  }
+
+  .mobile-switch:active:not(:disabled) .mobile-switch-thumb {
+    scale: 1 !important;
+  }
 }
 
 dialog.cando-dialog:modal {
@@ -117,9 +317,12 @@ dialog.cando-dialog::backdrop {
 
 /* Deferred form validation (modern-web-guidance: validate-input-after-interaction) */
 .field-input {
-  background-color: var(--surface-secondary);
+  background-color: var(--tactile-well-bg);
+  background-image: linear-gradient(180deg, var(--tactile-well-shade) 0%, transparent 14px);
   color: var(--foreground);
-  border: 1px solid var(--border);
+  border: 1px solid var(--tactile-well-border);
+  border-top-color: var(--tactile-well-rim-top);
+  border-bottom-color: var(--tactile-well-rim-bot);
   border-radius: 0.75rem;
   padding: 0.75rem 0.875rem;
   width: 100%;
@@ -129,8 +332,8 @@ dialog.cando-dialog::backdrop {
 
 .field-input:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 22%, transparent);
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--focus) 22%, transparent);
 }
 
 .field-input:is(:user-invalid, .user-invalid-fallback) {

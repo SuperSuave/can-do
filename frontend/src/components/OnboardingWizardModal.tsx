@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
+  Button,
   Tabs,
   Switch,
   Modal,
@@ -57,6 +58,7 @@ import {
   AlertTriangle,
   Eye,
   EyeOff,
+  Smartphone,
   X
 } from 'lucide-react';
 
@@ -127,9 +129,6 @@ export function OnboardingWizardModal({
   const [updateFrontend, setUpdateFrontend] = useState<boolean>(initialPreferences.update_components.frontend);
   const [scheduleEnabled, setScheduleEnabled] = useState<boolean>(initialPreferences.update_schedule.enabled);
   const [scheduleTime, setScheduleTime] = useState<string>(initialPreferences.update_schedule.time || '03:00');
-
-  // HA state
-  const [haInterested, setHaInterested] = useState<boolean>(false);
 
   // Probe live hardware capabilities (fd_capable) when modal opens; stay offline preview if unreachable
   useEffect(() => {
@@ -333,15 +332,16 @@ export function OnboardingWizardModal({
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
+              <Button
+                isIconOnly
+                variant="secondary"
+                size="sm"
+                onPress={onClose}
                 aria-label="Close setup"
-                title="Close setup"
-                className="absolute top-4 right-4 z-20 w-8 h-8 rounded-full bg-surface-secondary hover:bg-surface-tertiary text-muted hover:text-foreground flex items-center justify-center transition border border-border/50 shadow-sm"
+                className="absolute top-4 right-4 z-20 w-8 h-8 min-w-0 p-0 rounded-full text-muted hover:text-foreground"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </Button>
             </ModalHeader>
 
             {/* Progress Bar */}
@@ -359,66 +359,66 @@ export function OnboardingWizardModal({
                 onSelectionChange={key => setStep(Number(key))}
                 aria-label="Onboarding Wizard Steps"
               >
-                <Tabs.ListContainer className="p-1 rounded-2xl bg-default border border-border overflow-x-auto no-scrollbar">
-                  <Tabs.List className="gap-1 flex-nowrap w-full">
+                <Tabs.ListContainer className="p-1 rounded-2xl overflow-x-auto no-scrollbar">
+                  <Tabs.List className="gap-0.5 flex-nowrap w-full">
                     <Tabs.Tab
                       id="1"
-                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 1 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
+                      className={`relative flex items-center justify-center gap-1 flex-1 px-1.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors ${step === 1 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
                         }`}
                     >
                       <Car className={`w-3.5 h-3.5 shrink-0 ${step === 1 ? 'text-accent' : 'text-muted'}`} />
                       <span className="truncate">1. Vehicle</span>
-                      <Tabs.Indicator className="rounded-xl bg-segment border border-border shadow-sm" />
+                      <Tabs.Indicator className="rounded-xl" />
                     </Tabs.Tab>
 
                     <Tabs.Tab
                       id="2"
-                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 2 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
+                      className={`relative flex items-center justify-center gap-1 flex-1 px-1.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors ${step === 2 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
                         }`}
                     >
                       <Cable className={`w-3.5 h-3.5 shrink-0 ${step === 2 ? 'text-accent' : 'text-muted'}`} />
-                      <span className="truncate">2. CAN Wiring</span>
-                      <Tabs.Indicator className="rounded-xl bg-segment border border-border shadow-sm" />
+                      <span className="truncate">2. Wiring</span>
+                      <Tabs.Indicator className="rounded-xl" />
                     </Tabs.Tab>
 
                     <Tabs.Tab
                       id="3"
-                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 3 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
+                      className={`relative flex items-center justify-center gap-1 flex-1 px-1.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors ${step === 3 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
                         }`}
                     >
                       <Wifi className={`w-3.5 h-3.5 shrink-0 ${step === 3 ? 'text-accent' : 'text-muted'}`} />
                       <span className="truncate">3. Wi-Fi</span>
-                      <Tabs.Indicator className="rounded-xl bg-segment border border-border shadow-sm" />
+                      <Tabs.Indicator className="rounded-xl" />
                     </Tabs.Tab>
 
                     <Tabs.Tab
                       id="4"
-                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 4 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
+                      className={`relative flex items-center justify-center gap-1 flex-1 px-1.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors ${step === 4 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
                         }`}
                     >
                       <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${step === 4 ? 'text-accent' : 'text-muted'}`} />
                       <span className="truncate">4. Updates</span>
-                      <Tabs.Indicator className="rounded-xl bg-segment border border-border shadow-sm" />
+                      <Tabs.Indicator className="rounded-xl" />
                     </Tabs.Tab>
 
                     <Tabs.Tab
                       id="5"
-                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 5 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
+                      className={`relative flex items-center justify-center gap-1 flex-1 px-1.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors ${step === 5 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
                         }`}
                     >
-                      <Home className={`w-3.5 h-3.5 shrink-0 ${step === 5 ? 'text-accent' : 'text-muted'}`} />
-                      <span className="truncate">5. Home Assistant</span>
-                      <Tabs.Indicator className="rounded-xl bg-segment border border-border shadow-sm" />
+                      <Smartphone className={`w-3.5 h-3.5 shrink-0 ${step === 5 ? 'text-accent' : 'text-muted'}`} />
+                      <span className="truncate">5. Companions</span>
+                      <Tabs.Indicator className="rounded-xl" />
                     </Tabs.Tab>
 
                     <Tabs.Tab
                       id="6"
-                      className={`relative flex items-center justify-center gap-1.5 flex-1 px-2 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${step === 6 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
+                      className={`relative flex items-center justify-center gap-1 flex-1 px-1.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors ${step === 6 ? 'text-segment-foreground' : 'text-muted hover:text-foreground'
                         }`}
                     >
                       <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${step === 6 ? 'text-success' : 'text-muted'}`} />
                       <span className="truncate">6. Review</span>
-                      <Tabs.Indicator className="rounded-xl bg-segment border border-border shadow-sm" />
+                      <Tabs.Indicator className="rounded-xl" />
                     </Tabs.Tab>
                   </Tabs.List>
                 </Tabs.ListContainer>
@@ -503,8 +503,8 @@ export function OnboardingWizardModal({
                   {/* Vehicle Badge & Features Preview */}
                   {selectedVehicle && (
                     <div className="space-y-3">
-                      <div className="p-4 rounded-2xl bg-surface-secondary border border-border flex flex-col sm:flex-row items-center gap-4">
-                        <div className="w-full sm:w-28 h-20 flex flex-col items-center justify-center bg-surface-tertiary rounded-xl p-2 border border-border text-accent gap-1.5 shrink-0">
+                      <div className="p-4 rounded-2xl dash-tactile-well flex flex-col sm:flex-row items-center gap-4">
+                        <div className="w-full sm:w-28 h-20 flex flex-col items-center justify-center dash-tactile-btn rounded-xl p-2 text-accent gap-1.5 shrink-0">
                           <Car className="w-8 h-8" />
                           <span className="text-[11px] font-bold uppercase tracking-wider text-muted font-mono">
                             {selectedVehicle.make}
@@ -555,64 +555,64 @@ export function OnboardingWizardModal({
                       aria-label="Measurement Units"
                       className="w-full"
                     >
-                      <Tabs.ListContainer className="p-1 rounded-2xl bg-default border border-border w-full">
-                        <Tabs.List className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full">
+                      <Tabs.ListContainer className="p-1.5 rounded-2xl w-full">
+                        <Tabs.List className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 w-full">
                           <Tabs.Tab
                             id="imperial"
-                            className={`relative px-4 py-3 rounded-xl text-left cursor-pointer transition-colors ${unitSystem === 'imperial'
-                              ? 'text-foreground'
+                            className={`relative h-auto min-h-9 px-3.5 py-2 rounded-xl text-left cursor-pointer transition-colors ${unitSystem === 'imperial'
+                              ? 'text-segment-foreground'
                               : 'text-muted hover:text-foreground'
                               }`}
                           >
-                            <div className="flex items-center gap-3">
-                              {unitSystem === 'imperial' ? (
+                            <div className="relative z-10 flex items-center justify-between gap-2 w-full">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`text-xs font-bold leading-none transition-colors ${unitSystem === 'imperial' ? 'text-segment-foreground' : 'text-muted'
+                                    }`}
+                                >
+                                  Imperial
+                                </span>
+                                <span
+                                  className={`text-[11px] font-mono leading-none transition-colors truncate ${unitSystem === 'imperial' ? 'text-accent font-semibold' : 'text-muted'
+                                    }`}
+                                >
+                                  MPH &middot; &deg;F &middot; PSI
+                                </span>
+                              </div>
+                              {unitSystem === 'imperial' && (
                                 <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />
-                              ) : (
-                                <div className="w-4 h-4 rounded-full border border-border shrink-0" />
                               )}
-                              <span
-                                className={`text-xs font-bold whitespace-nowrap transition-colors ${unitSystem === 'imperial' ? 'text-foreground' : 'text-muted'
-                                  }`}
-                              >
-                                Imperial:
-                              </span>
-                              <span
-                                className={`text-[11px] whitespace-nowrap transition-colors ${unitSystem === 'imperial' ? 'text-accent font-medium' : 'text-muted'
-                                  }`}
-                              >
-                                <b>MPH</b>, <b>&deg;F</b>, <b>PSI</b>
-                              </span>
                             </div>
-                            <Tabs.Indicator className="rounded-xl bg-accent-soft border border-accent shadow-sm" />
+                            <Tabs.Indicator className="rounded-xl" />
                           </Tabs.Tab>
 
                           <Tabs.Tab
                             id="metric"
-                            className={`relative px-4 py-3 rounded-xl text-left cursor-pointer transition-colors ${unitSystem === 'metric'
-                              ? 'text-foreground'
+                            className={`relative h-auto min-h-9 px-3.5 py-2 rounded-xl text-left cursor-pointer transition-colors ${unitSystem === 'metric'
+                              ? 'text-segment-foreground'
                               : 'text-muted hover:text-foreground'
                               }`}
                           >
-                            <div className="flex items-center gap-3">
-                              {unitSystem === 'metric' ? (
+                            <div className="relative z-10 flex items-center justify-between gap-2 w-full">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`text-xs font-bold leading-none transition-colors ${unitSystem === 'metric' ? 'text-segment-foreground' : 'text-muted'
+                                    }`}
+                                >
+                                  Metric
+                                </span>
+                                <span
+                                  className={`text-[11px] font-mono leading-none transition-colors truncate ${unitSystem === 'metric' ? 'text-accent font-semibold' : 'text-muted'
+                                    }`}
+                                >
+                                  km/h &middot; &deg;C &middot; Bar/kPa
+                                </span>
+                              </div>
+                              {unitSystem === 'metric' && (
                                 <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />
-                              ) : (
-                                <div className="w-4 h-4 rounded-full border border-border shrink-0" />
                               )}
-                              <span
-                                className={`text-xs font-bold whitespace-nowrap transition-colors ${unitSystem === 'metric' ? 'text-foreground' : 'text-muted'
-                                  }`}
-                              >
-                                Metric:
-                              </span>
-                              <span
-                                className={`text-[11px] whitespace-nowrap transition-colors ${unitSystem === 'metric' ? 'text-accent font-medium' : 'text-muted'
-                                  }`}
-                              >
-                                <b>km/h</b>, <b>&deg;C</b>, <b>Bar/kPa</b>
-                              </span>
                             </div>
-                            <Tabs.Indicator className="rounded-xl bg-accent-soft border border-accent shadow-sm" />
+                            <Tabs.Indicator className="rounded-xl" />
                           </Tabs.Tab>
                         </Tabs.List>
                       </Tabs.ListContainer>
@@ -685,18 +685,19 @@ export function OnboardingWizardModal({
                         Connect CAN Do to your home 2.4 GHz Wi-Fi or mobile hotspot for Home Assistant and over-the-air updates.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleScanNearbyWifi}
-                      disabled={wifiScanning}
-                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-secondary hover:bg-default-hover border border-border text-xs font-semibold text-foreground transition disabled:opacity-60"
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onPress={handleScanNearbyWifi}
+                      isDisabled={wifiScanning}
+                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-foreground"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 text-accent ${wifiScanning ? 'animate-spin' : ''}`} />
                       <span>{wifiScanning ? 'Scanning...' : 'Scan Nearby'}</span>
-                    </button>
+                    </Button>
                   </div>
 
-                  <div className="p-4 rounded-2xl bg-surface-secondary border border-border space-y-4">
+                  <div className="p-4 rounded-2xl dash-tactile-well space-y-4">
                     <div className="space-y-1.5">
                       <label htmlFor="onboarding-wifi-ssid" className="text-xs font-medium text-foreground block">
                         Network name
@@ -708,7 +709,7 @@ export function OnboardingWizardModal({
                         onChange={(e) => setWifiSsid(e.target.value)}
                         placeholder="e.g. Home_Garage_2.4G"
                         autoComplete="off"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-surface-tertiary border border-border text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
+                        className="w-full px-3.5 py-2.5 rounded-xl border text-xs text-foreground placeholder:text-field-placeholder focus:outline-none"
                       />
                     </div>
 
@@ -724,7 +725,7 @@ export function OnboardingWizardModal({
                           onChange={(e) => setWifiPassword(e.target.value)}
                           placeholder="Wi-Fi password (leave blank for an open network)"
                           autoComplete="new-password"
-                          className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-surface-tertiary border border-border text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
+                          className="w-full px-3.5 py-2.5 pr-10 rounded-xl border text-xs text-foreground placeholder:text-field-placeholder focus:outline-none"
                         />
                         <button
                           type="button"
@@ -754,16 +755,16 @@ export function OnboardingWizardModal({
                       <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
                         Nearby 2.4 GHz networks (click to fill in)
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto pr-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto p-1 -mx-1">
                         {wifiScanResults.map((net, idx) => (
                           <button
                             key={`${net.ssid}-${idx}`}
                             type="button"
                             onClick={() => setWifiSsid(net.ssid)}
-                            className={`p-2.5 rounded-xl border text-left text-xs flex items-center justify-between gap-2 transition ${
+                            className={`p-2.5 rounded-xl text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
                               wifiSsid.trim() === net.ssid
-                                ? 'bg-accent-soft border-accent text-foreground'
-                                : 'bg-surface-secondary border-border hover:border-accent/60 text-foreground'
+                                ? 'dash-tactile-btn ring-1 ring-accent/60 text-foreground'
+                                : 'dash-tactile-btn text-foreground'
                             }`}
                           >
                             <span className="font-semibold truncate">{net.ssid}</span>
@@ -780,7 +781,7 @@ export function OnboardingWizardModal({
                     <p className="text-xs text-muted px-1">{wifiScanNotice}</p>
                   )}
 
-                  <div className="p-3.5 rounded-xl bg-surface-secondary border border-border flex items-start gap-2.5 text-muted text-xs">
+                  <div className="p-3.5 rounded-xl dash-tactile-well flex items-start gap-2.5 text-muted text-xs">
                     <Shield className="w-4 h-4 text-accent shrink-0 mt-0.5" />
                     <span>
                       <b className="text-foreground">No network nearby right now?</b> Leave these fields blank to skip. CAN Do will keep working in built-in hotspot mode (<code className="text-accent font-mono">192.168.4.1</code>).
@@ -812,9 +813,9 @@ export function OnboardingWizardModal({
                       role="radio"
                       aria-checked={updatePolicy === 'auto'}
                       onClick={() => setUpdatePolicy('auto')}
-                      className={`w-full text-left p-3.5 rounded-2xl border cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${updatePolicy === 'auto'
-                        ? 'bg-accent-soft border-accent text-foreground shadow-sm'
-                        : 'bg-surface-secondary border-border text-muted hover:bg-default-hover'
+                      className={`w-full text-left p-3.5 rounded-2xl cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${updatePolicy === 'auto'
+                        ? 'dash-tactile-btn ring-1 ring-accent/65 text-foreground'
+                        : 'dash-tactile-btn text-muted hover:text-foreground'
                         }`}
                     >
                       <div className="flex items-center justify-between">
@@ -835,9 +836,9 @@ export function OnboardingWizardModal({
                       role="radio"
                       aria-checked={updatePolicy === 'prompt'}
                       onClick={() => setUpdatePolicy('prompt')}
-                      className={`w-full text-left p-3.5 rounded-2xl border cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${updatePolicy === 'prompt'
-                        ? 'bg-accent-soft border-accent text-foreground shadow-sm'
-                        : 'bg-surface-secondary border-border text-muted hover:bg-default-hover'
+                      className={`w-full text-left p-3.5 rounded-2xl cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${updatePolicy === 'prompt'
+                        ? 'dash-tactile-btn ring-1 ring-accent/65 text-foreground'
+                        : 'dash-tactile-btn text-muted hover:text-foreground'
                         }`}
                     >
                       <div className="flex items-center justify-between">
@@ -858,9 +859,9 @@ export function OnboardingWizardModal({
                       role="radio"
                       aria-checked={updatePolicy === 'manual'}
                       onClick={() => setUpdatePolicy('manual')}
-                      className={`w-full text-left p-3.5 rounded-2xl border cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${updatePolicy === 'manual'
-                        ? 'bg-accent-soft border-accent text-foreground shadow-sm'
-                        : 'bg-surface-secondary border-border text-muted hover:bg-default-hover'
+                      className={`w-full text-left p-3.5 rounded-2xl cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${updatePolicy === 'manual'
+                        ? 'dash-tactile-btn ring-1 ring-accent/65 text-foreground'
+                        : 'dash-tactile-btn text-muted hover:text-foreground'
                         }`}
                     >
                       <div className="flex items-center justify-between">
@@ -878,7 +879,7 @@ export function OnboardingWizardModal({
 
                   {/* Granular Component Selection (if not manual) */}
                   {updatePolicy !== 'manual' && (
-                    <div className="p-4 rounded-2xl bg-surface-secondary border border-border space-y-3">
+                    <div className="p-4 rounded-2xl dash-tactile-well space-y-3">
                       <div className="text-xs font-semibold text-foreground">
                         Include in updates:
                       </div>
@@ -887,14 +888,14 @@ export function OnboardingWizardModal({
                           isSelected={updateFrontend}
                           onChange={setUpdateFrontend}
                           size="sm"
-                          aria-label="Web dashboard"
-                          className="p-2 rounded-lg bg-surface-tertiary border border-border text-xs text-foreground"
+                          aria-label="Dashboard"
+                          className="p-2.5 rounded-xl dash-tactile-btn text-xs text-foreground"
                         >
                           <Switch.Content>
                             <Switch.Control>
                               <Switch.Thumb />
                             </Switch.Control>
-                            <span>Web dashboard</span>
+                            <span>Dashboard</span>
                           </Switch.Content>
                         </Switch>
 
@@ -902,14 +903,14 @@ export function OnboardingWizardModal({
                           isSelected={updateCatalog}
                           onChange={setUpdateCatalog}
                           size="sm"
-                          aria-label="Vehicle command list"
-                          className="p-2 rounded-lg bg-surface-tertiary border border-border text-xs text-foreground"
+                          aria-label="Catalog"
+                          className="p-2.5 rounded-xl dash-tactile-btn text-xs text-foreground"
                         >
                           <Switch.Content>
                             <Switch.Control>
                               <Switch.Thumb />
                             </Switch.Control>
-                            <span>Vehicle command list</span>
+                            <span>Catalog</span>
                           </Switch.Content>
                         </Switch>
 
@@ -918,7 +919,7 @@ export function OnboardingWizardModal({
                           onChange={setUpdateFirmware}
                           size="sm"
                           aria-label="Firmware"
-                          className="p-2 rounded-lg bg-surface-tertiary border border-border text-xs text-foreground"
+                          className="p-2.5 rounded-xl dash-tactile-btn text-xs text-foreground"
                         >
                           <Switch.Content>
                             <Switch.Control>
@@ -933,7 +934,7 @@ export function OnboardingWizardModal({
 
                   {/* Scheduled Time Section */}
                   {updatePolicy !== 'manual' && (
-                    <div className="p-4 rounded-2xl bg-surface-secondary border border-border space-y-3">
+                    <div className="p-4 rounded-2xl dash-tactile-well space-y-3">
                       <div className="flex items-center justify-between">
                         <div className="space-y-0.5">
                           <div className="text-xs font-semibold text-foreground flex items-center gap-2">
@@ -949,12 +950,13 @@ export function OnboardingWizardModal({
                           onChange={setScheduleEnabled}
                           size="sm"
                           aria-label="Scheduled overnight install"
+                          className="inline-flex items-center"
                         >
-                          <Switch.Content>
+                          <Switch.Content className="inline-flex items-center gap-2.5">
                             <Switch.Control>
                               <Switch.Thumb />
                             </Switch.Control>
-                            <span className="text-xs font-bold text-foreground">
+                            <span className="inline-flex items-center text-xs font-bold leading-none text-foreground">
                               {scheduleEnabled ? 'SCHEDULED' : 'OFF'}
                             </span>
                           </Switch.Content>
@@ -968,7 +970,7 @@ export function OnboardingWizardModal({
                             type="time"
                             value={scheduleTime}
                             onChange={(e) => setScheduleTime(e.target.value)}
-                            className="px-3 py-1.5 rounded-xl bg-surface-tertiary border border-border text-xs text-foreground font-mono"
+                            className="px-3 py-1.5 rounded-xl border text-xs text-foreground font-mono"
                           />
                           <span className="text-[11px] text-muted italic">(Device time)</span>
                         </div>
@@ -979,71 +981,109 @@ export function OnboardingWizardModal({
               )}
 
               {/* =========================================================
-              STEP 5: Home Assistant Integration Spotlight
+              STEP 5: Optional Companions (Mobile App & Home Assistant)
              ========================================================= */}
               {step === 5 && (
-                <div className="space-y-6">
+                <div className="space-y-5">
                   <div>
                     <h3 className="text-sm sm:text-base font-semibold text-foreground flex items-center gap-2">
-                      <Home className="w-4 h-4 text-accent" />
-                      Home Assistant Integration
+                      <Smartphone className="w-4 h-4 text-accent" />
+                      Optional Companions
                     </h3>
                     <p className="text-xs text-muted mt-1">
-                      Connect CAN Do to your smart home.
+                      CAN Do works standalone in your car. Add the mobile app or Home Assistant anytime.
                     </p>
                   </div>
 
-                  <div className="p-5 rounded-3xl bg-surface-secondary border border-accent/40 space-y-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-2xl bg-accent-soft border border-accent/30 flex items-center justify-center text-accent font-bold text-lg">
-                        HA
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {/* Mobile Companion App Card */}
+                    <div className="p-4 rounded-2xl dash-tactile-well flex flex-col justify-between gap-4">
+                      <div className="space-y-3.5">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-accent-soft border border-accent/30 flex items-center justify-center text-accent shrink-0">
+                            <Smartphone className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="text-sm font-bold text-foreground">Mobile Companion App</h4>
+                            <p className="text-[11px] text-muted">Direct Bluetooth · No hub needed</p>
+                          </div>
+                        </div>
+
+                        <ul className="space-y-2 text-xs text-foreground">
+                          <li className="flex items-start gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
+                            <span>Phone-as-a-Key walk-up unlock &amp; walk-away lock</span>
+                          </li>
+                          <li className="flex items-start gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
+                            <span>Live dashboard, climate &amp; charging controls</span>
+                          </li>
+                          <li className="flex items-start gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
+                            <span>Driving HUD turns, ABRP live data &amp; Find My Car</span>
+                          </li>
+                        </ul>
                       </div>
-                      <div>
-                        <h4 className="text-sm font-bold text-foreground">CAN Do add-on for Home Assistant</h4>
-                        <p className="text-xs text-muted">Live car data and controls in Home Assistant</p>
+
+                      <div className="space-y-2.5 pt-3 border-t border-separator/70">
+                        <p className="text-[11px] text-muted">
+                          Pair in <strong className="text-foreground font-semibold">Settings → Companion App</strong>
+                        </p>
+                        <a
+                          href="https://github.com/SuperSuave/can-do/tree/main/mobile"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="dash-tactile-btn w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-foreground text-xs font-semibold no-underline"
+                        >
+                          <span>Mobile App Guide</span>
+                          <ExternalLink className="w-3.5 h-3.5 text-muted" />
+                        </a>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-foreground">
-                      <div className="p-2.5 rounded-xl bg-surface-tertiary border border-border flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
-                        <span>Real-time speed, battery, tire pressure</span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-surface-tertiary border border-border flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
-                        <span>Doors, climate & charge status</span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-surface-tertiary border border-border flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
-                        <span>Car alerts with <code className="font-mono">notify.can_do</code></span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-surface-tertiary border border-border flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
-                        <span>Automatic setup over MQTT or webhooks</span>
-                      </div>
-                    </div>
+                    {/* Home Assistant Integration Card */}
+                    <div className="p-4 rounded-2xl dash-tactile-well flex flex-col justify-between gap-4">
+                      <div className="space-y-3.5">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-accent-soft border border-accent/30 flex items-center justify-center text-accent shrink-0">
+                            <Home className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="text-sm font-bold text-foreground">Home Assistant</h4>
+                            <p className="text-[11px] text-muted">Smart-home control over MQTT</p>
+                          </div>
+                        </div>
 
-                    <div className="pt-2 flex flex-col sm:flex-row gap-3">
-                      <a
-                        href="https://github.com/SuperSuave/can-do/tree/main/custom_components/can_do"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => setHaInterested(true)}
-                        className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-foreground text-xs font-semibold transition"
-                      >
-                        <span>View Home Assistant Setup Guide</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setHaInterested(false);
-                          setStep(6);
-                        }}
-                        className="px-4 py-2.5 rounded-xl bg-surface-tertiary hover:bg-default-hover text-foreground border border-border text-xs font-semibold transition text-center"
-                      >
-                        Skip — I do not use Home Assistant
-                      </button>
+                        <ul className="space-y-2 text-xs text-foreground">
+                          <li className="flex items-start gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
+                            <span>Real-time battery, speed, doors &amp; tire pressure</span>
+                          </li>
+                          <li className="flex items-start gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
+                            <span>Automatic MQTT discovery for car entities</span>
+                          </li>
+                          <li className="flex items-start gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
+                            <span>Car popups &amp; alerts via <code className="font-mono text-[11px]">notify.can_do</code></span>
+                          </li>
+                        </ul>
+                      </div>
+
+                      <div className="space-y-2.5 pt-3 border-t border-separator/70">
+                        <p className="text-[11px] text-muted">
+                          Set up in <strong className="text-foreground font-semibold">Settings → HA &amp; MQTT</strong>
+                        </p>
+                        <a
+                          href="https://github.com/SuperSuave/can-do/tree/main/custom_components/can_do"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="dash-tactile-btn w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-foreground text-xs font-semibold no-underline"
+                        >
+                          <span>Home Assistant Guide</span>
+                          <ExternalLink className="w-3.5 h-3.5 text-muted" />
+                        </a>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1066,7 +1106,7 @@ export function OnboardingWizardModal({
                   </div>
 
                   {/* Summary Card */}
-                  <div className="p-4 rounded-2xl bg-surface-secondary border border-border text-left max-w-md mx-auto space-y-2 text-xs">
+                  <div className="p-4 rounded-2xl dash-tactile-well text-left max-w-md mx-auto space-y-2 text-xs">
                     <div className="flex justify-between gap-2 border-b border-separator pb-2">
                       <span className="text-muted">Vehicle:</span>
                       <span className="font-semibold text-foreground text-right">
@@ -1137,13 +1177,14 @@ export function OnboardingWizardModal({
                       className="p-3 rounded-xl bg-danger-soft border border-danger/40 text-danger-soft-foreground text-xs max-w-md mx-auto flex items-center justify-between gap-2 text-left"
                     >
                       <span>{wifiValidationError}</span>
-                      <button
-                        type="button"
-                        onClick={() => setStep(3)}
-                        className="shrink-0 px-2.5 py-1 rounded-lg bg-surface-secondary text-foreground font-semibold border border-border"
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onPress={() => setStep(3)}
+                        className="shrink-0 px-2.5 py-1 rounded-xl text-foreground font-semibold text-xs"
                       >
                         Fix Wi-Fi
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -1154,34 +1195,37 @@ export function OnboardingWizardModal({
             {/* Modal Footer Controls */}
             <ModalFooter className="p-4 sm:p-5 border-t border-separator bg-surface flex items-center justify-between shrink-0">
               {step > 1 ? (
-                <button
-                  type="button"
-                  onClick={() => setStep(step - 1)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-foreground bg-surface-secondary hover:bg-default-hover border border-border transition"
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onPress={() => setStep(step - 1)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-foreground"
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span>Back</span>
-                </button>
+                </Button>
               ) : (
                 <div />
               )}
 
               {step < stepsTotal ? (
-                <button
-                  type="button"
-                  disabled={step === 3 && Boolean(wifiValidationError)}
-                  onClick={() => setStep(step + 1)}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-accent-foreground bg-accent hover:bg-accent-hover transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                <Button
+                  variant="primary"
+                  size="sm"
+                  isDisabled={step === 3 && Boolean(wifiValidationError)}
+                  onPress={() => setStep(step + 1)}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-accent-foreground"
                 >
                   <span>Next</span>
                   <ChevronRight className="w-4 h-4" />
-                </button>
+                </Button>
               ) : (
-                <button
-                  type="button"
-                  disabled={isFinishing || Boolean(wifiValidationError)}
-                  onClick={handleFinish}
-                  className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl text-xs font-bold text-success-foreground bg-success hover:bg-success-hover transition shadow-sm disabled:opacity-60"
+                <Button
+                  variant="primary"
+                  size="sm"
+                  isDisabled={isFinishing || Boolean(wifiValidationError)}
+                  onPress={handleFinish}
+                  className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl text-xs font-bold text-accent-foreground"
                 >
                   <span>
                     {isFinishing
@@ -1191,7 +1235,7 @@ export function OnboardingWizardModal({
                         : 'Launch Dashboard'}
                   </span>
                   <ArrowRight className="w-4 h-4" />
-                </button>
+                </Button>
               )}
             </ModalFooter>
 

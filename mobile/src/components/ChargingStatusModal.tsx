@@ -26,10 +26,7 @@ function ToggleRow({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <div
-      className="flex items-center justify-between gap-3 rounded-2xl border p-3"
-      style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-    >
+    <div className="dash-tactile-well flex items-center justify-between gap-3 rounded-2xl p-3">
       <div className="min-w-0">
         <p className="text-sm font-semibold flex items-center gap-1.5">
           <span className="shrink-0" style={{ color: 'var(--accent)' }}>
@@ -47,13 +44,9 @@ function ToggleRow({
         aria-checked={checked}
         aria-label={label}
         onClick={() => onChange(!checked)}
-        className="relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors"
-        style={{ backgroundColor: checked ? 'var(--success)' : 'var(--border)' }}
+        className="mobile-switch"
       >
-        <span
-          className="inline-block h-5 w-5 rounded-full bg-white shadow transition-transform"
-          style={{ transform: checked ? 'translateX(24px)' : 'translateX(4px)' }}
-        />
+        <span className="mobile-switch-thumb" />
       </button>
     </div>
   );
@@ -99,12 +92,8 @@ export function ChargingStatusModal({
         />
 
         <div
-          className="flex items-start gap-2 rounded-xl border p-2.5 text-[11px]"
-          style={{
-            backgroundColor: 'var(--surface-secondary)',
-            borderColor: 'var(--border)',
-            color: 'var(--muted)',
-          }}
+          className="dash-tactile-well flex items-start gap-2 rounded-xl p-2.5 text-[11px]"
+          style={{ color: 'var(--muted)' }}
         >
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
           <span>
@@ -115,12 +104,8 @@ export function ChargingStatusModal({
 
         {platform === 'web' && (
           <div
-            className="flex items-start gap-2 rounded-xl border p-2.5 text-[11px]"
-            style={{
-              backgroundColor: 'var(--surface-secondary)',
-              borderColor: 'var(--border)',
-              color: 'var(--muted)',
-            }}
+            className="dash-tactile-well flex items-start gap-2 rounded-xl p-2.5 text-[11px]"
+            style={{ color: 'var(--muted)' }}
           >
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
             <span>

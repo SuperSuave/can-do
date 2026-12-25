@@ -182,12 +182,12 @@ export const AutomationImportModal: React.FC<AutomationImportModalProps> = ({
 
             {/* Upper Right Close Button */}
             <Button
-              variant="ghost"
+              variant="secondary"
               size="sm"
               isIconOnly
               onPress={onClose}
               aria-label="Close modal"
-              className="absolute top-4 right-4 z-20 !rounded-full w-8 h-8 flex items-center justify-center p-0 !bg-surface-secondary hover:!bg-surface-tertiary text-muted hover:text-foreground border border-border/50 shadow-sm transition-colors"
+              className="absolute top-4 right-4 z-20 rounded-full w-8 h-8 min-w-8 p-0 text-muted hover:text-foreground"
             >
               <X className="w-4 h-4" />
             </Button>
@@ -204,7 +204,7 @@ export const AutomationImportModal: React.FC<AutomationImportModalProps> = ({
             className={`border-2 border-dashed rounded-xl p-5 text-center transition ${
               dragOver
                 ? 'border-accent bg-accent-soft'
-                : 'border-border hover:border-border-secondary bg-surface-secondary'
+                : 'dash-tactile-well hover:border-border-secondary'
             }`}
           >
             <FileJson className="w-8 h-8 mx-auto text-accent mb-2 opacity-80" />
@@ -212,7 +212,7 @@ export const AutomationImportModal: React.FC<AutomationImportModalProps> = ({
               Drag and drop an <span className="text-accent font-mono">automations.json</span> file here
             </p>
             <p className="text-xs text-muted mt-1 mb-3">or browse from your device</p>
-            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-tertiary hover:bg-default-hover text-accent border border-border cursor-pointer transition">
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold dash-tactile-btn text-accent cursor-pointer transition">
               <Upload className="w-3.5 h-3.5" />
               <span>Select .json file</span>
               <input
@@ -254,7 +254,7 @@ export const AutomationImportModal: React.FC<AutomationImportModalProps> = ({
                 handleProcessRaw(e.target.value);
               }}
               placeholder='{\n  "name": "Auto Walkaway Lock",\n  "exec_mode": "one_shot",\n  "triggers": [...],\n  "actions": [...]\n}'
-              className="w-full p-3 font-mono text-xs rounded-xl bg-surface-secondary border border-border text-accent placeholder:text-muted/60 focus:outline-none focus:border-focus resize-y"
+              className="w-full p-3 font-mono text-xs rounded-xl border text-accent placeholder:text-muted/60 focus:outline-none focus:border-focus resize-y"
               spellCheck={false}
             />
           </div>
@@ -272,7 +272,7 @@ export const AutomationImportModal: React.FC<AutomationImportModalProps> = ({
 
           {/* Success / Parsed Summary Preview */}
           {parsedRules && parsedRules.length > 0 && !error && (
-            <div className="p-3.5 rounded-xl bg-surface-secondary border border-accent/40 space-y-2.5 animate-in fade-in">
+            <div className="p-3.5 rounded-xl dash-tactile-well border-accent/40 space-y-2.5 animate-in fade-in">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-success" />
@@ -290,11 +290,11 @@ export const AutomationImportModal: React.FC<AutomationImportModalProps> = ({
               </div>
 
               {/* Rule list preview */}
-              <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+              <div className="space-y-1.5 max-h-36 overflow-y-auto p-1 -mx-1">
                 {parsedRules.map((rule, idx) => (
                   <div
                     key={rule.id || idx}
-                    className="flex items-center justify-between p-2 rounded-lg bg-surface-tertiary border border-border text-xs"
+                    className="flex items-center justify-between p-2 rounded-lg dash-tactile-card text-xs"
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-accent flex-shrink-0" />
@@ -318,45 +318,49 @@ export const AutomationImportModal: React.FC<AutomationImportModalProps> = ({
 
         {/* Footer Actions */}
         <ModalFooter className="p-4 sm:p-5 border-t border-separator bg-surface flex items-center justify-between gap-2 flex-wrap shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-surface-secondary hover:bg-default-hover text-foreground border border-border transition"
+          <Button
+            variant="outline"
+            size="sm"
+            onPress={onClose}
+            className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-foreground"
           >
             Cancel
-          </button>
+          </Button>
 
           <div className="flex items-center gap-2">
             {/* Replace All button with confirmation safety */}
             {parsedRules && parsedRules.length > 0 && (
               <>
                 {!confirmReplace ? (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReplace(true)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold text-danger hover:bg-danger-soft border border-danger/40 transition"
-                    title="Replace all existing automations"
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onPress={() => setConfirmReplace(true)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold text-danger border-danger/45"
+                    aria-label="Replace all existing automations"
                   >
                     Replace All
-                  </button>
+                  </Button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleApply('replace')}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-danger hover:bg-danger-hover text-danger-foreground transition animate-pulse shadow-md"
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onPress={() => handleApply('replace')}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold animate-pulse"
                   >
                     Confirm Replace ({existingRules.length} will be wiped)
-                  </button>
+                  </Button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => handleApply('merge')}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold bg-accent hover:bg-accent-hover text-accent-foreground transition shadow-md"
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onPress={() => handleApply('merge')}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold"
                 >
                   <span>Merge ({parsedRules.length} Rules)</span>
                   <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+                </Button>
               </>
             )}
           </div>

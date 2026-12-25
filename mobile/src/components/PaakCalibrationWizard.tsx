@@ -145,7 +145,8 @@ export function PaakCalibrationWizard({
       };
     }
     return {
-      backgroundColor: 'var(--surface-secondary)',
+      backgroundColor: 'var(--tactile-well-bg)',
+      border: '1px solid var(--tactile-well-border)',
       color: 'var(--muted)',
     };
   }, [paakState]);
@@ -211,10 +212,7 @@ export function PaakCalibrationWizard({
     >
       <div className="space-y-4">
         {/* Live RSSI Meter */}
-        <div
-          className="rounded-2xl p-3.5 border space-y-3"
-          style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-        >
+        <div className="dash-tactile-well rounded-2xl p-3.5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold flex items-center gap-1.5">
               <Radio className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
@@ -229,10 +227,7 @@ export function PaakCalibrationWizard({
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <div
-              className="rounded-xl p-2.5 border"
-              style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-            >
+            <div className="dash-tactile-card rounded-xl p-2.5">
               <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
                 Signal (raw)
               </p>
@@ -240,10 +235,7 @@ export function PaakCalibrationWizard({
                 {rawRssi !== null ? `${rawRssi} dBm` : '—'}
               </p>
             </div>
-            <div
-              className="rounded-xl p-2.5 border"
-              style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-            >
+            <div className="dash-tactile-card rounded-xl p-2.5">
               <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
                 Signal (smoothed)
               </p>
@@ -255,10 +247,7 @@ export function PaakCalibrationWizard({
 
           {/* Signal Bar with Lock / Unlock Threshold Markers */}
           <div className="space-y-1">
-            <div
-              className="relative h-3.5 rounded-full overflow-hidden"
-              style={{ backgroundColor: 'var(--surface)' }}
-            >
+            <div className="dash-tactile-well relative h-3.5 rounded-full overflow-hidden">
               {smoothedRssi !== null && (
                 <div
                   className="h-full rounded-full transition-all duration-300"
@@ -310,7 +299,7 @@ export function PaakCalibrationWizard({
           {client.isMock && mockTransport && (
             <div
               className="pt-2 border-t space-y-1"
-              style={{ borderColor: 'var(--border)' }}
+              style={{ borderColor: 'color-mix(in oklab, var(--separator) 72%, transparent)' }}
             >
               <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--muted)' }}>
                 <span>Preview distance slider</span>
@@ -347,14 +336,19 @@ export function PaakCalibrationWizard({
                 key={item.id}
                 type="button"
                 onClick={() => setStep(item.id)}
-                className="py-1.5 px-2 rounded-xl border transition-colors"
-                style={{
-                  backgroundColor: active
-                    ? 'color-mix(in oklch, var(--accent) 16%, transparent)'
-                    : 'var(--surface-secondary)',
-                  borderColor: active ? 'var(--accent)' : 'var(--border)',
-                  color: active ? 'var(--accent)' : 'var(--muted)',
-                }}
+                className={`py-1.5 px-2 rounded-xl border transition-colors ${
+                  active ? '' : 'dash-tactile-btn'
+                }`}
+                style={
+                  active
+                    ? {
+                        backgroundColor: 'color-mix(in oklch, var(--accent) 16%, var(--tactile-card-bg))',
+                        borderColor: 'var(--accent)',
+                        color: 'var(--accent)',
+                        boxShadow: 'var(--tactile-btn-shadow)',
+                      }
+                    : { color: 'var(--muted)' }
+                }
               >
                 {item.label}
               </button>
@@ -380,8 +374,7 @@ export function PaakCalibrationWizard({
               type="button"
               disabled={smoothedRssi === null || sampleCount < 1}
               onClick={handleCaptureUnlock}
-              className="w-full py-2.5 px-4 rounded-xl text-sm font-semibold text-white disabled:opacity-50 inline-flex items-center justify-center gap-2"
-              style={{ backgroundColor: 'var(--success)' }}
+              className="mobile-success-btn w-full py-2.5 px-4 rounded-xl text-sm font-semibold disabled:opacity-50 inline-flex items-center justify-center gap-2"
             >
               {capturedUnlock ? <Check className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
               {capturedUnlock
@@ -389,10 +382,7 @@ export function PaakCalibrationWizard({
                 : 'Set unlock level'}
             </button>
 
-            <div
-              className="flex items-center justify-between p-3 rounded-xl border"
-              style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-            >
+            <div className="dash-tactile-well flex items-center justify-between p-3 rounded-xl">
               <div>
                 <p className="text-xs font-semibold">Unlock level</p>
                 <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
@@ -404,8 +394,7 @@ export function PaakCalibrationWizard({
                   type="button"
                   aria-label="Decrease unlock threshold"
                   onClick={() => setEnterRssi((v) => clamp(v - 1, -95, -35))}
-                  className="p-1.5 rounded-lg border"
-                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                  className="dash-tactile-icon-btn p-1.5 rounded-lg"
                 >
                   <Minus className="w-3.5 h-3.5" />
                 </button>
@@ -414,8 +403,7 @@ export function PaakCalibrationWizard({
                   type="button"
                   aria-label="Increase unlock threshold"
                   onClick={() => setEnterRssi((v) => clamp(v + 1, -95, -35))}
-                  className="p-1.5 rounded-lg border"
-                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                  className="dash-tactile-icon-btn p-1.5 rounded-lg"
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>
@@ -426,8 +414,7 @@ export function PaakCalibrationWizard({
               <button
                 type="button"
                 onClick={() => setStep('lock')}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                style={{ backgroundColor: 'var(--accent)' }}
+                className="mobile-primary-btn px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
               >
                 Next: walk 15 ft away
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -454,8 +441,7 @@ export function PaakCalibrationWizard({
               type="button"
               disabled={smoothedRssi === null || sampleCount < 1}
               onClick={handleCaptureLock}
-              className="w-full py-2.5 px-4 rounded-xl text-sm font-semibold text-white disabled:opacity-50 inline-flex items-center justify-center gap-2"
-              style={{ backgroundColor: 'var(--accent)' }}
+              className="mobile-primary-btn w-full py-2.5 px-4 rounded-xl text-sm font-semibold disabled:opacity-50 inline-flex items-center justify-center gap-2"
             >
               {capturedLock ? <Check className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
               {capturedLock
@@ -463,10 +449,7 @@ export function PaakCalibrationWizard({
                 : 'Set lock level'}
             </button>
 
-            <div
-              className="space-y-2.5 p-3 rounded-xl border"
-              style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-            >
+            <div className="dash-tactile-well space-y-2.5 p-3 rounded-xl">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-xs font-semibold">Lock level</p>
@@ -479,8 +462,7 @@ export function PaakCalibrationWizard({
                     type="button"
                     aria-label="Decrease lock threshold"
                     onClick={() => setExitRssi((v) => clamp(v - 1, -100, -45))}
-                    className="p-1.5 rounded-lg border"
-                    style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                    className="dash-tactile-icon-btn p-1.5 rounded-lg"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
@@ -489,8 +471,7 @@ export function PaakCalibrationWizard({
                     type="button"
                     aria-label="Increase lock threshold"
                     onClick={() => setExitRssi((v) => clamp(v + 1, -100, -45))}
-                    className="p-1.5 rounded-lg border"
-                    style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                    className="dash-tactile-icon-btn p-1.5 rounded-lg"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -499,7 +480,7 @@ export function PaakCalibrationWizard({
 
               <div
                 className="flex items-center justify-between pt-2 border-t"
-                style={{ borderColor: 'var(--border)' }}
+                style={{ borderColor: 'color-mix(in oklab, var(--separator) 72%, transparent)' }}
               >
                 <div>
                   <p className="text-xs font-semibold">Walk-Away Delay</p>
@@ -512,8 +493,7 @@ export function PaakCalibrationWizard({
                     type="button"
                     aria-label="Decrease walk-away delay"
                     onClick={() => setExitTimeoutS((v) => clamp(v - 1, 3, 120))}
-                    className="p-1.5 rounded-lg border"
-                    style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                    className="dash-tactile-icon-btn p-1.5 rounded-lg"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
@@ -522,8 +502,7 @@ export function PaakCalibrationWizard({
                     type="button"
                     aria-label="Increase walk-away delay"
                     onClick={() => setExitTimeoutS((v) => clamp(v + 1, 3, 120))}
-                    className="p-1.5 rounded-lg border"
-                    style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                    className="dash-tactile-icon-btn p-1.5 rounded-lg"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -552,8 +531,7 @@ export function PaakCalibrationWizard({
               <button
                 type="button"
                 onClick={() => setStep('unlock')}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5"
-                style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+                className="dash-tactile-btn px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 Back
@@ -561,8 +539,7 @@ export function PaakCalibrationWizard({
               <button
                 type="button"
                 onClick={() => setStep('review')}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                style={{ backgroundColor: 'var(--accent)' }}
+                className="mobile-primary-btn px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
               >
                 Review & Save
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -585,37 +562,25 @@ export function PaakCalibrationWizard({
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <div
-                className="rounded-xl p-3 border"
-                style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-              >
+              <div className="dash-tactile-well rounded-xl p-3">
                 <p style={{ color: 'var(--muted)' }}>Approach Unlock</p>
                 <p className="text-base font-bold font-mono mt-0.5" style={{ color: 'var(--success)' }}>
                   ≥ {enterRssi} dBm
                 </p>
               </div>
-              <div
-                className="rounded-xl p-3 border"
-                style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-              >
+              <div className="dash-tactile-well rounded-xl p-3">
                 <p style={{ color: 'var(--muted)' }}>Walk-Away Lock</p>
                 <p className="text-base font-bold font-mono mt-0.5" style={{ color: 'var(--danger)' }}>
                   ≤ {Math.min(exitRssi, enterRssi - MIN_HYSTERESIS_DBM)} dBm
                 </p>
               </div>
-              <div
-                className="rounded-xl p-3 border"
-                style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-              >
+              <div className="dash-tactile-well rounded-xl p-3">
                 <p style={{ color: 'var(--muted)' }}>Gap between levels</p>
                 <p className="text-sm font-bold font-mono mt-0.5">
                   {Math.max(MIN_HYSTERESIS_DBM, enterRssi - exitRssi)} dBm
                 </p>
               </div>
-              <div
-                className="rounded-xl p-3 border"
-                style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-              >
+              <div className="dash-tactile-well rounded-xl p-3">
                 <p style={{ color: 'var(--muted)' }}>Walk-Away Delay</p>
                 <p className="text-sm font-bold font-mono mt-0.5">{exitTimeoutS} seconds</p>
               </div>
@@ -632,8 +597,7 @@ export function PaakCalibrationWizard({
                 type="button"
                 onClick={() => setStep('lock')}
                 disabled={saving}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5"
-                style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+                className="dash-tactile-btn px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 Back
@@ -642,8 +606,7 @@ export function PaakCalibrationWizard({
                 type="button"
                 disabled={saving || !client.isAuthenticated}
                 onClick={() => void handleSave()}
-                className="px-4 py-2.5 rounded-xl text-xs font-semibold text-white disabled:opacity-50 inline-flex items-center gap-1.5"
-                style={{ backgroundColor: 'var(--success)' }}
+                className="mobile-success-btn px-4 py-2.5 rounded-xl text-xs font-semibold disabled:opacity-50 inline-flex items-center gap-1.5"
               >
                 <Check className="w-4 h-4" />
                 {saving ? 'Saving...' : 'Save to CAN Do'}

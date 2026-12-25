@@ -73,13 +73,13 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
     <Modal isOpen={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
       <ModalBackdrop variant="blur" className="bg-backdrop backdrop-blur-md">
         <ModalContainer placement="center" className="p-4">
-          <ModalDialog className="relative w-full max-w-md p-5 sm:p-6 rounded-2xl bg-overlay text-overlay-foreground border border-border shadow-overlay space-y-4">
+          <ModalDialog className="relative w-full max-w-md p-5 sm:p-6 rounded-3xl border text-foreground space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <div className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
+                <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
                   status.brokerConnected
-                    ? 'bg-success-soft border-success/40 text-success'
-                    : 'bg-accent-soft border-accent/30 text-accent'
+                    ? 'bg-success-soft border-success/45 text-success'
+                    : 'bg-surface-secondary border-border text-accent'
                 }`}>
                   <Cloud className="w-4 h-4" />
                 </div>
@@ -92,24 +92,26 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
+              <Button
+                isIconOnly
+                variant="secondary"
+                size="sm"
+                onPress={onClose}
                 aria-label="Close remote MQTT dialog"
-                className="p-1.5 rounded-lg text-muted hover:text-foreground hover:bg-default-hover transition cursor-pointer"
+                className="w-9 h-9 rounded-full text-muted hover:text-foreground shrink-0"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </Button>
             </div>
 
             {/* Live Connection Status Banner */}
-            <div className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs ${
+            <div className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-xs ${
               status.brokerConnected
                 ? status.deviceOnline === false
-                  ? 'bg-warning-soft/70 border-warning/40 text-warning-soft-foreground'
-                  : 'bg-success-soft/70 border-success/40 text-success-soft-foreground'
+                  ? 'bg-warning-soft/60 border-warning/45 text-warning-soft-foreground'
+                  : 'bg-success-soft/60 border-success/45 text-success-soft-foreground'
                 : status.connecting
-                  ? 'bg-accent-soft/70 border-accent/40 text-accent-soft-foreground'
+                  ? 'bg-accent-soft/60 border-accent/45 text-accent-soft-foreground'
                   : 'bg-surface-secondary border-border text-muted'
             }`}>
               <div className="flex items-center gap-2 min-w-0">
@@ -163,7 +165,7 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
                   placeholder="wss://your-cluster.hivemq.cloud:8884/mqtt"
                   autoComplete="off"
                   spellCheck={false}
-                  className="w-full px-3 py-2 rounded-xl bg-surface border border-border text-xs font-mono text-foreground placeholder:text-muted focus:outline-none focus:border-accent"
+                  className="input w-full px-3 py-2 rounded-xl text-xs font-mono text-foreground placeholder:text-muted focus:outline-none"
                 />
               </div>
 
@@ -179,7 +181,7 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
                   placeholder="can-do-9560"
                   autoComplete="off"
                   spellCheck={false}
-                  className="w-full px-3 py-2 rounded-xl bg-surface border border-border text-xs font-mono text-foreground placeholder:text-muted focus:outline-none focus:border-accent"
+                  className="input w-full px-3 py-2 rounded-xl text-xs font-mono text-foreground placeholder:text-muted focus:outline-none"
                 />
               </div>
 
@@ -195,7 +197,7 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
                     onChange={(e) => setUser(e.target.value)}
                     placeholder="optional"
                     autoComplete="username"
-                    className="w-full px-3 py-2 rounded-xl bg-surface border border-border text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-accent"
+                    className="input w-full px-3 py-2 rounded-xl text-xs text-foreground placeholder:text-muted focus:outline-none"
                   />
                 </div>
                 <div className="space-y-1">
@@ -209,7 +211,7 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
                     onChange={(e) => setPass(e.target.value)}
                     placeholder="optional"
                     autoComplete="current-password"
-                    className="w-full px-3 py-2 rounded-xl bg-surface border border-border text-xs text-foreground placeholder:text-muted focus:outline-none focus:border-accent"
+                    className="input w-full px-3 py-2 rounded-xl text-xs text-foreground placeholder:text-muted focus:outline-none"
                   />
                 </div>
               </div>
@@ -220,8 +222,13 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
                 Settings are saved in this browser and shared with the automation builder.
               </p>
 
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <Button variant="ghost" size="sm" onPress={onClose}>
+              <div className="flex items-center justify-end gap-2.5 pt-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onPress={onClose}
+                  className="min-h-[40px] px-4 rounded-full text-xs font-bold"
+                >
                   Close
                 </Button>
                 <Button
@@ -229,6 +236,7 @@ export const RemoteMqttModal: React.FC<RemoteMqttModalProps> = ({
                   variant="primary"
                   size="sm"
                   isDisabled={status.connecting}
+                  className="min-h-[40px] px-5 rounded-full text-xs font-bold"
                 >
                   {status.connecting
                     ? 'Connecting...'

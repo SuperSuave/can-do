@@ -83,19 +83,19 @@ export const AutomationMoreInfoModal: React.FC<AutomationMoreInfoModalProps> = (
 
             {/* Upper Right Close Button */}
             <Button
-              variant="ghost"
+              variant="secondary"
               size="sm"
               isIconOnly
               onPress={onClose}
               aria-label="Close modal"
-              className="absolute top-3.5 right-3.5 z-20 !rounded-full w-8 h-8 flex items-center justify-center p-0 !bg-surface-secondary hover:!bg-surface-tertiary text-muted hover:text-foreground border border-border/50 shadow-sm transition-colors"
+              className="absolute top-3.5 right-3.5 z-20 rounded-full w-8 h-8 min-w-8 p-0 text-muted hover:text-foreground"
             >
               <X className="w-4 h-4" />
             </Button>
 
             <ModalBody className="p-5 space-y-4 overflow-y-auto text-sm text-foreground">
               {/* Primary Status Banner */}
-              <div className="flex items-center justify-between p-3 rounded-xl bg-surface-secondary border border-border">
+              <div className="flex items-center justify-between p-3 rounded-xl dash-tactile-well">
                 <div className="flex items-center gap-3">
                   <HaToggleSwitch
                     checked={rule.enabled}
@@ -119,7 +119,7 @@ export const AutomationMoreInfoModal: React.FC<AutomationMoreInfoModalProps> = (
                       onClose();
                       onEditCategory && onEditCategory(rule);
                     }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-accent-soft text-accent-soft-foreground border border-accent/30 hover:bg-accent/20 transition"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold dash-tactile-btn text-accent-soft-foreground border-accent/45 cursor-pointer"
                   >
                     <Tag className="w-3 h-3" />
                     <span>{rule.category}</span>
@@ -131,7 +131,7 @@ export const AutomationMoreInfoModal: React.FC<AutomationMoreInfoModalProps> = (
                       onClose();
                       onEditCategory && onEditCategory(rule);
                     }}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-muted hover:text-accent hover:bg-surface-tertiary transition"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-muted hover:text-accent dash-tactile-btn cursor-pointer"
                   >
                     <Tag className="w-3 h-3" />
                     <span>+ Add Category</span>
@@ -141,7 +141,7 @@ export const AutomationMoreInfoModal: React.FC<AutomationMoreInfoModalProps> = (
 
               {/* Statistics & Engine Info */}
               <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="p-2.5 rounded-xl bg-surface-secondary border border-border">
+                <div className="p-2.5 rounded-xl dash-tactile-well">
                   <div className="flex items-center justify-center gap-1 text-warning text-xs font-semibold mb-0.5">
                     <Zap className="w-3.5 h-3.5" />
                     <span>Triggers</span>
@@ -150,7 +150,7 @@ export const AutomationMoreInfoModal: React.FC<AutomationMoreInfoModalProps> = (
                     {(rule.triggers || []).length}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-xl bg-surface-secondary border border-border">
+                <div className="p-2.5 rounded-xl dash-tactile-well">
                   <div className="flex items-center justify-center gap-1 text-accent text-xs font-semibold mb-0.5">
                     <Shield className="w-3.5 h-3.5" />
                     <span>Conditions</span>
@@ -159,7 +159,7 @@ export const AutomationMoreInfoModal: React.FC<AutomationMoreInfoModalProps> = (
                     {(rule.conditions || []).length}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-xl bg-surface-secondary border border-border">
+                <div className="p-2.5 rounded-xl dash-tactile-well">
                   <div className="flex items-center justify-center gap-1 text-success text-xs font-semibold mb-0.5">
                     <Send className="w-3.5 h-3.5" />
                     <span>Actions</span>
@@ -171,7 +171,7 @@ export const AutomationMoreInfoModal: React.FC<AutomationMoreInfoModalProps> = (
               </div>
 
               {/* Execution Specs */}
-              <div className="p-3 rounded-xl bg-surface-secondary border border-border space-y-2 text-xs">
+              <div className="p-3 rounded-xl dash-tactile-well space-y-2 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-muted">Trigger mode</span>
                   <span className="font-semibold text-foreground uppercase">
@@ -205,7 +205,7 @@ export const AutomationMoreInfoModal: React.FC<AutomationMoreInfoModalProps> = (
               </div>
 
               {rule.description && (
-                <div className="p-3 rounded-xl bg-surface-secondary border border-border text-xs text-foreground">
+                <div className="p-3 rounded-xl dash-tactile-well text-xs text-foreground">
                   <div className="font-semibold text-muted mb-1">Description</div>
                   <p className="leading-relaxed">{rule.description}</p>
                 </div>
@@ -216,20 +216,20 @@ export const AutomationMoreInfoModal: React.FC<AutomationMoreInfoModalProps> = (
                 <button
                   type="button"
                   onClick={() => setShowJson(!showJson)}
-                  className="flex items-center gap-1.5 text-xs text-muted hover:text-accent transition"
+                  className="flex items-center gap-1.5 text-xs text-muted hover:text-accent transition cursor-pointer"
                 >
                   <FileCode className="w-3.5 h-3.5" />
                   <span>{showJson ? 'Hide JSON' : 'View JSON'}</span>
                 </button>
                 {showJson && (
                   <div className="mt-2 relative">
-                    <pre className="p-3 bg-surface-secondary rounded-xl border border-border text-[11px] font-mono text-foreground overflow-x-auto max-h-48">
+                    <pre className="p-3 dash-tactile-well rounded-xl text-[11px] font-mono text-foreground overflow-x-auto max-h-48">
                       {JSON.stringify(rule, null, 2)}
                     </pre>
                     <button
                       type="button"
                       onClick={handleCopyJson}
-                      className="absolute top-2 right-2 p-1.5 rounded-lg bg-surface-tertiary hover:bg-default-hover text-foreground border border-border text-xs transition"
+                      className="absolute top-2 right-2 p-1.5 rounded-lg dash-tactile-icon-btn text-foreground text-xs cursor-pointer"
                       title="Copy JSON"
                     >
                       {copiedJson ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
@@ -248,7 +248,7 @@ export const AutomationMoreInfoModal: React.FC<AutomationMoreInfoModalProps> = (
                     onClose();
                     onRunActions && onRunActions(rule);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-surface-secondary hover:bg-surface-tertiary text-foreground border border-border transition"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-foreground"
                 >
                   <Play className="w-3.5 h-3.5 fill-current text-accent" />
                   <span>Run actions</span>
@@ -260,7 +260,7 @@ export const AutomationMoreInfoModal: React.FC<AutomationMoreInfoModalProps> = (
                     onClose();
                     onShowTraces && onShowTraces(rule);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-surface-secondary hover:bg-surface-tertiary text-foreground border border-border transition"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-foreground"
                 >
                   <TracesIcon className="w-3.5 h-3.5 text-accent" />
                   <span>Traces</span>
@@ -271,7 +271,7 @@ export const AutomationMoreInfoModal: React.FC<AutomationMoreInfoModalProps> = (
                 variant="primary"
                 size="sm"
                 onPress={onClose}
-                className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-accent hover:bg-accent-hover text-accent-foreground transition"
+                className="px-4 py-1.5 rounded-xl text-xs font-semibold"
               >
                 Close
               </Button>

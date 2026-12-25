@@ -122,10 +122,7 @@ export function FirmwareUpdateModal({
     >
       <div className="space-y-3.5 text-sm">
         {/* Installed versions */}
-        <div
-          className="rounded-2xl border p-3.5 space-y-2"
-          style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-        >
+        <div className="dash-tactile-well rounded-2xl p-3.5 space-y-2">
           <div className="flex items-center justify-between gap-3 text-xs">
             <span style={{ color: 'var(--muted)' }}>Installed firmware</span>
             <span className="font-mono font-semibold">{info?.currentVersion || deviceInfo.fw || 'unknown'}</span>
@@ -140,10 +137,7 @@ export function FirmwareUpdateModal({
 
         {/* Loading */}
         {loading && !info && (
-          <div
-            className="rounded-2xl border p-4 flex items-center gap-2.5 text-xs"
-            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-          >
+          <div className="dash-tactile-well rounded-2xl p-4 flex items-center gap-2.5 text-xs">
             <Loader2 className="w-4 h-4 animate-spin shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
             Checking for a newer firmware release…
           </div>
@@ -187,12 +181,8 @@ export function FirmwareUpdateModal({
 
             {info.notes && (
               <div
-                className="rounded-xl border p-2.5 text-[11px] leading-relaxed whitespace-pre-wrap max-h-44 overflow-y-auto"
-                style={{
-                  backgroundColor: 'var(--surface)',
-                  borderColor: 'var(--border)',
-                  color: 'var(--muted)',
-                }}
+                className="dash-tactile-card rounded-xl p-2.5 text-[11px] leading-relaxed whitespace-pre-wrap max-h-44 overflow-y-auto"
+                style={{ color: 'var(--muted)' }}
               >
                 {info.notes}
               </div>
@@ -227,21 +217,14 @@ export function FirmwareUpdateModal({
 
         {/* Install progress */}
         {(installing || progress) && (
-          <div
-            className="rounded-2xl border p-3.5 space-y-2"
-            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
-            role="status"
-          >
+          <div className="dash-tactile-well rounded-2xl p-3.5 space-y-2" role="status">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-semibold">Updating CAN Do</span>
               <span className="font-mono" style={{ color: 'var(--muted)' }}>
                 {progress?.percent ?? 0}%
               </span>
             </div>
-            <div
-              className="h-1.5 w-full rounded-full overflow-hidden"
-              style={{ backgroundColor: 'var(--border)' }}
-            >
+            <div className="dash-tactile-well h-2 w-full rounded-full overflow-hidden">
               <div
                 className="h-full rounded-full transition-all duration-300"
                 style={{
@@ -289,12 +272,8 @@ export function FirmwareUpdateModal({
         {/* Install guidance when this phone cannot install the update */}
         {info?.hasUpdate && !canInstallHere && !installing && (
           <div
-            className="rounded-2xl border p-3.5 text-[11px] leading-relaxed flex items-start gap-2"
-            style={{
-              backgroundColor: 'var(--surface-secondary)',
-              borderColor: 'var(--border)',
-              color: 'var(--muted)',
-            }}
+            className="dash-tactile-well rounded-2xl p-3.5 text-[11px] leading-relaxed flex items-start gap-2"
+            style={{ color: 'var(--muted)' }}
           >
             <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
             <span>
@@ -310,8 +289,7 @@ export function FirmwareUpdateModal({
             type="button"
             disabled={loading || installing}
             onClick={() => void refresh()}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 disabled:opacity-50"
-            style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+            className="dash-tactile-btn px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             Check again
@@ -321,8 +299,7 @@ export function FirmwareUpdateModal({
               type="button"
               disabled={installing}
               onClick={() => onOpenWebUi(webUiUrl)}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 disabled:opacity-50"
-              style={{ backgroundColor: 'var(--surface-secondary)', borderColor: 'var(--border)' }}
+              className="dash-tactile-btn px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
               Open web update page
@@ -333,8 +310,7 @@ export function FirmwareUpdateModal({
               type="button"
               disabled={installing || loading}
               onClick={() => void handleInstall()}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}
+              className="mobile-primary-btn px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               {installing ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />

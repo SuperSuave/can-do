@@ -359,7 +359,7 @@ export function ConditionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-warning/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2.5 sm:p-3 rounded-xl dash-tactile-well border-warning/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
@@ -441,7 +441,7 @@ export function ConditionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-accent/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2.5 sm:p-3 rounded-xl dash-tactile-well border-accent/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
@@ -514,7 +514,7 @@ export function ConditionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-success/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2.5 sm:p-3 rounded-xl dash-tactile-well border-success/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
@@ -618,7 +618,7 @@ export function ConditionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-accent/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2.5 sm:p-3 rounded-xl dash-tactile-well border-accent/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
@@ -917,7 +917,7 @@ export function ConditionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-violet/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2.5 sm:p-3 rounded-xl dash-tactile-well border-violet/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
@@ -1170,7 +1170,7 @@ export function ConditionNodeEditor({
     return (
       <div
         {...cardDragProps}
-        className={`p-2.5 sm:p-3 rounded-xl bg-surface-secondary border border-accent/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
+        className={`p-2.5 sm:p-3 rounded-xl dash-tactile-well border-accent/40 space-y-2 text-xs transition min-w-0 overflow-hidden ${dragClass}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
@@ -1310,10 +1310,10 @@ export function ConditionNodeEditor({
   return (
     <div
       {...cardDragProps}
-      className={`p-2.5 sm:p-3.5 rounded-xl bg-surface-secondary border space-y-2.5 text-xs transition shadow-sm min-w-0 overflow-hidden ${
+      className={`p-3 sm:p-3.5 rounded-xl dash-tactile-well space-y-2.5 text-xs transition min-w-0 overflow-hidden ${
         readAvailability && !readAvailability.available
           ? 'border-warning/60'
-          : 'border-border hover:border-border-secondary'
+          : 'hover:border-border-secondary'
       } ${dragClass}`}
     >
       {/* Header */}
@@ -1340,10 +1340,10 @@ export function ConditionNodeEditor({
                 <button
                   type="button"
                   onClick={() => setMultiSelectMode(!multiSelectMode)}
-                  className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-medium border transition ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
                     multiSelectMode
-                      ? 'bg-accent-soft text-accent-soft-foreground border-accent shadow-sm ring-1 ring-accent/40 font-semibold'
-                      : 'bg-surface-tertiary text-foreground/85 hover:text-foreground border-border hover:bg-default-hover'
+                      ? 'dash-tactile-raised-accent bg-accent-soft text-accent-soft-foreground border border-accent ring-1 ring-accent/40 font-semibold'
+                      : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                   }`}
                   title="Toggle multi-state selection (e.g. check multiple doors simultaneously)"
                 >
@@ -1354,10 +1354,10 @@ export function ConditionNodeEditor({
               <button
                 type="button"
                 onClick={() => setShowAdvanced(!showAdvanced)}
-                className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-medium border transition ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
                   showAdvanced
-                    ? 'bg-accent-soft text-accent-soft-foreground border-accent/60 shadow'
-                    : 'bg-surface-tertiary text-foreground/85 hover:text-foreground border-border hover:bg-default-hover'
+                    ? 'dash-tactile-raised-accent bg-accent-soft text-accent-soft-foreground border border-accent/65 font-semibold'
+                    : 'dash-tactile-btn text-foreground/85 hover:text-foreground'
                 }`}
                 title="Toggle configuration details"
               >
@@ -1435,13 +1435,13 @@ export function ConditionNodeEditor({
                         entityStates
                       );
 
-                      let pillStyle = 'bg-surface-tertiary text-foreground/85 hover:text-foreground hover:bg-default-hover border-border';
+                      let pillStyle = 'dash-tactile-btn text-foreground/85 hover:text-foreground';
                       if (isSelected && isLiveValid) {
-                        pillStyle = 'bg-accent-soft text-accent-soft-foreground border-success font-semibold shadow-sm ring-2 ring-success/60';
+                        pillStyle = 'dash-tactile-raised-accent bg-accent-soft text-accent-soft-foreground border border-success font-semibold ring-2 ring-success/60';
                       } else if (isSelected) {
-                        pillStyle = 'bg-accent-soft text-accent-soft-foreground border-accent/70 font-semibold shadow-sm ring-1 ring-accent/35';
+                        pillStyle = 'dash-tactile-raised-accent bg-accent-soft text-accent-soft-foreground border border-accent/70 font-semibold ring-1 ring-accent/35';
                       } else if (isLiveValid) {
-                        pillStyle = 'bg-success-soft text-success-soft-foreground border-success/70 font-medium shadow-sm ring-1 ring-success/40';
+                        pillStyle = 'dash-tactile-raised-accent bg-success-soft text-success-soft-foreground border border-success/70 font-medium ring-1 ring-success/40';
                       }
 
                       return (
@@ -1467,7 +1467,7 @@ export function ConditionNodeEditor({
                           }}
                           className={`${
                             itemCount === 1 ? 'px-4 min-w-[90px]' : 'w-full px-2'
-                          } py-1.5 rounded-lg text-xs font-medium transition flex items-center justify-center gap-1.5 border cursor-pointer text-center relative ${pillStyle}`}
+                          } py-1.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer text-center relative ${pillStyle}`}
                         >
                           {isMulti && (
                             <span className={`w-3.5 h-3.5 rounded flex items-center justify-center border text-[11px] shrink-0 ${
@@ -1667,7 +1667,7 @@ export function ConditionListEditor({
       )}
 
       {conditions.length === 0 ? (
-        <div className="p-3 rounded-xl bg-surface-secondary/60 border border-dashed border-border text-center text-xs text-muted italic">
+        <div className="p-3.5 rounded-xl dash-tactile-well border-dashed text-center text-xs text-muted italic">
           {emptyText}
         </div>
       ) : (

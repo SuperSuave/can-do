@@ -107,7 +107,7 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
           type="button"
           onClick={() => setMobileMenuOpen(prev => !prev)}
           aria-expanded={mobileMenuOpen}
-          className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-surface border border-border flex items-center justify-between gap-3 text-left transition hover:bg-surface-secondary/60 cursor-pointer"
+          className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl dash-tactile-card dash-tactile-card-interactive flex items-center justify-between gap-3 text-left cursor-pointer"
         >
           <span className="flex items-center gap-2.5 min-w-0">
             {renderSectionIcon(activeItem.id, true)}
@@ -142,13 +142,13 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
         </button>
 
         {mobileMenuOpen && (
-          <div className="w-full rounded-xl bg-surface border border-border p-3 space-y-3.5 shadow-sm">
+          <div className="w-full rounded-2xl dash-tactile-card p-3.5 space-y-3.5">
             {SETTINGS_NAV_GROUPS.map(group => (
-              <div key={group.id} className="space-y-1.5">
-                <div className="px-1.5 text-[11px] font-semibold text-muted tracking-wide">
+              <div key={group.id} className="space-y-2">
+                <div className="px-1 text-[11px] font-semibold text-muted tracking-wide">
                   {group.label}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {group.items.map(item => {
                     const isActive = activeSection === item.id;
                     return (
@@ -160,10 +160,10 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                           setMobileMenuOpen(false);
                         }}
                         aria-current={isActive ? 'page' : undefined}
-                        className={`w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs transition-colors text-left cursor-pointer ${
+                        className={`w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs text-left cursor-pointer ${
                           isActive
-                            ? 'bg-accent-soft/75 border border-accent/40 text-foreground font-semibold'
-                            : 'bg-surface-secondary/50 border border-transparent text-muted hover:text-foreground hover:bg-surface-secondary font-medium'
+                            ? 'border bg-accent-soft text-foreground border-accent/55 dash-tactile-raised-accent font-semibold'
+                            : 'dash-tactile-btn text-foreground/85 hover:text-foreground font-medium'
                         }`}
                       >
                         <span className="flex items-center gap-2.5 min-w-0">
@@ -189,7 +189,7 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
               <div className="px-3 pb-1 text-[11px] font-semibold text-muted tracking-wide">
                 {group.label}
               </div>
-              <div className="space-y-0.5">
+              <div className="space-y-1">
                 {group.items.map(item => {
                   const isActive = activeSection === item.id;
                   return (
@@ -198,9 +198,9 @@ export const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
                       type="button"
                       onClick={() => onSelectSection(item.id)}
                       aria-current={isActive ? 'page' : undefined}
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] transition-colors text-left cursor-pointer ${
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[13px] transition-colors text-left cursor-pointer ${
                         isActive
-                          ? 'bg-surface border border-border text-foreground font-semibold shadow-xs'
+                          ? 'tactile-segment-active text-foreground font-semibold'
                           : 'border border-transparent text-muted hover:text-foreground hover:bg-surface-secondary/70 font-medium'
                       }`}
                     >

@@ -3,7 +3,6 @@ import {
   Tabs,
   Button,
   Chip,
-  Badge,
   Modal,
   ModalBackdrop,
   ModalContainer,
@@ -217,52 +216,45 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
 
             {/* Upper Right Close Button */}
             <Button
-              variant="ghost"
+              variant="secondary"
               size="sm"
               isIconOnly
               onPress={onClose}
               aria-label="Close modal"
-              className="absolute top-4 right-4 z-20 !rounded-full w-8 h-8 flex items-center justify-center p-0 !bg-surface-secondary hover:!bg-surface-tertiary text-muted hover:text-foreground border border-border/50 shadow-sm transition-colors"
+              className="absolute top-4 right-4 z-20 rounded-full w-8 h-8 min-w-8 p-0 text-muted hover:text-foreground"
             >
               <X className="w-4 h-4" />
             </Button>
 
         {/* Tab Navigation */}
-        <div className="px-4 sm:px-5 border-b border-separator bg-surface text-xs font-semibold shrink-0">
+        <div className="px-4 sm:px-5 py-2.5 border-b border-separator bg-surface text-xs font-semibold shrink-0">
           <Tabs
             selectedKey={activeTab}
             onSelectionChange={key => setActiveTab(key as 'browse' | 'share')}
             aria-label="Community Automations Navigation"
+            className="w-fit max-w-full"
           >
-            <Tabs.ListContainer className="overflow-x-auto no-scrollbar">
-              <Tabs.List className="gap-2">
+            <Tabs.ListContainer className="rounded-xl">
+              <Tabs.List className="gap-1 p-1 flex-nowrap">
                 <Tabs.Tab
                   id="browse"
-                  className={`relative py-3 px-3 transition flex items-center gap-1.5 cursor-pointer ${
-                    activeTab === 'browse'
-                      ? 'text-accent'
-                      : 'text-muted hover:text-foreground'
-                  }`}
+                  className="relative w-auto h-8 px-3 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 text-muted hover:text-foreground data-[selected=true]:text-foreground data-[selected=true]:hover:text-foreground"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <Sparkles className="w-3.5 h-3.5 text-accent shrink-0" />
                   <span>Browse Library</span>
-                  <Badge size="sm" variant="secondary" className="ml-1 px-1.5 py-0.2 rounded-full text-[11px] bg-surface-secondary text-foreground border border-border">
+                  <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[11px] leading-none font-bold bg-surface-secondary text-foreground border border-border">
                     {filteredList.length}
-                  </Badge>
-                  <Tabs.Indicator className="h-0.5 bg-accent bottom-0 rounded-full" />
+                  </span>
+                  <Tabs.Indicator className="rounded-lg" />
                 </Tabs.Tab>
 
                 <Tabs.Tab
                   id="share"
-                  className={`relative py-3 px-3 transition flex items-center gap-1.5 cursor-pointer ${
-                    activeTab === 'share'
-                      ? 'text-accent'
-                      : 'text-muted hover:text-foreground'
-                  }`}
+                  className="relative w-auto h-8 px-3 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 text-muted hover:text-foreground data-[selected=true]:text-foreground data-[selected=true]:hover:text-foreground"
                 >
-                  <Share2 className="w-3.5 h-3.5" />
+                  <Share2 className="w-3.5 h-3.5 text-accent shrink-0" />
                   <span>Share Your Automation</span>
-                  <Tabs.Indicator className="h-0.5 bg-accent bottom-0 rounded-full" />
+                  <Tabs.Indicator className="rounded-lg" />
                 </Tabs.Tab>
               </Tabs.List>
             </Tabs.ListContainer>
@@ -275,14 +267,14 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
           {activeTab === 'browse' && (
             <div className="space-y-4">
               {/* Search & Category Filter */}
-              <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
+              <div className="flex flex-col gap-2.5">
                 <SearchField
                   value={searchQuery}
                   onChange={setSearchQuery}
                   aria-label="Search automations"
-                  className="flex-1"
+                  className="w-full"
                 >
-                  <SearchField.Group className="relative w-full flex items-center rounded-xl bg-surface-secondary border border-border focus-within:border-focus focus-within:ring-1 focus-within:ring-focus/40 px-3 py-1.5 text-xs transition">
+                  <SearchField.Group className="relative w-full flex items-center rounded-xl px-3 py-1.5 text-xs">
                     <SearchField.SearchIcon className="w-4 h-4 text-muted mr-2 shrink-0" />
                     <SearchField.Input
                       placeholder="Search automations by button, feature, tag, or author..."
@@ -298,14 +290,14 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                 </SearchField>
 
                 {/* Category Pills */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 text-xs shrink-0">
+                <div className="flex items-center gap-1.5 flex-wrap text-xs">
                   <button
                     type="button"
                     onClick={() => setSelectedCategory('all')}
-                    className={`px-2.5 py-1.5 rounded-lg font-medium transition ${
+                    className={`px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer ${
                       selectedCategory === 'all'
-                        ? 'bg-accent text-accent-foreground font-bold'
-                        : 'bg-surface-secondary text-muted hover:text-foreground border border-border'
+                        ? 'dash-tactile-raised-accent bg-accent text-accent-foreground border border-accent font-bold'
+                        : 'dash-tactile-btn text-muted hover:text-foreground'
                     }`}
                   >
                     All
@@ -315,10 +307,10 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                       key={cat}
                       type="button"
                       onClick={() => setSelectedCategory(cat)}
-                      className={`px-2.5 py-1.5 rounded-lg font-medium transition whitespace-nowrap ${
+                      className={`px-2.5 py-1.5 rounded-lg font-medium transition whitespace-nowrap cursor-pointer ${
                         selectedCategory === cat
-                          ? 'bg-accent text-accent-foreground font-bold'
-                          : 'bg-surface-secondary text-muted hover:text-foreground border border-border'
+                          ? 'dash-tactile-raised-accent bg-accent text-accent-foreground border border-accent font-bold'
+                          : 'dash-tactile-btn text-muted hover:text-foreground'
                       }`}
                     >
                       {cat}
@@ -329,7 +321,7 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
 
               {/* Automation Cards Grid */}
               {filteredList.length === 0 ? (
-                <div className="p-8 text-center rounded-2xl bg-surface-secondary border border-dashed border-border space-y-2">
+                <div className="p-8 text-center rounded-2xl dash-tactile-well border-dashed space-y-2">
                   <Sparkles className="w-8 h-8 text-muted mx-auto" />
                   <div className="text-sm font-semibold text-foreground">No automations match your search</div>
                   <p className="text-xs text-muted">
@@ -353,21 +345,21 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                     return (
                       <div
                         key={item.id}
-                        className={`p-4 rounded-xl border flex flex-col justify-between transition duration-200 ${
+                        className={`p-4 rounded-xl flex flex-col justify-between transition duration-200 ${
                           isJustInstalled
-                            ? 'bg-success-soft border-success/50 shadow-md'
+                            ? 'dash-tactile-card bg-success-soft border-success/55'
                             : isBlocked
-                            ? 'bg-surface-secondary/75 border-warning/35 opacity-85 hover:opacity-100'
-                            : 'bg-surface-secondary hover:bg-surface-tertiary border-border hover:border-border-secondary'
+                            ? 'dash-tactile-well border-warning/35 opacity-85 hover:opacity-100'
+                            : 'dash-tactile-well'
                         }`}
                       >
                         <div className="space-y-2.5">
                           {/* Top Badges */}
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <Badge size="sm" color="accent" variant="soft" className="px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wider bg-accent-soft text-accent-soft-foreground border border-accent/30">
                                 {item.category || 'General'}
-                              </Badge>
+                              </span>
                               {compat.status === 'ready' && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-success-soft text-success border border-success/35">
                                   <CheckCircle2 className="w-3 h-3 shrink-0" />
@@ -376,10 +368,10 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                               )}
                             </div>
                             {item.contributor && (
-                              <Badge size="sm" variant="secondary" className="flex items-center gap-1 text-[11px] text-muted font-medium bg-surface-tertiary border border-border">
-                                <Github className="w-3 h-3 text-muted mr-1" />
-                                <span>{item.contributor.name || 'Community'}</span>
-                              </Badge>
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] text-muted font-medium bg-surface-tertiary border border-border max-w-full truncate">
+                                <Github className="w-3 h-3 text-muted shrink-0" />
+                                <span className="truncate">{item.contributor.name || 'Community'}</span>
+                              </span>
                             )}
                           </div>
 
@@ -454,22 +446,23 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                         </div>
 
                         {/* Action Bar */}
-                        <div className="pt-3 mt-3 flex items-center justify-between gap-2 border-t border-separator">
-                          <Chip size="sm" variant="secondary" className="flex items-center gap-1 text-[11px] text-muted font-mono bg-surface-tertiary border border-border">
-                            <Car className="w-3 h-3 mr-1" />
-                            <span>{(item.tags || ['all_egmp']).join(', ')}</span>
-                          </Chip>
+                        <div className="pt-3 mt-3 flex items-center justify-between gap-2 border-t border-separator min-w-0">
+                          <span
+                            title={(item.tags || ['all_egmp']).join(', ')}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] text-muted font-mono bg-surface-tertiary border border-border min-w-0 flex-1 overflow-hidden"
+                          >
+                            <Car className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{(item.tags || ['all_egmp']).join(', ')}</span>
+                          </span>
 
                           <Button
-                            variant={isJustInstalled ? 'primary' : isInstalled ? 'secondary' : 'primary'}
+                            variant={isJustInstalled ? 'primary' : isInstalled ? 'outline' : 'primary'}
                             size="sm"
                             onPress={() => handleInstall(item)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-sm active:scale-95 ${
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 ${
                               isJustInstalled
                                 ? 'bg-success text-success-foreground font-black'
-                                : isInstalled
-                                ? 'bg-surface-tertiary text-foreground hover:bg-default-hover border border-border'
-                                : 'bg-accent hover:bg-accent-hover text-accent-foreground'
+                                : ''
                             }`}
                           >
                             {isJustInstalled ? (
@@ -501,7 +494,7 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
           {/* TAB 2: SHARE */}
           {activeTab === 'share' && (
             <div className="space-y-4 max-w-2xl mx-auto">
-              <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-2 text-xs">
+              <div className="p-4 rounded-xl dash-tactile-well space-y-2 text-xs">
                 <div className="flex items-center gap-2 font-bold text-foreground">
                   <Share2 className="w-4 h-4 text-accent" />
                   <span>Share Your Automation with the Community</span>
@@ -519,7 +512,7 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                 <select
                   value={selectedShareRuleId}
                   onChange={e => setSelectedShareRuleId(e.target.value)}
-                  className="w-full p-2.5 bg-surface-secondary border border-border rounded-xl text-xs text-foreground focus:outline-none focus:border-focus"
+                  className="w-full p-2.5 border rounded-xl text-xs text-foreground focus:outline-none focus:border-focus"
                 >
                   {currentRules.map(r => (
                     <option key={r.id} value={r.id}>
@@ -540,7 +533,7 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                     value={contributorName}
                     onChange={e => setContributorName(e.target.value)}
                     placeholder="e.g. SuperSuave"
-                    className="w-full p-2 bg-surface-secondary border border-border rounded-lg text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
+                    className="w-full p-2 border rounded-xl text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
                   />
                 </div>
                 <div className="space-y-1">
@@ -552,7 +545,7 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                     value={contributorGithub}
                     onChange={e => setContributorGithub(e.target.value)}
                     placeholder="e.g. SuperSuave"
-                    className="w-full p-2 bg-surface-secondary border border-border rounded-lg text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
+                    className="w-full p-2 border rounded-xl text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
                   />
                 </div>
               </div>
@@ -586,17 +579,17 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                   readOnly
                   rows={8}
                   value={sharePayload}
-                  className="w-full p-3 font-mono text-xs bg-surface-secondary border border-border rounded-xl text-accent focus:outline-none select-all"
+                  className="w-full p-3 font-mono text-xs border rounded-xl text-accent focus:outline-none select-all"
                 />
               </div>
 
               {/* Action Buttons */}
               <div className="flex flex-col sm:flex-row items-center justify-end gap-2.5 pt-2">
                 <Button
-                  variant="secondary"
+                  variant="outline"
                   size="sm"
                   onPress={handleCopyShareJson}
-                  className="w-full sm:w-auto px-4 py-2 rounded-xl text-xs font-bold bg-surface-secondary hover:bg-default-hover text-foreground transition flex items-center justify-center gap-1.5 border border-border"
+                  className="w-full sm:w-auto px-4 py-2 rounded-xl text-xs font-bold text-foreground flex items-center justify-center gap-1.5"
                 >
                   <Copy className="w-3.5 h-3.5" />
                   <span>{shareCopied ? 'Copied to Clipboard!' : 'Copy Recipe Snippet'}</span>
@@ -606,7 +599,7 @@ export const CommunityAutomationsModal: React.FC<CommunityAutomationsModalProps>
                   variant="primary"
                   size="sm"
                   onPress={handleOpenGithubIssue}
-                  className="w-full sm:w-auto px-4 py-2 rounded-xl text-xs font-bold bg-accent hover:bg-accent-hover text-accent-foreground transition flex items-center justify-center gap-1.5 shadow-sm"
+                  className="w-full sm:w-auto px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5"
                 >
                   <Github className="w-3.5 h-3.5" />
                   <span>Submit to GitHub Catalog</span>

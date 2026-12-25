@@ -74,12 +74,12 @@ export const AutomationCategoryModal: React.FC<AutomationCategoryModalProps> = (
 
             {/* Upper Right Close Button */}
             <Button
-              variant="ghost"
+              variant="secondary"
               size="sm"
               isIconOnly
               onPress={onClose}
               aria-label="Close modal"
-              className="absolute top-3.5 right-3.5 z-20 !rounded-full w-8 h-8 flex items-center justify-center p-0 !bg-surface-secondary hover:!bg-surface-tertiary text-muted hover:text-foreground border border-border/50 shadow-sm transition-colors"
+              className="absolute top-3.5 right-3.5 z-20 rounded-full w-8 h-8 min-w-8 p-0 text-muted hover:text-foreground"
             >
               <X className="w-4 h-4" />
             </Button>
@@ -94,7 +94,7 @@ export const AutomationCategoryModal: React.FC<AutomationCategoryModalProps> = (
                 <label className="block text-xs font-semibold text-muted mb-2">
                   Suggested Categories
                 </label>
-                <div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto pr-1">
+                <div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto p-1 -mx-1">
                   {PRESET_AUTOMOTIVE_CATEGORIES.map((cat) => {
                     const isSelected = selectedCategory.toLowerCase() === cat.toLowerCase();
                     return (
@@ -102,10 +102,10 @@ export const AutomationCategoryModal: React.FC<AutomationCategoryModalProps> = (
                         key={cat}
                         type="button"
                         onClick={() => setSelectedCategory(cat)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition flex items-center gap-1.5 ${
+                        className={`px-3 py-1.5 rounded-xl text-xs font-medium transition flex items-center gap-1.5 cursor-pointer ${
                           isSelected
-                            ? 'bg-accent-soft border-accent text-accent-soft-foreground font-semibold shadow-sm'
-                            : 'bg-surface-secondary border-border text-foreground hover:bg-surface-tertiary hover:border-border-secondary'
+                            ? 'dash-tactile-raised-accent bg-accent-soft border border-accent/65 text-accent-soft-foreground font-semibold'
+                            : 'dash-tactile-btn text-foreground'
                         }`}
                       >
                         {isSelected && <Check className="w-3 h-3 text-accent" />}
@@ -132,7 +132,7 @@ export const AutomationCategoryModal: React.FC<AutomationCategoryModalProps> = (
                       }
                     }}
                     placeholder="e.g. Winter Driving, Track Day..."
-                    className="flex-1 px-3 py-1.5 rounded-xl bg-surface-secondary border border-border text-foreground text-xs focus:outline-none focus:border-accent placeholder:text-field-placeholder"
+                    className="flex-1 px-3 py-1.5 rounded-xl border text-foreground text-xs focus:outline-none focus:border-accent placeholder:text-field-placeholder"
                   />
                   {selectedCategory && (
                     <button
@@ -141,7 +141,7 @@ export const AutomationCategoryModal: React.FC<AutomationCategoryModalProps> = (
                         setSelectedCategory('');
                         setCustomInput('');
                       }}
-                      className="px-2 py-1.5 text-xs text-muted hover:text-foreground transition"
+                      className="px-2.5 py-1.5 rounded-lg text-xs dash-tactile-btn text-muted hover:text-foreground transition cursor-pointer"
                       title="Clear category"
                     >
                       Clear
@@ -156,7 +156,7 @@ export const AutomationCategoryModal: React.FC<AutomationCategoryModalProps> = (
                 variant="outline"
                 size="sm"
                 onPress={onClose}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-surface-secondary hover:bg-surface-tertiary text-foreground border border-border transition"
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold text-foreground"
               >
                 Cancel
               </Button>
@@ -164,7 +164,7 @@ export const AutomationCategoryModal: React.FC<AutomationCategoryModalProps> = (
                 variant="primary"
                 size="sm"
                 onPress={() => handleApply(selectedCategory)}
-                className="px-4 py-1.5 rounded-xl text-xs font-bold bg-accent hover:bg-accent-hover text-accent-foreground transition"
+                className="px-4 py-1.5 rounded-xl text-xs font-bold"
               >
                 Save Category
               </Button>

@@ -88,12 +88,12 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
 
             {/* Upper Right Close Button */}
             <Button
-              variant="ghost"
+              variant="secondary"
               size="sm"
               isIconOnly
               onPress={onClose}
               aria-label="Close modal"
-              className="absolute top-3.5 right-3.5 z-20 !rounded-full w-8 h-8 flex items-center justify-center p-0 !bg-surface-secondary hover:!bg-surface-tertiary text-muted hover:text-foreground border border-border/50 shadow-sm transition-colors"
+              className="absolute top-3.5 right-3.5 z-20 rounded-full w-8 h-8 min-w-8 p-0 text-muted hover:text-foreground"
             >
               <X className="w-4 h-4" />
             </Button>
@@ -109,7 +109,7 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Auto Seat Warmer on Entry"
-                  className="w-full px-3 py-1.5 rounded-xl bg-surface-secondary border border-border text-foreground text-sm focus:outline-none focus:border-accent"
+                  className="w-full px-3 py-1.5 rounded-xl border text-foreground text-sm focus:outline-none focus:border-accent"
                 />
               </div>
 
@@ -123,7 +123,7 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   placeholder="e.g. Comfort & Climate"
-                  className="w-full px-3 py-1.5 rounded-xl bg-surface-secondary border border-border text-foreground text-xs focus:outline-none focus:border-accent"
+                  className="w-full px-3 py-1.5 rounded-xl border text-foreground text-xs focus:outline-none focus:border-accent"
                 />
               </div>
 
@@ -136,7 +136,7 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                   <select
                     value={triggerMode}
                     onChange={(e) => setTriggerMode(e.target.value as TriggerCombineMode)}
-                    className="w-full px-2.5 py-1.5 rounded-xl bg-surface-secondary border border-border text-foreground text-xs focus:outline-none focus:border-accent"
+                    className="w-full px-2.5 py-1.5 rounded-xl border text-foreground text-xs focus:outline-none focus:border-accent"
                   >
                     <option value="any">Any trigger (OR: runs when any trigger matches)</option>
                     <option value="all">All triggers (AND: every trigger must match in the window)</option>
@@ -145,7 +145,7 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                 </div>
 
                 {triggerMode !== 'any' && (
-                  <div className="p-3 rounded-xl bg-surface-secondary border border-border space-y-2">
+                  <div className="p-3 rounded-xl dash-tactile-well space-y-2">
                     <div className="flex items-center justify-between">
                       <label className="text-xs font-semibold text-foreground">
                         {triggerMode === 'sequence' ? 'Step window' : 'Combined trigger window'}
@@ -179,7 +179,7 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                         fallback={8}
                         value={triggerWindowSec}
                         onCommit={(val) => setTriggerWindowSec(val)}
-                        className="w-16 bg-surface-tertiary border border-border rounded px-1.5 py-1 text-foreground font-mono text-xs focus:outline-none focus:border-accent text-right"
+                        className="w-16 h-8 border rounded-xl px-2 text-foreground font-mono text-xs focus:outline-none focus:border-accent text-right box-border"
                       />
                     </div>
                     <p className="text-xs text-muted">
@@ -192,7 +192,7 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
               </div>
 
               {/* Cooldown Slider */}
-              <div className="p-3 rounded-xl bg-surface-secondary border border-border space-y-2">
+              <div className="p-3 rounded-xl dash-tactile-well space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-foreground">
                     Wait before repeat
@@ -225,13 +225,13 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                     fallback={0}
                     value={cooldownMs}
                     onCommit={(val) => setCooldownMs(val)}
-                    className="w-16 bg-surface-tertiary border border-border rounded px-1.5 py-1 text-foreground font-mono text-xs focus:outline-none focus:border-accent text-right"
+                    className="w-16 h-8 border rounded-xl px-2 text-foreground font-mono text-xs focus:outline-none focus:border-accent text-right box-border"
                   />
                 </div>
               </div>
 
               {/* Home Assistant Integration */}
-              <div className="p-3 rounded-xl bg-surface-secondary border border-border space-y-2.5">
+              <div className="p-3 rounded-xl dash-tactile-well space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-xs font-semibold text-foreground">
@@ -259,14 +259,14 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                       value={haIcon}
                       onChange={(e) => setHaIcon(e.target.value)}
                       placeholder="mdi:car-cog"
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-surface-tertiary border border-border text-foreground font-mono text-xs focus:outline-none focus:border-accent"
+                      className="w-full h-8 px-2.5 rounded-xl border text-foreground font-mono text-xs focus:outline-none focus:border-accent box-border"
                     />
                   </div>
                 )}
               </div>
 
               {(holdBeep || rule.triggers?.some(t => t.type === 'ble_button' || t.type === 'ble_key' || (t.source === 'ble' && t.ble_button))) && (
-                <div className="p-3 rounded-xl bg-surface-secondary border border-border flex items-center justify-between">
+                <div className="p-3 rounded-xl dash-tactile-well flex items-center justify-between">
                   <div>
                     <div className="text-xs font-semibold text-foreground">
                       Beep while holding a Bluetooth button
@@ -294,7 +294,7 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                   onChange={(e) => setDescription(e.target.value)}
                   rows={2}
                   placeholder="Optional notes about this automation..."
-                  className="w-full px-3 py-1.5 rounded-xl bg-surface-secondary border border-border text-foreground text-xs focus:outline-none focus:border-accent resize-none"
+                  className="w-full px-3 py-1.5 rounded-xl border text-foreground text-xs focus:outline-none focus:border-accent resize-none"
                 />
               </div>
             </ModalBody>
@@ -304,7 +304,7 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                 variant="outline"
                 size="sm"
                 onPress={onClose}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-surface-secondary hover:bg-surface-tertiary text-foreground border border-border transition"
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold text-foreground"
               >
                 Cancel
               </Button>
@@ -312,7 +312,7 @@ export const AutomationSettingsModal: React.FC<AutomationSettingsModalProps> = (
                 variant="primary"
                 size="sm"
                 onPress={handleSave}
-                className="px-4 py-1.5 rounded-xl text-xs font-bold bg-accent hover:bg-accent-hover text-accent-foreground transition"
+                className="px-4 py-1.5 rounded-xl text-xs font-bold"
               >
                 Save settings
               </Button>

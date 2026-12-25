@@ -191,7 +191,7 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
   const sliderStep = isTemperature && displayTempUnit === '°C' && nativeUnit === '°F' ? 0.5 : (net?.step || 1);
 
   return (
-    <div className="space-y-2.5 p-3 rounded-lg bg-surface-secondary/70 border border-border">
+    <div className="space-y-2.5 p-3 rounded-xl dash-tactile-well">
       {/* Top Header: Physical bounds & Unit switch */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-1.5 font-medium text-foreground/90">
@@ -209,13 +209,13 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
         </div>
 
         {isTemperature && (
-          <div className="flex items-center rounded-md bg-surface-tertiary border border-border p-0.5 text-[11px] font-bold">
+          <div className="flex items-center rounded-lg dash-tactile-well p-0.5 text-[11px] font-bold">
             <button
               type="button"
               onClick={() => setDisplayTempUnit('°F')}
-              className={`px-2 py-0.5 rounded transition ${
+              className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
                 displayTempUnit === '°F'
-                  ? 'bg-accent text-accent-foreground shadow-sm'
+                  ? 'dash-tactile-raised-accent bg-accent text-accent-foreground border border-accent'
                   : 'text-muted hover:text-foreground'
               }`}
             >
@@ -224,9 +224,9 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
             <button
               type="button"
               onClick={() => setDisplayTempUnit('°C')}
-              className={`px-2 py-0.5 rounded transition ${
+              className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
                 displayTempUnit === '°C'
-                  ? 'bg-accent text-accent-foreground shadow-sm'
+                  ? 'dash-tactile-raised-accent bg-accent text-accent-foreground border border-accent'
                   : 'text-muted hover:text-foreground'
               }`}
             >
@@ -243,7 +243,7 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
           <select
             value={currentOp}
             onChange={e => updateNumericThreshold(currentPhys, e.target.value)}
-            className="w-full bg-surface-tertiary border border-border rounded px-2.5 py-1.5 text-foreground text-xs font-mono font-medium focus:outline-none focus:ring-1 focus:ring-accent"
+            className="w-full border rounded-xl px-2.5 py-1.5 text-foreground text-xs font-mono font-medium focus:outline-none focus:ring-1 focus:ring-accent"
           >
             <option value="less_than">&lt; (Less than / Below)</option>
             <option value="less_than_or_equal">&lt;= (At most / Up to)</option>
@@ -262,7 +262,7 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
             <button
               type="button"
               onClick={() => updateNumericThreshold(currentPhys - sliderStep, currentOp)}
-              className="px-2.5 py-1.5 rounded bg-surface-tertiary hover:bg-default-hover border border-border text-foreground font-bold text-xs"
+              className="px-2.5 py-1.5 rounded-lg dash-tactile-btn text-foreground font-bold text-xs cursor-pointer"
               title="Decrement step"
             >
               -
@@ -275,13 +275,13 @@ export const NumericRangeNodeEditor: React.FC<NumericRangeNodeEditorProps> = ({
               fallback={isNaN(currentPhys) ? (sliderMin ?? 0) : currentPhys}
               value={isNaN(currentPhys) ? undefined : currentPhys}
               onCommit={val => updateNumericThreshold(val, currentOp)}
-              className="w-full bg-surface-tertiary border border-border rounded px-2.5 py-1.5 text-accent font-mono font-bold text-sm text-center focus:outline-none focus:ring-1 focus:ring-accent"
+              className="w-full border rounded-xl px-2.5 py-1.5 text-accent font-mono font-bold text-sm text-center focus:outline-none focus:ring-1 focus:ring-accent"
             />
 
             <button
               type="button"
               onClick={() => updateNumericThreshold(currentPhys + sliderStep, currentOp)}
-              className="px-2.5 py-1.5 rounded bg-surface-tertiary hover:bg-default-hover border border-border text-foreground font-bold text-xs"
+              className="px-2.5 py-1.5 rounded-lg dash-tactile-btn text-foreground font-bold text-xs cursor-pointer"
               title="Increment step"
             >
               +

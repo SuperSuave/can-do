@@ -70,7 +70,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
       />
 
       {/* Device Utilities & Bench Mode */}
-      <section className="rounded-xl bg-surface border border-border overflow-hidden">
+      <section className="rounded-2xl dash-tactile-card overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 border-b border-separator">
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
             <Wrench className="w-4 h-4 text-accent" />
@@ -134,7 +134,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
                 variant="outline"
                 size="sm"
                 onPress={onRerunOnboarding}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-secondary hover:bg-default-hover text-foreground text-xs font-medium border border-border whitespace-nowrap shrink-0 w-fit"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-foreground text-xs font-medium whitespace-nowrap shrink-0 w-fit"
               >
                 <Sparkles className="w-3.5 h-3.5 text-accent" />
                 <span>Open setup guide</span>
@@ -157,7 +157,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
               variant="outline"
               size="sm"
               onPress={onDownloadLogs}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-secondary hover:bg-default-hover text-foreground text-xs font-medium border border-border whitespace-nowrap shrink-0 w-fit"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-foreground text-xs font-medium whitespace-nowrap shrink-0 w-fit"
             >
               <Download className="w-3.5 h-3.5 text-muted" />
               <span>Download Logs (.txt)</span>
@@ -179,7 +179,7 @@ export const BackupSecurityView: React.FC<BackupSecurityViewProps> = ({
               variant="outline"
               size="sm"
               onPress={onManualReboot}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-secondary hover:bg-default-hover text-foreground text-xs font-medium border border-border whitespace-nowrap shrink-0 w-fit"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-foreground text-xs font-medium whitespace-nowrap shrink-0 w-fit"
             >
               <RotateCcw className="w-3.5 h-3.5 text-warning" />
               <span>Reboot Device</span>

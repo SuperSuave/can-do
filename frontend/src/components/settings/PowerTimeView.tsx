@@ -68,7 +68,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
       {/* Section 1: Power Management & 12V Protection Gate */}
       <section
         id="power-management-card"
-        className="rounded-xl bg-surface border border-border overflow-hidden"
+        className="rounded-2xl dash-tactile-card overflow-hidden"
       >
         <div className="p-4 sm:p-5 border-b border-separator space-y-3">
           <div>
@@ -284,7 +284,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
       </section>
 
       {/* Section 2: System Timezone & Clock */}
-      <section className="rounded-xl bg-surface border border-border p-4 sm:p-5 space-y-4">
+      <section className="rounded-2xl dash-tactile-card p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-separator">
           <div>
             <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
@@ -299,7 +299,7 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
             variant="outline"
             size="sm"
             onPress={onSyncTime}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-secondary hover:bg-default-hover text-foreground border border-border whitespace-nowrap w-fit"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-foreground whitespace-nowrap w-fit"
             aria-label="Set time and timezone from your browser"
           >
             <Clock className="w-3.5 h-3.5 text-accent" />

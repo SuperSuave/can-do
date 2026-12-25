@@ -321,7 +321,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
   return (
     <div className="space-y-3.5">
       {/* 1. TOP: Vehicle & Hardware Equipment Compatibility Bar */}
-      <div className="rounded-xl border border-border bg-surface p-2.5 sm:p-3 space-y-2.5 shadow-surface">
+      <div className="rounded-2xl dash-tactile-card p-2.5 sm:p-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Header label & active pills */}
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -425,10 +425,10 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               aria-label="Filter by vehicle make"
               className="w-full min-w-0"
             >
-              <Select.Trigger className={`w-full max-w-full px-3 py-2 rounded-[8px] bg-surface-secondary border transition min-w-0 text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
+              <Select.Trigger className={`w-full max-w-full px-3 py-2 rounded-xl min-w-0 text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
                 selectedMake !== 'all'
                   ? 'border-accent text-accent font-semibold'
-                  : 'border-border text-foreground focus:border-accent'
+                  : 'text-foreground'
               }`}>
                 <Select.Value className="truncate text-xs text-left" />
                 <Select.Indicator className="w-4 h-4 text-muted shrink-0" />
@@ -456,10 +456,10 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               aria-label="Filter by vehicle model"
               className="w-full min-w-0"
             >
-              <Select.Trigger className={`w-full max-w-full px-3 py-2 rounded-[8px] bg-surface-secondary border transition min-w-0 text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
+              <Select.Trigger className={`w-full max-w-full px-3 py-2 rounded-xl min-w-0 text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
                 selectedModel !== 'all'
                   ? 'border-accent text-accent font-semibold'
-                  : 'border-border text-foreground focus:border-accent'
+                  : 'text-foreground'
               }`}>
                 <Select.Value className="truncate text-xs text-left" />
                 <Select.Indicator className="w-4 h-4 text-muted shrink-0" />
@@ -492,10 +492,10 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               className="w-full min-w-0"
             >
               <Select.Trigger
-                className={`w-full max-w-full px-3 py-2 rounded-[8px] bg-surface-secondary border focus:outline-none focus-visible:ring-2 focus-visible:ring-focus transition min-w-0 text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
+                className={`w-full max-w-full px-3 py-2 rounded-xl focus:outline-none min-w-0 text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
                   selectedVehicleId !== 'all'
                     ? 'border-accent text-accent font-semibold'
-                    : 'border-border text-foreground focus:border-accent'
+                    : 'text-foreground'
                 }`}
               >
                 <Select.Value className="truncate text-xs text-left" />
@@ -543,10 +543,10 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               aria-label="Filter by region"
               className="w-full min-w-0"
             >
-              <Select.Trigger className={`w-full max-w-full px-3 py-2 rounded-[8px] bg-surface-secondary border transition min-w-0 text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
+              <Select.Trigger className={`w-full max-w-full px-3 py-2 rounded-xl min-w-0 text-xs flex items-center justify-between gap-1.5 cursor-pointer ${
                 selectedRegion !== 'all'
                   ? 'border-accent text-accent font-semibold'
-                  : 'border-border text-foreground focus:border-accent'
+                  : 'text-foreground'
               }`}>
                 <Select.Value className="truncate text-xs text-left" />
                 <Select.Indicator className="w-4 h-4 text-muted shrink-0" />
@@ -582,9 +582,9 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               className="w-full min-w-0"
             >
               <Select.Trigger
-                className={`w-full max-w-full px-3 py-2 rounded-[8px] bg-surface-secondary border focus:outline-none focus-visible:ring-2 focus-visible:ring-focus transition min-w-0 text-xs flex items-center justify-between gap-1.5 cursor-pointer ${selectedFeature !== 'all'
+                className={`w-full max-w-full px-3 py-2 rounded-xl focus:outline-none min-w-0 text-xs flex items-center justify-between gap-1.5 cursor-pointer ${selectedFeature !== 'all'
                   ? 'border-success text-success font-semibold'
-                  : 'border-border text-foreground focus:border-accent'
+                  : 'text-foreground'
                   }`}
               >
                 <Select.Value className="truncate text-xs text-left" />
@@ -618,17 +618,17 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
       {/* 2. MIDDLE: Streamlined Taxonomy & View Deck */}
       <div>
         {/* Main Taxonomy Controls Bar */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 min-w-0 bg-surface p-2 sm:p-2.5 rounded-xl border border-border">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 min-w-0 dash-tactile-card p-2 sm:p-2.5 rounded-2xl">
           {/* Left: Role Filter Tabs (Styled to match Messages/Vehicles tabs without scroller clipping) */}
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 min-w-0">
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-default border border-border shrink-0">
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl dash-tactile-well shrink-0">
               <button
                 type="button"
                 onClick={() => onRoleChange('all')}
                 className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   selectedRole === 'all'
-                    ? 'bg-segment border border-border shadow-sm text-segment-foreground'
-                    : 'text-muted hover:text-foreground hover:bg-surface-secondary/50 border border-transparent'
+                    ? 'tactile-segment-active text-segment-foreground'
+                    : 'text-muted hover:text-foreground hover:bg-foreground/5 border border-transparent'
                 }`}
               >
                 All Roles
@@ -639,8 +639,8 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                 onClick={() => onRoleChange('trigger')}
                 className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   selectedRole === 'trigger'
-                    ? 'bg-segment border border-border shadow-sm text-warning font-bold'
-                    : 'text-muted hover:text-warning hover:bg-surface-secondary/50 border border-transparent'
+                    ? 'tactile-segment-active text-warning font-bold'
+                    : 'text-muted hover:text-warning hover:bg-foreground/5 border border-transparent'
                 }`}
               >
                 Triggers
@@ -651,8 +651,8 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                 onClick={() => onRoleChange('condition')}
                 className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   selectedRole === 'condition'
-                    ? 'bg-segment border border-border shadow-sm text-accent font-bold'
-                    : 'text-muted hover:text-accent hover:bg-surface-secondary/50 border border-transparent'
+                    ? 'tactile-segment-active text-accent font-bold'
+                    : 'text-muted hover:text-accent hover:bg-foreground/5 border border-transparent'
                 }`}
               >
                 Conditions
@@ -663,8 +663,8 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                 onClick={() => onRoleChange('action')}
                 className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                   selectedRole === 'action'
-                    ? 'bg-segment border border-border shadow-sm text-success font-bold'
-                    : 'text-muted hover:text-success hover:bg-surface-secondary/50 border border-transparent'
+                    ? 'tactile-segment-active text-success font-bold'
+                    : 'text-muted hover:text-success hover:bg-foreground/5 border border-transparent'
                 }`}
               >
                 Actions
@@ -673,9 +673,9 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
           </div>
 
           {/* Right: CAN Bus Filter, Category Dropdown, Subsystems Multi-Select, View Mode & Result Metrics */}
-          <div className="flex flex-wrap items-center justify-between sm:justify-start lg:justify-end gap-2 text-xs w-full lg:w-auto min-w-0">
+          <div className="flex flex-wrap items-center justify-between sm:justify-start lg:justify-end gap-1.5 text-xs w-full lg:w-auto min-w-0">
             {/* CAN Bus Filter Dropdown */}
-            <div className="relative flex-1 sm:flex-initial min-w-[140px] max-w-full">
+            <div className="relative flex-1 sm:flex-initial min-w-[115px] max-w-full">
               <Select
                 selectedKey={selectedBus}
                 onSelectionChange={key => onBusChange(String(key) as CatalogBusFilterValue)}
@@ -683,10 +683,10 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                 className="w-full min-w-0"
               >
                 <Select.Trigger
-                  className={`w-full h-9 px-3 rounded-xl bg-default border focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus:border-focus text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer transition hover:border-accent/40 ${
+                  className={`w-full h-9 px-3 rounded-xl focus:outline-none text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer ${
                     selectedBus !== 'all'
                       ? 'border-accent text-accent font-semibold bg-accent-soft/20'
-                      : 'border-border text-foreground'
+                      : 'text-foreground'
                   }`}
                 >
                   <Select.Value className="truncate text-xs text-left" />
@@ -727,7 +727,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
             </div>
 
             {/* Category Dropdown */}
-            <div className="relative flex-1 sm:flex-initial min-w-[130px] max-w-full">
+            <div className="relative flex-1 sm:flex-initial min-w-[144px] max-w-full">
               <Select
                 selectedKey={selectedCategory}
                 onSelectionChange={key => {
@@ -738,7 +738,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                 aria-label="Filter by category"
                 className="w-full min-w-0"
               >
-                <Select.Trigger className="w-full h-9 px-3 rounded-xl bg-default border border-border text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus:border-focus text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer transition hover:border-accent/40">
+                <Select.Trigger className="w-full h-9 px-3 rounded-xl text-foreground focus:outline-none text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer">
                   <Select.Value className="truncate text-xs text-left" />
                   <Select.Indicator className="w-3.5 h-3.5 text-muted shrink-0" />
                 </Select.Trigger>
@@ -758,16 +758,16 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
             </div>
 
             {/* Subsystems Multi-Select Dropdown (Directly next to Category Dropdown) */}
-            <div className="relative flex-1 sm:flex-initial min-w-[150px] max-w-full" ref={subsystemsRef}>
+            <div className="relative flex-1 sm:flex-initial min-w-[145px] max-w-full" ref={subsystemsRef}>
               <button
                 type="button"
                 onClick={() => setIsSubsystemsOpen(prev => !prev)}
                 aria-expanded={isSubsystemsOpen}
                 aria-label="Filter by subsystems"
-                className={`w-full h-9 px-3 rounded-xl bg-default border text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer transition hover:border-accent/40 ${
+                className={`w-full h-9 px-3 rounded-xl text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer transition dash-tactile-well ${
                   selectedSubcategories.length > 0
-                    ? 'border-accent text-accent font-semibold bg-accent-soft/20'
-                    : 'border-border text-foreground'
+                    ? '!border-accent text-accent font-semibold'
+                    : 'text-foreground hover:border-accent/45'
                 }`}
               >
                 <div className="flex items-center gap-1.5 truncate">
@@ -872,15 +872,15 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
 
             {/* View Mode Toggle: Grid vs Grouped (Styled matching Messages/Vehicles tabs without scroller clipping) */}
             {onViewModeChange && (
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-default border border-border shrink-0">
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl dash-tactile-well shrink-0">
                 <button
                   type="button"
                   onClick={() => onViewModeChange('grid')}
                   aria-label="Standard Grid View"
                   className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                     viewMode === 'grid'
-                      ? 'bg-segment border border-border shadow-sm text-segment-foreground'
-                      : 'text-muted hover:text-foreground hover:bg-surface-secondary/50 border border-transparent'
+                      ? 'tactile-segment-active text-segment-foreground'
+                      : 'text-muted hover:text-foreground hover:bg-foreground/5 border border-transparent'
                   }`}
                 >
                   <LayoutGrid className={`w-3.5 h-3.5 ${viewMode === 'grid' ? 'text-accent' : 'text-muted'}`} />
@@ -893,8 +893,8 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                   aria-label="Group commands by subsystem & function"
                   className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
                     viewMode === 'grouped'
-                      ? 'bg-segment border border-border shadow-sm text-segment-foreground'
-                      : 'text-muted hover:text-foreground hover:bg-surface-secondary/50 border border-transparent'
+                      ? 'tactile-segment-active text-segment-foreground'
+                      : 'text-muted hover:text-foreground hover:bg-foreground/5 border border-transparent'
                   }`}
                 >
                   <FolderKanban className={`w-3.5 h-3.5 ${viewMode === 'grouped' ? 'text-accent' : 'text-muted'}`} />
@@ -916,7 +916,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
                 </button>
               )}
 
-              <span className="h-9 px-3 rounded-xl bg-default border border-border text-muted font-mono text-xs flex items-center justify-center shrink-0">
+              <span className="h-9 px-3 rounded-xl dash-tactile-well text-muted font-mono text-xs flex items-center justify-center shrink-0">
                 {filteredCount}/{totalCount}
               </span>
             </div>
@@ -933,11 +933,11 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
           aria-label="Search catalog commands"
           className="flex-1 min-w-0"
         >
-          <SearchField.Group className="relative w-full flex items-center rounded-xl bg-field border border-border focus-within:border-accent focus-within:ring-1 focus-within:ring-focus shadow-sm transition px-3 py-2 text-xs">
+          <SearchField.Group className="relative w-full flex items-center rounded-xl px-3 py-2 text-xs">
             <SearchField.SearchIcon className="w-4 h-4 text-muted mr-2 shrink-0" />
             <SearchField.Input
               placeholder="Search by name, ID, CAN ID, contributor (@handle), or data byte..."
-              className="w-full bg-transparent text-xs text-field-foreground placeholder:text-field-placeholder focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              className="w-full bg-transparent text-xs text-field-foreground placeholder:text-field-placeholder focus:outline-none"
             />
             {search && (
               <SearchField.ClearButton
@@ -951,11 +951,11 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
         {/* Action buttons: Expand/Collapse (when grouped), Categories & New CAN Command */}
         <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
           {viewMode === 'grouped' && onExpandAll && onCollapseAll && (
-            <div className="inline-flex items-center p-0.5 rounded-xl bg-surface-secondary border border-border text-xs shrink-0 shadow-sm">
+            <div className="inline-flex items-center p-0.5 rounded-xl dash-tactile-btn text-xs shrink-0">
               <button
                 type="button"
                 onClick={onExpandAll}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-foreground hover:bg-surface-tertiary transition text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-foreground hover:bg-surface-secondary/70 transition text-xs font-semibold cursor-pointer"
                 title="Expand all groups"
               >
                 <Maximize2 className="w-3.5 h-3.5 text-accent shrink-0" />
@@ -965,7 +965,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               <button
                 type="button"
                 onClick={onCollapseAll}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-foreground hover:bg-surface-tertiary transition text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-foreground hover:bg-surface-secondary/70 transition text-xs font-semibold cursor-pointer"
                 title="Collapse all groups"
               >
                 <Minimize2 className="w-3.5 h-3.5 text-accent shrink-0" />
@@ -978,7 +978,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
             <button
               type="button"
               onClick={onOpenCategoryManager}
-              className="dash-outline-btn flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 text-xs py-2.5 px-3 sm:px-3.5 whitespace-nowrap rounded-xl"
+              className="dash-tactile-btn flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-foreground py-2.5 px-3 sm:px-3.5 whitespace-nowrap rounded-xl cursor-pointer"
               title="Manage, batch rename, or merge CAN command categories"
             >
               <Layers className="w-4 h-4 text-accent shrink-0" />
@@ -989,7 +989,7 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
           <button
             type="button"
             onClick={onOpenCreateModal}
-            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-accent-foreground font-semibold text-xs shadow-sm transition whitespace-nowrap"
+            className="button button--primary flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-accent text-accent-foreground font-semibold text-xs whitespace-nowrap cursor-pointer"
             title="Create a new CAN automation command"
           >
             <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
