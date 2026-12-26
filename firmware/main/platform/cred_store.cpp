@@ -317,17 +317,17 @@ bool cred_store_get_mqtt_password(std::string& out_password) {
     return cred_get_string_locked(KEY_MQTT_PASS, out_password);
 }
 
-static bool is_valid_ble_phone_id(const std::string& phone_id) {
-    if (phone_id.size() != 12) return false;
-    for (char c : phone_id) {
+static bool is_valid_ble_entity_id(const std::string& id) {
+    if (id.size() != 12) return false;
+    for (char c : id) {
         bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
         if (!ok) return false;
     }
     return true;
 }
 
-static void make_ble_phone_nvs_key(const std::string& phone_id, char out_key[16]) {
-    snprintf(out_key, 16, "bp_%s", phone_id.c_str());
+static void make_ble_prefixed_nvs_key(const char* prefix, const std::string& id, char out_key[16]) {
+    snprintf(out_key, 16, "%s%s", prefix, id.c_str());
 }
 
 static int hex_nibble(char c) {
@@ -337,10 +337,10 @@ static int hex_nibble(char c) {
     return -1;
 }
 
-bool cred_store_set_ble_phone_key(const std::string& phone_id, const uint8_t key[32]) {
-    if (!key || !is_valid_ble_phone_id(phone_id)) return false;
+static bool cred_store_set_ble_key_prefixed(const char* prefix, const std::string& id, const uint8_t key[32]) {
+    if (!key || !is_valid_ble_entity_id(id)) return false;
     char nvs_key[16];
-    make_ble_phone_nvs_key(phone_id, nvs_key);
+    make_ble_prefixed_nvs_key(prefix, id, nvs_key);
     static const char kHex[] = "0123456789abcdef";
     std::string hex(64, '\0');
     for (size_t i = 0; i < 32; ++i) {
@@ -353,11 +353,11 @@ bool cred_store_set_ble_phone_key(const std::string& phone_id, const uint8_t key
     return ok;
 }
 
-bool cred_store_get_ble_phone_key(const std::string& phone_id, uint8_t out_key[32]) {
-    if (!out_key || !is_valid_ble_phone_id(phone_id)) return false;
+static bool cred_store_get_ble_key_prefixed(const char* prefix, const std::string& id, uint8_t out_key[32]) {
+    if (!out_key || !is_valid_ble_entity_id(id)) return false;
     memset(out_key, 0, 32);
     char nvs_key[16];
-    make_ble_phone_nvs_key(phone_id, nvs_key);
+    make_ble_prefixed_nvs_key(prefix, id, nvs_key);
     std::string hex;
     {
         std::lock_guard<std::mutex> lock(s_cred_mutex);
@@ -383,15 +383,16 @@ bool cred_store_get_ble_phone_key(const std::string& phone_id, uint8_t out_key[3
     return true;
 }
 
-bool cred_store_delete_ble_phone_key(const std::string& phone_id) {
-    if (!is_valid_ble_phone_id(phone_id)) return false;
+static bool cred_store_delete_ble_key_prefixed(const char* prefix, const std::string& id) {
+    if (!is_valid_ble_entity_id(id)) return false;
     char nvs_key[16];
-    make_ble_phone_nvs_key(phone_id, nvs_key);
+    make_ble_prefixed_nvs_key(prefix, id, nvs_key);
     std::lock_guard<std::mutex> lock(s_cred_mutex);
     return cred_set_string_locked(nvs_key, "", true);
 }
 
-void cred_store_clear_ble_phone_keys(void) {
+static void cred_store_clear_ble_keys_prefixed(const char* prefix) {
+    const size_t plen = strlen(prefix);
     std::lock_guard<std::mutex> lock(s_cred_mutex);
     std::vector<std::string> keys_to_erase;
     nvs_iterator_t it = nullptr;
@@ -399,7 +400,7 @@ void cred_store_clear_ble_phone_keys(void) {
     while (res == ESP_OK) {
         nvs_entry_info_t info;
         nvs_entry_info(it, &info);
-        if (strncmp(info.key, "bp_", 3) == 0) {
+        if (strncmp(info.key, prefix, plen) == 0) {
             keys_to_erase.emplace_back(info.key);
         }
         res = nvs_entry_next(&it);
@@ -416,6 +417,38 @@ void cred_store_clear_ble_phone_keys(void) {
         nvs_commit(handle);
         nvs_close(handle);
     }
+}
+
+bool cred_store_set_ble_phone_key(const std::string& phone_id, const uint8_t key[32]) {
+    return cred_store_set_ble_key_prefixed("bp_", phone_id, key);
+}
+
+bool cred_store_get_ble_phone_key(const std::string& phone_id, uint8_t out_key[32]) {
+    return cred_store_get_ble_key_prefixed("bp_", phone_id, out_key);
+}
+
+bool cred_store_delete_ble_phone_key(const std::string& phone_id) {
+    return cred_store_delete_ble_key_prefixed("bp_", phone_id);
+}
+
+void cred_store_clear_ble_phone_keys(void) {
+    cred_store_clear_ble_keys_prefixed("bp_");
+}
+
+bool cred_store_set_ble_relay_key(const std::string& relay_id, const uint8_t key[32]) {
+    return cred_store_set_ble_key_prefixed("br_", relay_id, key);
+}
+
+bool cred_store_get_ble_relay_key(const std::string& relay_id, uint8_t out_key[32]) {
+    return cred_store_get_ble_key_prefixed("br_", relay_id, out_key);
+}
+
+bool cred_store_delete_ble_relay_key(const std::string& relay_id) {
+    return cred_store_delete_ble_key_prefixed("br_", relay_id);
+}
+
+void cred_store_clear_ble_relay_keys(void) {
+    cred_store_clear_ble_keys_prefixed("br_");
 }
 
 bool cred_store_hmac_sha256(const uint8_t* key, size_t key_len,

@@ -14,6 +14,12 @@ firmware/sdkconfig
 firmware/sdkconfig.old
 firmware/dependencies.lock
 firmware/managed_components/
+relay-firmware/build/
+relay-firmware/build*/
+relay-firmware/sdkconfig
+relay-firmware/sdkconfig.old
+relay-firmware/dependencies.lock
+relay-firmware/managed_components/
 .pio/
 release_assets/
 backups/

@@ -1,5 +1,7 @@
 #include "ble_mgr.h"
 #include "ble_gatt_srv.h"
+#include "relay_link.h"
+#include "relay_proto.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
 #include "nvs.h"
@@ -321,7 +323,9 @@ static void start_background_ble_scan(bool force_restart = false) {
     if (!pScan) return;
 
     const bool standby = s_ble_standby.load(std::memory_order_relaxed);
-    if ((is_connected && !has_beacons) || (!has_targets && standby)) {
+    const bool want_relay_discovery =
+        !standby && (has_active_websocket_clients() || ble_gatt_srv_has_interactive_client());
+    if ((is_connected && !has_beacons && !want_relay_discovery) || (!has_targets && standby)) {
         if (pScan->isScanning()) {
             pScan->stop();
             if (!has_targets && standby) {
@@ -343,8 +347,12 @@ static void start_background_ble_scan(bool force_restart = false) {
         // Track paired buttons and beacon RSSI while leaving >=80% RF airtime (96% in standby) for Wi-Fi coexistence
         pScan->setInterval(standby ? 500 : 100);
         pScan->setWindow(20);
+    } else if (is_connected && want_relay_discovery) {
+        // Low-duty passive scan (4% RF airtime) for unpaired CAN Do Relay discovery while UI/GATT is open
+        pScan->setInterval(500);
+        pScan->setWindow(20);
     } else {
-        // Active-tier passive iBeacon discovery (~8% duty) when no targets are configured
+        // Active-tier passive iBeacon + relay discovery (~8% duty) when no targets are configured
         pScan->setInterval(250);
         pScan->setWindow(20);
     }
@@ -1267,6 +1275,23 @@ class ScanCallbacks : public NimBLEScanCallbacks {
             wake_ble_worker();
         }
 
+        // 3a. Passive auto-discovery of unpaired CAN Do Relays (0100 UUID + 0xFFFF 6-byte mfg payload)
+        if (has_mfg && rssi >= RELAY_DISCOVERY_MIN_RSSI) {
+            static const NimBLEUUID s_relay_service_uuid(RELAY_SERVICE_UUID);
+            if (advertisedDevice->isAdvertisingService(s_relay_service_uuid)) {
+                uint8_t mfg_count = advertisedDevice->getManufacturerDataCount();
+                for (uint8_t mfg_idx = 0; mfg_idx < mfg_count; ++mfg_idx) {
+                    std::string mfg = advertisedDevice->getManufacturerData(mfg_idx);
+                    RelayBeaconData beacon;
+                    if (relay_beacon_decode_mfg(reinterpret_cast<const uint8_t*>(mfg.data()), mfg.size(), beacon) &&
+                        (beacon.flags & RELAY_ADV_FLAG_UNPAIRED) != 0) {
+                        relay_link_on_beacon(addr.c_str(), a_type, rssi, beacon);
+                        break;
+                    }
+                }
+            }
+        }
+
         // 3. iBeacon / Proximity Detection (scan all manufacturer AD records in multi-AD payloads)
         std::string adv_uuid = "";
         uint16_t adv_major = 0;
@@ -1388,6 +1413,7 @@ static void ble_worker_task(void* pvParameters) {
     (void)pvParameters;
     s_ble_worker_task = xTaskGetCurrentTaskHandle();
     uint32_t last_exit_check = get_time_ms();
+    bool last_want_relay_discovery = false;
 
     while (!s_ble_shutting_down.load(std::memory_order_relaxed)) {
         // 1. Service chord settle (85 ms) and 1-second hold ticks cleanly off the worker task
@@ -1489,10 +1515,20 @@ static void ble_worker_task(void* pvParameters) {
         // 2b. Service BLE GATT Peripheral Server (auth, commands, state notify, PaaK)
         ble_gatt_srv_tick();
 
-        // 3. Beacon Exit Watchdog (runs once per second)
+        // 3. Beacon Exit Watchdog & relay discovery scan-policy check (runs once per second)
         uint32_t now = get_time_ms();
         if (now - last_exit_check >= 1000) {
             last_exit_check = now;
+            const bool want_relay_discovery =
+                !s_ble_standby.load(std::memory_order_relaxed) &&
+                (has_active_websocket_clients() || ble_gatt_srv_has_interactive_client());
+            if (want_relay_discovery != last_want_relay_discovery) {
+                last_want_relay_discovery = want_relay_discovery;
+                if (s_ble_client_connected.load(std::memory_order_relaxed) &&
+                    !s_ble_shutting_down.load(std::memory_order_relaxed)) {
+                    start_background_ble_scan(false);
+                }
+            }
             PsramVector<BeaconTarget> exited;
             {
                 std::lock_guard<std::mutex> lock(s_ble_mutex);

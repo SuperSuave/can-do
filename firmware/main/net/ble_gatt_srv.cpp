@@ -9,6 +9,7 @@ static const char* TAG = "BLE_GATT";
 #include <NimBLEDevice.h>
 #include "host/ble_gap.h"
 #include "host/ble_hs.h"
+#include "host/ble_store.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_random.h"
@@ -28,6 +29,8 @@ static const char* TAG = "BLE_GATT";
 #include "parser.h"
 #include "power_mgr.h"
 #include "psram_alloc.h"
+#include "relay_link.h"
+#include "relay_proto.h"
 #include "track_popup.h"
 #include "uds_engine.h"
 #include "vbat_sensor.h"
@@ -61,15 +64,21 @@ static constexpr uint8_t GATT_CHAR_ID_AUTH         = 1;
 static constexpr uint8_t GATT_CHAR_ID_CMD          = 2;
 static constexpr uint8_t GATT_CHAR_ID_PROV         = 3;
 static constexpr uint8_t GATT_CHAR_ID_CATALOG      = 4;
+static constexpr uint8_t GATT_CHAR_ID_RELAY_AUTH   = 10;
+static constexpr uint8_t GATT_CHAR_ID_RELAY_STATUS = 11;
 
 static constexpr uint8_t CHUNK_FLAG_START          = 0x01;
 static constexpr uint8_t CHUNK_FLAG_END            = 0x02;
 
 static constexpr size_t MAX_PERIPHERAL_CONNS       = 3; // Reserve 1 of 4 slots for HID button
+static constexpr size_t RESERVED_RELAY_CONNS       = 1; // Reserve 1 peripheral slot when relay paired/pairing
 static constexpr size_t MAX_ENROLLED_PHONES        = 6;
 static constexpr size_t MAX_PENDING_STATE_UPDATES  = 32;
 static constexpr size_t GATT_RX_MAX_PAYLOAD        = 512;
 static constexpr UBaseType_t GATT_RX_QUEUE_LEN     = 16;
+
+static constexpr uint32_t RELAY_RSSI_POLL_ACTIVE_MS  = 2000U;
+static constexpr uint32_t RELAY_RSSI_POLL_STANDBY_MS = 5000U;
 
 static constexpr uint32_t WIFI_SCAN_TIMEOUT_MS     = 12000U;
 static constexpr uint32_t WIFI_WATCH_TIMEOUT_MS    = 35000U;
@@ -108,6 +117,12 @@ static constexpr const char* NVS_KEY_GATT_PHONES   = "gatt_phones";
 // ============================================================================
 // Data Structures
 // ============================================================================
+enum class SessionRole : uint8_t {
+    UNKNOWN = 0,
+    PHONE   = 1,
+    RELAY   = 2,
+};
+
 enum class PaakState : uint8_t {
     AWAY = 0,
     CONNECTED_FAR = 1,
@@ -118,11 +133,15 @@ enum class ConnParamProfile : uint8_t {
     NONE = 0,
     FAST = 1,
     STANDBY_FAR = 2,
+    RELAY_FAST = 3,
+    RELAY_IDLE = 4,
 };
 
 struct EnrolledPhone {
     std::string phone_id;
     std::string name;
+    std::string peer_id_addr;
+    uint8_t peer_id_addr_type = 0;
     bool paak_enabled = true;
     bool auto_lock = true;
     bool auto_unlock = false;
@@ -134,8 +153,11 @@ struct EnrolledPhone {
 
 struct GattSession {
     bool in_use = false;
+    SessionRole role = SessionRole::UNKNOWN;
     uint16_t conn_handle = BLE_HS_CONN_HANDLE_NONE;
     char peer_addr[20] = {0};
+    char peer_id_addr[20] = {0};
+    uint8_t peer_id_addr_type = 0;
     uint8_t nonce[16] = {0};
     uint32_t connected_ms = 0;
     uint16_t mtu = 23;
@@ -145,13 +167,19 @@ struct GattSession {
     bool state_subscribed = false;
     bool prov_subscribed = false;
     bool catalog_subscribed = false;
+    bool relay_auth_subscribed = false;
+    bool relay_ctrl_subscribed = false;
+    bool relay_ctrl_indicate = false;
+    uint32_t relay_ctrl_sub_seq = 0;
+    bool relay_fast_requested = false;
     bool disconnect_requested = false;
     uint32_t last_interactive_ms = 0;
     uint8_t tx_seq = 0;
     char phone_id[16] = {0};
     char phone_name[36] = {0};
+    char relay_id[16] = {0};
 
-    // PaaK runtime state
+    // PaaK runtime state (PHONE sessions only)
     PaakState paak_state = PaakState::CONNECTED_FAR;
     bool has_rssi = false;
     int8_t last_rssi = -100;
@@ -199,6 +227,11 @@ static NimBLECharacteristic* s_char_cmd = nullptr;
 static NimBLECharacteristic* s_char_state = nullptr;
 static NimBLECharacteristic* s_char_prov = nullptr;
 static NimBLECharacteristic* s_char_catalog = nullptr;
+static NimBLECharacteristic* s_char_relay_info = nullptr;
+static NimBLECharacteristic* s_char_relay_auth = nullptr;
+static NimBLECharacteristic* s_char_relay_ctrl = nullptr;
+static NimBLECharacteristic* s_char_relay_status = nullptr;
+static NimBLECharacteristic* s_char_relay_ota = nullptr;
 
 // Worker-only async provisioning trackers (accessed strictly from ble_worker_task)
 struct WifiScanWait {
@@ -228,6 +261,7 @@ static PsramUnorderedMap<std::string, std::string> s_pending_state_updates;
 
 static PsramString s_cached_device_info_json;
 static uint8_t s_last_adv_flags = 0xFF;
+static uint8_t s_last_adv_target_suffix[2] = {0, 0};
 
 static std::atomic<bool> s_initialized{false};
 static std::atomic<bool> s_shutting_down{false};
@@ -312,12 +346,45 @@ static size_t count_active_sessions_locked(void) {
     return n;
 }
 
+static size_t count_phone_sessions_locked(uint16_t exclude_handle = BLE_HS_CONN_HANDLE_NONE) {
+    size_t n = 0;
+    for (const auto& s : s_sessions) {
+        if (s.in_use && s.role == SessionRole::PHONE && s.conn_handle != exclude_handle) {
+            ++n;
+        }
+    }
+    return n;
+}
+
+static size_t count_non_relay_sessions_locked(uint16_t exclude_handle = BLE_HS_CONN_HANDLE_NONE) {
+    size_t n = 0;
+    for (const auto& s : s_sessions) {
+        if (s.in_use && s.role != SessionRole::RELAY && s.conn_handle != exclude_handle) {
+            ++n;
+        }
+    }
+    return n;
+}
+
+static bool is_known_enrolled_phone_addr_locked(const std::string& id_addr) {
+    if (id_addr.empty()) return false;
+    for (const auto& p : s_enrolled_phones) {
+        if (!p.peer_id_addr.empty() && strcasecmp(p.peer_id_addr.c_str(), id_addr.c_str()) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static inline uint32_t now_ms_nonzero(void) {
     uint32_t t = now_ms();
     return (t == 0) ? 1U : t;
 }
 
 static inline bool is_session_interactive_locked(const GattSession& s, uint32_t ts) {
+    if (s.role != SessionRole::PHONE) {
+        return false;
+    }
     const bool any_ui_sub = s.state_subscribed || s.prov_subscribed || s.catalog_subscribed;
     return s.in_use && s.authenticated && any_ui_sub &&
            s.last_interactive_ms != 0 &&
@@ -365,8 +432,20 @@ static void apply_session_conn_params(uint16_t conn_handle, ConnParamProfile des
         params.itvl_max = 160;
         params.latency = 3;
         params.supervision_timeout = 500;
+    } else if (desired == ConnParamProfile::RELAY_IDLE) {
+        // Relay Idle / Standby: 100-150 ms, slave latency 1, supervision timeout 4000 ms
+        params.itvl_min = 80;
+        params.itvl_max = 120;
+        params.latency = 1;
+        params.supervision_timeout = 400;
+    } else if (desired == ConnParamProfile::RELAY_FAST) {
+        // Relay Active / Plan Upload: 15-30 ms, slave latency 0, supervision timeout 4000 ms
+        params.itvl_min = 12;
+        params.itvl_max = 24;
+        params.latency = 0;
+        params.supervision_timeout = 400;
     } else {
-        // 15-30 ms, latency 0, supervision timeout 5000 ms
+        // Phone FAST: 15-30 ms, latency 0, supervision timeout 5000 ms
         params.itvl_min = 12;
         params.itvl_max = 24;
         params.latency = 0;
@@ -440,7 +519,7 @@ static void recompute_subscriber_counts_locked(void) {
     int subs = 0;
     int interactive = 0;
     for (const auto& s : s_sessions) {
-        if (s.in_use && s.authenticated) {
+        if (s.in_use && s.authenticated && s.role == SessionRole::PHONE) {
             if (s.state_subscribed) {
                 ++subs;
             }
@@ -555,6 +634,14 @@ static void load_enrolled_phones(void) {
         ep.phone_id = pid->valuestring;
         cJSON* nm = cJSON_GetObjectItem(item, "name");
         ep.name = (cJSON_IsString(nm) && nm->valuestring[0] != '\0') ? nm->valuestring : "Phone";
+        cJSON* pa = cJSON_GetObjectItem(item, "peer_id_addr");
+        if (cJSON_IsString(pa) && pa->valuestring[0] != '\0') {
+            ep.peer_id_addr = pa->valuestring;
+        }
+        cJSON* pat = cJSON_GetObjectItem(item, "peer_id_addr_type");
+        if (cJSON_IsNumber(pat)) {
+            ep.peer_id_addr_type = static_cast<uint8_t>(pat->valueint);
+        }
         cJSON* pe = cJSON_GetObjectItem(item, "paak_enabled");
         ep.paak_enabled = cJSON_IsBool(pe) ? cJSON_IsTrue(pe) : true;
         cJSON* al = cJSON_GetObjectItem(item, "auto_lock");
@@ -588,6 +675,10 @@ static void persist_enrolled_phones(void) {
             if (!obj) continue;
             cJSON_AddStringToObject(obj, "phone_id", p.phone_id.c_str());
             cJSON_AddStringToObject(obj, "name", p.name.c_str());
+            if (!p.peer_id_addr.empty()) {
+                cJSON_AddStringToObject(obj, "peer_id_addr", p.peer_id_addr.c_str());
+                cJSON_AddNumberToObject(obj, "peer_id_addr_type", p.peer_id_addr_type);
+            }
             cJSON_AddBoolToObject(obj, "paak_enabled", p.paak_enabled);
             cJSON_AddBoolToObject(obj, "auto_lock", p.auto_lock);
             cJSON_AddBoolToObject(obj, "auto_unlock", p.auto_unlock);
@@ -758,11 +849,14 @@ static uint8_t compute_adv_flags_and_refresh_info(void) {
     }
     const bool unprov = (!has_phones && !wifi_up && network_mgr_get_known_networks().empty());
 
+    const bool relay_pairing = relay_link_is_pairing_open();
+
     uint8_t flags = 0;
-    if (unprov)       flags |= 0x01;
-    if (pairing_open) flags |= 0x02;
-    if (wifi_up)      flags |= 0x04;
-    if (awake)        flags |= 0x08;
+    if (unprov)        flags |= 0x01;
+    if (pairing_open)  flags |= 0x02;
+    if (wifi_up)       flags |= 0x04;
+    if (awake)         flags |= 0x08;
+    if (relay_pairing) flags |= PRIMARY_ADV_FLAG_RELAY_PAIRING;
 
     cJSON* root = cJSON_CreateObject();
     if (root) {
@@ -811,8 +905,12 @@ static void configure_and_start_advertising(bool force_reconfig) {
         return;
     }
 
+    uint8_t target_suffix[2] = {0, 0};
+    const bool relay_pairing = relay_link_is_pairing_open(target_suffix);
     uint8_t flags = compute_adv_flags_and_refresh_info();
-    const bool flags_changed = (flags != s_last_adv_flags);
+    const bool flags_changed = (flags != s_last_adv_flags) ||
+                               (target_suffix[0] != s_last_adv_target_suffix[0]) ||
+                               (target_suffix[1] != s_last_adv_target_suffix[1]);
 
     if (force_reconfig || flags_changed) {
         if (pAdv->isAdvertising()) {
@@ -824,22 +922,26 @@ static void configure_and_start_advertising(bool force_reconfig) {
         advData.setFlags(BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP);
         advData.addServiceUUID(NimBLEUUID(GATT_SERVICE_UUID));
 
-        // Scan Response packet (<= 31 B): Full device name + compact manufacturer data
+        // Scan Response packet (<= 31 B): Full device name + compact manufacturer data.
+        // Extends to 6 bytes with target_mac_suffix when targeted relay pairing is active;
+        // existing mobile app parses bytes 0..3 only and ignores trailing bytes.
         NimBLEAdvertisementData scanData;
         scanData.setName(g_device_id);
-        uint8_t mfg[4] = {0xFF, 0xFF, GATT_PROTO_VER, flags};
-        scanData.setManufacturerData(mfg, sizeof(mfg));
+        uint8_t mfg[6] = {0xFF, 0xFF, GATT_PROTO_VER, flags, target_suffix[0], target_suffix[1]};
+        scanData.setManufacturerData(mfg, relay_pairing ? 6U : 4U);
 
         pAdv->enableScanResponse(true);
         pAdv->setAdvertisementData(advData);
         pAdv->setScanResponseData(scanData);
 
-        const uint16_t itvl = (s_standby.load(std::memory_order_relaxed) && !pairing_open)
+        const uint16_t itvl = (s_standby.load(std::memory_order_relaxed) && !pairing_open && !relay_pairing)
             ? ADV_ITVL_STANDBY_UNITS
             : ADV_ITVL_ACTIVE_UNITS;
         pAdv->setMinInterval(itvl);
         pAdv->setMaxInterval(itvl);
         s_last_adv_flags = flags;
+        s_last_adv_target_suffix[0] = target_suffix[0];
+        s_last_adv_target_suffix[1] = target_suffix[1];
     }
 
     if (!pAdv->isAdvertising()) {
@@ -861,39 +963,74 @@ class GattServerCallbacks : public NimBLEServerCallbacks {
         uint16_t handle = connInfo.getConnHandle();
         uint16_t mtu = connInfo.getMTU();
         std::string addr = connInfo.getAddress().toString();
+        NimBLEAddress id_addr_obj = connInfo.getIdAddress();
+        std::string id_addr = id_addr_obj.toString();
+        uint8_t id_addr_type = id_addr_obj.getType();
         uint32_t ts = now_ms();
 
+        // Query relay state BEFORE acquiring s_gatt_mutex (lock-ordering safety)
+        const bool has_paired_relays = relay_link_has_paired_relays();
+        const bool relay_pairing = relay_link_is_pairing_open();
+        const bool reserve_relay_slot = has_paired_relays || relay_pairing;
+        const bool is_known_relay = relay_link_is_known_peer_addr(id_addr.c_str());
+
         bool placed = false;
+        bool rejected_for_relay_slot = false;
         size_t active = 0;
         {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
-            for (auto& s : s_sessions) {
-                if (!s.in_use) {
-                    s = {};
-                    s.in_use = true;
-                    s.conn_handle = handle;
-                    copy_cstr(s.peer_addr, sizeof(s.peer_addr), addr);
-                    esp_fill_random(s.nonce, sizeof(s.nonce));
-                    s.connected_ms = ts;
-                    s.mtu = (mtu >= 23) ? mtu : 23;
-                    placed = true;
-                    break;
+            const size_t non_relay_conns = count_non_relay_sessions_locked();
+            const size_t max_non_relay_conns = reserve_relay_slot
+                ? (MAX_PERIPHERAL_CONNS - RESERVED_RELAY_CONNS)
+                : MAX_PERIPHERAL_CONNS;
+            // Enforce RESERVED_RELAY_CONNS against all non-relay peers (including RPA / new phones):
+            //  - When targeted relay pairing is closed, only known paired relays may use the reserved slot.
+            //  - When targeted relay pairing is open, allow an unknown peer (potential new relay) into
+            //    the reserved slot, while still immediately blocking known enrolled phones.
+            const bool block_reserved_slot =
+                !is_known_relay && reserve_relay_slot && (non_relay_conns >= max_non_relay_conns) &&
+                (!relay_pairing || is_known_enrolled_phone_addr_locked(id_addr));
+            if (block_reserved_slot) {
+                rejected_for_relay_slot = true;
+            } else {
+                for (auto& s : s_sessions) {
+                    if (!s.in_use) {
+                        s = {};
+                        s.in_use = true;
+                        s.role = is_known_relay ? SessionRole::RELAY : SessionRole::UNKNOWN;
+                        s.conn_handle = handle;
+                        copy_cstr(s.peer_addr, sizeof(s.peer_addr), addr);
+                        copy_cstr(s.peer_id_addr, sizeof(s.peer_id_addr), id_addr);
+                        s.peer_id_addr_type = id_addr_type;
+                        esp_fill_random(s.nonce, sizeof(s.nonce));
+                        s.connected_ms = ts;
+                        s.mtu = (mtu >= 23) ? mtu : 23;
+                        placed = true;
+                        break;
+                    }
                 }
             }
             active = count_active_sessions_locked();
         }
 
         if (!placed) {
-            ESP_LOGW(TAG, "Rejecting peripheral conn handle=%u (%s): max slots reached", handle, addr.c_str());
+            ESP_LOGW(TAG, "Rejecting peripheral conn handle=%u (%s): %s",
+                     handle, addr.c_str(),
+                     rejected_for_relay_slot ? "relay slot reserved" : "max slots reached");
+            bool queued = false;
             if (s_gatt_rx_queue) {
                 GattRxItem item = {};
                 item.conn_handle = handle;
                 item.char_id = 0xFF; // sentinel: force disconnect
-                xQueueSend(s_gatt_rx_queue, &item, 0);
+                queued = (xQueueSend(s_gatt_rx_queue, &item, 0) == pdTRUE);
+            }
+            if (!queued && pServer) {
+                pServer->disconnect(handle);
             }
         } else {
-            ESP_LOGI(TAG, "Peripheral client connected: handle=%u addr=%s mtu=%u (active=%zu/%zu)",
-                     handle, addr.c_str(), mtu, active, MAX_PERIPHERAL_CONNS);
+            ESP_LOGI(TAG, "Peripheral client connected: handle=%u addr=%s mtu=%u role=%s (active=%zu/%zu)",
+                     handle, addr.c_str(), mtu, is_known_relay ? "relay" : "unknown",
+                     active, MAX_PERIPHERAL_CONNS);
         }
 
         if (active < MAX_PERIPHERAL_CONNS) {
@@ -909,12 +1046,14 @@ class GattServerCallbacks : public NimBLEServerCallbacks {
         std::string phone_id;
         std::string phone_name;
         bool was_near = false;
+        bool was_relay = false;
 
         {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
             GattSession* s = find_session_locked(handle);
             if (s) {
-                if (s->authenticated && s->paak_state == PaakState::NEAR && s->phone_id[0] != '\0') {
+                was_relay = (s->role == SessionRole::RELAY);
+                if (!was_relay && s->authenticated && s->paak_state == PaakState::NEAR && s->phone_id[0] != '\0') {
                     was_near = true;
                     phone_id = s->phone_id;
                     phone_name = s->phone_name;
@@ -937,8 +1076,15 @@ class GattServerCallbacks : public NimBLEServerCallbacks {
             recompute_subscriber_counts_locked();
         }
 
+        // Notify relay_link directly (s_gatt_mutex is already released) so a full RX queue
+        // can never drop a relay disconnect and leave stale READY state behind.
+        if (was_relay) {
+            relay_link_on_disconnect(handle);
+        }
+
         ESP_LOGI(TAG, "Peripheral client disconnected: handle=%u reason=0x%02x%s",
-                 handle, reason, was_near ? " (PaaK grace timer armed)" : "");
+                 handle, reason,
+                 was_relay ? " (relay)" : (was_near ? " (PaaK grace timer armed)" : ""));
         s_adv_restart_needed.store(true, std::memory_order_relaxed);
         ble_mgr_wake_worker();
     }
@@ -972,11 +1118,36 @@ class GattServerCallbacks : public NimBLEServerCallbacks {
     }
 
     void onAuthenticationComplete(NimBLEConnInfo& connInfo) override {
-        ESP_LOGI(TAG, "BLE link auth complete: handle=%u enc=%d bonded=%d key_sz=%u",
+        NimBLEAddress id_addr_obj = connInfo.getIdAddress();
+        std::string id_addr = id_addr_obj.toString();
+        uint8_t id_addr_type = id_addr_obj.getType();
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(connInfo.getConnHandle());
+            if (s && !id_addr_obj.isNull()) {
+                copy_cstr(s->peer_id_addr, sizeof(s->peer_id_addr), id_addr);
+                s->peer_id_addr_type = id_addr_type;
+            }
+        }
+        ESP_LOGI(TAG, "BLE link auth complete: handle=%u id=%s enc=%d bonded=%d key_sz=%u",
                  connInfo.getConnHandle(),
+                 id_addr.c_str(),
                  connInfo.isEncrypted() ? 1 : 0,
                  connInfo.isBonded() ? 1 : 0,
                  (unsigned)connInfo.getSecKeySize());
+    }
+
+    void onIdentity(NimBLEConnInfo& connInfo) override {
+        NimBLEAddress id_addr_obj = connInfo.getIdAddress();
+        if (id_addr_obj.isNull()) return;
+        std::string id_addr = id_addr_obj.toString();
+        uint8_t id_addr_type = id_addr_obj.getType();
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(connInfo.getConnHandle());
+        if (s) {
+            copy_cstr(s->peer_id_addr, sizeof(s->peer_id_addr), id_addr);
+            s->peer_id_addr_type = id_addr_type;
+        }
     }
 } s_server_callbacks;
 
@@ -1008,7 +1179,7 @@ class AuthCharCallbacks : public NimBLECharacteristicCallbacks {
         {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
             GattSession* s = find_session_locked(connInfo.getConnHandle());
-            if (s) {
+            if (s && s->role != SessionRole::RELAY) {
                 memcpy(nonce, s->nonce, sizeof(nonce));
                 found = true;
             }
@@ -1048,7 +1219,7 @@ class AuthCharCallbacks : public NimBLECharacteristicCallbacks {
         (void)pChar;
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
         GattSession* s = find_session_locked(connInfo.getConnHandle());
-        if (s) {
+        if (s && s->role != SessionRole::RELAY) {
             s->auth_subscribed = (subValue & 0x0001) != 0;
         }
     }
@@ -1081,11 +1252,11 @@ class StateCharCallbacks : public NimBLECharacteristicCallbacks {
         {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
             GattSession* s = find_session_locked(connInfo.getConnHandle());
-            if (s) {
+            if (s && s->role != SessionRole::RELAY) {
                 s->state_subscribed = (subValue & 0x0001) != 0;
                 if (s->state_subscribed) {
                     s->last_interactive_ms = now_ms_nonzero();
-                    wake_pm = s->authenticated;
+                    wake_pm = s->authenticated && s->role == SessionRole::PHONE;
                 }
             }
             recompute_subscriber_counts_locked();
@@ -1122,11 +1293,11 @@ class ProvCharCallbacks : public NimBLECharacteristicCallbacks {
         {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
             GattSession* s = find_session_locked(connInfo.getConnHandle());
-            if (s) {
+            if (s && s->role != SessionRole::RELAY) {
                 s->prov_subscribed = (subValue & 0x0001) != 0;
                 if (s->prov_subscribed) {
                     s->last_interactive_ms = now_ms_nonzero();
-                    wake_pm = s->authenticated;
+                    wake_pm = s->authenticated && s->role == SessionRole::PHONE;
                 }
             }
             recompute_subscriber_counts_locked();
@@ -1163,11 +1334,11 @@ class CatalogCharCallbacks : public NimBLECharacteristicCallbacks {
         {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
             GattSession* s = find_session_locked(connInfo.getConnHandle());
-            if (s) {
+            if (s && s->role != SessionRole::RELAY) {
                 s->catalog_subscribed = (subValue & 0x0001) != 0;
                 if (s->catalog_subscribed) {
                     s->last_interactive_ms = now_ms_nonzero();
-                    wake_pm = s->authenticated;
+                    wake_pm = s->authenticated && s->role == SessionRole::PHONE;
                 }
             }
             recompute_subscriber_counts_locked();
@@ -1179,9 +1350,218 @@ class CatalogCharCallbacks : public NimBLECharacteristicCallbacks {
     }
 } s_catalog_callbacks;
 
+class RelayInfoCharCallbacks : public NimBLECharacteristicCallbacks {
+    void onRead(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
+        (void)connInfo;
+        uint8_t buf[RELAY_INFO_CHAR_LEN] = {0};
+        relay_link_fill_info_char(buf);
+        pChar->setValue(buf, sizeof(buf));
+    }
+} s_relay_info_callbacks;
+
+class RelayAuthCharCallbacks : public NimBLECharacteristicCallbacks {
+    void onRead(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
+        if (!connInfo.isEncrypted() || connInfo.getSecKeySize() < 16) {
+            uint8_t err[RELAY_AUTH_ERR_LEN] = {
+                static_cast<uint8_t>(RelayAuthOp::ERR),
+                static_cast<uint8_t>(RelayAuthErr::ENC_REQUIRED)
+            };
+            pChar->setValue(err, sizeof(err));
+            return;
+        }
+        uint8_t nonce[16] = {0};
+        bool found = false;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(connInfo.getConnHandle());
+            if (s && s->role != SessionRole::PHONE) {
+                s->role = SessionRole::RELAY;
+                memcpy(nonce, s->nonce, sizeof(nonce));
+                found = true;
+            }
+        }
+        if (!found) {
+            uint8_t err[RELAY_AUTH_ERR_LEN] = {
+                static_cast<uint8_t>(RelayAuthOp::ERR),
+                static_cast<uint8_t>(RelayAuthErr::NO_SESSION)
+            };
+            pChar->setValue(err, sizeof(err));
+            return;
+        }
+        uint8_t buf[RELAY_AUTH_READ_LEN] = {0};
+        buf[0] = RELAY_PROTO_VER;
+        buf[1] = relay_link_is_pairing_open() ? 1 : 0;
+        memcpy(buf + 2, nonce, sizeof(nonce));
+        pChar->setValue(buf, sizeof(buf));
+    }
+
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
+        if (!s_gatt_rx_queue) return;
+        NimBLEAttValue val = pChar->getValue();
+        if (val.size() == 0 || val.size() > GATT_RX_MAX_PAYLOAD) return;
+
+        GattRxItem item = {};
+        item.conn_handle = connInfo.getConnHandle();
+        item.char_id = GATT_CHAR_ID_RELAY_AUTH;
+        item.sec_ok = (connInfo.isEncrypted() && connInfo.getSecKeySize() >= 16) ? 1 : 0;
+        item.len = static_cast<uint16_t>(val.size());
+        memcpy(item.data, val.data(), item.len);
+
+        if (xQueueSend(s_gatt_rx_queue, &item, 0) == pdTRUE) {
+            ble_mgr_wake_worker();
+        }
+    }
+
+    void onSubscribe(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo, uint16_t subValue) override {
+        (void)pChar;
+        const bool sub = (subValue & 0x0001) != 0;
+        const bool sec_ok = connInfo.isEncrypted() && connInfo.getSecKeySize() >= 16;
+        if (sub && !sec_ok) {
+            ESP_LOGW(TAG, "Ignoring unencrypted relay auth subscribe (handle=%u)", connInfo.getConnHandle());
+            return;
+        }
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(connInfo.getConnHandle());
+        if (s && s->role != SessionRole::PHONE) {
+            if (sub) {
+                s->role = SessionRole::RELAY;
+            }
+            s->relay_auth_subscribed = sub;
+        }
+    }
+} s_relay_auth_callbacks;
+
+class RelayCtrlCharCallbacks : public NimBLECharacteristicCallbacks {
+    void onSubscribe(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo, uint16_t subValue) override {
+        (void)pChar;
+        const bool sub_notify = (subValue & 0x0001) != 0;
+        const bool sub_indicate = (subValue & 0x0002) != 0;
+        const bool sub_any = sub_notify || sub_indicate;
+        const bool sec_ok = connInfo.isEncrypted() && connInfo.getSecKeySize() >= 16;
+        if (sub_any && !sec_ok) {
+            ESP_LOGW(TAG, "Ignoring unencrypted relay ctrl subscribe (handle=%u)", connInfo.getConnHandle());
+            return;
+        }
+        const uint16_t handle = connInfo.getConnHandle();
+        bool valid_relay = false;
+        uint32_t sub_seq = 0;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(handle);
+            if (s && s->role != SessionRole::PHONE) {
+                if (sub_any) {
+                    s->role = SessionRole::RELAY;
+                }
+                s->relay_ctrl_subscribed = sub_any;
+                s->relay_ctrl_indicate = sub_indicate;
+                sub_seq = ++s->relay_ctrl_sub_seq;
+                valid_relay = true;
+            }
+        }
+        // Notify relay_link directly (s_gatt_mutex is already released) so a full RX queue
+        // can never drop a ctrl subscribe and strand the relay in AUTHENTICATED.
+        if (valid_relay) {
+            relay_link_on_ctrl_subscribed(handle, sub_any, sub_seq);
+            ble_mgr_wake_worker();
+        }
+    }
+} s_relay_ctrl_callbacks;
+
+class RelayStatusCharCallbacks : public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
+        if (!s_gatt_rx_queue) return;
+        NimBLEAttValue val = pChar->getValue();
+        if (val.size() == 0 || val.size() > GATT_RX_MAX_PAYLOAD) return;
+
+        GattRxItem item = {};
+        item.conn_handle = connInfo.getConnHandle();
+        item.char_id = GATT_CHAR_ID_RELAY_STATUS;
+        item.sec_ok = (connInfo.isEncrypted() && connInfo.getSecKeySize() >= 16) ? 1 : 0;
+        item.len = static_cast<uint16_t>(val.size());
+        memcpy(item.data, val.data(), item.len);
+
+        if (xQueueSend(s_gatt_rx_queue, &item, 0) == pdTRUE) {
+            ble_mgr_wake_worker();
+        }
+    }
+} s_relay_status_callbacks;
+
+class RelayOtaCharCallbacks : public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
+        (void)pChar;
+        ESP_LOGD(TAG, "Relay OTA characteristic write ignored (reserved for Phase 2, handle=%u)",
+                 connInfo.getConnHandle());
+    }
+} s_relay_ota_callbacks;
+
 // ============================================================================
 // Worker-Thread Handlers (ble_worker_task — NO mutex held across external calls)
 // ============================================================================
+static void handle_relay_auth_write(const GattRxItem& item) {
+    uint8_t nonce[16] = {0};
+    char id_addr[20] = {0};
+    uint8_t id_addr_type = 0;
+    bool valid_session = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(item.conn_handle);
+        if (s && s->role != SessionRole::PHONE) {
+            s->role = SessionRole::RELAY;
+            memcpy(nonce, s->nonce, sizeof(nonce));
+            copy_cstr(id_addr, sizeof(id_addr), s->peer_id_addr[0] ? s->peer_id_addr : s->peer_addr);
+            id_addr_type = s->peer_id_addr_type;
+            valid_session = true;
+        }
+    }
+    if (!valid_session) {
+        return;
+    }
+
+    relay_link_on_auth_write(item.conn_handle, item.data, item.len, item.sec_ok != 0,
+                             nonce, id_addr, id_addr_type);
+
+    bool kick = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(item.conn_handle);
+        if (s && !s->authenticated) {
+            if (++s->failed_auth_count >= AUTH_MAX_FAILURES) {
+                kick = true;
+            }
+        }
+    }
+    if (kick && s_server) {
+        ESP_LOGW(TAG, "Disconnecting relay handle=%u after %u failed auth attempts",
+                 item.conn_handle, (unsigned)AUTH_MAX_FAILURES);
+        s_server->disconnect(item.conn_handle);
+    }
+}
+
+static void handle_relay_status_write(const GattRxItem& item) {
+    bool authed_relay = false;
+    bool kick = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(item.conn_handle);
+        if (s && s->authenticated && s->role == SessionRole::RELAY && item.sec_ok) {
+            authed_relay = true;
+        } else if (s) {
+            if (++s->failed_auth_count >= AUTH_MAX_FAILURES) {
+                kick = true;
+            }
+        }
+    }
+    if (!authed_relay) {
+        if (kick && s_server) {
+            ESP_LOGW(TAG, "Disconnecting unauthenticated handle=%u after unauthorized relay status write",
+                     item.conn_handle);
+            s_server->disconnect(item.conn_handle);
+        }
+        return;
+    }
+    relay_link_on_status_write(item.conn_handle, item.data, item.len, item.sec_ok != 0);
+}
+
 static void handle_auth_write(const GattRxItem& item) {
     if (!item.sec_ok) {
         send_auth_notify(item.conn_handle, "{\"t\":\"auth_err\",\"reason\":\"enc_required\"}");
@@ -1210,17 +1590,29 @@ static void handle_auth_write(const GattRxItem& item) {
             : "Phone";
         cJSON_Delete(root);
 
+        const bool reserve_relay_slot = relay_link_has_paired_relays() || relay_link_is_pairing_open();
+        const size_t max_phone_conns = reserve_relay_slot
+            ? (MAX_PERIPHERAL_CONNS - RESERVED_RELAY_CONNS)
+            : MAX_PERIPHERAL_CONNS;
+
         bool allowed = false;
+        bool kick_slot = false;
         const char* deny_reason = "pairing_closed";
         std::string new_phone_id;
         {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
-            if (!s_pairing_mode) {
+            GattSession* s = find_session_locked(item.conn_handle);
+            if (!s) {
+                deny_reason = "no_session";
+            } else if (s->role == SessionRole::RELAY) {
+                deny_reason = "role_mismatch";
+            } else if (count_phone_sessions_locked(item.conn_handle) >= max_phone_conns) {
+                deny_reason = "relay_slot_reserved";
+                kick_slot = true;
+            } else if (!s_pairing_mode) {
                 deny_reason = "pairing_closed";
             } else if (s_enrolled_phones.size() >= MAX_ENROLLED_PHONES) {
                 deny_reason = "max_phones";
-            } else if (!find_session_locked(item.conn_handle)) {
-                deny_reason = "no_session";
             } else {
                 // Generate unique 12-char lowercase hex phone_id
                 for (int attempt = 0; attempt < 8; ++attempt) {
@@ -1241,6 +1633,9 @@ static void handle_auth_write(const GattRxItem& item) {
             char err_buf[64];
             snprintf(err_buf, sizeof(err_buf), "{\"t\":\"pair_err\",\"reason\":\"%s\"}", deny_reason);
             send_auth_notify(item.conn_handle, err_buf);
+            if (kick_slot && s_server) {
+                s_server->disconnect(item.conn_handle);
+            }
             return;
         }
 
@@ -1257,10 +1652,10 @@ static void handle_auth_write(const GattRxItem& item) {
             EnrolledPhone ep;
             ep.phone_id = new_phone_id;
             ep.name = req_name;
-            s_enrolled_phones.push_back(ep);
 
             GattSession* s = find_session_locked(item.conn_handle);
             if (s) {
+                s->role = SessionRole::PHONE;
                 s->authenticated = true;
                 s->failed_auth_count = 0;
                 if (s->state_subscribed || s->prov_subscribed || s->catalog_subscribed) {
@@ -1268,7 +1663,12 @@ static void handle_auth_write(const GattRxItem& item) {
                 }
                 copy_cstr(s->phone_id, sizeof(s->phone_id), new_phone_id);
                 copy_cstr(s->phone_name, sizeof(s->phone_name), req_name);
+                if (s->peer_id_addr[0] != '\0') {
+                    ep.peer_id_addr = s->peer_id_addr;
+                    ep.peer_id_addr_type = s->peer_id_addr_type;
+                }
             }
+            s_enrolled_phones.push_back(ep);
             // Close Pairing Mode immediately once a phone enrolls
             s_pairing_mode = false;
             s_pairing_deadline_ms = 0;
@@ -1299,19 +1699,35 @@ static void handle_auth_write(const GattRxItem& item) {
         std::string mac_hex = cJSON_IsString(mac_item) ? mac_item->valuestring : "";
         cJSON_Delete(root);
 
+        const bool reserve_relay_slot = relay_link_has_paired_relays() || relay_link_is_pairing_open();
+        const size_t max_phone_conns = reserve_relay_slot
+            ? (MAX_PERIPHERAL_CONNS - RESERVED_RELAY_CONNS)
+            : MAX_PERIPHERAL_CONNS;
+
         uint8_t provided_mac[32] = {0};
         uint8_t nonce[16] = {0};
         std::string phone_name;
         bool enrolled_ok = false;
+        bool slot_reserved = false;
         {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
             GattSession* s = find_session_locked(item.conn_handle);
             EnrolledPhone* ep = find_enrolled_locked(pid);
-            if (s && ep) {
-                memcpy(nonce, s->nonce, sizeof(nonce));
-                phone_name = ep->name;
-                enrolled_ok = true;
+            if (s && s->role != SessionRole::RELAY && ep) {
+                if (count_phone_sessions_locked(item.conn_handle) >= max_phone_conns) {
+                    slot_reserved = true;
+                } else {
+                    memcpy(nonce, s->nonce, sizeof(nonce));
+                    phone_name = ep->name;
+                    enrolled_ok = true;
+                }
             }
+        }
+
+        if (slot_reserved) {
+            send_auth_notify(item.conn_handle, "{\"t\":\"auth_err\",\"reason\":\"relay_slot_reserved\"}");
+            if (s_server) s_server->disconnect(item.conn_handle);
+            return;
         }
 
         bool valid = false;
@@ -1329,10 +1745,12 @@ static void handle_auth_write(const GattRxItem& item) {
         if (valid) {
             bool cancelled_exit = false;
             bool wake_pm = false;
+            bool peer_addr_updated = false;
             {
                 std::lock_guard<std::mutex> lock(s_gatt_mutex);
                 GattSession* s = find_session_locked(item.conn_handle);
                 if (s) {
+                    s->role = SessionRole::PHONE;
                     s->authenticated = true;
                     s->failed_auth_count = 0;
                     if (s->state_subscribed || s->prov_subscribed || s->catalog_subscribed) {
@@ -1341,6 +1759,13 @@ static void handle_auth_write(const GattRxItem& item) {
                     }
                     copy_cstr(s->phone_id, sizeof(s->phone_id), pid);
                     copy_cstr(s->phone_name, sizeof(s->phone_name), phone_name);
+                    EnrolledPhone* ep = find_enrolled_locked(pid);
+                    if (ep && s->peer_id_addr[0] != '\0' &&
+                        (ep->peer_id_addr != s->peer_id_addr || ep->peer_id_addr_type != s->peer_id_addr_type)) {
+                        ep->peer_id_addr = s->peer_id_addr;
+                        ep->peer_id_addr_type = s->peer_id_addr_type;
+                        peer_addr_updated = true;
+                    }
                     for (auto it = s_pending_paak_exits.begin(); it != s_pending_paak_exits.end(); ++it) {
                         if (it->phone_id == pid) {
                             s->paak_state = PaakState::NEAR;
@@ -1351,6 +1776,9 @@ static void handle_auth_write(const GattRxItem& item) {
                     }
                 }
                 recompute_subscriber_counts_locked();
+            }
+            if (peer_addr_updated) {
+                persist_enrolled_phones();
             }
             if (wake_pm) {
                 power_mgr_notify_state_changed();
@@ -1424,7 +1852,7 @@ static void handle_cmd_write(const GattRxItem& item) {
     {
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
         GattSession* s = find_session_locked(item.conn_handle);
-        if (s && s->authenticated && item.sec_ok) {
+        if (s && s->authenticated && s->role == SessionRole::PHONE && item.sec_ok) {
             authed = true;
             last_rssi = s->last_rssi;
             pst = s->paak_state;
@@ -1762,7 +2190,7 @@ static bool require_authenticated_session(const GattRxItem& item, std::string* o
     {
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
         GattSession* s = find_session_locked(item.conn_handle);
-        if (s && s->authenticated && item.sec_ok) {
+        if (s && s->authenticated && s->role == SessionRole::PHONE && item.sec_ok) {
             authed = true;
             s->last_interactive_ms = now_ms_nonzero();
             recompute_subscriber_counts_locked();
@@ -2632,11 +3060,22 @@ static void service_sessions_and_paak(uint32_t ts) {
         ConnParamProfile conn_profile;
     };
     PsramVector<PollTarget> poll_targets;
+    PsramVector<uint16_t> relay_rssi_handles;
     {
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
         recompute_subscriber_counts_locked();
         for (auto& s : s_sessions) {
             if (!s.in_use || !s.authenticated) continue;
+            if (s.role == SessionRole::RELAY) {
+                const uint32_t relay_poll_ms = standby ? RELAY_RSSI_POLL_STANDBY_MS : RELAY_RSSI_POLL_ACTIVE_MS;
+                if (s.last_rssi_poll_ms == 0 || (ts - s.last_rssi_poll_ms) >= relay_poll_ms) {
+                    s.last_rssi_poll_ms = (ts == 0) ? 1U : ts;
+                    relay_rssi_handles.push_back(s.conn_handle);
+                }
+                continue;
+            }
+            if (s.role != SessionRole::PHONE) continue;
+
             EnrolledPhone* ep = find_enrolled_locked(std::string(s.phone_id));
             const bool paak_en = ep ? ep->paak_enabled : false;
             const uint8_t dp = ep ? ep->driver_profile : 0;
@@ -2654,6 +3093,22 @@ static void service_sessions_and_paak(uint32_t ts) {
                     s.state_subscribed, s.paak_state, s.conn_profile
                 });
             }
+        }
+    }
+
+    // Lightweight RSSI poll for RELAY sessions (never feeds PaaK or Driver Profile)
+    for (uint16_t rh : relay_rssi_handles) {
+        int8_t raw_rssi = -100;
+        if (ble_gap_conn_rssi(rh, &raw_rssi) == 0) {
+            {
+                std::lock_guard<std::mutex> lock(s_gatt_mutex);
+                GattSession* s = find_session_locked(rh);
+                if (s && s->role == SessionRole::RELAY) {
+                    s->last_rssi = raw_rssi;
+                    s->has_rssi = true;
+                }
+            }
+            relay_link_on_rssi(rh, raw_rssi);
         }
     }
 
@@ -2724,24 +3179,38 @@ static void service_sessions_and_paak(uint32_t ts) {
         }
     }
 
-    // 3. Apply adaptive Apple-compliant connection parameter profile using fresh post-poll RSSI / PaaK state
-    //    so approaching or newly-NEAR phones immediately promote to FAST on the exact tick detected.
+    // 3. Apply adaptive connection parameter policy:
+    //    - PHONE sessions: Apple-compliant FAST vs STANDBY_FAR using fresh post-poll RSSI / PaaK state
+    //    - RELAY sessions: separate RELAY_FAST (15-30ms) vs RELAY_IDLE (100-150ms, latency 1) policy
     {
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
         for (auto& s : s_sessions) {
             if (!s.in_use || !s.authenticated) continue;
-            EnrolledPhone* ep = find_enrolled_locked(std::string(s.phone_id));
-            const ConnParamProfile desired = should_use_standby_far_locked(s, ep, standby, ts)
-                ? ConnParamProfile::STANDBY_FAR
-                : ConnParamProfile::FAST;
+            ConnParamProfile desired = ConnParamProfile::NONE;
+            bool is_downgrade = false;
+            if (s.role == SessionRole::RELAY) {
+                desired = (standby && !s.relay_fast_requested)
+                    ? ConnParamProfile::RELAY_IDLE
+                    : ConnParamProfile::RELAY_FAST;
+                is_downgrade = (desired == ConnParamProfile::RELAY_IDLE &&
+                                s.conn_profile == ConnParamProfile::RELAY_FAST);
+            } else if (s.role == SessionRole::PHONE) {
+                EnrolledPhone* ep = find_enrolled_locked(std::string(s.phone_id));
+                desired = should_use_standby_far_locked(s, ep, standby, ts)
+                    ? ConnParamProfile::STANDBY_FAR
+                    : ConnParamProfile::FAST;
+                is_downgrade = (desired == ConnParamProfile::STANDBY_FAR &&
+                                s.conn_profile == ConnParamProfile::FAST);
+            } else {
+                continue;
+            }
             if (s.conn_profile == desired) {
                 s.conn_param_retry_pending = false;
                 s.conn_param_retry_after_ms = 0;
                 s.conn_param_retry_count = 0;
                 continue;
             }
-            if (desired == ConnParamProfile::STANDBY_FAR &&
-                s.conn_profile == ConnParamProfile::FAST &&
+            if (is_downgrade &&
                 s.last_conn_param_ms != 0 &&
                 (ts - s.last_conn_param_ms) < CONN_PARAM_DOWNGRADE_HOLD_MS) {
                 continue;
@@ -2823,7 +3292,7 @@ static void service_driver_profile_auto_switch(uint32_t ts) {
     {
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
         for (const auto& s : s_sessions) {
-            if (!s.in_use || !s.authenticated || !s.has_rssi) continue;
+            if (!s.in_use || !s.authenticated || s.role != SessionRole::PHONE || !s.has_rssi) continue;
             EnrolledPhone* ep = find_enrolled_locked(std::string(s.phone_id));
             if (!ep || ep->driver_profile < 1 || ep->driver_profile > 3) continue;
 
@@ -2895,7 +3364,7 @@ static void flush_pending_state_updates(uint32_t ts) {
         s_pending_state_updates.erase(it);
 
         for (const auto& s : s_sessions) {
-            if (s.in_use && s.authenticated && s.state_subscribed) {
+            if (s.in_use && s.authenticated && s.role == SessionRole::PHONE && s.state_subscribed) {
                 targets.push_back(s.conn_handle);
             }
         }
@@ -2953,6 +3422,7 @@ void ble_gatt_srv_init(void) {
 
     NimBLEDevice::setMTU(247);
     load_enrolled_phones();
+    relay_link_init();
 
     // Auto-open Pairing Mode on unprovisioned first boot (0 enrolled phones AND 0 saved Wi-Fi networks)
     const bool no_saved_wifi = network_mgr_get_known_networks().empty();
@@ -3021,6 +3491,48 @@ void ble_gatt_srv_init(void) {
     s_char_catalog->setCallbacks(&s_catalog_callbacks);
 
     pSvc->start();
+
+    // Register Relay GATT Service (CA11D000-0100-4E47-4D50-43414E444F00) on the same NimBLEServer
+    NimBLEService* pRelaySvc = s_server->createService(RELAY_SERVICE_UUID);
+    if (pRelaySvc) {
+        s_char_relay_info = pRelaySvc->createCharacteristic(
+            RELAY_CHAR_INFO_UUID,
+            NIMBLE_PROPERTY::READ,
+            32);
+        s_char_relay_info->setCallbacks(&s_relay_info_callbacks);
+
+        s_char_relay_auth = pRelaySvc->createCharacteristic(
+            RELAY_CHAR_AUTH_UUID,
+            NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC |
+            NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC |
+            NIMBLE_PROPERTY::NOTIFY,
+            64);
+        s_char_relay_auth->setCallbacks(&s_relay_auth_callbacks);
+
+        s_char_relay_ctrl = pRelaySvc->createCharacteristic(
+            RELAY_CHAR_CTRL_UUID,
+            NIMBLE_PROPERTY::INDICATE | NIMBLE_PROPERTY::NOTIFY,
+            256);
+        s_char_relay_ctrl->setCallbacks(&s_relay_ctrl_callbacks);
+
+        s_char_relay_status = pRelaySvc->createCharacteristic(
+            RELAY_CHAR_STATUS_UUID,
+            NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::WRITE_ENC,
+            256);
+        s_char_relay_status->setCallbacks(&s_relay_status_callbacks);
+
+        s_char_relay_ota = pRelaySvc->createCharacteristic(
+            RELAY_CHAR_OTA_UUID,
+            NIMBLE_PROPERTY::INDICATE | NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC,
+            256);
+        s_char_relay_ota->setCallbacks(&s_relay_ota_callbacks);
+
+        pRelaySvc->start();
+        ESP_LOGI(TAG, "Relay GATT Service registered (UUID=%s)", RELAY_SERVICE_UUID);
+    } else {
+        ESP_LOGE(TAG, "Failed to create Relay GATT service");
+    }
+
     s_server->start();
 
     configure_and_start_advertising(true);
@@ -3051,9 +3563,16 @@ void ble_gatt_srv_tick(void) {
                 handle_provision_write(item);
             } else if (item.char_id == GATT_CHAR_ID_CATALOG) {
                 handle_catalog_write(item);
+            } else if (item.char_id == GATT_CHAR_ID_RELAY_AUTH) {
+                handle_relay_auth_write(item);
+            } else if (item.char_id == GATT_CHAR_ID_RELAY_STATUS) {
+                handle_relay_status_write(item);
             }
         }
     }
+
+    // 1b. Service Relay Link Manager (pairing timeout, outbound ctrl queue, WS updates)
+    relay_link_tick();
 
     const uint32_t ts = now_ms();
 
@@ -3095,6 +3614,15 @@ void ble_gatt_srv_tick(void) {
 
 void ble_gatt_srv_set_standby(bool standby) {
     if (s_standby.exchange(standby, std::memory_order_relaxed) != standby) {
+        if (standby) {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            for (auto& s : s_sessions) {
+                if (s.in_use && s.role == SessionRole::RELAY) {
+                    s.relay_fast_requested = false;
+                }
+            }
+        }
+        relay_link_set_standby(standby);
         s_adv_refresh_needed.store(true, std::memory_order_relaxed);
         ble_mgr_wake_worker();
     }
@@ -3103,6 +3631,7 @@ void ble_gatt_srv_set_standby(bool standby) {
 void ble_gatt_srv_shutdown(void) {
     if (!s_initialized.load(std::memory_order_relaxed)) return;
     s_shutting_down.store(true, std::memory_order_relaxed);
+    relay_link_shutdown();
     NimBLEAdvertising* pAdv = NimBLEDevice::getAdvertising();
     if (pAdv && pAdv->isAdvertising()) {
         pAdv->stop();
@@ -3235,7 +3764,7 @@ bool ble_gatt_srv_is_paak_near(const std::string& phone_filter, int8_t* out_rssi
     };
 
     for (const auto& s : s_sessions) {
-        if (!s.in_use || !s.authenticated) continue;
+        if (!s.in_use || !s.authenticated || s.role != SessionRole::PHONE) continue;
         if (s.paak_state != PaakState::NEAR) continue;
         if (!filter_matches(s.phone_id, s.phone_name)) continue;
         matched_near = true;
@@ -3267,20 +3796,28 @@ bool ble_gatt_srv_delete_phone(const std::string& phone_id) {
     uint16_t active_handle = BLE_HS_CONN_HANDLE_NONE;
     bool was_near = false;
     std::string old_name;
+    std::string old_peer_id_addr;
+    uint8_t old_peer_id_addr_type = 0;
     {
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
         for (auto it = s_enrolled_phones.begin(); it != s_enrolled_phones.end(); ++it) {
             if (it->phone_id == phone_id) {
                 old_name = it->name;
+                old_peer_id_addr = it->peer_id_addr;
+                old_peer_id_addr_type = it->peer_id_addr_type;
                 s_enrolled_phones.erase(it);
                 removed = true;
                 break;
             }
         }
         for (auto& s : s_sessions) {
-            if (s.in_use && phone_id == s.phone_id) {
+            if (s.in_use && s.role == SessionRole::PHONE && phone_id == s.phone_id) {
                 active_handle = s.conn_handle;
                 was_near = (s.paak_state == PaakState::NEAR);
+                if (old_peer_id_addr.empty() && s.peer_id_addr[0] != '\0') {
+                    old_peer_id_addr = s.peer_id_addr;
+                    old_peer_id_addr_type = s.peer_id_addr_type;
+                }
                 s.authenticated = false;
                 s.paak_state = PaakState::AWAY;
                 s.disconnect_requested = true;
@@ -3306,6 +3843,9 @@ bool ble_gatt_srv_delete_phone(const std::string& phone_id) {
 
     if (active_handle != BLE_HS_CONN_HANDLE_NONE && s_server) {
         s_server->disconnect(active_handle);
+    }
+    if (!old_peer_id_addr.empty()) {
+        ble_gatt_srv_delete_peer_bond(old_peer_id_addr.c_str(), old_peer_id_addr_type);
     }
     if (was_near) {
         can_engine_on_ble_device_event(phone_id, "away", -100, old_name, true);
@@ -3338,7 +3878,7 @@ cJSON* ble_gatt_srv_build_status_json(void) {
     cJSON* conns = cJSON_CreateArray();
     if (conns) {
         for (const auto& s : s_sessions) {
-            if (!s.in_use) continue;
+            if (!s.in_use || s.role == SessionRole::RELAY) continue;
             cJSON* itm = cJSON_CreateObject();
             if (!itm) continue;
             cJSON_AddNumberToObject(itm, "handle", s.conn_handle);
@@ -3382,6 +3922,7 @@ cJSON* ble_gatt_srv_build_status_json(void) {
 bool ble_gatt_srv_has_pending_work(void) {
     if (!s_initialized.load(std::memory_order_relaxed)) return false;
     if (s_gatt_rx_queue && uxQueueMessagesWaiting(s_gatt_rx_queue) > 0) return true;
+    if (relay_link_has_pending_work()) return true;
     if (s_adv_refresh_needed.load(std::memory_order_relaxed)) return true;
     if (s_gatt_state_subscribers.load(std::memory_order_relaxed) > 0) {
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
@@ -3414,6 +3955,7 @@ uint32_t ble_gatt_srv_next_wakeup_ms(void) {
     const bool standby = s_standby.load(std::memory_order_relaxed);
     const uint32_t ts = now_ms();
     uint32_t wait_ms = standby ? INFO_REFRESH_STANDBY_MS : 1000U;
+    wait_ms = std::min<uint32_t>(wait_ms, relay_link_next_wakeup_ms());
 
     const uint32_t profile_due = s_profile_eval_due_ms.load(std::memory_order_relaxed);
     if (profile_due != 0 && s_profile_window_open.load(std::memory_order_relaxed)) {
@@ -3442,6 +3984,7 @@ uint32_t ble_gatt_srv_next_wakeup_ms(void) {
                 wait_ms = (rem <= 20) ? 20U : std::min<uint32_t>(wait_ms, static_cast<uint32_t>(rem));
             }
         }
+        if (s.role != SessionRole::PHONE) continue;
         EnrolledPhone* ep = find_enrolled_locked(std::string(s.phone_id));
         const bool paak_en = ep ? ep->paak_enabled : false;
         const uint8_t dp = ep ? ep->driver_profile : 0;
@@ -3459,6 +4002,203 @@ uint32_t ble_gatt_srv_next_wakeup_ms(void) {
         }
     }
     return wait_ms;
+}
+
+bool ble_gatt_srv_send_relay_auth(uint16_t conn_handle, const uint8_t* data, size_t len) {
+    if (!s_char_relay_auth || !data || len == 0 || conn_handle == BLE_HS_CONN_HANDLE_NONE) {
+        return false;
+    }
+    bool subscribed = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(conn_handle);
+        if (!s || s->role != SessionRole::RELAY) return false;
+        subscribed = s->relay_auth_subscribed;
+    }
+    if (!subscribed) return false;
+    return s_char_relay_auth->notify(data, len, conn_handle);
+}
+
+bool ble_gatt_srv_send_relay_ctrl(uint16_t conn_handle,
+                                  const uint8_t* data,
+                                  size_t len,
+                                  int64_t* out_end_tx_us) {
+    if (!s_char_relay_ctrl || !data || len == 0 || conn_handle == BLE_HS_CONN_HANDLE_NONE) {
+        return false;
+    }
+
+    uint16_t mtu = 23;
+    uint8_t seq = 0;
+    bool use_indicate = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(conn_handle);
+        if (!s || !s->authenticated || s->role != SessionRole::RELAY || !s->relay_ctrl_subscribed) {
+            return false;
+        }
+        mtu = s->mtu;
+        seq = s->tx_seq++;
+        use_indicate = s->relay_ctrl_indicate;
+    }
+
+    const uint16_t live_mtu = ble_att_mtu(conn_handle);
+    if (live_mtu > mtu) {
+        mtu = live_mtu;
+    }
+
+    const size_t max_chunk = (mtu > 23) ? static_cast<size_t>(mtu - 5) : 18U;
+    uint8_t pkt[248];
+    const size_t cap = std::min<size_t>(max_chunk, sizeof(pkt) - 2);
+
+    size_t offset = 0;
+    size_t chunk_idx = 0;
+    while (offset < len) {
+        const size_t take = std::min<size_t>(cap, len - offset);
+        uint8_t flags = 0;
+        if (offset == 0) flags |= CHUNK_FLAG_START;
+        if (offset + take >= len) flags |= CHUNK_FLAG_END;
+
+        pkt[0] = seq;
+        pkt[1] = flags;
+        memcpy(pkt + 2, data + offset, take);
+
+        bool sent = false;
+        const int max_attempts = use_indicate ? 30 : 6; // Indications need >=1 conn interval for HVC ack
+        for (int attempt = 0; attempt < max_attempts; ++attempt) {
+            const bool ok = use_indicate
+                ? s_char_relay_ctrl->indicate(pkt, take + 2, conn_handle)
+                : s_char_relay_ctrl->notify(pkt, take + 2, conn_handle);
+            if (ok) {
+                if ((flags & CHUNK_FLAG_END) && out_end_tx_us) {
+                    *out_end_tx_us = esp_timer_get_time();
+                }
+                sent = true;
+                break;
+            }
+            if (s_shutting_down.load(std::memory_order_relaxed)) {
+                return false;
+            }
+            vTaskDelay(pdMS_TO_TICKS(15));
+            bool still_ok = false;
+            {
+                std::lock_guard<std::mutex> lock(s_gatt_mutex);
+                GattSession* s = find_session_locked(conn_handle);
+                still_ok = (s && s->authenticated && s->role == SessionRole::RELAY && s->relay_ctrl_subscribed);
+            }
+            if (!still_ok) return false;
+        }
+        if (!sent) {
+            ESP_LOGW(TAG, "Relay ctrl chunk dropped (handle=%u seq=%u offset=%zu/%zu mtu=%u)",
+                     conn_handle, (unsigned)seq, offset, len, (unsigned)mtu);
+            return false;
+        }
+        offset += take;
+        ++chunk_idx;
+        if (offset < len && (chunk_idx % 2U) == 0U) {
+            vTaskDelay(pdMS_TO_TICKS(8));
+        }
+    }
+    return true;
+}
+
+bool ble_gatt_srv_set_relay_authenticated(uint16_t conn_handle,
+                                          const char* relay_id,
+                                          const uint8_t expected_nonce[16],
+                                          bool* out_ctrl_subscribed,
+                                          uint32_t* out_ctrl_sub_seq) {
+    bool ok = false;
+    bool ctrl_sub = false;
+    uint32_t sub_seq = 0;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(conn_handle);
+        if (s && s->role != SessionRole::PHONE &&
+            (!expected_nonce || memcmp(s->nonce, expected_nonce, 16) == 0)) {
+            s->role = SessionRole::RELAY;
+            s->authenticated = true;
+            s->failed_auth_count = 0;
+            if (relay_id) {
+                copy_cstr(s->relay_id, sizeof(s->relay_id), relay_id);
+            }
+            ctrl_sub = s->relay_ctrl_subscribed;
+            sub_seq = s->relay_ctrl_sub_seq;
+            ok = true;
+        }
+        recompute_subscriber_counts_locked();
+    }
+    if (out_ctrl_subscribed) *out_ctrl_subscribed = ctrl_sub;
+    if (out_ctrl_sub_seq) *out_ctrl_sub_seq = sub_seq;
+    return ok;
+}
+
+bool ble_gatt_srv_get_relay_session_state(uint16_t conn_handle,
+                                          const uint8_t expected_nonce[16],
+                                          bool* out_ctrl_subscribed,
+                                          uint32_t* out_ctrl_sub_seq) {
+    std::lock_guard<std::mutex> lock(s_gatt_mutex);
+    GattSession* s = find_session_locked(conn_handle);
+    if (!s || s->role != SessionRole::RELAY || !s->authenticated ||
+        (expected_nonce && memcmp(s->nonce, expected_nonce, 16) != 0)) {
+        return false;
+    }
+    if (out_ctrl_subscribed) *out_ctrl_subscribed = s->relay_ctrl_subscribed;
+    if (out_ctrl_sub_seq) *out_ctrl_sub_seq = s->relay_ctrl_sub_seq;
+    return true;
+}
+
+void ble_gatt_srv_disconnect_handle(uint16_t conn_handle) {
+    if (s_server && conn_handle != BLE_HS_CONN_HANDLE_NONE) {
+        s_server->disconnect(conn_handle);
+    }
+}
+
+void ble_gatt_srv_delete_peer_bond(const char* id_addr_str, uint8_t addr_type) {
+    if (!id_addr_str || id_addr_str[0] == '\0' || !NimBLEDevice::isInitialized()) return;
+    NimBLEAddress addr(std::string(id_addr_str), addr_type);
+    if (addr.isNull()) return;
+
+    // Delete matching bonded peer(s) using the exact stored ble_addr_t (handles PUBLIC/RANDOM/PUBLIC_ID/RANDOM_ID
+    // mismatches, because ble_store_util_delete_peer() returns 0 even when no entry matched addr.type).
+    int deleted = 0;
+#if MYNEWT_VAL(BLE_STORE_MAX_BONDS)
+    ble_addr_t bonded[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
+    int num_peers = 0;
+    if (ble_store_util_bonded_peers(bonded, &num_peers, MYNEWT_VAL(BLE_STORE_MAX_BONDS)) == 0) {
+        const ble_addr_t* want = addr.getBase();
+        for (int i = 0; i < num_peers; ++i) {
+            if (memcmp(bonded[i].val, want->val, 6) == 0) {
+                int rc = ble_store_util_delete_peer(&bonded[i]);
+                if (rc == 0) ++deleted;
+            }
+        }
+    }
+#endif
+    int direct_rc = ble_store_util_delete_peer(addr.getBase());
+    ESP_LOGI(TAG, "Deleted NimBLE bond for peer %s (type=%u, matched=%d, rc=%d)",
+             id_addr_str, (unsigned)addr_type, deleted, direct_rc);
+}
+
+void ble_gatt_srv_request_adv_refresh(void) {
+    s_adv_refresh_needed.store(true, std::memory_order_relaxed);
+    ble_mgr_wake_worker();
+}
+
+void ble_gatt_srv_promote_relay_fast(uint16_t conn_handle) {
+    if (!s_server || conn_handle == BLE_HS_CONN_HANDLE_NONE) return;
+    bool need_fast = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(conn_handle);
+        if (s && s->authenticated && s->role == SessionRole::RELAY) {
+            s->relay_fast_requested = true;
+            if (s->conn_profile != ConnParamProfile::RELAY_FAST) {
+                need_fast = true;
+            }
+        }
+    }
+    if (need_fast) {
+        apply_session_conn_params(conn_handle, ConnParamProfile::RELAY_FAST);
+    }
 }
 
 #else // !(CONFIG_BT_ENABLED && CONFIG_BT_NIMBLE_ROLE_PERIPHERAL)
@@ -3508,5 +4248,14 @@ cJSON* ble_gatt_srv_build_status_json(void) {
 bool ble_gatt_srv_has_pending_work(void) { return false; }
 bool ble_gatt_srv_has_interactive_client(void) { return false; }
 uint32_t ble_gatt_srv_next_wakeup_ms(void) { return 1000U; }
+
+bool ble_gatt_srv_send_relay_auth(uint16_t, const uint8_t*, size_t) { return false; }
+bool ble_gatt_srv_send_relay_ctrl(uint16_t, const uint8_t*, size_t, int64_t*) { return false; }
+bool ble_gatt_srv_set_relay_authenticated(uint16_t, const char*, const uint8_t[16], bool*, uint32_t*) { return false; }
+bool ble_gatt_srv_get_relay_session_state(uint16_t, const uint8_t[16], bool*, uint32_t*) { return false; }
+void ble_gatt_srv_disconnect_handle(uint16_t) {}
+void ble_gatt_srv_delete_peer_bond(const char*, uint8_t) {}
+void ble_gatt_srv_request_adv_refresh(void) {}
+void ble_gatt_srv_promote_relay_fast(uint16_t) {}
 
 #endif // CONFIG_BT_ENABLED && CONFIG_BT_NIMBLE_ROLE_PERIPHERAL
