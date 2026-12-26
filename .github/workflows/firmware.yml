@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "Target ESP32 chip"
+        description: "Primary ESP32-S3 firmware target"
         required: true
         default: "all"
         type: choice
@@ -15,6 +15,18 @@ on:
           - "all"
           - "esp32s3"
           - "esp32s3-devkit"
+          - "none"
+      relay_target:
+        description: "BLE Relay firmware target"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - "all"
+          - "esp32c3"
+          - "esp32s3"
+          - "esp32s3-devkit"
+          - "none"
       idf_version:
         description: "ESP-IDF version tag"
         required: true
@@ -45,6 +57,7 @@ concurrency:
 jobs:
   build:
     name: Build Firmware (${{ matrix.target }})
+    if: ${{ inputs.target != 'none' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -125,6 +138,68 @@ jobs:
             firmware/build/bootloader/bootloader.bin
             firmware/build/partition_table/partition-table.bin
             firmware/build/flasher_args.json
+          if-no-files-found: error
+
+  build-relay:
+    name: Build Relay Firmware (${{ matrix.target }})
+    if: ${{ inputs.relay_target != 'none' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJson((!inputs.relay_target || inputs.relay_target == 'all') && '["esp32c3", "esp32s3", "esp32s3-devkit"]' || format('["{0}"]', inputs.relay_target)) }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: "recursive"
+
+      - name: Ensure ccache directory exists
+        run: mkdir -p ~/.ccache
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: esp-idf-relay-ccache-${{ runner.os }}-${{ matrix.target }}-${{ github.sha }}
+          restore-keys: |
+            esp-idf-relay-ccache-${{ runner.os }}-${{ matrix.target }}-
+            esp-idf-relay-ccache-${{ runner.os }}-
+
+      - name: Determine Dynamic Release Version
+        run: |
+          TAG="${{ inputs.release_tag != '' && inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}"
+          if [ -z "$TAG" ]; then
+            TAG=$(cat firmware/version.txt 2>/dev/null || cat relay-firmware/version.txt 2>/dev/null || echo "0.1.0")
+          fi
+          echo "RELEASE_TAG=$TAG" >> $GITHUB_ENV
+          echo "$TAG" > relay-firmware/version.txt
+
+      - name: Build Relay with ESP-IDF
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: ${{ inputs.idf_version || 'v5.3' }}
+          target: ${{ matrix.target == 'esp32s3-devkit' && 'esp32s3' || matrix.target }}
+          path: "."
+          extra_docker_args: "-e IDF_CCACHE_ENABLE=1 -v ~/.ccache:/root/.ccache"
+          command: |
+            sh -c "cd relay-firmware && IDF_CHIP='${{ matrix.target == 'esp32s3-devkit' && 'esp32s3' || matrix.target }}' && BOARD_ARG='${{ matrix.target == 'esp32s3-devkit' && '-DCAN_DO_BOARD=devkit' || '' }}' && rm -f sdkconfig && idf.py \$BOARD_ARG set-target \$IDF_CHIP && idf.py \$BOARD_ARG -DPROJECT_VER=\"${{ env.RELEASE_TAG }}\" build && cd build && esptool.py --chip \$IDF_CHIP merge_bin -o can-do-relay-${{ matrix.target }}-merged.bin @flash_args"
+
+      - name: Fix workspace permissions after Docker
+        if: always()
+        run: sudo chown -R $USER:$USER .
+
+      - name: Upload relay firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: can-do-relay-firmware-${{ matrix.target }}
+          path: |
+            relay-firmware/build/can-do-relay.bin
+            relay-firmware/build/can-do-relay-*-merged.bin
+            relay-firmware/build/bootloader/bootloader.bin
+            relay-firmware/build/partition_table/partition-table.bin
+            relay-firmware/build/flasher_args.json
           if-no-files-found: error
 
   build-mobile:
@@ -209,8 +284,8 @@ jobs:
 
   release:
     name: Publish Release & Sync Main
-    needs: [build, build-mobile]
-    if: ${{ startsWith(github.ref, 'refs/tags/') || inputs.create_release == true }}
+    needs: [build, build-relay, build-mobile]
+    if: ${{ !failure() && !cancelled() && (startsWith(github.ref, 'refs/tags/') || inputs.create_release == true) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -219,10 +294,18 @@ jobs:
           submodules: "recursive"
 
       - name: Download built firmware artifacts
+        if: ${{ inputs.target != 'none' }}
         uses: actions/download-artifact@v4
         with:
           pattern: can-do-firmware-*
           path: ${{ runner.temp }}/firmware-artifacts
+
+      - name: Download built relay firmware artifacts
+        if: ${{ inputs.relay_target != 'none' }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: can-do-relay-firmware-*
+          path: ${{ runner.temp }}/relay-firmware-artifacts
 
       - name: Download built mobile APK artifact
         uses: actions/download-artifact@v4
@@ -277,6 +360,23 @@ jobs:
             fi
           done
 
+          for dir in "${{ runner.temp }}/relay-firmware-artifacts"/can-do-relay-firmware-*; do
+            [ -d "$dir" ] || continue
+            TARGET="${dir##*can-do-relay-firmware-}"
+            APP_BIN=$(find "$dir" -name "can-do-relay.bin" | head -n 1)
+            MERGED_BIN=$(find "$dir" -name "can-do-relay-${TARGET}-merged.bin" | head -n 1)
+
+            if [ -n "$APP_BIN" ] && [ -f "$APP_BIN" ]; then
+              cp "$APP_BIN" "release_assets/can-do-relay-${TARGET}-${TAG}.bin"
+              cp "$APP_BIN" "release_assets/can-do-relay-${TARGET}.bin"
+            fi
+
+            if [ -n "$MERGED_BIN" ] && [ -f "$MERGED_BIN" ]; then
+              cp "$MERGED_BIN" "release_assets/can-do-relay-${TARGET}-${TAG}-merged.bin"
+              cp "$MERGED_BIN" "release_assets/can-do-relay-${TARGET}-merged.bin"
+            fi
+          done
+
           cp catalog/can_do_catalog.json "release_assets/can_do_catalog-${TAG}.json"
           cp catalog/can_do_catalog.json "release_assets/can_do_catalog.json"
           cp firmware/data/www/frontend_manifest.json "release_assets/frontend_manifest.json" 2>/dev/null || true
@@ -317,6 +417,7 @@ jobs:
           node -e "const fs = require('fs'); const p = 'custom_components/can_do/manifest.json'; const m = JSON.parse(fs.readFileSync(p)); m.version = '${{ env.RELEASE_TAG }}'; fs.writeFileSync(p, JSON.stringify(m, null, 2) + '\n');"
           python3 -c "import re; p='custom_components/can_do/const.py'; s=open(p).read(); open(p,'w').write(re.sub(r'VERSION\s*=\s*[\"\'\'][^\"\'\']+[\"\'\']', 'VERSION = \"${{ env.RELEASE_TAG }}\"', s))"
           echo "${{ env.RELEASE_TAG }}" > firmware/version.txt
+          echo "${{ env.RELEASE_TAG }}" > relay-firmware/version.txt
 
           # Re-bundle frontend to ensure LittleFS data/www has stamped version
           cd frontend
@@ -334,7 +435,16 @@ jobs:
             fi
           done
 
-          git add -f catalog/can_do_catalog.json frontend/package.json mobile/package.json custom_components/can_do/manifest.json custom_components/can_do/const.py firmware/version.txt firmware/data/www/ firmware/can-do-*.bin 2>/dev/null || true
+          for dir in "${{ runner.temp }}/relay-firmware-artifacts"/can-do-relay-firmware-*; do
+            [ -d "$dir" ] || continue
+            TARGET="${dir##*can-do-relay-firmware-}"
+            APP_BIN=$(find "$dir" -name "can-do-relay.bin" | head -n 1)
+            if [ -n "$APP_BIN" ] && [ -f "$APP_BIN" ]; then
+              cp "$APP_BIN" "relay-firmware/can-do-relay-${TARGET}.bin"
+            fi
+          done
+
+          git add -f catalog/can_do_catalog.json frontend/package.json mobile/package.json custom_components/can_do/manifest.json custom_components/can_do/const.py firmware/version.txt relay-firmware/version.txt firmware/data/www/ firmware/can-do-*.bin relay-firmware/can-do-relay-*.bin 2>/dev/null || true
           if git diff --staged --quiet; then
             echo "Main branch is already up to date with version ${{ env.RELEASE_TAG }}."
           else

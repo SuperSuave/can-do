@@ -8,6 +8,7 @@ on:
       - "catalog/**"
       - "firmware/can-do-esp32s3.bin"
       - "firmware/can-do-esp32s3-devkit.bin"
+      - "relay-firmware/can-do-relay-*.bin"
       - ".github/workflows/deploy.yml"
 
   # Allows you to run this workflow manually from the Actions tab
@@ -63,6 +64,11 @@ jobs:
           if [ -f ../firmware/can-do-esp32s3-devkit.bin ]; then
             cp ../firmware/can-do-esp32s3-devkit.bin dist/can-do-esp32s3-devkit.bin
           fi
+          for bin in ../relay-firmware/can-do-relay-*.bin; do
+            if [ -f "$bin" ]; then
+              cp "$bin" "dist/$(basename "$bin")"
+            fi
+          done
 
       - name: Setup Pages
         uses: actions/configure-pages@v4
