@@ -16,6 +16,7 @@ import {
   getCommandAvailability,
   getConnectedBuses,
 } from '../utils/busTopology';
+import { useRelayReadyMap } from './relays/useRelays';
 import {
   commandToTrigger,
   commandToCondition,
@@ -84,6 +85,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
   const [activeTab, setActiveTab] = useState<'all' | 'blocks' | 'catalog'>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [isOpen, setIsOpen] = useState(false);
+  const relayReady = useRelayReadyMap();
 
   useEffect(() => {
     // Trigger entrance animation immediately after mount
@@ -646,7 +648,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
   };
 
   const handleSelectCatalogItem = (cmd: Command, opt?: CommandOption) => {
-    const avail = getCommandAvailability(cmd, canTopology, mitmBridgeEnabled);
+    const avail = getCommandAvailability(cmd, canTopology, mitmBridgeEnabled, undefined, relayReady);
     if (target.type === 'action' && !avail.txAvailable) return;
     if ((target.type === 'trigger' || target.type === 'condition') && !avail.rxAvailable) return;
     if (target.type === 'trigger') {
@@ -877,7 +879,7 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
                   {filteredCatalog.map(rawCmd => {
                     const cmd = resolveVariant(rawCmd, null);
                     const hasOptions = cmd.options && cmd.options.length > 0;
-                    const avail = getCommandAvailability(cmd, canTopology, mitmBridgeEnabled);
+                    const avail = getCommandAvailability(cmd, canTopology, mitmBridgeEnabled, undefined, relayReady);
                     const isActionTarget = target.type === 'action';
                     const roleBuses = isActionTarget ? avail.txBuses : avail.rxBuses;
                     const busLabel = roleBuses.length > 0

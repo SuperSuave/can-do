@@ -53,6 +53,11 @@ export interface SystemStatusSnapshot {
   nvs_hw_encryption_supported?: boolean;
   efuse_free_key_slots?: number;
   nvs_hmac_key_slot?: number | null;
+  relays?: {
+    paired_count: number;
+    ready_count: number;
+    remote_buses?: Record<string, { relay_id: string; port: number; ready: boolean }>;
+  };
 }
 
 /**

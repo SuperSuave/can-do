@@ -18,6 +18,7 @@ import { CanTopologyConfig, FeatureOverridesConfig } from '../types/settings';
 import { isRunningOnDevice, resolveDeviceBaseUrl } from '../utils/hostUtils';
 import { resolveDashboardCommandRequest } from '../utils/dashboardCommands';
 import { CommandAvailability, getCommandAvailability, isBusConnected } from '../utils/busTopology';
+import { useRelayReadyMap } from './relays/useRelays';
 import { resolveEffectiveVehicleFeatures } from '../utils/featureOverrides';
 import { evaluatePowerGateStatus, SystemStatusSnapshot } from '../utils/systemStatus';
 import {
@@ -437,6 +438,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 }) => {
   // 0. Model Architecture
   const [selectedModel, setSelectedModel] = useState<EgmpModel>(() => detectEgmpModel(activeVehicle));
+  const relayReady = useRelayReadyMap();
 
   // Sync state when activeVehicle changes externally
   useEffect(() => {
@@ -1322,7 +1324,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
         ? ['remote_climate_tmu', 'remote_climate']
         : [entityId];
     const matchedCmd = cmds.find(c => aliasIds.includes(c.id));
-    const base = getCommandAvailability(matchedCmd, canTopology, mitmBridgeEnabled, equippedFeatures);
+    const base = getCommandAvailability(matchedCmd, canTopology, mitmBridgeEnabled, equippedFeatures, relayReady);
     const ext = externalTransportRef.current;
     if (ext && !ext.connected && base.available) {
       return { ...base, available: false, dimmedReason: OFFLINE_COMMAND_REASON };
@@ -1330,20 +1332,20 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     return base;
   };
 
-  const doorLocksAvail = useMemo(() => getEntityAvailability('door_locks'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
-  const remoteClimateAvail = useMemo(() => getEntityAvailability('remote_climate_tmu'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
-  const trunkAvail = useMemo(() => getEntityAvailability('trunk'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
-  const chargePortAvail = useMemo(() => getEntityAvailability('charge_port_door'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
-  const remoteChargingAvail = useMemo(() => getEntityAvailability('remote_charging_tmu'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
-  const frontWindowsAvail = useMemo(() => getEntityAvailability('front_windows'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
-  const driverWindowAvail = useMemo(() => getEntityAvailability('driver_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
-  const passengerWindowAvail = useMemo(() => getEntityAvailability('passenger_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
-  const sunroofAvail = useMemo(() => getEntityAvailability('sunroof'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
-  const sunroofBlindAvail = useMemo(() => getEntityAvailability('sunroof_blind'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
-  const driverTempAvail = useMemo(() => getEntityAvailability('climate_driver_temp'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
-  const acChargeAvail = useMemo(() => getEntityAvailability('ac_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
-  const dcChargeAvail = useMemo(() => getEntityAvailability('dc_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
-  const acCurrentLimitAvail = useMemo(() => getEntityAvailability('ac_charging_current_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
+  const doorLocksAvail = useMemo(() => getEntityAvailability('door_locks'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const remoteClimateAvail = useMemo(() => getEntityAvailability('remote_climate_tmu'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const trunkAvail = useMemo(() => getEntityAvailability('trunk'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const chargePortAvail = useMemo(() => getEntityAvailability('charge_port_door'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const remoteChargingAvail = useMemo(() => getEntityAvailability('remote_charging_tmu'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const frontWindowsAvail = useMemo(() => getEntityAvailability('front_windows'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const driverWindowAvail = useMemo(() => getEntityAvailability('driver_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const passengerWindowAvail = useMemo(() => getEntityAvailability('passenger_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const sunroofAvail = useMemo(() => getEntityAvailability('sunroof'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const sunroofBlindAvail = useMemo(() => getEntityAvailability('sunroof_blind'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const driverTempAvail = useMemo(() => getEntityAvailability('climate_driver_temp'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const acChargeAvail = useMemo(() => getEntityAvailability('ac_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const dcChargeAvail = useMemo(() => getEntityAvailability('dc_charging_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const acCurrentLimitAvail = useMemo(() => getEntityAvailability('ac_charging_current_limit'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
 
   const dockVisibility = useMemo(
     () =>

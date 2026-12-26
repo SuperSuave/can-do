@@ -118,7 +118,11 @@ class TestRelayLinkTopology(unittest.TestCase):
         self.assertIn("relay_link_send_bus_config", body)
         # Local wiring wins, so such bindings must stay idle
         self.assertIn("resolve_logical_bus_port", body)
-        self.assertIn("relay_link_apply_topology(parser_get_can_topology());", self.link)
+        self.assertGreaterEqual(
+            self.link.count("relay_link_apply_topology(parser_get_can_topology());"),
+            2,
+            "Both HELLO and ctrl_subscribed READY transitions must apply topology",
+        )
 
     def test_header_has_stub_for_non_ble_builds(self):
         self.assertIn("void relay_link_apply_topology(const CanTopology&) {}", self.link)
@@ -150,8 +154,9 @@ class TestRelayApi(unittest.TestCase):
             "relay_link_dismiss_discovered",
         ):
             self.assertIn(call, body)
-        # Unpair strips remote_buses bindings pointing at the relay
+        # Unpair strips remote_buses bindings pointing at the relay (in RAM and preferences.json)
         self.assertIn("RemoteBusBinding()", body)
+        self.assertIn("/spiffs/preferences.json", body)
 
     def test_handlers_do_not_hold_relay_locks(self):
         # s_relay_mutex is private to relay_link.cpp; api.cpp must go through the public API only
@@ -190,6 +195,16 @@ class TestFrontendRelaySurface(unittest.TestCase):
         dialog = read(FRONTEND_SRC / "components" / "relays" / "RelayPairDialog.tsx")
         self.assertIn("showModal()", dialog)
         self.assertNotIn('role="dialog"', dialog)
+
+    def test_relay_offline_badge_and_reactivity_wired_across_views(self):
+        card = read(FRONTEND_SRC / "components" / "CommandCard.tsx")
+        self.assertIn("useRelayReadyMap", card)
+        self.assertIn("availability.relayOfflineBadge", card)
+        detail = read(FRONTEND_SRC / "components" / "CommandDetailModal.tsx")
+        self.assertIn("useRelayReadyMap", detail)
+        self.assertIn("remote_buses", detail)
+        dash = read(FRONTEND_SRC / "components" / "VehicleDashboard.tsx")
+        self.assertIn("useRelayReadyMap", dash)
 
 
 if __name__ == "__main__":

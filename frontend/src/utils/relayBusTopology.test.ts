@@ -118,4 +118,32 @@ describe('relay port assignment helpers', () => {
     const fd = getRelayPortBusOptions(mitmTopo, true);
     assert.equal(fd.find(o => o.bus.id === 'e_can')?.disabled, false);
   });
+
+  it('unlocks dual-bus remote_climate_tmu when M-CAN is local MITM and I-CAN is remote', () => {
+    const climateCmd = {
+      id: 'remote_climate_tmu',
+      name: 'Remote Climate',
+      category: 'Climate & Comfort',
+      type: 'action',
+      roles: ['action', 'sensor'],
+      network: {
+        vehicle_bus: 'i_can',
+        rx_buses: ['i_can'],
+        tx_buses: ['i_can'],
+        required_tx_buses: ['m_can', 'i_can'],
+      },
+    } as unknown as Command;
+
+    const noRelay = { ...mitmTopo, remote_buses: undefined };
+    assert.equal(getCommandAvailability(climateCmd, noRelay, true, null, null).txAvailable, false);
+    const ready = getCommandAvailability(climateCmd, mitmTopo, true, null, { [RELAY]: true });
+    assert.equal(ready.txAvailable, true);
+    assert.equal(ready.relayOfflineBadge, undefined);
+
+    const offline = getCommandAvailability(climateCmd, mitmTopo, true, null, { [RELAY]: false });
+    assert.equal(offline.txAvailable, true);
+    assert.equal(offline.relayOfflineBadge, 'I-CAN relay offline');
+    assert.equal(offline.warningBadge, 'I-CAN relay offline');
+  });
 });
+

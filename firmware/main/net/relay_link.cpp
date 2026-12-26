@@ -1238,6 +1238,7 @@ void relay_link_on_ctrl_subscribed(uint16_t conn_handle, bool subscribed, uint32
     }
     if (became_ready) {
         ESP_LOGI(TAG, "BLE relay %s is now READY (handle=%u)", rid.c_str(), conn_handle);
+        relay_link_apply_topology(parser_get_can_topology());
         if (need_bus_replay) {
             s_bus_config_replay_dirty.store(true, std::memory_order_release);
         }

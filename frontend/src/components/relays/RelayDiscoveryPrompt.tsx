@@ -3,7 +3,7 @@ import { Cable, X } from 'lucide-react';
 import type { CanTopologyConfig } from '../../types/settings';
 import { describeRelayHw, relayControl, type DiscoveredRelay } from '../../services/relayStore';
 import { RelayPairDialog } from './RelayPairDialog';
-import { useRelays } from './useRelays';
+import { useRelays, useRelayScanRevision } from './useRelays';
 
 export interface RelayDiscoveryPromptProps {
   topology: CanTopologyConfig;
@@ -17,11 +17,19 @@ export interface RelayDiscoveryPromptProps {
  */
 export const RelayDiscoveryPrompt: React.FC<RelayDiscoveryPromptProps> = ({ topology, onChangeTopology }) => {
   const snapshot = useRelays();
+  const scanRevision = useRelayScanRevision();
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
   const [pairTarget, setPairTarget] = useState<DiscoveredRelay | null>(null);
   const toastRef = useRef<HTMLDivElement>(null);
   const liveRef = useRef<HTMLDivElement>(null);
   const announcedRef = useRef<string>('');
+
+  useEffect(() => {
+    if (scanRevision > 0) {
+      setDismissed(new Set());
+      announcedRef.current = '';
+    }
+  }, [scanRevision]);
 
   const candidates = (snapshot?.discovered_relays ?? []).filter(d => !dismissed.has(d.relay_id));
   const current = pairTarget ? null : candidates[0] ?? null; // No toast behind an open modal

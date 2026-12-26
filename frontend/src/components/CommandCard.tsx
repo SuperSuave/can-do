@@ -7,6 +7,7 @@ import {
   formatBusListLabel,
   getCommandAvailability,
 } from '../utils/busTopology';
+import { useRelayReadyMap } from './relays/useRelays';
 import {
   Radio,
   Sliders,
@@ -93,9 +94,10 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
   canTopology,
   mitmBridgeEnabled = false
 }) => {
+  const relayReady = useRelayReadyMap();
   const orderedRoles = ROLE_ORDER.filter(r => command.roles?.includes(r));
   const rolesToDisplay: CommandRole[] = orderedRoles.length > 0 ? orderedRoles : ['trigger'];
-  const availability = getCommandAvailability(command, canTopology, mitmBridgeEnabled);
+  const availability = getCommandAvailability(command, canTopology, mitmBridgeEnabled, undefined, relayReady);
   const hasRx = availability.rxBuses.length > 0;
   const hasTx = availability.txBuses.length > 0;
   const isSplitBus = hasRx && hasTx && !areBusListsEqual(availability.rxBuses, availability.txBuses);
@@ -238,7 +240,11 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-warning-soft/60 text-warning-soft-foreground border border-warning/35 shrink-0"
               title={availability.warningBadge}
             >
-              <span>Bridge suggested</span>
+              <span>
+                {availability.relayOfflineBadge && availability.warningBadge === availability.relayOfflineBadge
+                  ? availability.relayOfflineBadge
+                  : 'Bridge suggested'}
+              </span>
             </span>
           )}
         </div>

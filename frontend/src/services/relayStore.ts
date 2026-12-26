@@ -116,11 +116,24 @@ export function buildRelayReadyMap(snapshot: RelaysSnapshot | null): Record<stri
   return map;
 }
 
+function readyMapsEqual(a: Record<string, boolean> | null, b: Record<string, boolean> | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const k of aKeys) {
+    if (a[k] !== b[k]) return false;
+  }
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Store
 // ---------------------------------------------------------------------------
 let snapshot: RelaysSnapshot | null = null;
 let readyMap: Record<string, boolean> | null = null;
+let scanRevision = 0;
 const listeners = new Set<() => void>();
 let unsubWs: (() => void) | null = null;
 let unsubConn: (() => void) | null = null;
@@ -138,7 +151,10 @@ function emit() {
 
 function setSnapshot(next: RelaysSnapshot | null) {
   snapshot = next;
-  readyMap = buildRelayReadyMap(next);
+  const nextReady = buildRelayReadyMap(next);
+  if (!readyMapsEqual(readyMap, nextReady)) {
+    readyMap = nextReady;
+  }
   emit();
 }
 
@@ -148,6 +164,10 @@ export function getRelaySnapshot(): RelaysSnapshot | null {
 
 export function getRelayReadyMap(): Record<string, boolean> | null {
   return readyMap;
+}
+
+export function getRelayScanRevision(): number {
+  return scanRevision;
 }
 
 function deviceBaseUrl(): string | null {
@@ -187,6 +207,10 @@ export async function relayControl(req: RelayControlRequest): Promise<RelayContr
       body: JSON.stringify(req),
     });
     const body = await res.json().catch(() => null);
+    if (res.ok && body?.status !== 'error' && req.action === 'scan') {
+      scanRevision += 1;
+      emit();
+    }
     void refreshRelays();
     if (!res.ok || body?.status === 'error') {
       return { ok: false, message: body?.message || `Device returned ${res.status}` };

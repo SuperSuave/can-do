@@ -5151,7 +5151,7 @@ static esp_err_t api_relays_control_handler(httpd_req_t *req) {
         fail_status = "404 Not Found";
         fail_msg = "Relay is not paired";
         if (ok) {
-            // Strip every remote_buses binding that pointed at the removed relay.
+            // Strip every remote_buses binding that pointed at the removed relay (RAM + Flash).
             CanTopology topo = parser_get_can_topology();
             bool changed = false;
             for (auto &b : topo.remote_buses) {
@@ -5160,7 +5160,70 @@ static esp_err_t api_relays_control_handler(httpd_req_t *req) {
                     changed = true;
                 }
             }
-            if (changed) parser_set_can_topology(topo, true);
+            if (changed) {
+                parser_set_can_topology(topo, true);
+                const char *tmp_path = "/spiffs/preferences.json.tmp";
+                const char *dst_path = "/spiffs/preferences.json";
+                StaticTransferGuard transfer_guard;
+                FILE *efd = fopen(dst_path, "r");
+                if (efd) {
+                    fseek(efd, 0, SEEK_END);
+                    long sz = ftell(efd);
+                    fseek(efd, 0, SEEK_SET);
+                    cJSON *prefs = nullptr;
+                    if (sz > 0 && static_cast<size_t>(sz) <= kMaxPreferencesBytes) {
+                        std::string raw(static_cast<size_t>(sz), '\0');
+                        size_t n = fread(&raw[0], 1, static_cast<size_t>(sz), efd);
+                        raw.resize(n);
+                        cJSON *parsed = cJSON_Parse(raw.c_str());
+                        if (parsed && cJSON_IsObject(parsed)) {
+                            prefs = parsed;
+                        } else if (parsed) {
+                            cJSON_Delete(parsed);
+                        }
+                    }
+                    fclose(efd);
+                    if (prefs) {
+                        cJSON *topo_json = cJSON_GetObjectItemCaseSensitive(prefs, "can_topology");
+                        cJSON *rb_json = cJSON_IsObject(topo_json)
+                            ? cJSON_GetObjectItemCaseSensitive(topo_json, "remote_buses")
+                            : nullptr;
+                        bool disk_changed = false;
+                        if (cJSON_IsObject(rb_json)) {
+                            cJSON *entry = rb_json->child;
+                            while (entry) {
+                                cJSON *next = entry->next;
+                                cJSON *rid = cJSON_IsObject(entry)
+                                    ? cJSON_GetObjectItemCaseSensitive(entry, "relay_id")
+                                    : nullptr;
+                                if (entry->string && cJSON_IsString(rid) &&
+                                    strcasecmp(rid->valuestring, relay_id.c_str()) == 0) {
+                                    cJSON_DeleteItemFromObjectCaseSensitive(rb_json, entry->string);
+                                    disk_changed = true;
+                                }
+                                entry = next;
+                            }
+                        }
+                        if (disk_changed) {
+                            char *rendered = cJSON_PrintUnformatted(prefs);
+                            if (rendered) {
+                                size_t rlen = strlen(rendered);
+                                FILE *wfd = fopen(tmp_path, "w");
+                                if (wfd) {
+                                    bool wok = (fwrite(rendered, 1, rlen, wfd) == rlen) && (fflush(wfd) == 0);
+                                    wok = (fclose(wfd) == 0) && wok;
+                                    if (!wok || rename(tmp_path, dst_path) != 0) {
+                                        remove(tmp_path);
+                                        ESP_LOGW(TAG, "Failed persisting stripped remote_buses to preferences.json");
+                                    }
+                                }
+                                free(rendered);
+                            }
+                        }
+                        cJSON_Delete(prefs);
+                    }
+                }
+            }
         }
     } else if (action == "rename") {
         ok = !name.empty() && relay_link_rename(relay_id, name);

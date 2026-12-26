@@ -21,8 +21,10 @@ import {
   getCommandAvailability,
   getBusLabel,
   getPortsForBus,
-  getCommandMitmBus
+  getCommandMitmBus,
+  isRemoteBusOffline
 } from '../utils/busTopology';
+import { useRelayReadyMap } from './relays/useRelays';
 import { PayloadByteVisualizer } from './PayloadByteVisualizer';
 import { getAutomationQueueKey } from '../utils/catalogUtils';
 export { getAutomationQueueKey };
@@ -213,12 +215,13 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [activeTab, setActiveTab] = useState<'overview' | 'vehicles' | 'cancapture' | 'homeassistant' | 'raw_json' | 'dbc'>('overview');
   const [selectedOptionIdx, setSelectedOptionIdx] = useState<number>(0);
+  const relayReady = useRelayReadyMap();
 
   if (!command) return null;
 
   const commandName = command.name || command.ha_metadata?.name || command.id || 'Unnamed Command';
   const dbcSnippet = exportCommandToDbcSnippet(command);
-  const availability = getCommandAvailability(command, canTopology, mitmBridgeEnabled);
+  const availability = getCommandAvailability(command, canTopology, mitmBridgeEnabled, undefined, relayReady);
 
   const haYamlSnippet = (() => {
     const domain = command.ha_domain || 'sensor';
@@ -601,21 +604,29 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                           <div className="flex flex-wrap gap-1.5">
                             {availability.rxBuses.map(busId => {
                               const port = getPortsForBus(busId, canTopology)[0];
-                              const wired = port !== undefined;
+                              const remoteBinding = port === undefined ? canTopology?.remote_buses?.[busId] : undefined;
+                              const wired = port !== undefined || Boolean(remoteBinding);
+                              const remoteOffline = Boolean(remoteBinding) && isRemoteBusOffline(busId, canTopology, relayReady);
+                              const connText =
+                                port !== undefined
+                                  ? `(CAN ${port})`
+                                  : remoteBinding
+                                  ? `(Relay P${remoteBinding.port}${remoteOffline ? ' · offline' : ''})`
+                                  : '(Not connected)';
                               return (
                                 <span
                                   key={busId}
                                   className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-mono text-[11px] border ${
-                                    wired
+                                    wired && !remoteOffline
                                       ? 'bg-success-soft/60 text-success-soft-foreground border-success/40'
+                                      : remoteOffline
+                                      ? 'bg-warning-soft/50 text-warning-soft-foreground border-warning/40'
                                       : 'bg-surface text-muted border-border'
                                   }`}
                                 >
-                                  <span className={`w-1.5 h-1.5 rounded-full ${wired ? 'bg-success' : 'bg-warning'}`} />
+                                  <span className={`w-1.5 h-1.5 rounded-full ${wired && !remoteOffline ? 'bg-success' : 'bg-warning'}`} />
                                   <span>{getBusLabel(busId, true)}</span>
-                                  <span className="font-sans text-[11px] opacity-80">
-                                    {wired ? `(CAN ${port})` : '(Not connected)'}
-                                  </span>
+                                  <span className="font-sans text-[11px] opacity-80">{connText}</span>
                                 </span>
                               );
                             })}
@@ -633,24 +644,30 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                           <div className="flex flex-wrap gap-1.5">
                             {availability.txBuses.map((busId, idx) => {
                               const port = getPortsForBus(busId, canTopology)[0];
-                              const wired = port !== undefined;
+                              const remoteBinding = port === undefined ? canTopology?.remote_buses?.[busId] : undefined;
+                              const wired = port !== undefined || Boolean(remoteBinding);
+                              const remoteOffline = Boolean(remoteBinding) && isRemoteBusOffline(busId, canTopology, relayReady);
+                              const connText =
+                                port !== undefined
+                                  ? `(CAN ${port})`
+                                  : remoteBinding
+                                  ? `(Relay P${remoteBinding.port}${remoteOffline ? ' · offline' : ''})`
+                                  : '(Not connected)';
                               return (
                                 <span
                                   key={busId}
                                   className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-mono text-[11px] border ${
-                                    wired
+                                    wired && !remoteOffline
                                       ? 'bg-success-soft/60 text-success-soft-foreground border-success/40'
                                       : 'bg-warning-soft/50 text-warning-soft-foreground border-warning/40'
                                   }`}
                                 >
-                                  <span className={`w-1.5 h-1.5 rounded-full ${wired ? 'bg-success' : 'bg-warning'}`} />
+                                  <span className={`w-1.5 h-1.5 rounded-full ${wired && !remoteOffline ? 'bg-success' : 'bg-warning'}`} />
                                   <span>{getBusLabel(busId, true)}</span>
                                   {idx === 0 && availability.txBuses.length > 1 && (
                                     <span className="font-sans text-[11px] font-bold uppercase opacity-80">Primary</span>
                                   )}
-                                  <span className="font-sans text-[11px] opacity-80">
-                                    {wired ? `(CAN ${port})` : '(Not connected)'}
-                                  </span>
+                                  <span className="font-sans text-[11px] opacity-80">{connText}</span>
                                 </span>
                               );
                             })}
