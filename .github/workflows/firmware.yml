@@ -30,11 +30,12 @@ on:
       idf_version:
         description: "ESP-IDF version tag"
         required: true
-        default: "v5.3"
+        default: "v6.1.1"
         type: choice
         options:
-          - "v5.3"
-          - "v5.4"
+          - "v6.1.1"
+          - "v6.1"
+          - "v6.0"
           - "v5.5"
       create_release:
         description: "Create or update GitHub Release"
@@ -77,10 +78,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: esp-idf-ccache-${{ runner.os }}-${{ matrix.target }}-${{ github.sha }}
+          key: esp-idf-ccache-${{ runner.os }}-${{ inputs.idf_version || 'v6.1.1' }}-${{ matrix.target }}-${{ github.sha }}
           restore-keys: |
-            esp-idf-ccache-${{ runner.os }}-${{ matrix.target }}-
-            esp-idf-ccache-${{ runner.os }}-
+            esp-idf-ccache-${{ runner.os }}-${{ inputs.idf_version || 'v6.1.1' }}-${{ matrix.target }}-
+            esp-idf-ccache-${{ runner.os }}-${{ inputs.idf_version || 'v6.1.1' }}-
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -116,12 +117,12 @@ jobs:
       - name: Build with ESP-IDF
         uses: espressif/esp-idf-ci-action@v1
         with:
-          esp_idf_version: ${{ inputs.idf_version || 'v5.3' }}
+          esp_idf_version: ${{ inputs.idf_version || 'v6.1.1' }}
           target: ${{ matrix.target == 'esp32s3-devkit' && 'esp32s3' || matrix.target }}
           path: "firmware"
           extra_docker_args: "-e IDF_CCACHE_ENABLE=1 -v ~/.ccache:/root/.ccache"
           command: |
-            sh -c "IDF_CHIP='${{ matrix.target == 'esp32s3-devkit' && 'esp32s3' || matrix.target }}' && BOARD_ARG='${{ matrix.target == 'esp32s3-devkit' && '-DCAN_DO_BOARD=devkit' || '' }}' && rm -f sdkconfig && idf.py \$BOARD_ARG set-target \$IDF_CHIP && idf.py \$BOARD_ARG -DPROJECT_VER=\"${{ env.RELEASE_TAG }}\" build && cd build && esptool.py --chip \$IDF_CHIP merge_bin -o can-do-${{ matrix.target }}-merged.bin @flash_args"
+            sh -c "IDF_CHIP='${{ matrix.target == 'esp32s3-devkit' && 'esp32s3' || matrix.target }}' && BOARD_ARG='${{ matrix.target == 'esp32s3-devkit' && '-DCAN_DO_BOARD=devkit' || '' }}' && rm -f sdkconfig && idf.py \$BOARD_ARG set-target \$IDF_CHIP && idf.py \$BOARD_ARG -DPROJECT_VER=\"${{ env.RELEASE_TAG }}\" build && cd build && python -m esptool --chip \$IDF_CHIP merge_bin -o can-do-${{ matrix.target }}-merged.bin @flash_args"
 
       - name: Fix workspace permissions after Docker
         if: always()
@@ -162,10 +163,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: esp-idf-relay-ccache-${{ runner.os }}-${{ matrix.target }}-${{ github.sha }}
+          key: esp-idf-relay-ccache-${{ runner.os }}-${{ inputs.idf_version || 'v6.1.1' }}-${{ matrix.target }}-${{ github.sha }}
           restore-keys: |
-            esp-idf-relay-ccache-${{ runner.os }}-${{ matrix.target }}-
-            esp-idf-relay-ccache-${{ runner.os }}-
+            esp-idf-relay-ccache-${{ runner.os }}-${{ inputs.idf_version || 'v6.1.1' }}-${{ matrix.target }}-
+            esp-idf-relay-ccache-${{ runner.os }}-${{ inputs.idf_version || 'v6.1.1' }}-
 
       - name: Determine Dynamic Release Version
         run: |
@@ -179,12 +180,12 @@ jobs:
       - name: Build Relay with ESP-IDF
         uses: espressif/esp-idf-ci-action@v1
         with:
-          esp_idf_version: ${{ inputs.idf_version || 'v5.3' }}
+          esp_idf_version: ${{ inputs.idf_version || 'v6.1.1' }}
           target: ${{ matrix.target == 'esp32s3-devkit' && 'esp32s3' || matrix.target }}
           path: "."
           extra_docker_args: "-e IDF_CCACHE_ENABLE=1 -v ~/.ccache:/root/.ccache"
           command: |
-            sh -c "cd relay-firmware && IDF_CHIP='${{ matrix.target == 'esp32s3-devkit' && 'esp32s3' || matrix.target }}' && BOARD_ARG='${{ matrix.target == 'esp32s3-devkit' && '-DCAN_DO_BOARD=devkit' || '' }}' && rm -f sdkconfig && idf.py \$BOARD_ARG set-target \$IDF_CHIP && idf.py \$BOARD_ARG -DPROJECT_VER=\"${{ env.RELEASE_TAG }}\" build && cd build && esptool.py --chip \$IDF_CHIP merge_bin -o can-do-relay-${{ matrix.target }}-merged.bin @flash_args"
+            sh -c "cd relay-firmware && IDF_CHIP='${{ matrix.target == 'esp32s3-devkit' && 'esp32s3' || matrix.target }}' && BOARD_ARG='${{ matrix.target == 'esp32s3-devkit' && '-DCAN_DO_BOARD=devkit' || '' }}' && rm -f sdkconfig && idf.py \$BOARD_ARG set-target \$IDF_CHIP && idf.py \$BOARD_ARG -DPROJECT_VER=\"${{ env.RELEASE_TAG }}\" build && cd build && python -m esptool --chip \$IDF_CHIP merge_bin -o can-do-relay-${{ matrix.target }}-merged.bin @flash_args"
 
       - name: Fix workspace permissions after Docker
         if: always()
