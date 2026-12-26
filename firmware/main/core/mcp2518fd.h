@@ -106,6 +106,7 @@ typedef struct {
     uint32_t tx_fifocon_cached;
     uint32_t rx_fifocon_cached;
     bool last_rx_empty;
+    bool sleeping;
 } mcp2518fd_t;
 
 typedef struct {
@@ -131,6 +132,9 @@ esp_err_t mcp2518fd_get_error_counts(mcp2518fd_t *dev, uint8_t *tec, uint8_t *re
 esp_err_t mcp2518fd_get_status_snapshot(mcp2518fd_t *dev, mcp2518fd_status_snapshot_t *out);
 esp_err_t mcp2518fd_abort_tx_fifo(mcp2518fd_t *dev);
 esp_err_t mcp2518fd_recover(mcp2518fd_t *dev);
+esp_err_t mcp2518fd_enter_sleep(mcp2518fd_t *dev, bool for_deep_sleep);
+esp_err_t mcp2518fd_wake(mcp2518fd_t *dev);
+bool mcp2518fd_is_sleeping(const mcp2518fd_t *dev);
 
 // Dual-CAN Manager: Handles Channel 0 and Channel 1 with dynamic Classic 500k / CAN FD 500k+2M PHY
 esp_err_t dual_can_init(void);
@@ -145,6 +149,15 @@ mcp2518fd_t* dual_can_get_device(can_bus_t bus);
 esp_err_t dual_can_get_status_snapshot(can_bus_t bus, mcp2518fd_status_snapshot_t *out);
 esp_err_t dual_can_set_listen_only(bool listen_only);
 void dual_can_clear_boot_overflows(void);
+uint32_t dual_can_get_wake_epoch(void);
+esp_err_t dual_can_enter_standby_sleep(void);
+esp_err_t dual_can_enter_standby_sleep_if_epoch(uint32_t expected_wake_epoch);
+esp_err_t dual_can_wake_from_sleep(void);
+bool dual_can_is_standby_active(void);
+bool dual_can_is_sleeping(can_bus_t bus);
+bool dual_can_any_sleeping(void);
+bool dual_can_check_wake_interrupt(void);
+void dual_can_register_rx_task(TaskHandle_t task_handle, bool use_task_notify);
 void dual_can_prepare_sleep(void);
 void dual_can_shutdown(void);
 

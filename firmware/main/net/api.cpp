@@ -453,6 +453,7 @@ static esp_err_t static_file_handler(httpd_req_t *req) {
 
     // Determine candidate file path
     if (strcmp(req->uri, "/") == 0) {
+        power_mgr_request_active(10000U); // Immediately exit Standby so Web UI bundle loads at 240 MHz / WIFI_PS_NONE
         snprintf(filepath, filepath_buf.size(), "/spiffs/www/index.html");
     } else if (strncmp(req->uri, "/catalog.json", 13) == 0 || strstr(req->uri, "can_do_catalog.json")) {
         // Look for catalog in root first (/spiffs/catalog.json), then under /spiffs/www/
@@ -738,6 +739,7 @@ static esp_err_t api_states_handler(httpd_req_t *req) {
 
 static esp_err_t api_command_handler(httpd_req_t *req) {
     set_cors_headers(req);
+    power_mgr_request_active(15000U);
     std::string body;
     esp_err_t body_err = ESP_OK;
     if (!read_req_body(req, kMaxCommandBodyBytes, body, &body_err)) {
@@ -2163,6 +2165,8 @@ static esp_err_t api_ota_handler(httpd_req_t *req) {
         ~OtaInProgressGuard() { g_ota_state.in_progress.store(false); }
     } ota_guard;
 
+    power_mgr_request_active(30000U); // Exit Standby immediately for full-speed OTA transfer
+
     g_ota_state.progress_pct = 0;
     g_ota_state.bytes_read = 0;
     g_ota_state.success = false;
@@ -2992,6 +2996,18 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
         default: break;
     }
     cJSON_AddStringToObject(root, "power_tier", tier_str);
+    cJSON_AddBoolToObject(root, "wifi_modem_sleep", power_mgr_is_wifi_modem_sleep_active());
+    cJSON_AddBoolToObject(root, "can_standby", can_engine_is_in_standby());
+#if CONFIG_PM_ENABLE
+    cJSON_AddBoolToObject(root, "dfs_enabled", true);
+#else
+    cJSON_AddBoolToObject(root, "dfs_enabled", false);
+#endif
+#if CONFIG_BT_CTRL_MODEM_SLEEP
+    cJSON_AddBoolToObject(root, "bt_modem_sleep", true);
+#else
+    cJSON_AddBoolToObject(root, "bt_modem_sleep", false);
+#endif
     cJSON_AddNumberToObject(root, "low_vbat_cutoff_volts", static_cast<double>(power_mgr_get_low_vbat_cutoff()));
 
     // Free heap, PSRAM, VBAT, and uptime
@@ -4807,6 +4823,7 @@ static esp_err_t ws_handler(httpd_req_t *req) {
         tv.tv_usec = 200000; // 200ms send timeout so a suspended or stalled browser tab never blocks httpd
         setsockopt(sockfd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
         s_has_ws_clients_cached.store(true, std::memory_order_relaxed);
+        power_mgr_request_active(10000U);
         int *fd_copy = new (std::nothrow) int(sockfd);
         if (fd_copy && httpd_queue_work(global_web_server, ws_send_initial_snapshot, fd_copy) != ESP_OK) {
             delete fd_copy;

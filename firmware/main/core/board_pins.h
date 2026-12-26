@@ -6,6 +6,15 @@
 #include "esp_timer.h"
 #include "hal/adc_types.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+void board_can_set_standby(bool standby);
+bool board_can_is_standby(void);
+#ifdef __cplusplus
+}
+#endif
+
 #if CONFIG_IDF_TARGET_ESP32S3
 
 #if defined(CAN_DO_BOARD_DEVKIT)

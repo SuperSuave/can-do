@@ -73,6 +73,14 @@ void persistent_settings_set_precon_enabled(bool enabled) {
     }
 }
 
+bool persistent_settings_is_dirty(void) {
+    if (!atomic_load_explicit(&s_initialized, memory_order_acquire)) {
+        return false;
+    }
+    return atomic_load_explicit(&s_precon_enabled, memory_order_acquire) !=
+           atomic_load_explicit(&s_persisted_precon_enabled, memory_order_acquire);
+}
+
 void persistent_settings_flush(bool force) {
     if (!atomic_load_explicit(&s_initialized, memory_order_acquire) || s_nvs_mutex == NULL) {
         return;

@@ -68,6 +68,10 @@ static StaticSemaphore_t s_twai_mutex_buf;
 static std::atomic<SemaphoreHandle_t> s_twai_mutex{nullptr};
 static std::mutex s_twai_mutex_init_lock;
 static std::atomic<uint32_t> s_last_can_rx_ms{0};
+static std::atomic<uint64_t> s_last_can_activity_ms{0};
+static std::atomic<TaskHandle_t> s_can_rx_task_handle{nullptr};
+static std::atomic<TaskHandle_t> s_time_sched_task_handle{nullptr};
+static constexpr uint64_t    CAN_STANDBY_IDLE_MS = 15000ULL;
 static std::atomic<uint32_t> s_last_bus_rx_ms[CAN_BUS_COUNT]{};
 static std::atomic<uint32_t> s_dual_tec_check_ms[CAN_BUS_COUNT]{};
 static std::atomic<uint8_t>  s_dual_cached_tec[CAN_BUS_COUNT]{};
@@ -90,9 +94,7 @@ static inline SemaphoreHandle_t get_or_create_twai_mutex(void) {
 }
 
 void can_engine_prepare_deep_sleep(void) {
-    if (dual_can_is_available(CAN_BUS_0) || dual_can_is_available(CAN_BUS_1)) {
-        dual_can_prepare_sleep();
-    }
+    dual_can_prepare_sleep();
 
     if (!dual_can_is_available(CAN_BUS_0)) {
         SemaphoreHandle_t mtx = get_or_create_twai_mutex();
@@ -103,6 +105,29 @@ void can_engine_prepare_deep_sleep(void) {
         if (locked) {
             xSemaphoreGive(mtx);
         }
+    }
+}
+
+void can_engine_wake_from_standby(void) {
+    const uint64_t now64_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000ULL);
+    // Release-store activity timestamp BEFORE advancing dual_can wake epoch (seq_cst) so
+    // can_rx_task on Core 1 either observes the incremented epoch or sees this fresh timestamp.
+    s_last_can_activity_ms.store(now64_ms, std::memory_order_release);
+
+    // Always invoke dual_can_wake_from_sleep() so its lock-free wake epoch cancels any in-flight
+    // dual_can_enter_standby_sleep(), serializes under s_standby_op_mutex until hardware is awake,
+    // and wakes can_rx_task when transitioning out of standby.
+    dual_can_wake_from_sleep();
+}
+
+bool can_engine_is_in_standby(void) {
+    return dual_can_is_standby_active();
+}
+
+void can_engine_wake_time_scheduler(void) {
+    TaskHandle_t task = s_time_sched_task_handle.load(std::memory_order_acquire);
+    if (task != nullptr) {
+        xTaskNotifyGive(task);
     }
 }
 
@@ -202,6 +227,12 @@ extern "C" esp_err_t can_send_fd(can_bus_t bus, const can_fd_frame_t *frame, Tic
     if (!frame) return ESP_ERR_INVALID_ARG;
     if (g_sniffer_mode.load() || power_mgr_is_restarting()) return ESP_ERR_INVALID_STATE;
 
+    const bool was_standby = can_engine_is_in_standby();
+    can_engine_wake_from_standby();
+    if (was_standby || power_mgr_get_tier() == POWER_TIER_STANDBY) {
+        power_mgr_request_active(15000U);
+    }
+
     if (dual_can_is_available(bus)) {
         esp_err_t guard_err = dual_can_tx_guard(bus);
         if (guard_err != ESP_OK) return guard_err;
@@ -223,6 +254,12 @@ extern "C" esp_err_t can_send(can_bus_t bus, twai_message_t *message, TickType_t
     if (!message) return ESP_ERR_INVALID_ARG;
     if (g_sniffer_mode.load() || power_mgr_is_restarting()) {
         return ESP_ERR_INVALID_STATE;
+    }
+
+    const bool was_standby = can_engine_is_in_standby();
+    can_engine_wake_from_standby();
+    if (was_standby || power_mgr_get_tier() == POWER_TIER_STANDBY) {
+        power_mgr_request_active(15000U);
     }
 
     if (dual_can_is_available(bus)) {
@@ -965,7 +1002,14 @@ bool can_engine_inject_frame(const twai_message_t* msg, can_bus_t bus) {
     InjectedCanFrame item = {};
     item.msg = *msg;
     item.bus = (bus == CAN_BUS_1) ? CAN_BUS_1 : CAN_BUS_0;
-    return xQueueSend(s_can_inject_queue, &item, 0) == pdTRUE;
+    bool ok = (xQueueSend(s_can_inject_queue, &item, 0) == pdTRUE);
+    if (ok) {
+        TaskHandle_t rx_task = s_can_rx_task_handle.load(std::memory_order_acquire);
+        if (rx_task != nullptr) {
+            xTaskNotifyGive(rx_task);
+        }
+    }
+    return ok;
 }
 
 void init_can_engine(void) {
@@ -2261,6 +2305,7 @@ static bool handle_trigger_press_edge(AutomationRule& rule, const AutomationTrig
         }
         trig.multi_click->last_press_ms = now_ms;
         trig.multi_click->pending = true;
+        can_engine_wake_time_scheduler();
 
         if (!has_higher && trig.multi_click->count == target_clicks) {
             trig.multi_click->pending = false;
@@ -4304,6 +4349,8 @@ static PsramUnorderedMap<uint32_t, MqttCanTrack> s_mqtt_can_track;
 
 void can_rx_task(void* arg) {
     twai_message_t rx_msg = {};
+    s_can_rx_task_handle.store(xTaskGetCurrentTaskHandle(), std::memory_order_release);
+    s_last_can_activity_ms.store(static_cast<uint64_t>(esp_timer_get_time() / 1000ULL), std::memory_order_relaxed);
     ESP_LOGI(TAG, "CAN RX task running");
 
     esp_task_wdt_config_t twdt_cfg = {
@@ -4324,12 +4371,15 @@ void can_rx_task(void* arg) {
     const bool bus0_is_mcp = dual_can_is_available(CAN_BUS_0);
     const bool any_mcp_can = bus0_is_mcp || dual_can_is_available(CAN_BUS_1);
     const bool use_onchip_twai = !bus0_is_mcp;
+    dual_can_register_rx_task(xTaskGetCurrentTaskHandle(), !use_onchip_twai);
     bool mcp_reconfig_done = false;
     bool twai_reconfig_done = false;
     bool prefer_bus1 = false;
     uint32_t last_dual_can_health_ms = 0;
     uint32_t last_twai_status_poll_ms = 0;
     uint32_t last_diag_snapshot_ms = 0;
+    uint64_t last_standby_sleep_attempt_ms = 0;
+    uint32_t last_rtc_saved_frame_ms = 0;
     int64_t burst_start_us = esp_timer_get_time();
 
     // Index automation CAN IDs and rebuild cleanly whenever automations hot-reload
@@ -4359,16 +4409,48 @@ void can_rx_task(void* arg) {
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
         }
-        uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
+        uint64_t now64_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000ULL);
+        uint32_t now_ms = static_cast<uint32_t>(now64_ms);
         if ((now_ms - last_diag_snapshot_ms) >= 1000) {
             last_diag_snapshot_ms = now_ms;
             rtc_crash_snapshot_stats();
+        }
+
+        // Immediate wake if MCP2518FD WAKIF asserted nINT while in CAN Standby Sleep
+        if (dual_can_check_wake_interrupt()) {
+            can_engine_wake_from_standby();
+            power_mgr_request_active(15000U);
         }
 
         const bool reconfig_req = g_twai_reconfig_pending.load();
         if (!reconfig_req) {
             mcp_reconfig_done = false;
             twai_reconfig_done = false;
+        }
+
+        // Snapshot wake epoch BEFORE reading s_last_can_activity_ms so any concurrent Core 0
+        // can_engine_wake_from_standby() either invalidates this epoch (aborting standby entry)
+        // or makes its fresh timestamp visible here (preventing standby entry).
+        const uint32_t wake_epoch_before_check = dual_can_get_wake_epoch();
+        const uint64_t last_act_ms = s_last_can_activity_ms.load(std::memory_order_acquire);
+        bool can_idle_standby =
+            (power_mgr_get_tier() == POWER_TIER_STANDBY) &&
+            !uds_engine_is_vehicle_awake() &&
+            !remote_climate_is_active() &&
+            !g_sniffer_mode.load(std::memory_order_relaxed) &&
+            (gvret_get_client_count() == 0) &&
+            !reconfig_req &&
+            (now64_ms >= last_act_ms) &&
+            ((now64_ms - last_act_ms) >= CAN_STANDBY_IDLE_MS);
+
+        if (can_idle_standby) {
+            if (!can_engine_is_in_standby() &&
+                (last_standby_sleep_attempt_ms == 0 || (now64_ms - last_standby_sleep_attempt_ms) >= 5000ULL)) {
+                last_standby_sleep_attempt_ms = now64_ms;
+                dual_can_enter_standby_sleep_if_epoch(wake_epoch_before_check);
+            }
+        } else if (can_engine_is_in_standby()) {
+            can_engine_wake_from_standby();
         }
 
         if (any_mcp_can) {
@@ -4392,14 +4474,15 @@ void can_rx_task(void* arg) {
                     }
                 }
             }
-            if ((now_ms - last_dual_can_health_ms) >= 250) {
+            const uint32_t health_poll_ms = can_idle_standby ? 2000U : 250U;
+            if ((now_ms - last_dual_can_health_ms) >= health_poll_ms) {
                 last_dual_can_health_ms = now_ms;
                 static uint32_t s_stall_last_abort_ms[CAN_BUS_COUNT] = {0};
                 static uint8_t s_stall_backoff[CAN_BUS_COUNT] = {0};
                 static uint32_t s_stall_last_rx_ms[CAN_BUS_COUNT] = {0};
                 for (int b = 0; b < CAN_BUS_COUNT; b++) {
                     can_bus_t bus = static_cast<can_bus_t>(b);
-                    if (!dual_can_is_available(bus)) continue;
+                    if (!dual_can_is_available(bus) || dual_can_is_sleeping(bus)) continue;
                     uint8_t tec = 0, rec = 0;
                     bool bus_off = false;
                     mcp2518fd_t* dev = dual_can_get_device(bus);
@@ -4498,8 +4581,9 @@ void can_rx_task(void* arg) {
                 }
             }
 
-            // Auto-recover supervisor for TWAI peripheral (throttled to 50 ms unless alerts fired)
-            if (alerts != 0 || last_twai_status_poll_ms == 0 || (now_ms - last_twai_status_poll_ms) >= 50) {
+            // Auto-recover supervisor for TWAI peripheral (throttled to 50 ms active / 500 ms standby unless alerts fired)
+            const uint32_t twai_poll_ms = can_idle_standby ? 500U : 50U;
+            if (alerts != 0 || last_twai_status_poll_ms == 0 || (now_ms - last_twai_status_poll_ms) >= twai_poll_ms) {
             last_twai_status_poll_ms = now_ms;
             twai_status_info_t twai_status;
             if (twai_get_status_info(&twai_status) == ESP_OK) {
@@ -4642,6 +4726,7 @@ void can_rx_task(void* arg) {
         bool from_physical_bus = false;
         can_bus_t frame_bus = CAN_BUS_0;
         can_fd_frame_t rx_fd_msg = {};
+        const bool was_standby_before_poll = can_engine_is_in_standby();
 
         // Poll physical buses fairly (round-robin start bus across MCP2518FD and on-chip TWAI)
         can_bus_t order[2] = { prefer_bus1 ? CAN_BUS_1 : CAN_BUS_0, prefer_bus1 ? CAN_BUS_0 : CAN_BUS_1 };
@@ -4666,6 +4751,13 @@ void can_rx_task(void* arg) {
             }
         }
 
+        // Reconcile if dual_can_poll_receive woke hardware on a WUP edge without returning a complete frame yet
+        if (!has_frame && was_standby_before_poll && !can_engine_is_in_standby()) {
+            can_engine_wake_from_standby();
+            power_mgr_request_active(15000U);
+            can_idle_standby = false;
+        }
+
         InjectedCanFrame injected = {};
         if (!has_frame && s_can_inject_queue && xQueueReceive(s_can_inject_queue, &injected, 0) == pdTRUE) {
             rx_msg = injected.msg;
@@ -4678,7 +4770,10 @@ void can_rx_task(void* arg) {
 
         if (!has_frame) {
             if (use_onchip_twai) {
-                TickType_t wait_ticks = any_mcp_can ? pdMS_TO_TICKS(1) : pdMS_TO_TICKS(2);
+                const uint32_t standby_wait_ms = g_mitm_bridge_enabled.load(std::memory_order_relaxed) ? 10U : 20U;
+                TickType_t wait_ticks = can_idle_standby
+                    ? pdMS_TO_TICKS(standby_wait_ms)
+                    : (any_mcp_can ? pdMS_TO_TICKS(1) : pdMS_TO_TICKS(2));
                 if (twai_receive(&rx_msg, wait_ticks) == ESP_OK) {
                     normalize_twai_rx(rx_msg);
                     has_frame = true;
@@ -4687,11 +4782,20 @@ void can_rx_task(void* arg) {
                     can_twai_to_fd(&rx_msg, CAN_BUS_0, &rx_fd_msg);
                 }
             } else {
-                vTaskDelay(pdMS_TO_TICKS(1));
+                TickType_t wait_ticks = can_idle_standby ? pdMS_TO_TICKS(50) : pdMS_TO_TICKS(1);
+                ulTaskNotifyTake(pdTRUE, wait_ticks);
             }
         }
 
         if (has_frame) {
+            // Wake transceivers & MCP2518FD immediately on first received frame before MITM/automations run
+            // (fast-path inline check keeps the 4000+ fps driving loop free of extra timer calls).
+            s_last_can_activity_ms.store(now64_ms, std::memory_order_release);
+            if (was_standby_before_poll || can_engine_is_in_standby()) {
+                can_engine_wake_from_standby();
+                power_mgr_request_active(15000U);
+                can_idle_standby = false;
+            }
             // RTC slow memory is very slow to write; sample crash breadcrumbs every 64th frame instead of every frame.
             static uint32_t s_rtc_sample_seq = 0;
             const bool rtc_sample = ((s_rtc_sample_seq++ & 0x3F) == 0);
@@ -4957,12 +5061,16 @@ void can_rx_task(void* arg) {
             }
         }
         static uint32_t s_last_rtc_periodic_sync_ms = 0;
-        if (now_ms - s_last_rtc_periodic_sync_ms >= 5000) {
+        const bool rtc_frames_dirty = (s_last_can_frame_ms != last_rtc_saved_frame_ms);
+        const uint32_t rtc_sync_interval_ms = rtc_frames_dirty ? 5000U : 60000U;
+        if (now_ms - s_last_rtc_periodic_sync_ms >= rtc_sync_interval_ms) {
             s_last_rtc_periodic_sync_ms = now_ms;
+            last_rtc_saved_frame_ms = s_last_can_frame_ms;
             rtc_can_state_save();
         }
         static uint32_t s_last_precon_tick_ms = 0;
-        if (now_ms - s_last_precon_tick_ms >= 40) {
+        const uint32_t precon_interval_ms = can_idle_standby ? 250U : 40U;
+        if (now_ms - s_last_precon_tick_ms >= precon_interval_ms) {
             s_last_precon_tick_ms = now_ms;
             precondition_tick();
             const char* precon_opt = precondition_get_active_option_label();
@@ -4974,7 +5082,8 @@ void can_rx_task(void* arg) {
         }
 
         static uint32_t s_last_mqtt_flush_ms = 0;
-        if (now_ms - s_last_mqtt_flush_ms >= 50) {
+        const uint32_t mqtt_flush_interval_ms = can_idle_standby ? 250U : 50U;
+        if (now_ms - s_last_mqtt_flush_ms >= mqtt_flush_interval_ms) {
             s_last_mqtt_flush_ms = now_ms;
             if (mqtt_mgr_is_connected()) {
                 for (auto& kv : s_mqtt_can_track) {
@@ -4995,7 +5104,8 @@ void can_rx_task(void* arg) {
 
         static uint32_t s_last_hud_tick_ms = 0;
         uint32_t now_hud_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
-        if (now_hud_ms - s_last_hud_tick_ms >= 100) {
+        const uint32_t hud_interval_ms = can_idle_standby ? 250U : 100U;
+        if (now_hud_ms - s_last_hud_tick_ms >= hud_interval_ms) {
             s_last_hud_tick_ms = now_hud_ms;
             hud_nav_tick_100ms();
         }
@@ -5015,7 +5125,7 @@ void can_tx_task(void* arg) {
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
         }
-        if (xQueueReceive(tx_command_queue, &cmd, pdMS_TO_TICKS(200)) == pdTRUE && cmd) {
+        if (xQueueReceive(tx_command_queue, &cmd, pdMS_TO_TICKS(1000)) == pdTRUE && cmd) {
             if (cmd->async) {
                 if (s_active_async_tasks.load() >= MAX_CONCURRENT_ASYNC_TASKS) {
                     ESP_LOGW(TAG, "Dropping async action burst: max concurrent tasks (%d) reached", MAX_CONCURRENT_ASYNC_TASKS);
@@ -5051,14 +5161,18 @@ void can_tx_task(void* arg) {
 }
 
 void time_scheduler_task(void* arg) {
+    s_time_sched_task_handle.store(xTaskGetCurrentTaskHandle(), std::memory_order_release);
     ESP_LOGI(TAG, "Time scheduler task running");
     int last_checked_min = -1;
+    uint32_t next_wait_ms = 50U;
 
     while (true) {
-        vTaskDelay(pdMS_TO_TICKS(50));
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(next_wait_ms));
         persistent_settings_flush(false);
 
         uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
+        bool has_pending_multi = false;
+        bool has_active_sustained = false;
 
         // 1. Evaluate multi-press click windows and sustained-duration conditions/triggers (works 100% offline before NTP sync)
         if (are_automations_active()) {
@@ -5080,12 +5194,15 @@ void time_scheduler_task(void* arg) {
                             bool ready_multi = false;
                             {
                                 std::lock_guard<std::mutex> lk(trig.multi_click->mtx);
-                                if (trig.multi_click->pending &&
-                                    (now_ms - trig.multi_click->last_press_ms >= MULTI_CLICK_WINDOW_MS)) {
-                                    const uint8_t target_clicks = trig.click_count >= 1 ? trig.click_count : 1;
-                                    ready_multi = (trig.multi_click->count == target_clicks);
-                                    trig.multi_click->pending = false;
-                                    trig.multi_click->count = 0;
+                                if (trig.multi_click->pending) {
+                                    if (now_ms - trig.multi_click->last_press_ms >= MULTI_CLICK_WINDOW_MS) {
+                                        const uint8_t target_clicks = trig.click_count >= 1 ? trig.click_count : 1;
+                                        ready_multi = (trig.multi_click->count == target_clicks);
+                                        trig.multi_click->pending = false;
+                                        trig.multi_click->count = 0;
+                                    } else {
+                                        has_pending_multi = true;
+                                    }
                                 }
                             }
                             if (ready_multi) {
@@ -5110,7 +5227,10 @@ void time_scheduler_task(void* arg) {
                                     trig.sustained->since_ms = now_ms;
                                     trig.sustained->fired = false;
                                 }
-                                ready = (!trig.sustained->fired && (now_ms - trig.sustained->since_ms >= trig.for_ms));
+                                if (!trig.sustained->fired) {
+                                    has_active_sustained = true;
+                                    ready = (now_ms - trig.sustained->since_ms >= trig.for_ms);
+                                }
                             }
                         }
                         if (ready && try_fire_rule_trigger(rule, trig, now_ms, "Sustained trigger", &fired_events)) {
@@ -5123,6 +5243,15 @@ void time_scheduler_task(void* arg) {
                 }
             }
             dispatch_fired_rule_events(fired_events);
+        }
+
+        // Compute adaptive sleep interval (50 ms Active / multi-click, 250 ms active sustained/dirty NVS, 1000 ms idle Standby)
+        if (power_mgr_get_tier() == POWER_TIER_ACTIVE || has_pending_multi) {
+            next_wait_ms = 50U;
+        } else if (has_active_sustained || persistent_settings_is_dirty()) {
+            next_wait_ms = 250U;
+        } else {
+            next_wait_ms = 1000U;
         }
 
         // 2. Time-of-day schedules (requires synchronized clock)

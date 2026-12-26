@@ -4,6 +4,7 @@
 #include "parser.h"
 #include "api.h"
 #include "mqtt_mgr.h"
+#include "power_mgr.h"
 #include "driver/twai.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -590,8 +591,12 @@ static void remote_climate_task(void* pvParameters) {
         if (is_sequence_active()) {
             // Relative 40 ms delay after each tick guarantees >= 40 ms spacing (never bunched to 0 ms)
             vTaskDelay(pdMS_TO_TICKS(CLIMATE_TICK_MS));
+        } else if (s_session_running.load(std::memory_order_acquire)) {
+            // Active climate session: poll 0x2AD shutdown / auto-stop timer at 1 Hz (instant notify on stop)
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
         } else {
-            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100));
+            // Idle: sleep indefinitely until remote_climate_start/stop notifies this task
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         }
     }
 }
@@ -675,6 +680,11 @@ esp_err_t remote_climate_start_with_seats(float target_temp_c, uint16_t options,
     if (s_climate_mutex) {
         xSemaphoreGive(s_climate_mutex);
     }
+
+    // Wake transceivers, MCP2518FD, and Active power tier BEFORE tick 0 transmits
+    can_engine_wake_from_standby();
+    power_mgr_request_active(20000U);
+
     if (s_climate_task_handle) {
         xTaskNotifyGive(s_climate_task_handle);
     }
@@ -720,6 +730,10 @@ esp_err_t remote_climate_stop(void) {
     if (s_climate_mutex) {
         xSemaphoreGive(s_climate_mutex);
     }
+
+    can_engine_wake_from_standby();
+    power_mgr_request_active(15000U);
+
     if (s_climate_task_handle) {
         xTaskNotifyGive(s_climate_task_handle);
     }

@@ -79,3 +79,4 @@ std::vector<WifiConnectedStation> network_mgr_get_ap_stations(void);
 
 // Power Save Management
 void network_mgr_on_vehicle_awake(void);
+void network_mgr_set_standby(bool standby);

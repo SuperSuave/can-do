@@ -179,7 +179,7 @@ static void ambient_anim_task(void* pvParameters) {
 
     while (true) {
         if (!s_running.load()) {
-            vTaskDelay(pdMS_TO_TICKS(100));
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
             continue;
         }
 
@@ -314,6 +314,9 @@ void ambient_anim_start(AmbientEffect effect, uint32_t step_interval_ms) {
     s_current_effect.store(effect);
     s_step_interval_ms.store(step_interval_ms);
     s_running.store(true);
+    if (s_anim_task_handle != nullptr) {
+        xTaskNotifyGive(s_anim_task_handle);
+    }
     ESP_LOGI(TAG, "Started ambient animation effect %d (interval=%lu ms)", (int)effect, (unsigned long)step_interval_ms);
 }
 

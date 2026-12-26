@@ -1,11 +1,87 @@
 #include "mcp2518fd.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
 #include "board_pins.h"
+#include "power_mgr.h"
+#include <atomic>
 #include <cstring>
+#include <mutex>
 
 static const char* TAG = "MCP2518FD";
+
+static constexpr uint32_t MCP2518FD_CICON_WAKE_FLAGS = (3U << 9) | (1U << 8) | (1U << 6) | (1U << 5); // WFT=3, WAKFIL, PXEDIS, ISOCRCEN
+static constexpr uint32_t MCP2518FD_CIINT_NORMAL_IE  = (1U << 17) | (1U << 27); // RXIE | RXOVIE
+static constexpr uint32_t MCP2518FD_CIINT_SLEEP_IE   = (1U << 30);              // WAKIE only
+
+static constexpr uint32_t MCP2518FD_OSC_READY_MASK = (1U << 2) | (1U << 10) | (1U << 12); // OSCDIS | OSCRDY | SCLKRDY
+static constexpr uint32_t MCP2518FD_OSC_READY_VAL  = (1U << 10) | (1U << 12);             // OSCDIS=0, OSCRDY=1, SCLKRDY=1
+
+static std::mutex s_stb_mutex;
+static std::atomic<bool> s_can_transceiver_standby{false};
+static std::mutex s_standby_op_mutex;
+static std::atomic<uint32_t> s_wake_epoch{0};
+static std::atomic<bool> s_standby_in_progress{false};
+static std::atomic<bool> s_standby_active{false};
+static std::atomic<bool> s_rx_task_uses_notify{false};
+
+static inline bool board_has_can_stb_pins(void) {
+#if CONFIG_IDF_TARGET_ESP32S3 && !defined(CAN_DO_BOARD_DEVKIT)
+    return (CAN_STB_PIN >= 0) || (CAN1_STB_PIN >= 0);
+#else
+    return false;
+#endif
+}
+
+extern "C" void board_can_set_standby(bool standby) {
+    if (!board_has_can_stb_pins()) {
+        return;
+    }
+    if (s_can_transceiver_standby.load(std::memory_order_acquire) == standby) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(s_stb_mutex);
+    if (s_can_transceiver_standby.load(std::memory_order_relaxed) == standby) {
+        return;
+    }
+#if CONFIG_IDF_TARGET_ESP32S3 && !defined(CAN_DO_BOARD_DEVKIT)
+    if (standby) {
+        if (CAN_STB_PIN >= 0) {
+            gpio_set_level(CAN_STB_PIN, 1);
+        }
+        if (CAN1_STB_PIN >= 0) {
+            gpio_set_level(CAN1_STB_PIN, 1);
+        }
+        esp_rom_delay_us(50); // Allow transceiver RXD to settle before arming MCP2518FD WAKIE
+    } else {
+        if (CAN_STB_PIN >= 0) {
+            gpio_set_level(CAN_STB_PIN, 0);
+        }
+        if (CAN1_STB_PIN >= 0) {
+            gpio_set_level(CAN1_STB_PIN, 0);
+        }
+        esp_rom_delay_us(30); // TCAN3413: up to 30 us from standby to normal
+    }
+#endif
+    s_can_transceiver_standby.store(standby, std::memory_order_release);
+}
+
+extern "C" bool board_can_is_standby(void) {
+    return s_can_transceiver_standby.load(std::memory_order_acquire);
+}
+
+static esp_err_t mcp2518fd_wake_locked(mcp2518fd_t *dev, bool force_restore = false);
+
+static inline bool dev_is_sleeping_atomic(const mcp2518fd_t *dev) {
+    return dev && __atomic_load_n(&dev->sleeping, __ATOMIC_ACQUIRE);
+}
+
+static inline void dev_set_sleeping_atomic(mcp2518fd_t *dev, bool sleeping) {
+    if (dev) {
+        __atomic_store_n(&dev->sleeping, sleeping, __ATOMIC_RELEASE);
+    }
+}
 
 // Map data length code (DLC) to actual byte count
 static inline uint8_t dlc_to_bytes(uint8_t dlc) {
@@ -117,6 +193,14 @@ esp_err_t mcp2518fd_set_mode(mcp2518fd_t *dev, mcp2518fd_mode_t mode) {
         locked = true;
     }
 
+    if (dev_is_sleeping_atomic(dev) && mode != MCP2518FD_MODE_SLEEP) {
+        esp_err_t wake_ret = mcp2518fd_wake_locked(dev);
+        if (wake_ret != ESP_OK) {
+            if (locked) xSemaphoreGive(dev->mutex);
+            return wake_ret;
+        }
+    }
+
     uint32_t cicon = 0;
     esp_err_t ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiCON, &cicon);
     if (ret != ESP_OK) {
@@ -160,13 +244,14 @@ esp_err_t mcp2518fd_init(mcp2518fd_t *dev, const mcp2518fd_config_t *config) {
     spi_device_handle_t existing_spi = dev->spi;
     SemaphoreHandle_t existing_mutex = dev->mutex;
     memset(dev, 0, sizeof(mcp2518fd_t));
+    dev_set_sleeping_atomic(dev, false);
     dev->config = *config;
     dev->spi = existing_spi;
     dev->mutex = existing_mutex ? existing_mutex : xSemaphoreCreateMutex();
     dev->last_rx_empty = false;
 
-    // Configure INT GPIO (Active LOW)
-    if (config->int_pin >= 0) {
+    // Configure INT GPIO (Active LOW) only on initial bring-up so recovery/re-init never clears GPIO_INTR_NEGEDGE
+    if (!existing_spi && config->int_pin >= 0) {
         gpio_config_t int_cfg = {};
         int_cfg.pin_bit_mask = (1ULL << config->int_pin);
         int_cfg.mode = GPIO_MODE_INPUT;
@@ -365,7 +450,11 @@ esp_err_t mcp2518fd_init(mcp2518fd_t *dev, const mcp2518fd_config_t *config) {
 bool mcp2518fd_rx_available(mcp2518fd_t *dev) {
     if (!dev || !dev->initialized) return false;
 
-    // Fast path via active-LOW nINT pin; also fallback-poll SPI every 20ms in case INT line isn't seated
+    if (dev_is_sleeping_atomic(dev)) {
+        return (dev->config.int_pin >= 0) && (gpio_get_level(dev->config.int_pin) == 0);
+    }
+
+    // Fast path via active-LOW nINT pin; also fallback-poll SPI periodically in case INT line isn't seated
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
     if (dev->config.int_pin >= 0) {
         if (gpio_get_level(dev->config.int_pin) != 0 && (now_ms - dev->last_rx_poll_ms) < 20) {
@@ -376,6 +465,12 @@ bool mcp2518fd_rx_available(mcp2518fd_t *dev) {
 
     if (dev->mutex && xSemaphoreTake(dev->mutex, pdMS_TO_TICKS(5)) != pdTRUE) {
         return false;
+    }
+
+    if (dev_is_sleeping_atomic(dev)) {
+        bool woke = (dev->config.int_pin >= 0) && (gpio_get_level(dev->config.int_pin) == 0);
+        if (dev->mutex) xSemaphoreGive(dev->mutex);
+        return woke;
     }
 
     // Verify RX FIFO 2 Not Empty status (TFNRFNIF = BIT(0))
@@ -394,6 +489,15 @@ esp_err_t mcp2518fd_transmit(mcp2518fd_t *dev, const can_fd_frame_t *frame, Tick
 
     if (xSemaphoreTake(dev->mutex, wait_ticks) != pdTRUE) {
         return ESP_ERR_TIMEOUT;
+    }
+
+    if (dev_is_sleeping_atomic(dev)) {
+        esp_err_t wake_ret = mcp2518fd_wake_locked(dev);
+        if (wake_ret != ESP_OK) {
+            dev->tx_fail_count++;
+            xSemaphoreGive(dev->mutex);
+            return wake_ret;
+        }
     }
 
     // 1. Sequentially read CiFIFOSTA(1) + CiFIFOUA(1) in one 8-byte SPI transfer
@@ -497,6 +601,18 @@ esp_err_t mcp2518fd_receive(mcp2518fd_t *dev, can_fd_frame_t *frame, TickType_t 
         return ESP_ERR_TIMEOUT;
     }
 
+    if (dev_is_sleeping_atomic(dev)) {
+        if (dev->config.int_pin >= 0 && gpio_get_level(dev->config.int_pin) != 0) {
+            xSemaphoreGive(dev->mutex);
+            return ESP_ERR_NOT_FOUND;
+        }
+        esp_err_t wake_ret = mcp2518fd_wake_locked(dev);
+        if (wake_ret != ESP_OK) {
+            xSemaphoreGive(dev->mutex);
+            return wake_ret;
+        }
+    }
+
     // 1. Sequentially read CiFIFOSTA(2) (0x06C) + CiFIFOUA(2) (0x070) in one SPI transfer
     uint8_t sta_ua[8] = {0};
     esp_err_t ret = mcp2518fd_read_bytes(dev, MCP2518FD_REG_CiFIFOSTA(2), sta_ua, sizeof(sta_ua));
@@ -598,6 +714,13 @@ esp_err_t mcp2518fd_get_error_counts(mcp2518fd_t *dev, uint8_t *tec, uint8_t *re
     if (dev->mutex && xSemaphoreTake(dev->mutex, pdMS_TO_TICKS(10)) != pdTRUE) {
         return ESP_ERR_TIMEOUT;
     }
+    if (dev_is_sleeping_atomic(dev)) {
+        if (rec) *rec = 0;
+        if (tec) *tec = 0;
+        if (bus_off) *bus_off = false;
+        if (dev->mutex) xSemaphoreGive(dev->mutex);
+        return ESP_OK;
+    }
     uint32_t trec = 0;
     esp_err_t ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiTREC, &trec);
     if (dev->mutex) {
@@ -628,7 +751,7 @@ esp_err_t mcp2518fd_get_status_snapshot(mcp2518fd_t *dev, mcp2518fd_status_snaps
     out->rx_overflow_count = dev->initialized ? dev->rx_overflow_count : 0;
 
     esp_err_t ret = ESP_OK;
-    if (dev->initialized && dev->spi) {
+    if (dev->initialized && dev->spi && !dev_is_sleeping_atomic(dev)) {
         uint32_t trec = 0;
         ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiTREC, &trec);
         if (ret == ESP_OK) {
@@ -654,6 +777,10 @@ esp_err_t mcp2518fd_abort_tx_fifo(mcp2518fd_t *dev) {
     SemaphoreHandle_t mtx = dev->mutex;
     if (mtx && xSemaphoreTake(mtx, pdMS_TO_TICKS(50)) != pdTRUE) {
         return ESP_ERR_TIMEOUT;
+    }
+    if (dev_is_sleeping_atomic(dev)) {
+        if (mtx) xSemaphoreGive(mtx);
+        return ESP_OK;
     }
 
     uint32_t cicon = 0;
@@ -685,6 +812,7 @@ esp_err_t mcp2518fd_recover(mcp2518fd_t *dev) {
     if (mtx && xSemaphoreTake(mtx, pdMS_TO_TICKS(50)) != pdTRUE) {
         return ESP_ERR_TIMEOUT;
     }
+    board_can_set_standby(false);
     mcp2518fd_config_t cfg = dev->config;
     esp_err_t ret = mcp2518fd_init(dev, &cfg);
     if (mtx) {
@@ -693,12 +821,273 @@ esp_err_t mcp2518fd_recover(mcp2518fd_t *dev) {
     return ret;
 }
 
+static esp_err_t mcp2518fd_prepare_config_for_sleep_locked(mcp2518fd_t *dev) {
+    if (!dev || !dev->initialized || !dev->spi) return ESP_ERR_INVALID_STATE;
+    if (dev_is_sleeping_atomic(dev)) return ESP_OK;
+
+    // Abort pending TX (ABAT = BIT(27)) and transition to CONFIG mode so no new RX arrives while draining
+    uint32_t cicon = 0;
+    esp_err_t ret = mcp2518fd_read_32(dev, MCP2518FD_REG_CiCON, &cicon);
+    if (ret != ESP_OK) return ret;
+
+    uint32_t req_cfg = (cicon & ~((0x7U << 24) | (1U << 18) | (1U << 16))) |
+                       ((uint32_t)MCP2518FD_MODE_CONFIG << 24) | (1U << 27) | MCP2518FD_CICON_WAKE_FLAGS;
+    ret = mcp2518fd_write_32(dev, MCP2518FD_REG_CiCON, req_cfg);
+    if (ret != ESP_OK) return ret;
+
+    uint32_t start_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
+    bool in_cfg = false;
+    while ((uint32_t)(esp_timer_get_time() / 1000ULL) - start_ms < 50) {
+        if (mcp2518fd_read_32(dev, MCP2518FD_REG_CiCON, &cicon) == ESP_OK &&
+            ((cicon >> 21) & 0x7U) == (uint32_t)MCP2518FD_MODE_CONFIG) {
+            in_cfg = true;
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+    if (!in_cfg) {
+        return ESP_ERR_TIMEOUT;
+    }
+
+    // Ensure WFT=3, WAKFIL=1, PXEDIS=1, ISOCRCEN=1 are latched in CONFIG mode and clear ABAT
+    uint32_t clean_cfg = ((uint32_t)MCP2518FD_MODE_CONFIG << 24) | MCP2518FD_CICON_WAKE_FLAGS;
+    mcp2518fd_write_32(dev, MCP2518FD_REG_CiCON, clean_cfg);
+
+    // Drain any pending RX FIFO 2 frames so RXIF does not linger
+    for (int n = 0; n < 32; ++n) {
+        uint32_t fifosta = 0;
+        if (mcp2518fd_read_32(dev, MCP2518FD_REG_CiFIFOSTA(2), &fifosta) != ESP_OK) break;
+        if ((fifosta & 0x01U) == 0) break;
+        mcp2518fd_write_byte(dev, MCP2518FD_REG_CiFIFOCON(2) + 1, 0x01);
+    }
+    mcp2518fd_write_byte(dev, MCP2518FD_REG_CiFIFOSTA(2), 0x00);
+    return ESP_OK;
+}
+
+static esp_err_t mcp2518fd_commit_sleep_locked(mcp2518fd_t *dev, bool for_deep_sleep) {
+    if (!dev || !dev->initialized || !dev->spi) return ESP_ERR_INVALID_STATE;
+    if (dev_is_sleeping_atomic(dev)) return ESP_OK;
+
+    // Clear all interrupt flags (lower 16 bits = 0, clearing WAKIF) and enable WAKIE (BIT(30)) ONLY
+    esp_err_t ret = mcp2518fd_write_32(dev, MCP2518FD_REG_CiINT, MCP2518FD_CIINT_SLEEP_IE);
+    if (ret != ESP_OK) return ret;
+
+    if (!for_deep_sleep && dev->config.int_pin >= 0 && gpio_get_level(dev->config.int_pin) == 0) {
+        return ESP_ERR_INVALID_STATE; // nINT is already low (active bus or fault)
+    }
+
+    // Request SLEEP mode (LPMEN=0 retains all registers, filters & 2KB RAM while stopping 40MHz XTAL)
+    uint32_t req_sleep = ((uint32_t)MCP2518FD_MODE_SLEEP << 24) | MCP2518FD_CICON_WAKE_FLAGS;
+    ret = mcp2518fd_write_32(dev, MCP2518FD_REG_CiCON, req_sleep);
+    if (ret != ESP_OK) return ret;
+
+    // OSC register is clocked by SPI SCLK and remains readable in SLEEP; wait for OSCDIS=1 or OSCRDY=0
+    uint32_t start_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
+    bool osc_stopped = false;
+    while ((uint32_t)(esp_timer_get_time() / 1000ULL) - start_ms < 20) {
+        uint32_t osc = 0;
+        if (mcp2518fd_read_32(dev, MCP2518FD_REG_OSC, &osc) == ESP_OK) {
+            if ((osc & (1U << 2)) != 0 || (osc & (1U << 10)) == 0) {
+                osc_stopped = true;
+                break;
+            }
+        }
+        esp_rom_delay_us(250);
+    }
+
+    if (!osc_stopped) {
+        ESP_LOGW(TAG, "CS=%d: MCP2518FD oscillator did not report stopped on SLEEP entry", (int)dev->config.cs_pin);
+    }
+
+    dev_set_sleeping_atomic(dev, true);
+    dev->last_rx_empty = true;
+
+    // If a bus wake pulse arrived right during SLEEP transition, abort standby sleep immediately
+    if (!for_deep_sleep && dev->config.int_pin >= 0 && gpio_get_level(dev->config.int_pin) == 0) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return ESP_OK;
+}
+
+static esp_err_t mcp2518fd_wake_locked(mcp2518fd_t *dev, bool force_restore) {
+    if (!dev || !dev->initialized || !dev->spi) return ESP_ERR_INVALID_STATE;
+
+    board_can_set_standby(false);
+    if (!dev_is_sleeping_atomic(dev) && !force_restore) return ESP_OK;
+
+    // On hybrid TWAI + MCP2518FD boards, disable GPIO nINT edge IRQ while awake so driving
+    // does not fire thousands of unused GPIO interrupts/sec.
+    if (!s_rx_task_uses_notify.load(std::memory_order_acquire) && dev->config.int_pin >= 0) {
+        gpio_intr_disable(dev->config.int_pin);
+    }
+
+    // 1. Clear OSCDIS (0xE00 = 0) to start the 40MHz crystal if not already started by bus WAKIF.
+    //    Per Microchip DS20006027/DS20005678, require two consecutive OSCRDY=1 & SCLKRDY=1 & OSCDIS=0
+    //    confirmations before touching CAN SFRs (CiINT / CiCON).
+    esp_err_t ret = mcp2518fd_write_32(dev, MCP2518FD_REG_OSC, 0x00000000);
+    bool osc_ready = false;
+    int consec_ready = 0;
+    if (ret == ESP_OK) {
+        const int64_t start_us = esp_timer_get_time();
+        while ((esp_timer_get_time() - start_us) < 50000LL) {
+            uint32_t osc = 0;
+            if (mcp2518fd_read_32(dev, MCP2518FD_REG_OSC, &osc) == ESP_OK &&
+                (osc & MCP2518FD_OSC_READY_MASK) == MCP2518FD_OSC_READY_VAL) {
+                if (++consec_ready >= 2) {
+                    osc_ready = true;
+                    break;
+                }
+                esp_rom_delay_us(100);
+                continue;
+            }
+            consec_ready = 0;
+            if ((esp_timer_get_time() - start_us) < 4000LL) {
+                esp_rom_delay_us(200);
+            } else {
+                vTaskDelay(1);
+            }
+        }
+    }
+
+    // 2. Clear WAKIF and restore operational RXIE | RXOVIE interrupts
+    bool mode_ok = false;
+    if (osc_ready) {
+        mcp2518fd_write_32(dev, MCP2518FD_REG_CiINT, MCP2518FD_CIINT_NORMAL_IE);
+
+        const mcp2518fd_mode_t target_mode = dev->config.listen_only
+            ? MCP2518FD_MODE_LISTEN_ONLY
+            : (dev->config.can_fd_enabled ? MCP2518FD_MODE_NORMAL : MCP2518FD_MODE_CLASSIC);
+        uint32_t cicon = 0;
+        if (mcp2518fd_read_32(dev, MCP2518FD_REG_CiCON, &cicon) == ESP_OK) {
+            cicon &= ~((1U << 27) | (0x7U << 24) | (1U << 18) | (1U << 16));
+            cicon |= (((uint32_t)target_mode & 0x7U) << 24) | MCP2518FD_CICON_WAKE_FLAGS;
+            if (mcp2518fd_write_32(dev, MCP2518FD_REG_CiCON, cicon) == ESP_OK) {
+                const int64_t mode_start_us = esp_timer_get_time();
+                while ((esp_timer_get_time() - mode_start_us) < 50000LL) {
+                    if (mcp2518fd_read_32(dev, MCP2518FD_REG_CiCON, &cicon) == ESP_OK &&
+                        ((cicon >> 21) & 0x7U) == (uint32_t)target_mode) {
+                        mode_ok = true;
+                        break;
+                    }
+                    if ((esp_timer_get_time() - mode_start_us) < 2000LL) {
+                        esp_rom_delay_us(150);
+                    } else {
+                        vTaskDelay(1);
+                    }
+                }
+            }
+        }
+    }
+
+    if (!osc_ready || !mode_ok) {
+        ESP_LOGW(TAG, "CS=%d: Fast wake from SLEEP failed (osc_ready=%d, mode_ok=%d); re-initializing",
+                 (int)dev->config.cs_pin, osc_ready ? 1 : 0, mode_ok ? 1 : 0);
+        mcp2518fd_config_t cfg = dev->config;
+        return mcp2518fd_init(dev, &cfg);
+    }
+
+    dev_set_sleeping_atomic(dev, false);
+    dev->last_rx_empty = false;
+    return ESP_OK;
+}
+
+esp_err_t mcp2518fd_enter_sleep(mcp2518fd_t *dev, bool for_deep_sleep) {
+    if (!dev || !dev->initialized || !dev->spi) return ESP_ERR_INVALID_ARG;
+    if (!for_deep_sleep && dev->config.int_pin < 0) return ESP_ERR_NOT_SUPPORTED;
+    SemaphoreHandle_t mtx = dev->mutex;
+    if (mtx && xSemaphoreTake(mtx, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+    esp_err_t ret = mcp2518fd_prepare_config_for_sleep_locked(dev);
+    if (ret == ESP_OK) {
+        ret = mcp2518fd_commit_sleep_locked(dev, for_deep_sleep);
+    }
+    if (ret != ESP_OK && !for_deep_sleep) {
+        // Always force_restore so rollback exits CONFIG mode even if dev->sleeping was not yet set
+        mcp2518fd_wake_locked(dev, true);
+    }
+    if (mtx) xSemaphoreGive(mtx);
+    return ret;
+}
+
+esp_err_t mcp2518fd_wake(mcp2518fd_t *dev) {
+    if (!dev || !dev->initialized || !dev->spi) return ESP_ERR_INVALID_ARG;
+    if (!dev_is_sleeping_atomic(dev)) {
+        board_can_set_standby(false);
+        return ESP_OK;
+    }
+    SemaphoreHandle_t mtx = dev->mutex;
+    if (mtx && xSemaphoreTake(mtx, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+    esp_err_t ret = mcp2518fd_wake_locked(dev);
+    if (mtx) xSemaphoreGive(mtx);
+    return ret;
+}
+
+bool mcp2518fd_is_sleeping(const mcp2518fd_t *dev) {
+    return dev && dev->initialized && dev_is_sleeping_atomic(dev);
+}
+
 // =========================================================================
 // Dual-CAN Subsystem Manager
 // =========================================================================
 
 static mcp2518fd_t s_can_bus[CAN_BUS_COUNT];
 static bool s_dual_can_initialized = false;
+static std::atomic<TaskHandle_t> s_rx_task_handle{nullptr};
+static std::atomic<bool> s_mcp_int_pending[CAN_BUS_COUNT];
+static bool s_mcp_isr_attached[CAN_BUS_COUNT] = {false, false};
+
+static void IRAM_ATTR mcp2518fd_int_isr_handler(void *arg) {
+    const uintptr_t bus_idx = reinterpret_cast<uintptr_t>(arg);
+    if (bus_idx < CAN_BUS_COUNT) {
+        s_mcp_int_pending[bus_idx].store(true, std::memory_order_release);
+    }
+    if (!s_rx_task_uses_notify.load(std::memory_order_acquire)) {
+        return;
+    }
+    TaskHandle_t task = s_rx_task_handle.load(std::memory_order_acquire);
+    if (task != nullptr) {
+        BaseType_t hpw = pdFALSE;
+        vTaskNotifyGiveFromISR(task, &hpw);
+        if (hpw == pdTRUE) {
+            portYIELD_FROM_ISR();
+        }
+    }
+}
+
+void dual_can_register_rx_task(TaskHandle_t task_handle, bool use_task_notify) {
+    s_rx_task_handle.store(task_handle, std::memory_order_release);
+    s_rx_task_uses_notify.store(use_task_notify, std::memory_order_release);
+#if CONFIG_IDF_TARGET_ESP32S3
+    if (!task_handle || !s_dual_can_initialized) return;
+
+    esp_err_t isr_err = gpio_install_isr_service(0);
+    if (isr_err != ESP_OK && isr_err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(TAG, "gpio_install_isr_service failed (%s); falling back to polling", esp_err_to_name(isr_err));
+        return;
+    }
+
+    for (int i = 0; i < CAN_BUS_COUNT; ++i) {
+        mcp2518fd_t *dev = &s_can_bus[i];
+        if (!dev->initialized || dev->config.int_pin < 0 || s_mcp_isr_attached[i]) continue;
+        s_mcp_int_pending[i].store(false, std::memory_order_relaxed);
+        gpio_set_intr_type(dev->config.int_pin, GPIO_INTR_NEGEDGE);
+        if (gpio_isr_handler_add(dev->config.int_pin, mcp2518fd_int_isr_handler,
+                                 reinterpret_cast<void*>(static_cast<uintptr_t>(i))) == ESP_OK) {
+            s_mcp_isr_attached[i] = true;
+            if (!use_task_notify && !dev_is_sleeping_atomic(dev)) {
+                // On hybrid TWAI + MCP2518FD boards, keep nINT IRQ disabled during Active driving
+                // (can_rx_task polls GPIO level directly) and enable it only during SLEEP for WUP latching.
+                gpio_intr_disable(dev->config.int_pin);
+            }
+            ESP_LOGI(TAG, "Attached nINT %s ISR on CAN%d (GPIO %d)",
+                     use_task_notify ? "wake/RX" : "standby-wake", i, (int)dev->config.int_pin);
+        }
+    }
+#endif
+}
 
 esp_err_t dual_can_init(void) {
     return dual_can_init_with_phy(false, false, false, false);
@@ -821,6 +1210,9 @@ esp_err_t dual_can_init_with_phy(bool can0_fd, bool can1_fd, bool can0_listen_on
 
 esp_err_t dual_can_configure_bus_phy(can_bus_t bus, bool can_fd_enabled, bool listen_only) {
     if (bus >= CAN_BUS_COUNT) return ESP_ERR_INVALID_ARG;
+    if (dual_can_is_standby_active()) {
+        dual_can_wake_from_sleep();
+    }
     mcp2518fd_t *dev = &s_can_bus[bus];
     SemaphoreHandle_t mtx = dev->mutex;
     if (mtx && xSemaphoreTake(mtx, pdMS_TO_TICKS(100)) != pdTRUE) {
@@ -839,6 +1231,7 @@ esp_err_t dual_can_configure_bus_phy(can_bus_t bus, bool can_fd_enabled, bool li
     }
 
     if (fd_changed) {
+        board_can_set_standby(false);
         mcp2518fd_config_t cfg = dev->config;
         cfg.can_fd_enabled = can_fd_enabled;
         cfg.data_kbps = can_fd_enabled ? 2000 : 0;
@@ -908,9 +1301,19 @@ esp_err_t dual_can_poll_receive(can_bus_t bus, can_fd_frame_t *frame) {
     mcp2518fd_t *dev = &s_can_bus[bus];
     if (!dev->initialized) return ESP_ERR_INVALID_STATE;
 
+    const bool irq_fired = s_mcp_int_pending[bus].exchange(false, std::memory_order_acq_rel);
+    if (dev_is_sleeping_atomic(dev)) {
+        const bool int_low = (dev->config.int_pin >= 0 && gpio_get_level(dev->config.int_pin) == 0);
+        if (!irq_fired && !int_low) {
+            return ESP_ERR_NOT_FOUND;
+        }
+        dual_can_wake_from_sleep();
+    }
+
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
-    if (dev->last_rx_empty && dev->config.int_pin >= 0) {
-        if (gpio_get_level(dev->config.int_pin) != 0 && (now_ms - dev->last_rx_poll_ms) < 2) {
+    if (!irq_fired && dev->last_rx_empty && dev->config.int_pin >= 0) {
+        const uint32_t fallback_ms = (power_mgr_get_tier() == POWER_TIER_STANDBY) ? 250U : 2U;
+        if (gpio_get_level(dev->config.int_pin) != 0 && (now_ms - dev->last_rx_poll_ms) < fallback_ms) {
             return ESP_ERR_NOT_FOUND;
         }
     }
@@ -921,6 +1324,224 @@ esp_err_t dual_can_poll_receive(can_bus_t bus, can_fd_frame_t *frame) {
         dev->last_rx_poll_ms = now_ms;
     }
     return ret;
+}
+
+bool dual_can_is_sleeping(can_bus_t bus) {
+    if (bus >= CAN_BUS_COUNT) return false;
+    return s_can_bus[bus].initialized && dev_is_sleeping_atomic(&s_can_bus[bus]);
+}
+
+bool dual_can_any_sleeping(void) {
+    for (int i = 0; i < CAN_BUS_COUNT; ++i) {
+        if (s_can_bus[i].initialized && dev_is_sleeping_atomic(&s_can_bus[i])) return true;
+    }
+    return false;
+}
+
+bool dual_can_is_standby_active(void) {
+    return s_standby_active.load(std::memory_order_acquire) ||
+           board_can_is_standby() ||
+           dual_can_any_sleeping();
+}
+
+bool dual_can_check_wake_interrupt(void) {
+    for (int i = 0; i < CAN_BUS_COUNT; ++i) {
+        mcp2518fd_t *dev = &s_can_bus[i];
+        if (!dev->initialized || !dev_is_sleeping_atomic(dev)) continue;
+        if (s_mcp_int_pending[i].load(std::memory_order_acquire) ||
+            (dev->config.int_pin >= 0 && gpio_get_level(dev->config.int_pin) == 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+uint32_t dual_can_get_wake_epoch(void) {
+    return s_wake_epoch.load(std::memory_order_seq_cst);
+}
+
+esp_err_t dual_can_enter_standby_sleep(void) {
+    return dual_can_enter_standby_sleep_if_epoch(dual_can_get_wake_epoch());
+}
+
+esp_err_t dual_can_enter_standby_sleep_if_epoch(uint32_t expected_wake_epoch) {
+#if CONFIG_IDF_TARGET_ESP32S3
+    const uint32_t start_epoch = expected_wake_epoch;
+    std::lock_guard<std::mutex> op_lock(s_standby_op_mutex);
+    s_standby_in_progress.store(true, std::memory_order_seq_cst);
+    struct StandbyProgressGuard {
+        ~StandbyProgressGuard() { s_standby_in_progress.store(false, std::memory_order_release); }
+    } progress_guard;
+
+    if (s_wake_epoch.load(std::memory_order_seq_cst) != start_epoch) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    // Phase 1: Transition initialized MCP2518FD controller(s) to CONFIG mode and drain RX FIFO 2
+    bool bus_locked[CAN_BUS_COUNT] = {false, false};
+    bool bus_active[CAN_BUS_COUNT] = {false, false};
+    bool any_mcp_active = false;
+    esp_err_t overall = ESP_OK;
+
+    if (s_dual_can_initialized) {
+        for (int i = 0; i < CAN_BUS_COUNT; ++i) {
+            mcp2518fd_t *dev = &s_can_bus[i];
+            if (!dev->initialized || !dev->spi) continue;
+            if (dev->config.int_pin < 0) {
+                // Without nINT we cannot detect WAKIF without SPI polling
+                overall = ESP_ERR_NOT_SUPPORTED;
+                break;
+            }
+            if (dev->mutex && xSemaphoreTake(dev->mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+                overall = ESP_ERR_TIMEOUT;
+                break;
+            }
+            bus_locked[i] = (dev->mutex != nullptr);
+            bus_active[i] = true;
+            any_mcp_active = true;
+            if (s_wake_epoch.load(std::memory_order_acquire) != start_epoch) {
+                overall = ESP_ERR_INVALID_STATE;
+                break;
+            }
+            if (!dev_is_sleeping_atomic(dev)) {
+                esp_err_t ret = mcp2518fd_prepare_config_for_sleep_locked(dev);
+                if (ret != ESP_OK) {
+                    overall = ret;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (overall == ESP_OK && !any_mcp_active && !board_has_can_stb_pins()) {
+        overall = ESP_ERR_NOT_SUPPORTED;
+    }
+
+    // Abort cleanly before touching transceivers if a concurrent TX/wake arrived during Phase 1
+    if (overall == ESP_OK && s_wake_epoch.load(std::memory_order_acquire) != start_epoch) {
+        overall = ESP_ERR_INVALID_STATE;
+    }
+
+    // Phase 2: Place CAN transceivers into Standby BEFORE clearing WAKIF and entering MCP2518FD SLEEP
+    // so any STB 0->1 RXD transition settles cleanly before WAKIE is armed.
+    if (overall == ESP_OK) {
+        board_can_set_standby(true);
+    }
+
+    // Phase 3: Arm WAKIE only and commit MCP2518FD_MODE_SLEEP (stops 40MHz XTAL, retains RAM/config)
+    if (overall == ESP_OK && s_dual_can_initialized) {
+        for (int i = 0; i < CAN_BUS_COUNT; ++i) {
+            if (!bus_active[i]) continue;
+            if (s_wake_epoch.load(std::memory_order_acquire) != start_epoch) {
+                overall = ESP_ERR_INVALID_STATE;
+                break;
+            }
+            mcp2518fd_t *dev = &s_can_bus[i];
+            s_mcp_int_pending[i].store(false, std::memory_order_relaxed);
+            if (!dev_is_sleeping_atomic(dev)) {
+                if (s_mcp_isr_attached[i] && !s_rx_task_uses_notify.load(std::memory_order_acquire) &&
+                    dev->config.int_pin >= 0) {
+                    gpio_intr_enable(dev->config.int_pin);
+                }
+                esp_err_t ret = mcp2518fd_commit_sleep_locked(dev, false);
+                if (ret != ESP_OK) {
+                    overall = ret;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (overall == ESP_OK && s_wake_epoch.load(std::memory_order_acquire) != start_epoch) {
+        overall = ESP_ERR_INVALID_STATE;
+    }
+
+    // Roll back cleanly if any bus failed or a concurrent wake/TX arrived during sleep entry
+    if (overall != ESP_OK) {
+        board_can_set_standby(false);
+        for (int i = 0; i < CAN_BUS_COUNT; ++i) {
+            if (!bus_active[i]) continue;
+            mcp2518fd_t *dev = &s_can_bus[i];
+            mcp2518fd_wake_locked(dev, true);
+        }
+    }
+
+    // Publish standby state strictly under s_standby_op_mutex (before progress_guard clears)
+    // so concurrent Core 0 wakes cannot be overwritten by a stale shadow flag.
+    s_standby_active.store(overall == ESP_OK, std::memory_order_release);
+
+    for (int i = 0; i < CAN_BUS_COUNT; ++i) {
+        if (bus_locked[i]) {
+            xSemaphoreGive(s_can_bus[i].mutex);
+        }
+    }
+
+    if (overall == ESP_OK) {
+        ESP_LOGI(TAG, "CAN Standby Sleep active (%s%s%s)",
+                 any_mcp_active ? "MCP2518FD SLEEP + WAKIE/WAKFIL" : "",
+                 (any_mcp_active && board_has_can_stb_pins()) ? ", " : "",
+                 board_has_can_stb_pins() ? "transceivers STB=1" : "");
+    }
+    return overall;
+#else
+    (void)expected_wake_epoch;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+esp_err_t dual_can_wake_from_sleep(void) {
+    // Advance wake epoch immediately (lock-free, seq_cst Dekker barrier with s_standby_in_progress)
+    // so any in-progress dual_can_enter_standby_sleep() aborts cleanly.
+    s_wake_epoch.fetch_add(1, std::memory_order_seq_cst);
+
+    if (!s_standby_in_progress.load(std::memory_order_seq_cst) &&
+        !dual_can_is_standby_active()) {
+        return ESP_OK;
+    }
+
+    esp_err_t overall = ESP_OK;
+    bool actually_woke = false;
+    {
+        std::lock_guard<std::mutex> op_lock(s_standby_op_mutex);
+        actually_woke = s_standby_active.exchange(false, std::memory_order_acq_rel) ||
+                        board_can_is_standby();
+        board_can_set_standby(false);
+#if CONFIG_IDF_TARGET_ESP32S3
+        if (s_dual_can_initialized) {
+            bool woke_any = false;
+            for (int i = 0; i < CAN_BUS_COUNT; ++i) {
+                mcp2518fd_t *dev = &s_can_bus[i];
+                if (!dev->initialized || !dev->spi) continue;
+                if (!dev_is_sleeping_atomic(dev)) {
+                    if (s_mcp_isr_attached[i] && !s_rx_task_uses_notify.load(std::memory_order_acquire) &&
+                        dev->config.int_pin >= 0) {
+                        gpio_intr_disable(dev->config.int_pin);
+                    }
+                    continue;
+                }
+                s_mcp_int_pending[i].store(false, std::memory_order_relaxed);
+                esp_err_t ret = mcp2518fd_wake(dev);
+                if (ret != ESP_OK) {
+                    overall = ret;
+                } else {
+                    woke_any = true;
+                }
+            }
+            if (woke_any) {
+                actually_woke = true;
+                ESP_LOGI(TAG, "MCP2518FD controller(s) woken from SLEEP to operational mode");
+            }
+        }
+#endif
+    }
+
+    if (actually_woke && s_rx_task_uses_notify.load(std::memory_order_acquire)) {
+        TaskHandle_t rx_task = s_rx_task_handle.load(std::memory_order_acquire);
+        if (rx_task != nullptr && rx_task != xTaskGetCurrentTaskHandle()) {
+            xTaskNotifyGive(rx_task);
+        }
+    }
+    return overall;
 }
 
 void dual_can_clear_boot_overflows(void) {
@@ -937,6 +1558,9 @@ void dual_can_clear_boot_overflows(void) {
 }
 
 esp_err_t dual_can_set_listen_only(bool listen_only) {
+    if (dual_can_is_standby_active()) {
+        dual_can_wake_from_sleep();
+    }
     esp_err_t overall = ESP_OK;
     for (int i = 0; i < CAN_BUS_COUNT; i++) {
         mcp2518fd_t *dev = &s_can_bus[i];
@@ -972,70 +1596,69 @@ esp_err_t dual_can_set_listen_only(bool listen_only) {
 
 void dual_can_prepare_sleep(void) {
 #if CONFIG_IDF_TARGET_ESP32S3
-    if (!s_dual_can_initialized) return;
-
-    for (int i = 0; i < CAN_BUS_COUNT; i++) {
-        mcp2518fd_t *dev = &s_can_bus[i];
-        bool locked = (dev->mutex && xSemaphoreTake(dev->mutex, pdMS_TO_TICKS(100)) == pdTRUE);
-        if (!dev->initialized || !dev->spi) {
-            if (locked) xSemaphoreGive(dev->mutex);
-            continue;
+    std::lock_guard<std::mutex> op_lock(s_standby_op_mutex);
+    if (!s_dual_can_initialized) {
+        board_can_set_standby(true);
+        if (board_can_is_standby()) {
+            s_standby_active.store(true, std::memory_order_release);
         }
-
-        dev->config.listen_only = true;
-
-        // Abort any pending TX (ABAT = BIT(27)) and transition to LISTEN_ONLY (no TX / no ACK)
-        uint32_t cicon = 0;
-        if (mcp2518fd_read_32(dev, MCP2518FD_REG_CiCON, &cicon) == ESP_OK) {
-            cicon &= ~(0x7U << 24);
-            cicon |= ((uint32_t)MCP2518FD_MODE_LISTEN_ONLY << 24) | (1U << 27);
-            if (mcp2518fd_write_32(dev, MCP2518FD_REG_CiCON, cicon) == ESP_OK) {
-                uint32_t start_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
-                while ((uint32_t)(esp_timer_get_time() / 1000ULL) - start_ms < 50) {
-                    if (mcp2518fd_read_32(dev, MCP2518FD_REG_CiCON, &cicon) == ESP_OK &&
-                        ((cicon >> 21) & 0x7U) == (uint32_t)MCP2518FD_MODE_LISTEN_ONLY) {
-                        break;
-                    }
-                    vTaskDelay(pdMS_TO_TICKS(2));
-                }
-                cicon &= ~(1U << 27);
-                mcp2518fd_write_32(dev, MCP2518FD_REG_CiCON, cicon);
-            }
-        }
-
-        // Enable RX FIFO Interrupt (RXIE = BIT(17)) only so nINT stays HIGH until a new frame arrives
-        mcp2518fd_write_32(dev, MCP2518FD_REG_CiINT, (1U << 17));
-
-        // Drain pending RX FIFO 2 frames so active-low nINT de-asserts HIGH before entering deep sleep
-        for (int n = 0; n < 32; ++n) {
-            uint32_t fifosta = 0;
-            if (mcp2518fd_read_32(dev, MCP2518FD_REG_CiFIFOSTA(2), &fifosta) != ESP_OK) {
-                break;
-            }
-            if ((fifosta & 0x01U) == 0) {
-                break;
-            }
-            mcp2518fd_write_byte(dev, MCP2518FD_REG_CiFIFOCON(2) + 1, 0x01);
-        }
-        mcp2518fd_write_byte(dev, MCP2518FD_REG_CiFIFOSTA(2), 0x00);
-
-        if (locked) xSemaphoreGive(dev->mutex);
+        return;
     }
-    ESP_LOGI(TAG, "Dual-CAN controllers placed in LISTEN_ONLY with RXIE armed for wake");
+
+    bool bus_locked[CAN_BUS_COUNT] = {false, false};
+    for (int i = 0; i < CAN_BUS_COUNT; ++i) {
+        mcp2518fd_t *dev = &s_can_bus[i];
+        bus_locked[i] = (dev->mutex && xSemaphoreTake(dev->mutex, pdMS_TO_TICKS(100)) == pdTRUE);
+        if (!dev->initialized || !dev->spi) continue;
+        dev->config.listen_only = true;
+        // If already sleeping from Tier 2 Standby but nINT is LOW (stale WAKIF), wake and clear it
+        // so EXT1 ANY_LOW does not immediately bounce the chip back out of Tier 3 Deep Sleep.
+        if (dev_is_sleeping_atomic(dev) && dev->config.int_pin >= 0 && gpio_get_level(dev->config.int_pin) == 0) {
+            mcp2518fd_wake_locked(dev, true);
+        }
+        if (!dev_is_sleeping_atomic(dev)) {
+            mcp2518fd_prepare_config_for_sleep_locked(dev);
+        }
+    }
+
+    // Put transceivers into Standby BEFORE clearing WAKIF & entering MCP2518FD SLEEP
+    // so TCAN3413 WUP wake pulses pass cleanly to MCP2518FD WAKFIL -> WAKIF -> nINT EXT1 wake.
+    board_can_set_standby(true);
+
+    for (int i = 0; i < CAN_BUS_COUNT; ++i) {
+        mcp2518fd_t *dev = &s_can_bus[i];
+        if (dev->initialized && dev->spi && !dev_is_sleeping_atomic(dev)) {
+            mcp2518fd_commit_sleep_locked(dev, true);
+        }
+        if (bus_locked[i]) {
+            xSemaphoreGive(dev->mutex);
+        }
+    }
+    s_standby_active.store(true, std::memory_order_release);
+    ESP_LOGI(TAG, "Dual-CAN controllers placed in SLEEP mode (40MHz XTAL off) with WAKIE/WAKFIL armed for EXT1 wake");
 #endif
 }
 
 void dual_can_shutdown(void) {
 #if CONFIG_IDF_TARGET_ESP32S3
+    s_standby_active.store(false, std::memory_order_release);
     if (!s_dual_can_initialized) return;
     s_dual_can_initialized = false;
+    s_rx_task_handle.store(nullptr, std::memory_order_release);
 
     for (int i = 0; i < CAN_BUS_COUNT; i++) {
         mcp2518fd_t *dev = &s_can_bus[i];
+        if (s_mcp_isr_attached[i] && dev->config.int_pin >= 0) {
+            gpio_isr_handler_remove(dev->config.int_pin);
+            gpio_set_intr_type(dev->config.int_pin, GPIO_INTR_DISABLE);
+            s_mcp_isr_attached[i] = false;
+        }
         if (dev->mutex) xSemaphoreTake(dev->mutex, pdMS_TO_TICKS(50));
         bool was_init = dev->initialized;
+        bool was_sleeping = dev_is_sleeping_atomic(dev);
         dev->initialized = false;
-        if (was_init && dev->spi) {
+        dev_set_sleeping_atomic(dev, false);
+        if (was_init && dev->spi && !was_sleeping) {
             mcp2518fd_write_32(dev, MCP2518FD_REG_CiINT, 0x00000000);
             uint32_t cicon = 0;
             if (mcp2518fd_read_32(dev, MCP2518FD_REG_CiCON, &cicon) == ESP_OK) {

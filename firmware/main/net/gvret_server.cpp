@@ -1,6 +1,7 @@
 #include "gvret_server.h"
 #include "can_engine.h"
 #include "can.h"
+#include "power_mgr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
@@ -490,6 +491,8 @@ static void gvret_server_task(void* pvParameters) {
         ESP_LOGI(TAG, "GVRET client connected! Suspending automated burst commands for clean bus sniffing...");
         s_active_client_fd = client_sock;
         s_client_count.store(1);
+        can_engine_wake_from_standby();
+        power_mgr_request_active(15000U);
         s_accum_len = 0;
         s_disconnect_requested.store(false);
 

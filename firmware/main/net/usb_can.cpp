@@ -2,14 +2,17 @@
 #include "serial_cli.h"
 #include <unistd.h>
 #include <fcntl.h>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
 #include "sdkconfig.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "can_engine.h"
+#include "power_mgr.h"
 #include "esp_log.h"
 #include "driver/usb_serial_jtag_vfs.h"
 
@@ -52,10 +55,13 @@ static void usb_can_task(void* pvParameters) {
     serial_cli_init();
 
     static uint32_t s_injected_count = 0;
+    int64_t last_rx_ms = esp_timer_get_time() / 1000LL;
 
     while (true) {
+        errno = 0;
         int n = read(STDIN_FILENO, rx_buf, kUsbRxBufSize);
         if (n > 0) {
+            last_rx_ms = esp_timer_get_time() / 1000LL;
             if (accum_len + n <= kUsbAccumSize) {
                 memcpy(accum + accum_len, rx_buf, n);
                 accum_len += n;
@@ -184,7 +190,19 @@ static void usb_can_task(void* pvParameters) {
                 }
             }
         } else {
-            vTaskDelay(pdMS_TO_TICKS(10));
+            const int err = errno;
+            const int64_t now_ms = esp_timer_get_time() / 1000LL;
+            const bool usb_idle = (now_ms - last_rx_ms) >= 2000LL;
+            uint32_t delay_ms = 10U;
+            if (n < 0 && err == EIO) {
+                // Native USB Serial/JTAG host disconnected (no SOF packets)
+                delay_ms = 500U;
+            } else if (usb_idle && power_mgr_get_tier() == POWER_TIER_STANDBY) {
+                delay_ms = 250U;
+            } else if (usb_idle) {
+                delay_ms = 50U;
+            }
+            vTaskDelay(pdMS_TO_TICKS(delay_ms));
         }
     }
 }

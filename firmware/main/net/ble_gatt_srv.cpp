@@ -2,12 +2,13 @@
 #include "sdkconfig.h"
 #include "esp_log.h"
 
-static const char* TAG = "BLE_GATT";
-
 #if CONFIG_BT_ENABLED && CONFIG_BT_NIMBLE_ROLE_PERIPHERAL
+
+static const char* TAG = "BLE_GATT";
 
 #include <NimBLEDevice.h>
 #include "host/ble_gap.h"
+#include "host/ble_hs.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_random.h"
@@ -25,6 +26,7 @@ static const char* TAG = "BLE_GATT";
 #include "hud_nav.h"
 #include "network_mgr.h"
 #include "parser.h"
+#include "power_mgr.h"
 #include "psram_alloc.h"
 #include "track_popup.h"
 #include "uds_engine.h"
@@ -81,6 +83,8 @@ static constexpr uint32_t AUTH_TIMEOUT_MS          = 5000U;
 static constexpr uint8_t  AUTH_MAX_FAILURES        = 3;
 static constexpr uint32_t STATE_NOTIFY_MIN_MS      = 65U;   // <= ~15 notifications/sec
 static constexpr uint32_t INFO_REFRESH_MS          = 2000U;
+static constexpr uint32_t INFO_REFRESH_STANDBY_MS  = 5000U;
+static constexpr uint32_t GATT_INTERACTIVE_IDLE_MS = 60000U; // Release Active pin after 60s of no GATT commands while parked
 static constexpr uint32_t PAAK_POLL_FAST_MS        = 500U;
 static constexpr uint32_t PAAK_POLL_STANDBY_MS     = 1000U;
 static constexpr uint32_t PAAK_PROX_EMIT_MS        = 2500U;
@@ -90,6 +94,9 @@ static constexpr int      PAAK_DEFAULT_ENTER_RSSI  = -64;
 static constexpr int      PAAK_DEFAULT_EXIT_RSSI   = -82;
 static constexpr int      PAAK_DEFAULT_EXIT_S      = 10;
 static constexpr uint8_t  PAAK_ENTER_SAMPLES       = 3;
+static constexpr int      PAAK_APPROACH_MARGIN_DB  = 6;     // Promote to FAST + 500ms poll as phone approaches enter_rssi
+static constexpr uint32_t CONN_PARAM_DOWNGRADE_HOLD_MS = 5000U; // Debounce FAST -> STANDBY_FAR near approach margin
+static constexpr uint32_t CONN_PARAM_RETRY_MS      = 300U;  // Retry backoff when NimBLE returns BLE_HS_EALREADY/BLE_HS_EBUSY
 
 // Advertising intervals in 0.625 ms units (NimBLEAdvertising uses 0.625 ms units)
 static constexpr uint16_t ADV_ITVL_ACTIVE_UNITS    = 244; // 152.5 ms
@@ -139,6 +146,7 @@ struct GattSession {
     bool prov_subscribed = false;
     bool catalog_subscribed = false;
     bool disconnect_requested = false;
+    uint32_t last_interactive_ms = 0;
     uint8_t tx_seq = 0;
     char phone_id[16] = {0};
     char phone_name[36] = {0};
@@ -152,6 +160,11 @@ struct GattSession {
     uint32_t exit_below_since_ms = 0;
     uint32_t last_rssi_poll_ms = 0;
     uint32_t last_prox_emit_ms = 0;
+    uint32_t last_conn_param_ms = 0;
+    uint32_t conn_param_retry_after_ms = 0;
+    uint32_t conn_param_update_seq = 0;
+    uint8_t conn_param_retry_count = 0;
+    bool conn_param_retry_pending = false;
     ConnParamProfile conn_profile = ConnParamProfile::NONE;
 };
 
@@ -299,15 +312,145 @@ static size_t count_active_sessions_locked(void) {
     return n;
 }
 
+static inline uint32_t now_ms_nonzero(void) {
+    uint32_t t = now_ms();
+    return (t == 0) ? 1U : t;
+}
+
+static inline bool is_session_interactive_locked(const GattSession& s, uint32_t ts) {
+    const bool any_ui_sub = s.state_subscribed || s.prov_subscribed || s.catalog_subscribed;
+    return s.in_use && s.authenticated && any_ui_sub &&
+           s.last_interactive_ms != 0 &&
+           (ts - s.last_interactive_ms) < GATT_INTERACTIVE_IDLE_MS;
+}
+
+static inline bool is_paak_session_approaching_locked(const GattSession& s, const EnrolledPhone* ep) {
+    if (!ep || !ep->paak_enabled || s.paak_state != PaakState::CONNECTED_FAR) {
+        return false;
+    }
+    const int approach_rssi = ep->enter_rssi - PAAK_APPROACH_MARGIN_DB;
+    const int8_t smooth_i8 = static_cast<int8_t>(std::lround(s.smoothed_rssi));
+    return s.enter_consec_count > 0 ||
+           (s.has_rssi && (s.last_rssi >= approach_rssi || smooth_i8 >= approach_rssi));
+}
+
+static inline bool should_use_standby_far_locked(const GattSession& s,
+                                                 const EnrolledPhone* ep,
+                                                 bool standby,
+                                                 uint32_t ts) {
+    return standby &&
+           s.paak_state == PaakState::CONNECTED_FAR &&
+           !is_session_interactive_locked(s, ts) &&
+           !is_paak_session_approaching_locked(s, ep);
+}
+
+// Request Apple-compliant BLE connection parameters directly via ble_gap_update_params()
+// so transient BLE_HS_EALREADY / BLE_HS_EBUSY errors never strand a link in STANDBY_FAR.
+// MUST be called with NO mutex held.
+static void apply_session_conn_params(uint16_t conn_handle, ConnParamProfile desired) {
+    if (!s_server || conn_handle == BLE_HS_CONN_HANDLE_NONE) return;
+
+    uint32_t seq_before = 0;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(conn_handle);
+        if (!s || !s->authenticated) return;
+        seq_before = s->conn_param_update_seq;
+    }
+
+    ble_gap_upd_params params = {};
+    if (desired == ConnParamProfile::STANDBY_FAR) {
+        // 150-200 ms, latency 3, supervision timeout 5000 ms (Apple compliant: 200*4*3 = 2400 < 5000)
+        params.itvl_min = 120;
+        params.itvl_max = 160;
+        params.latency = 3;
+        params.supervision_timeout = 500;
+    } else {
+        // 15-30 ms, latency 0, supervision timeout 5000 ms
+        params.itvl_min = 12;
+        params.itvl_max = 24;
+        params.latency = 0;
+        params.supervision_timeout = 500;
+    }
+    params.min_ce_len = BLE_GAP_INITIAL_CONN_MIN_CE_LEN;
+    params.max_ce_len = BLE_GAP_INITIAL_CONN_MAX_CE_LEN;
+
+    const int rc = ble_gap_update_params(conn_handle, &params);
+    const uint32_t ts = now_ms_nonzero();
+
+    bool wake_now = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(conn_handle);
+        if (!s || !s->authenticated) return;
+
+        if (rc == 0 || rc == BLE_HS_EDONE) {
+            s->conn_profile = desired;
+            s->last_conn_param_ms = ts;
+            s->conn_param_retry_pending = false;
+            s->conn_param_retry_after_ms = 0;
+            s->conn_param_retry_count = 0;
+        } else if (rc == BLE_HS_EALREADY || rc == BLE_HS_EBUSY) {
+            // Keep s->conn_profile unchanged so service_sessions_and_paak() retries as soon as
+            // onConnParamsUpdate() completes the in-flight L2CAP update or backoff elapses.
+            if (s->conn_param_retry_count < 255) {
+                ++s->conn_param_retry_count;
+            }
+            s->conn_param_retry_pending = true;
+            if (s->conn_param_update_seq != seq_before) {
+                // Conflicting L2CAP update already completed while returning; retry immediately
+                s->conn_param_retry_after_ms = 0;
+                wake_now = true;
+            } else {
+                const uint32_t backoff_ms = (s->conn_param_retry_count <= 4) ? CONN_PARAM_RETRY_MS : 1000U;
+                uint32_t next_try = ts + backoff_ms;
+                if (next_try == 0) next_try = 1U;
+                s->conn_param_retry_after_ms = next_try;
+            }
+        } else {
+            ESP_LOGD(TAG, "ble_gap_update_params(handle=%u, profile=%u) rc=%d",
+                     conn_handle, static_cast<unsigned>(desired), rc);
+            s->conn_param_retry_pending = false;
+            s->conn_param_retry_after_ms = 0;
+            s->conn_param_retry_count = 0;
+        }
+    }
+    if (wake_now) {
+        ble_mgr_wake_worker();
+    }
+}
+
+static void promote_session_conn_params_fast(uint16_t conn_handle) {
+    if (!s_server || conn_handle == BLE_HS_CONN_HANDLE_NONE) return;
+    bool need_fast = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(conn_handle);
+        if (s && s->authenticated && s->conn_profile == ConnParamProfile::STANDBY_FAR) {
+            need_fast = true;
+        }
+    }
+    if (need_fast) {
+        apply_session_conn_params(conn_handle, ConnParamProfile::FAST);
+    }
+}
+
 static void recompute_subscriber_counts_locked(void) {
+    const uint32_t ts = now_ms();
     int subs = 0;
+    int interactive = 0;
     for (const auto& s : s_sessions) {
-        if (s.in_use && s.authenticated && s.state_subscribed) {
-            ++subs;
+        if (s.in_use && s.authenticated) {
+            if (s.state_subscribed) {
+                ++subs;
+            }
+            if (is_session_interactive_locked(s, ts)) {
+                ++interactive;
+            }
         }
     }
     s_gatt_state_subscribers.store(subs, std::memory_order_relaxed);
-    s_gatt_interactive_clients.store(subs, std::memory_order_relaxed);
+    s_gatt_interactive_clients.store(interactive, std::memory_order_relaxed);
 }
 
 static const char* paak_state_str(PaakState st) {
@@ -809,6 +952,25 @@ class GattServerCallbacks : public NimBLEServerCallbacks {
         }
     }
 
+    void onConnParamsUpdate(NimBLEConnInfo& connInfo) override {
+        uint16_t handle = connInfo.getConnHandle();
+        bool wake_worker = false;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(handle);
+            if (s) {
+                ++s->conn_param_update_seq;
+                if (s->conn_param_retry_pending) {
+                    s->conn_param_retry_after_ms = 0;
+                    wake_worker = true;
+                }
+            }
+        }
+        if (wake_worker) {
+            ble_mgr_wake_worker();
+        }
+    }
+
     void onAuthenticationComplete(NimBLEConnInfo& connInfo) override {
         ESP_LOGI(TAG, "BLE link auth complete: handle=%u enc=%d bonded=%d key_sz=%u",
                  connInfo.getConnHandle(),
@@ -915,13 +1077,21 @@ class CmdCharCallbacks : public NimBLECharacteristicCallbacks {
 class StateCharCallbacks : public NimBLECharacteristicCallbacks {
     void onSubscribe(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo, uint16_t subValue) override {
         (void)pChar;
+        bool wake_pm = false;
         {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
             GattSession* s = find_session_locked(connInfo.getConnHandle());
             if (s) {
                 s->state_subscribed = (subValue & 0x0001) != 0;
+                if (s->state_subscribed) {
+                    s->last_interactive_ms = now_ms_nonzero();
+                    wake_pm = s->authenticated;
+                }
             }
             recompute_subscriber_counts_locked();
+        }
+        if (wake_pm) {
+            power_mgr_notify_state_changed();
         }
         ble_mgr_wake_worker();
     }
@@ -948,12 +1118,21 @@ class ProvCharCallbacks : public NimBLECharacteristicCallbacks {
 
     void onSubscribe(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo, uint16_t subValue) override {
         (void)pChar;
+        bool wake_pm = false;
         {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
             GattSession* s = find_session_locked(connInfo.getConnHandle());
             if (s) {
                 s->prov_subscribed = (subValue & 0x0001) != 0;
+                if (s->prov_subscribed) {
+                    s->last_interactive_ms = now_ms_nonzero();
+                    wake_pm = s->authenticated;
+                }
             }
+            recompute_subscriber_counts_locked();
+        }
+        if (wake_pm) {
+            power_mgr_notify_state_changed();
         }
         ble_mgr_wake_worker();
     }
@@ -980,12 +1159,21 @@ class CatalogCharCallbacks : public NimBLECharacteristicCallbacks {
 
     void onSubscribe(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo, uint16_t subValue) override {
         (void)pChar;
+        bool wake_pm = false;
         {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
             GattSession* s = find_session_locked(connInfo.getConnHandle());
             if (s) {
                 s->catalog_subscribed = (subValue & 0x0001) != 0;
+                if (s->catalog_subscribed) {
+                    s->last_interactive_ms = now_ms_nonzero();
+                    wake_pm = s->authenticated;
+                }
             }
+            recompute_subscriber_counts_locked();
+        }
+        if (wake_pm) {
+            power_mgr_notify_state_changed();
         }
         ble_mgr_wake_worker();
     }
@@ -1075,6 +1263,9 @@ static void handle_auth_write(const GattRxItem& item) {
             if (s) {
                 s->authenticated = true;
                 s->failed_auth_count = 0;
+                if (s->state_subscribed || s->prov_subscribed || s->catalog_subscribed) {
+                    s->last_interactive_ms = now_ms_nonzero();
+                }
                 copy_cstr(s->phone_id, sizeof(s->phone_id), new_phone_id);
                 copy_cstr(s->phone_name, sizeof(s->phone_name), req_name);
             }
@@ -1083,6 +1274,7 @@ static void handle_auth_write(const GattRxItem& item) {
             s_pairing_deadline_ms = 0;
             recompute_subscriber_counts_locked();
         }
+        power_mgr_request_active(15000U);
         persist_enrolled_phones();
         s_adv_refresh_needed.store(true, std::memory_order_relaxed);
 
@@ -1136,12 +1328,17 @@ static void handle_auth_write(const GattRxItem& item) {
 
         if (valid) {
             bool cancelled_exit = false;
+            bool wake_pm = false;
             {
                 std::lock_guard<std::mutex> lock(s_gatt_mutex);
                 GattSession* s = find_session_locked(item.conn_handle);
                 if (s) {
                     s->authenticated = true;
                     s->failed_auth_count = 0;
+                    if (s->state_subscribed || s->prov_subscribed || s->catalog_subscribed) {
+                        s->last_interactive_ms = now_ms_nonzero();
+                        wake_pm = true;
+                    }
                     copy_cstr(s->phone_id, sizeof(s->phone_id), pid);
                     copy_cstr(s->phone_name, sizeof(s->phone_name), phone_name);
                     for (auto it = s_pending_paak_exits.begin(); it != s_pending_paak_exits.end(); ++it) {
@@ -1154,6 +1351,9 @@ static void handle_auth_write(const GattRxItem& item) {
                     }
                 }
                 recompute_subscriber_counts_locked();
+            }
+            if (wake_pm) {
+                power_mgr_notify_state_changed();
             }
             cJSON* ok_obj = cJSON_CreateObject();
             if (ok_obj) {
@@ -1250,6 +1450,21 @@ static void handle_cmd_write(const GattRxItem& item) {
     cJSON* id_item = cJSON_GetObjectItem(root, "id");
     std::string op = cJSON_IsString(op_item) ? op_item->valuestring : "";
     int req_id = cJSON_IsNumber(id_item) ? id_item->valueint : 0;
+
+    // Background parked-location updates should not wake Active tier / Wi-Fi for 60s;
+    // interactive user operations (cmd, state_sync, ping, nav, notify) refresh the activity window immediately.
+    if (op != "location") {
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(item.conn_handle);
+            if (s && s->authenticated) {
+                s->last_interactive_ms = now_ms_nonzero();
+                recompute_subscriber_counts_locked();
+            }
+        }
+        promote_session_conn_params_fast(item.conn_handle);
+        power_mgr_request_active(15000U);
+    }
 
     if (op == "cmd") {
         cJSON* entity_item = cJSON_GetObjectItem(root, "entity");
@@ -1549,6 +1764,8 @@ static bool require_authenticated_session(const GattRxItem& item, std::string* o
         GattSession* s = find_session_locked(item.conn_handle);
         if (s && s->authenticated && item.sec_ok) {
             authed = true;
+            s->last_interactive_ms = now_ms_nonzero();
+            recompute_subscriber_counts_locked();
             if (out_phone_id) {
                 *out_phone_id = s->phone_id;
             }
@@ -1558,7 +1775,9 @@ static bool require_authenticated_session(const GattRxItem& item, std::string* o
             }
         }
     }
-    if (!authed && kick && s_server) {
+    if (authed) {
+        promote_session_conn_params_fast(item.conn_handle);
+    } else if (kick && s_server) {
         ESP_LOGW(TAG, "Disconnecting unauthenticated handle=%u after unauthorized GATT write (char_id=%u)",
                  item.conn_handle, (unsigned)item.char_id);
         s_server->disconnect(item.conn_handle);
@@ -1637,6 +1856,8 @@ static void handle_provision_write(const GattRxItem& item) {
     if (!require_authenticated_session(item, &session_phone_id)) {
         return;
     }
+    // Wake Active tier immediately so Wi-Fi scan/connect, PaaK edits, and standby-paused SoftAP recovery are instant
+    power_mgr_request_active(15000U);
 
     cJSON* root = cJSON_Parse(reinterpret_cast<const char*>(item.data));
     if (!root) {
@@ -2028,6 +2249,8 @@ static void handle_catalog_write(const GattRxItem& item) {
     if (!require_authenticated_session(item)) {
         return;
     }
+    // Keep CPU at 240 MHz and BLE link on FAST during paginated catalog synchronization
+    power_mgr_request_active(15000U);
 
     cJSON* root = cJSON_Parse(reinterpret_cast<const char*>(item.data));
     if (!root) {
@@ -2411,27 +2634,19 @@ static void service_sessions_and_paak(uint32_t ts) {
     PsramVector<PollTarget> poll_targets;
     {
         std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        recompute_subscriber_counts_locked();
         for (auto& s : s_sessions) {
             if (!s.in_use || !s.authenticated) continue;
             EnrolledPhone* ep = find_enrolled_locked(std::string(s.phone_id));
             const bool paak_en = ep ? ep->paak_enabled : false;
             const uint8_t dp = ep ? ep->driver_profile : 0;
             const bool track_rssi = paak_en || (dp >= 1 && dp <= 3);
-            const uint32_t poll_ms = (standby && s.paak_state == PaakState::CONNECTED_FAR && !s.state_subscribed)
+            const uint32_t poll_ms = should_use_standby_far_locked(s, ep, standby, ts)
                 ? PAAK_POLL_STANDBY_MS
                 : PAAK_POLL_FAST_MS;
 
-            // Adaptive Apple-compliant connection parameter profile
-            const ConnParamProfile desired = (standby && s.paak_state == PaakState::CONNECTED_FAR && !s.state_subscribed)
-                ? ConnParamProfile::STANDBY_FAR
-                : ConnParamProfile::FAST;
-            if (s.conn_profile != desired) {
-                s.conn_profile = desired;
-                param_updates.push_back({s.conn_handle, desired});
-            }
-
             if (track_rssi && ep && (s.last_rssi_poll_ms == 0 || (ts - s.last_rssi_poll_ms) >= poll_ms)) {
-                s.last_rssi_poll_ms = ts;
+                s.last_rssi_poll_ms = (ts == 0) ? 1U : ts;
                 poll_targets.push_back({
                     s.conn_handle, std::string(s.phone_id), std::string(s.phone_name), paak_en,
                     ep->auto_lock, ep->auto_unlock, dp,
@@ -2439,17 +2654,6 @@ static void service_sessions_and_paak(uint32_t ts) {
                     s.state_subscribed, s.paak_state, s.conn_profile
                 });
             }
-        }
-    }
-
-    for (const auto& upd : param_updates) {
-        if (!s_server) break;
-        if (upd.profile == ConnParamProfile::STANDBY_FAR) {
-            // 150-200 ms, latency 3, supervision timeout 5000 ms (Apple compliant: 200*4*3 = 2400 < 5000)
-            s_server->updateConnParams(upd.handle, 120, 160, 3, 500);
-        } else {
-            // 15-30 ms, latency 0, supervision timeout 5000 ms
-            s_server->updateConnParams(upd.handle, 12, 24, 0, 500);
         }
     }
 
@@ -2520,8 +2724,50 @@ static void service_sessions_and_paak(uint32_t ts) {
         }
     }
 
+    // 3. Apply adaptive Apple-compliant connection parameter profile using fresh post-poll RSSI / PaaK state
+    //    so approaching or newly-NEAR phones immediately promote to FAST on the exact tick detected.
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        for (auto& s : s_sessions) {
+            if (!s.in_use || !s.authenticated) continue;
+            EnrolledPhone* ep = find_enrolled_locked(std::string(s.phone_id));
+            const ConnParamProfile desired = should_use_standby_far_locked(s, ep, standby, ts)
+                ? ConnParamProfile::STANDBY_FAR
+                : ConnParamProfile::FAST;
+            if (s.conn_profile == desired) {
+                s.conn_param_retry_pending = false;
+                s.conn_param_retry_after_ms = 0;
+                s.conn_param_retry_count = 0;
+                continue;
+            }
+            if (desired == ConnParamProfile::STANDBY_FAR &&
+                s.conn_profile == ConnParamProfile::FAST &&
+                s.last_conn_param_ms != 0 &&
+                (ts - s.last_conn_param_ms) < CONN_PARAM_DOWNGRADE_HOLD_MS) {
+                continue;
+            }
+            if (s.conn_param_retry_pending &&
+                s.conn_param_retry_after_ms != 0 &&
+                static_cast<int32_t>(ts - s.conn_param_retry_after_ms) < 0) {
+                continue;
+            }
+            param_updates.push_back({s.conn_handle, desired});
+        }
+    }
+
+    for (const auto& upd : param_updates) {
+        apply_session_conn_params(upd.handle, upd.profile);
+    }
+
     // Dispatch PaaK events with NO mutex held
     for (const auto& ev : paak_events) {
+        if (ev.event == "present") {
+            // Proactively wake Active tier (and CAN hardware when auto-unlock is enabled) for instant unlock & Driver Profile switch
+            power_mgr_request_active(15000U);
+            if (ev.auto_unlock) {
+                can_engine_wake_from_standby();
+            }
+        }
         handle_paak_auto_lock_unlock(ev);
         can_engine_on_ble_device_event(ev.phone_id, ev.event, ev.rssi, ev.phone_name, true);
     }
@@ -2824,7 +3070,10 @@ void ble_gatt_srv_tick(void) {
     flush_pending_state_updates(ts);
 
     // 4. Refresh cached DEVICE_INFO snapshot & advertising flags periodically
-    if ((ts - s_last_info_refresh_ms) >= INFO_REFRESH_MS) {
+    const uint32_t info_refresh_ms = s_standby.load(std::memory_order_relaxed)
+        ? INFO_REFRESH_STANDBY_MS
+        : INFO_REFRESH_MS;
+    if ((ts - s_last_info_refresh_ms) >= info_refresh_ms) {
         s_last_info_refresh_ms = ts;
         uint8_t flags = compute_adv_flags_and_refresh_info();
         if (flags != s_last_adv_flags) {
@@ -3145,6 +3394,73 @@ bool ble_gatt_srv_has_interactive_client(void) {
     return s_gatt_interactive_clients.load(std::memory_order_relaxed) > 0;
 }
 
+uint32_t ble_gatt_srv_next_wakeup_ms(void) {
+    if (!s_initialized.load(std::memory_order_relaxed)) {
+        return 1000U;
+    }
+    if (ble_gatt_srv_has_pending_work()) {
+        return 10U;
+    }
+    if (s_wifi_scan_wait.active || s_wifi_watch.active) {
+        return 150U;
+    }
+    if (s_adv_refresh_needed.load(std::memory_order_relaxed)) {
+        return 20U;
+    }
+    if (s_adv_restart_needed.load(std::memory_order_relaxed)) {
+        return 250U;
+    }
+
+    const bool standby = s_standby.load(std::memory_order_relaxed);
+    const uint32_t ts = now_ms();
+    uint32_t wait_ms = standby ? INFO_REFRESH_STANDBY_MS : 1000U;
+
+    const uint32_t profile_due = s_profile_eval_due_ms.load(std::memory_order_relaxed);
+    if (profile_due != 0 && s_profile_window_open.load(std::memory_order_relaxed)) {
+        int32_t rem = static_cast<int32_t>(profile_due - ts);
+        wait_ms = (rem <= 20) ? 20U : std::min<uint32_t>(wait_ms, static_cast<uint32_t>(rem));
+    }
+
+    std::lock_guard<std::mutex> lock(s_gatt_mutex);
+    if (!s_pending_paak_exits.empty()) {
+        wait_ms = std::min<uint32_t>(wait_ms, 250U);
+    }
+    if (s_pairing_mode && s_pairing_deadline_ms != 0) {
+        wait_ms = std::min<uint32_t>(wait_ms, 500U);
+    }
+    for (const auto& s : s_sessions) {
+        if (!s.in_use) continue;
+        if (!s.authenticated) {
+            wait_ms = std::min<uint32_t>(wait_ms, 150U);
+            continue;
+        }
+        if (s.conn_param_retry_pending) {
+            if (s.conn_param_retry_after_ms == 0) {
+                wait_ms = std::min<uint32_t>(wait_ms, 20U);
+            } else {
+                int32_t rem = static_cast<int32_t>(s.conn_param_retry_after_ms - ts);
+                wait_ms = (rem <= 20) ? 20U : std::min<uint32_t>(wait_ms, static_cast<uint32_t>(rem));
+            }
+        }
+        EnrolledPhone* ep = find_enrolled_locked(std::string(s.phone_id));
+        const bool paak_en = ep ? ep->paak_enabled : false;
+        const uint8_t dp = ep ? ep->driver_profile : 0;
+        if (paak_en || (dp >= 1 && dp <= 3)) {
+            const uint32_t poll_ms = should_use_standby_far_locked(s, ep, standby, ts)
+                ? PAAK_POLL_STANDBY_MS
+                : PAAK_POLL_FAST_MS;
+            if (s.last_rssi_poll_ms == 0) {
+                wait_ms = std::min<uint32_t>(wait_ms, 20U);
+            } else {
+                const uint32_t elapsed = ts - s.last_rssi_poll_ms;
+                const uint32_t rem = (elapsed >= poll_ms) ? 20U : std::max<uint32_t>(20U, poll_ms - elapsed);
+                wait_ms = std::min<uint32_t>(wait_ms, rem);
+            }
+        }
+    }
+    return wait_ms;
+}
+
 #else // !(CONFIG_BT_ENABLED && CONFIG_BT_NIMBLE_ROLE_PERIPHERAL)
 
 void ble_gatt_srv_init(void) {}
@@ -3191,5 +3507,6 @@ cJSON* ble_gatt_srv_build_status_json(void) {
 
 bool ble_gatt_srv_has_pending_work(void) { return false; }
 bool ble_gatt_srv_has_interactive_client(void) { return false; }
+uint32_t ble_gatt_srv_next_wakeup_ms(void) { return 1000U; }
 
 #endif // CONFIG_BT_ENABLED && CONFIG_BT_NIMBLE_ROLE_PERIPHERAL

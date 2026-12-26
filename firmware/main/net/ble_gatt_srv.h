@@ -28,3 +28,4 @@ bool ble_gatt_srv_any_paak_near(void);
 cJSON* ble_gatt_srv_build_status_json(void);
 bool ble_gatt_srv_has_pending_work(void);
 bool ble_gatt_srv_has_interactive_client(void);
+uint32_t ble_gatt_srv_next_wakeup_ms(void);

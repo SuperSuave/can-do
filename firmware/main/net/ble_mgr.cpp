@@ -320,9 +320,13 @@ static void start_background_ble_scan(bool force_restart = false) {
     NimBLEScan* pScan = NimBLEDevice::getScan();
     if (!pScan) return;
 
-    if (is_connected && !has_beacons) {
+    const bool standby = s_ble_standby.load(std::memory_order_relaxed);
+    if ((is_connected && !has_beacons) || (!has_targets && standby)) {
         if (pScan->isScanning()) {
             pScan->stop();
+            if (!has_targets && standby) {
+                ESP_LOGI(TAG, "Standby with 0 paired HID/beacon targets: paused passive BLE scan (GATT PaaK unaffected)");
+            }
         }
         return;
     }
@@ -331,7 +335,6 @@ static void start_background_ble_scan(bool force_restart = false) {
         pScan->stop();
     }
 
-    const bool standby = s_ble_standby.load(std::memory_order_relaxed);
     pScan->clearResults();
     pScan->setMaxResults(0);
     pScan->setActiveScan(false); // Passive scan
@@ -341,8 +344,8 @@ static void start_background_ble_scan(bool force_restart = false) {
         pScan->setInterval(standby ? 500 : 100);
         pScan->setWindow(20);
     } else {
-        // Low-overhead passive iBeacon discovery (~8% active / ~2% standby) when no targets are configured
-        pScan->setInterval(standby ? 1000 : 250);
+        // Active-tier passive iBeacon discovery (~8% duty) when no targets are configured
+        pScan->setInterval(250);
         pScan->setWindow(20);
     }
     if (pScan->start(0, false, true)) {
@@ -1516,13 +1519,19 @@ static void ble_worker_task(void* pvParameters) {
             }
         }
 
-        uint32_t wait_ms = 150;
+        uint32_t wait_ms = ble_gatt_srv_next_wakeup_ms();
         {
             std::lock_guard<std::mutex> lock(s_ble_mutex);
             if (!s_pending_button_events.empty() || !s_pending_device_events.empty() || !s_pending_beacon_events.empty()) {
                 wait_ms = 0;
             } else {
                 uint32_t wake_now = get_time_ms();
+                for (const auto& target : s_beacon_targets) {
+                    if (target.is_present) {
+                        wait_ms = std::min<uint32_t>(wait_ms, 1000U);
+                        break;
+                    }
+                }
                 if (s_chord.phase == ChordPhase::SETTLING) {
                     int32_t rem = (int32_t)(s_chord.settle_deadline_ms - wake_now);
                     wait_ms = (rem <= 0) ? 1U : std::min<uint32_t>(wait_ms, (uint32_t)rem);
@@ -1536,7 +1545,11 @@ static void ble_worker_task(void* pvParameters) {
             wait_ms = 10;
         }
         if (s_ble_shutting_down.load(std::memory_order_relaxed)) break;
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
+        if (wait_ms == 0) {
+            ulTaskNotifyTake(pdTRUE, 0);
+        } else {
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
+        }
     }
     s_ble_worker_task = nullptr;
     vTaskDelete(nullptr);

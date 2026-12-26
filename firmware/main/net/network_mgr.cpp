@@ -4,6 +4,7 @@
 #include "can_engine.h"
 #include "uds_engine.h"
 #include "cred_store.h"
+#include "power_mgr.h"
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include "freertos/event_groups.h"
 #include "esp_system.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_netif.h"
@@ -44,8 +46,15 @@ static std::atomic<bool> s_net_shutting_down{false};
 static std::atomic<bool> s_force_connect_pending{false};
 static std::atomic<bool> s_switching{false};
 static std::atomic<bool> s_ap_stopping{false};
+static std::atomic<bool> s_net_standby{false};
+static std::atomic<bool> s_ap_standby_paused{false};
+static std::atomic<uint64_t> s_net_standby_since_ms{0};
 static std::atomic<uint32_t> s_force_connect_not_before_tick{0};
 static std::atomic<uint8_t> s_last_disconnect_reason{0};
+
+static constexpr uint32_t STANDBY_AP_IDLE_PAUSE_MS   = 300000U; // Pause idle SoftAP after 5 min in Standby with 0 clients
+static constexpr uint32_t STANDBY_SCAN_MAX_WAIT_MS   = 300000U; // Exponential scan backoff cap (5 min) while parked
+static constexpr uint32_t ACTIVE_SCAN_MAX_WAIT_MS    = 30000U;  // Quick reconnect while driving / active
 
 static ApFallbackMode s_ap_mode = AP_MODE_AUTO;
 static std::string s_ap_ssid = "CAN Do";
@@ -340,7 +349,10 @@ static void start_softap(void) {
     esp_wifi_set_config(WIFI_IF_AP, &ap_config);
     esp_wifi_set_ps(WIFI_PS_NONE);
     s_ap_active = true;
-    board_led_wifi(true);
+    s_ap_standby_paused.store(false, std::memory_order_relaxed);
+    if (power_mgr_get_tier() == POWER_TIER_ACTIVE) {
+        board_led_wifi(true);
+    }
     ESP_LOGI(TAG, "SoftAP active: Gateway=192.168.4.1");
 }
 
@@ -494,7 +506,10 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t e
             s_cur_sta_mask = mask_str;
         }
         s_sta_connected = true;
-        board_led_wifi(true);
+        s_ap_standby_paused.store(false, std::memory_order_relaxed);
+        if (power_mgr_get_tier() == POWER_TIER_ACTIVE) {
+            board_led_wifi(true);
+        }
 
         wifi_ap_record_t ap_info;
         if (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK) {
@@ -592,7 +607,11 @@ static void process_deferred_network_events(void) {
 static void network_roam_task(void* pvParameters) {
     ESP_LOGI(TAG, "Network roaming & watchdog task started");
     uint8_t high_prio_hold_retries = 0;
+    uint8_t empty_scan_streak = 0;
     uint32_t roam_wait_ms = 5000;
+    uint64_t next_scan_due_ms = 0;
+    uint64_t ap_standby_idle_since_ms = 0;
+    uint64_t last_ap_client_seen_ms = 0;
 
     while (true) {
         if (s_net_shutting_down.load(std::memory_order_relaxed)) {
@@ -600,6 +619,14 @@ static void network_roam_task(void* pvParameters) {
             continue;
         }
         process_deferred_network_events();
+
+        if (!s_net_standby.load(std::memory_order_relaxed)) {
+            ap_standby_idle_since_ms = 0;
+            s_ap_standby_paused.store(false, std::memory_order_relaxed);
+            if (empty_scan_streak > 2) {
+                empty_scan_streak = 2;
+            }
+        }
 
         // Explicit user-initiated network switch (onboarding finish or Wi-Fi manager):
         // Runs even when a client is connected to SoftAP or STA is currently on another network.
@@ -751,8 +778,13 @@ static void network_roam_task(void* pvParameters) {
 
             wifi_sta_list_t ap_stas = {};
             bool has_ap_client = (s_ap_active && esp_wifi_ap_get_sta_list(&ap_stas) == ESP_OK && ap_stas.num > 0);
+            const uint64_t scan_now_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000ULL);
+            if (has_ap_client) {
+                last_ap_client_seen_ms = scan_now_ms;
+            }
+            const bool scan_due = (next_scan_due_ms == 0) || (scan_now_ms >= next_scan_due_ms);
 
-            if (!targets.empty() && !has_ap_client && !s_is_scanning.exchange(true)) {
+            if (scan_due && !targets.empty() && !has_ap_client && !s_is_scanning.exchange(true)) {
                 // Ensure STA is cleanly idle before starting an active scan
                 s_scan_start_tick.store((uint32_t)xTaskGetTickCount());
                 ensure_sta_scan_mode();
@@ -821,8 +853,17 @@ static void network_roam_task(void* pvParameters) {
                         }
 
                         if (candidates.empty()) {
-                            roam_wait_ms = 20000; // Backoff to 20s quiet window so SoftAP stays stable on Channel 1
+                            if (empty_scan_streak < 8) {
+                                empty_scan_streak++;
+                            }
+                            if (s_net_standby.load(std::memory_order_relaxed)) {
+                                uint32_t shift = (empty_scan_streak > 1) ? std::min<uint32_t>(empty_scan_streak - 1U, 4U) : 0U;
+                                roam_wait_ms = std::min<uint32_t>(20000U << shift, STANDBY_SCAN_MAX_WAIT_MS);
+                            } else {
+                                roam_wait_ms = (empty_scan_streak >= 2) ? ACTIVE_SCAN_MAX_WAIT_MS : 20000U;
+                            }
                         } else {
+                            empty_scan_streak = 0;
                             roam_wait_ms = 5000;
                         }
 
@@ -903,22 +944,94 @@ static void network_roam_task(void* pvParameters) {
                 } else {
                     s_is_scanning = false;
                 }
+                next_scan_due_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000ULL) + roam_wait_ms;
             }
 
             process_deferred_network_events();
 
-            // Fallback SoftAP if disconnected and mode permits
-            if (!s_sta_connected && (s_ap_mode == AP_MODE_AUTO || s_ap_mode == AP_MODE_ALWAYS_ON)) {
-                if (!s_ap_active) {
+            ApFallbackMode cur_ap_mode = AP_MODE_AUTO;
+            {
+                std::lock_guard<std::mutex> lock(s_net_mutex);
+                cur_ap_mode = s_ap_mode;
+            }
+            const bool in_standby = s_net_standby.load(std::memory_order_relaxed);
+            wifi_sta_list_t ap_stas_post = {};
+            const bool ap_has_client_now = (s_ap_active && esp_wifi_ap_get_sta_list(&ap_stas_post) == ESP_OK && ap_stas_post.num > 0);
+            const uint64_t now_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000ULL);
+            if (ap_has_client_now) {
+                last_ap_client_seen_ms = now_ms;
+            }
+
+            // Never leave SoftAP paused if no saved networks remain, AP mode changed, or Active tier resumed
+            if (targets.empty() || cur_ap_mode != AP_MODE_AUTO || !in_standby) {
+                s_ap_standby_paused.store(false, std::memory_order_relaxed);
+            }
+
+            // Auto-pause idle SoftAP in Tier 2 Standby after 5 min with 0 clients when saved networks exist
+            // (eliminates continuous 2.4 GHz beacon TX & WIFI_PS_NONE burn while parked away from home).
+            if (!s_sta_connected && in_standby && cur_ap_mode == AP_MODE_AUTO &&
+                !targets.empty() && !ap_has_client_now && !s_switching.load()) {
+                if (s_ap_active) {
+                    if (ap_standby_idle_since_ms == 0) {
+                        const uint64_t standby_since = s_net_standby_since_ms.load(std::memory_order_relaxed);
+                        uint64_t base_since = (standby_since > last_ap_client_seen_ms) ? standby_since : last_ap_client_seen_ms;
+                        ap_standby_idle_since_ms = (base_since != 0 && base_since <= now_ms) ? base_since : now_ms;
+                    }
+                    if ((now_ms - ap_standby_idle_since_ms) >= STANDBY_AP_IDLE_PAUSE_MS) {
+                        stop_softap();
+                        s_ap_standby_paused.store(true, std::memory_order_relaxed);
+                        if (!s_is_scanning.load()) {
+                            esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+                        }
+                        power_mgr_notify_state_changed();
+                        ESP_LOGI(TAG, "Standby away-from-home: paused idle SoftAP after %lus with 0 clients (car wake/BLE restores)",
+                                 (unsigned long)(STANDBY_AP_IDLE_PAUSE_MS / 1000U));
+                    }
+                } else if (s_ap_standby_paused.load(std::memory_order_relaxed) && !s_is_scanning.load()) {
+                    // Restore disconnected STA modem sleep after periodic backoff scans
+                    esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+                    power_mgr_notify_state_changed();
+                }
+            } else {
+                ap_standby_idle_since_ms = 0;
+            }
+
+            // Fallback SoftAP if disconnected and mode permits (unless auto-paused in Standby away from home)
+            if (!s_sta_connected && (cur_ap_mode == AP_MODE_AUTO || cur_ap_mode == AP_MODE_ALWAYS_ON)) {
+                const bool paused_auto = (cur_ap_mode == AP_MODE_AUTO) && s_ap_standby_paused.load(std::memory_order_relaxed);
+                if (!s_ap_active && !paused_auto) {
                     start_softap();
                 }
             }
+        } else {
+            empty_scan_streak = 0;
+            ap_standby_idle_since_ms = 0;
+            next_scan_due_ms = 0;
+            roam_wait_ms = 5000;
         }
 
-        // Wait up to roam_wait_ms, waking immediately if any deferred network event or trigger fires
+        uint32_t wait_ms = roam_wait_ms;
+        if (!s_sta_connected) {
+            const uint64_t wait_now_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000ULL);
+            if (next_scan_due_ms > wait_now_ms) {
+                wait_ms = static_cast<uint32_t>(std::min<uint64_t>(next_scan_due_ms - wait_now_ms, roam_wait_ms));
+            }
+            if (s_ap_active && ap_standby_idle_since_ms != 0 && wait_now_ms >= ap_standby_idle_since_ms) {
+                const uint64_t ap_elapsed = wait_now_ms - ap_standby_idle_since_ms;
+                if (ap_elapsed < STANDBY_AP_IDLE_PAUSE_MS) {
+                    const uint32_t rem_ap_ms = static_cast<uint32_t>(STANDBY_AP_IDLE_PAUSE_MS - ap_elapsed);
+                    if (rem_ap_ms < wait_ms) wait_ms = rem_ap_ms;
+                } else {
+                    wait_ms = 100U;
+                }
+            }
+            if (wait_ms < 100U) wait_ms = 100U;
+        }
+
+        // Wait up to wait_ms, waking immediately if any deferred network event or trigger fires
         EventBits_t wake_bits = xEventGroupWaitBits(s_wifi_event_group,
             DEFER_GOT_IP_BIT | DEFER_DISCONN_BIT | DEFER_AP_STACONN_BIT | DEFER_AP_STADISC_BIT | WIFI_TRIGGER_ROAM_BIT,
-            pdTRUE, pdFALSE, pdMS_TO_TICKS(roam_wait_ms));
+            pdTRUE, pdFALSE, pdMS_TO_TICKS(wait_ms));
 
         if (s_net_shutting_down.load(std::memory_order_relaxed)) {
             vTaskDelay(pdMS_TO_TICKS(200));
@@ -926,6 +1039,8 @@ static void network_roam_task(void* pvParameters) {
         }
 
         if (wake_bits & WIFI_TRIGGER_ROAM_BIT) {
+            empty_scan_streak = 0;
+            next_scan_due_ms = 0;
             roam_wait_ms = 500; // Immediate scan and roam requested
         }
 
@@ -1120,6 +1235,7 @@ bool network_mgr_connect_known_network(const std::string& ssid) {
 bool network_mgr_remove_known_network(const std::string& ssid) {
     bool removed = false;
     bool is_current = false;
+    bool now_empty = false;
     {
         std::lock_guard<std::mutex> lock(s_net_mutex);
         if (s_sta_connected && s_cur_sta_ssid == ssid) {
@@ -1131,6 +1247,7 @@ bool network_mgr_remove_known_network(const std::string& ssid) {
             s_known_networks.erase(it, s_known_networks.end());
             removed = true;
         }
+        now_empty = s_known_networks.empty();
     }
     if (removed) {
         cred_store_delete_wifi_password(ssid);
@@ -1138,6 +1255,11 @@ bool network_mgr_remove_known_network(const std::string& ssid) {
         if (is_current) {
             ESP_LOGI(TAG, "Active network '%s' removed; disconnecting STA", ssid.c_str());
             esp_wifi_disconnect();
+        }
+        if (now_empty) {
+            // Never strand device with 0 saved networks and a standby-paused SoftAP
+            s_ap_standby_paused.store(false, std::memory_order_relaxed);
+            network_mgr_trigger_roam();
         }
     }
     return removed;
@@ -1150,8 +1272,10 @@ void network_mgr_set_ap_mode(ApFallbackMode mode) {
     }
     save_settings_to_fs();
     if (mode == AP_MODE_DISABLED) {
+        s_ap_standby_paused.store(false, std::memory_order_relaxed);
         stop_softap();
     } else if (mode == AP_MODE_ALWAYS_ON && !s_ap_active) {
+        s_ap_standby_paused.store(false, std::memory_order_relaxed);
         start_softap();
     }
 }
@@ -1261,7 +1385,27 @@ std::vector<WifiConnectedStation> network_mgr_get_ap_stations(void) {
 }
 
 void network_mgr_on_vehicle_awake(void) {
+    s_net_standby.store(false, std::memory_order_relaxed);
+    s_net_standby_since_ms.store(0, std::memory_order_relaxed);
     esp_wifi_set_ps(WIFI_PS_NONE);
+    bool was_paused = s_ap_standby_paused.exchange(false, std::memory_order_relaxed);
+    if (was_paused || !s_sta_connected.load()) {
+        network_mgr_trigger_roam();
+    }
+}
+
+void network_mgr_set_standby(bool standby) {
+    bool prev = s_net_standby.exchange(standby, std::memory_order_relaxed);
+    if (prev == standby) return;
+    if (standby) {
+        s_net_standby_since_ms.store(static_cast<uint64_t>(esp_timer_get_time() / 1000ULL), std::memory_order_relaxed);
+    } else {
+        s_net_standby_since_ms.store(0, std::memory_order_relaxed);
+        bool was_paused = s_ap_standby_paused.exchange(false, std::memory_order_relaxed);
+        if (was_paused || !s_sta_connected.load()) {
+            network_mgr_trigger_roam();
+        }
+    }
 }
 
 

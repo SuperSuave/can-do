@@ -70,6 +70,7 @@ idf_component_register(
         "joltwallet__littlefs"
         "espressif__mdns"
         "esp_adc"
+        "esp_pm"
         "esp_http_client"
         "efuse"
         "mbedtls"

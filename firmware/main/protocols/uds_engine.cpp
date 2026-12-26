@@ -696,8 +696,12 @@ static void uds_worker_task(void* arg) {
             }
         }
 
-        // Wait up to 1s, or wake immediately on CAN_RX notification (wake transition, completed BMS payload, NRC, FC failure)
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+        // Wait up to 1s while vehicle awake or poll pending (5s while asleep); wakes immediately on CAN_RX notification
+        const uint32_t wait_ms = (!poll_pending_outcome && !s_wake_pending.load(std::memory_order_relaxed) &&
+                                  !uds_engine_is_vehicle_awake())
+            ? 5000U
+            : 1000U;
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
     }
 }
 

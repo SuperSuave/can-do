@@ -38,6 +38,9 @@ void can_engine_load_preferences(bool hardware_ready = true);
 
 void init_can_engine(void);
 void can_engine_prepare_deep_sleep(void);
+void can_engine_wake_from_standby(void);
+bool can_engine_is_in_standby(void);
+void can_engine_wake_time_scheduler(void);
 esp_err_t can_engine_get_status_info(twai_status_info_t* status_info);
 extern "C" bool can_engine_is_bus_awake(uint32_t max_silence_ms);
 bool can_engine_inject_frame(const twai_message_t* msg, can_bus_t bus = CAN_BUS_0);

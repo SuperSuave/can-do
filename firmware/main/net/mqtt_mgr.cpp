@@ -217,6 +217,7 @@ static void mqtt_cmd_worker_task(void* arg) {
         TickType_t wait_ticks = has_work ? pdMS_TO_TICKS(50) : portMAX_DELAY;
         if (xQueueReceive(s_mqtt_cmd_queue, cmd.get(), wait_ticks) == pdTRUE) {
             if (cmd->kind == MqttCmdKind::ENTITY_CMD) {
+                power_mgr_request_active(15000U);
                 rtc_crash_record_event("mqtt_set_cmd");
                 queue_entity_command(cmd->entity_id, cmd->payload);
             }

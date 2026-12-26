@@ -112,3 +112,12 @@ CONFIG_NVS_SEC_HMAC_EFUSE_KEY_ID=0
 
 # 32 KB I-cache: per-frame CAN_RX path is flash-fetch bound (profiled ~180 us/frame at 16 KB)
 CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+
+# Power Management: Dynamic Frequency Scaling (240 MHz Active <-> 80 MHz Standby, fixed 80 MHz APB)
+CONFIG_PM_ENABLE=y
+
+# Bluetooth Controller Modem Sleep via 40 MHz Main XTAL (never internal RC, which drifts >500 ppm
+# and causes BLE PaaK supervision timeouts; board lacks an external 32.768 kHz crystal)
+CONFIG_BT_CTRL_MODEM_SLEEP=y
+CONFIG_BT_CTRL_MODEM_SLEEP_MODE_1=y
+CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL=y
