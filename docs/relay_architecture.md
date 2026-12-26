@@ -328,12 +328,12 @@ Four concrete fixes over the initial draft:
    - Sequence on `REMOTE_CLIM` when `ep.kind == REMOTE`:
      1. Wake local M-CAN (`can_engine_wake_from_standby()`, `power_mgr_request_active(25000U)`).
      2. Request `relay_link_promote_fast(ep.relay_id)` (`15–30 ms`, latency `0`) and wait up to **`1,500 ms`** for `onConnParamsUpdate` confirmation (skipped if already `FAST`).
-     3. Build the plan via `emit_ican_frames_for_tick()` (`s_session_counter = 0` at start of each attempt), and send `PLAN_INSTALL` with **`lead_ms = 400`** (tunable via constant; if warmup timed out and link stayed slow, raise `lead_ms` dynamically to `800 ms`).
+     3. Build the plan via `emit_ican_frames_for_tick()` (`s_session_counter = 0` at start of each attempt), and compute **`lead_ms` adaptively** from the actual negotiated BLE `conn_itvl` / `conn_latency` and rolling per-relay `PLAN_INSTALL → PLAN_ACK` RTT EWMA (`clamp(max(160 + 4 * eff_itvl_ms, 2 * rtt_ewma_ms + 120), 250, 1500) ms`, falling back to `400 / 800 ms` only when params are unknown). Send `PLAN_INSTALL` with that `lead_ms`.
      4. Wait up to **`lead_ms - 50 ms`** for `PLAN_ACK`.
-3. **Exact Anchor Alignment (No `- 120 ms` Double-Counting):**
-   - Record `t_end_tx_us` on S3 when the **final chunk (`CHUNK_FLAG_END`)** is queued/sent.
+3. **Exact Anchor Alignment with Half-RTT Compensation (No `- 120 ms` Double-Counting):**
+   - Record `t_end_tx_us` on S3 when the **final chunk (`CHUNK_FLAG_END`)** is queued/sent, and `t_ack_rx_us` when `PLAN_ACK` arrives (`rtt_us = t_ack_rx_us - t_end_tx_us`).
    - Relay records `t_end_rx_us` upon receiving the final chunk and anchors its `esp_timer` schedule to `t0_relay = t_end_rx_us + lead_ms * 1000`.
-   - S3 sleeps until `t0_s3 = t_end_tx_us + lead_ms * 1000`, then starts **tick 0**. Because tick 3 is already encoded at `offset_ms = 120` inside the plan, **do not subtract 120 ms**. Expected M-CAN ↔ I-CAN skew is bounded to ~1 fast connection interval (`15–30 ms`).
+   - S3 estimates one-way BLE transit time as `one_way_us = clamp(rtt_us / 2, 0, min(200 ms, lead_ms / 2))` and sleeps until `t0_s3 = t_end_tx_us + one_way_us + lead_ms * 1000`, then starts **tick 0**. Because tick 3 is already encoded at `offset_ms = 120` inside the plan, **do not subtract 120 ms**. Expected M-CAN ↔ I-CAN skew is automatically compensated across fast and fallback intervals without per-install calibration.
 4. **Zero-Drift Tick Loop on S3:**
    - Replace relative `vTaskDelay(pdMS_TO_TICKS(CLIMATE_TICK_MS))` at [`remote_climate.cpp:477`](../firmware/main/subsystems/remote_climate.cpp#L477) with **`vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(CLIMATE_TICK_MS))`** (or `esp_timer`-anchored sleeps). This eliminates the +200 to +800 ms cumulative drift between S3's M-CAN loop and the relay's `esp_timer` over an 11.4 s sleeping-car sequence.
 
@@ -446,7 +446,7 @@ All primary S3 additions must satisfy [`GEMINI.md`](../GEMINI.md) and [`esp32-me
 
 ### Milestone 4 — On-Vehicle Dual-Bus Timing Verification (E-GMP)
 - Capture M-CAN (`0x4F1 00 D0`, `0x4A2`, `0x0C7`, `0x4DD`, `0x2AD`) and I-CAN (`0x39B`) simultaneously on the car during awake and sleeping START/STOP.
-- Measure actual skew between M-CAN tick 0 and relay `0x39B` offsets; tune `lead_ms` and confirm reliable `0x2AD` (`04 01` / `00 02`) confirmation.
+- Measure actual skew between M-CAN tick 0 and relay `0x39B` offsets under cabin RF/coex load; verify adaptive `lead_ms` + half-RTT compensation and confirm reliable `0x2AD` (`04 01` / `00 02`) confirmation.
 
 ### Milestone 5 — BLE OTA & Phase 2 RX / D-CAN UDS
 - Implement BLE OTA on characteristic `0105` (primary S3 streams `relay-firmware` `.bin` to relay dual-OTA partitions).

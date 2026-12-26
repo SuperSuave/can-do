@@ -65,6 +65,7 @@ void relay_link_on_status_write(uint16_t conn_handle,
 void relay_link_on_ctrl_subscribed(uint16_t conn_handle, bool subscribed, uint32_t sub_seq = 0);
 void relay_link_on_disconnect(uint16_t conn_handle);
 void relay_link_on_rssi(uint16_t conn_handle, int8_t rssi);
+void relay_link_on_conn_params_updated(uint16_t conn_handle, uint16_t conn_itvl, uint16_t conn_latency);
 
 // Outbound commands S3 -> Relay (thread-safe; queued onto PSRAM queue for ble_worker_task)
 esp_err_t relay_link_send_bus_config(const std::string& relay_id,
@@ -81,6 +82,27 @@ esp_err_t relay_link_send_tx_single(const std::string& relay_id,
 esp_err_t relay_link_send_identify(const std::string& relay_id, uint16_t duration_ms = 5000U);
 esp_err_t relay_link_send_standby_hint(const std::string& relay_id, bool standby);
 
+// Milestone 3: Timed plan coordination & Standby BLE fast-interval warmup
+// NOTE: relay_link_promote_fast() and relay_link_install_plan() block the calling task
+// (REMOTE_CLIM) while ble_worker_task performs BLE I/O; NEVER call them from ble_worker_task.
+bool relay_link_promote_fast(const std::string& relay_id, uint32_t timeout_ms = 1500U);
+void relay_link_release_fast(const std::string& relay_id);
+bool relay_link_get_conn_timing(const std::string& relay_id,
+                                uint16_t* out_conn_itvl,
+                                uint16_t* out_conn_latency,
+                                uint16_t* out_plan_rtt_ewma_ms = nullptr);
+esp_err_t relay_link_install_plan(const std::string& relay_id,
+                                  uint16_t plan_id,
+                                  uint16_t lead_ms,
+                                  const RelayPlanEntry* entries,
+                                  uint8_t entry_count,
+                                  uint32_t ack_timeout_ms,
+                                  RelayPlanAckPayload* out_ack,
+                                  int64_t* out_end_tx_us,
+                                  int64_t* out_ack_rx_us = nullptr);
+esp_err_t relay_link_send_plan_abort(const std::string& relay_id,
+                                     uint16_t plan_id = RELAY_PLAN_ABORT_ANY);
+
 // Milestone 2: push BUS_CONFIG for every `topo.remote_buses` binding (stored and replayed when the
 // relay is/becomes READY) and switch off relay ports that are no longer bound. Bindings that the
 // relay cannot honour (unknown relay, bad port, FD bus on a classic-only port) are logged and skipped.
@@ -92,3 +114,4 @@ void relay_link_get_counts(size_t* out_paired, size_t* out_ready);
 
 // Status JSON builder (matches docs/relay_architecture.md §9 schema)
 cJSON* relay_link_build_status_json(void);
+

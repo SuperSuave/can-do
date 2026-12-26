@@ -194,6 +194,9 @@ struct GattSession {
     uint8_t conn_param_retry_count = 0;
     bool conn_param_retry_pending = false;
     ConnParamProfile conn_profile = ConnParamProfile::NONE;
+    uint16_t conn_itvl = 0;       // Actual negotiated interval (1.25 ms units)
+    uint16_t conn_latency = 0;    // Actual negotiated slave latency
+    bool conn_params_known = false;
 };
 
 struct PendingPaakExit {
@@ -974,6 +977,10 @@ class GattServerCallbacks : public NimBLEServerCallbacks {
         const bool reserve_relay_slot = has_paired_relays || relay_pairing;
         const bool is_known_relay = relay_link_is_known_peer_addr(id_addr.c_str());
 
+        // Query initial connection parameters BEFORE acquiring s_gatt_mutex
+        ble_gap_conn_desc init_desc = {};
+        const bool have_init_desc = (ble_gap_conn_find(handle, &init_desc) == 0);
+
         bool placed = false;
         bool rejected_for_relay_slot = false;
         size_t active = 0;
@@ -1005,6 +1012,11 @@ class GattServerCallbacks : public NimBLEServerCallbacks {
                         esp_fill_random(s.nonce, sizeof(s.nonce));
                         s.connected_ms = ts;
                         s.mtu = (mtu >= 23) ? mtu : 23;
+                        if (have_init_desc) {
+                            s.conn_itvl = init_desc.conn_itvl;
+                            s.conn_latency = init_desc.conn_latency;
+                            s.conn_params_known = true;
+                        }
                         placed = true;
                         break;
                     }
@@ -1100,17 +1112,31 @@ class GattServerCallbacks : public NimBLEServerCallbacks {
 
     void onConnParamsUpdate(NimBLEConnInfo& connInfo) override {
         uint16_t handle = connInfo.getConnHandle();
+        ble_gap_conn_desc desc = {};
+        const bool have_desc = (ble_gap_conn_find(handle, &desc) == 0);
         bool wake_worker = false;
+        bool notify_relay = false;
         {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
             GattSession* s = find_session_locked(handle);
             if (s) {
                 ++s->conn_param_update_seq;
+                if (have_desc) {
+                    s->conn_itvl = desc.conn_itvl;
+                    s->conn_latency = desc.conn_latency;
+                    s->conn_params_known = true;
+                    if (s->role == SessionRole::RELAY) {
+                        notify_relay = true;
+                    }
+                }
                 if (s->conn_param_retry_pending) {
                     s->conn_param_retry_after_ms = 0;
                     wake_worker = true;
                 }
             }
+        }
+        if (notify_relay) {
+            relay_link_on_conn_params_updated(handle, desc.conn_itvl, desc.conn_latency);
         }
         if (wake_worker) {
             ble_mgr_wake_worker();
@@ -4191,7 +4217,11 @@ void ble_gatt_srv_promote_relay_fast(uint16_t conn_handle) {
         GattSession* s = find_session_locked(conn_handle);
         if (s && s->authenticated && s->role == SessionRole::RELAY) {
             s->relay_fast_requested = true;
-            if (s->conn_profile != ConnParamProfile::RELAY_FAST) {
+            const bool already_fast = s->conn_params_known &&
+                                      s->conn_itvl > 0 &&
+                                      s->conn_itvl <= 24 &&
+                                      s->conn_latency == 0;
+            if (s->conn_profile != ConnParamProfile::RELAY_FAST || !already_fast) {
                 need_fast = true;
             }
         }
@@ -4199,6 +4229,52 @@ void ble_gatt_srv_promote_relay_fast(uint16_t conn_handle) {
     if (need_fast) {
         apply_session_conn_params(conn_handle, ConnParamProfile::RELAY_FAST);
     }
+}
+
+void ble_gatt_srv_release_relay_fast(uint16_t conn_handle) {
+    if (conn_handle == BLE_HS_CONN_HANDLE_NONE) return;
+    bool wake = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(conn_handle);
+        if (s && s->role == SessionRole::RELAY && s->relay_fast_requested) {
+            s->relay_fast_requested = false;
+            wake = s_standby.load(std::memory_order_relaxed);
+        }
+    }
+    if (wake) {
+        ble_mgr_wake_worker();
+    }
+}
+
+bool ble_gatt_srv_is_relay_conn_fast(uint16_t conn_handle) {
+    if (conn_handle == BLE_HS_CONN_HANDLE_NONE) return false;
+    std::lock_guard<std::mutex> lock(s_gatt_mutex);
+    GattSession* s = find_session_locked(conn_handle);
+    if (!s || !s->authenticated || s->role != SessionRole::RELAY) {
+        return false;
+    }
+    return s->conn_params_known &&
+           s->conn_itvl > 0 &&
+           s->conn_itvl <= 24 &&
+           s->conn_latency == 0;
+}
+
+bool ble_gatt_srv_get_relay_conn_params(uint16_t conn_handle,
+                                        uint16_t* out_conn_itvl,
+                                        uint16_t* out_conn_latency) {
+    if (out_conn_itvl) *out_conn_itvl = 0;
+    if (out_conn_latency) *out_conn_latency = 0;
+    if (conn_handle == BLE_HS_CONN_HANDLE_NONE) return false;
+    std::lock_guard<std::mutex> lock(s_gatt_mutex);
+    GattSession* s = find_session_locked(conn_handle);
+    if (!s || !s->authenticated || s->role != SessionRole::RELAY ||
+        !s->conn_params_known || s->conn_itvl == 0) {
+        return false;
+    }
+    if (out_conn_itvl) *out_conn_itvl = s->conn_itvl;
+    if (out_conn_latency) *out_conn_latency = s->conn_latency;
+    return true;
 }
 
 #else // !(CONFIG_BT_ENABLED && CONFIG_BT_NIMBLE_ROLE_PERIPHERAL)
@@ -4257,5 +4333,12 @@ void ble_gatt_srv_disconnect_handle(uint16_t) {}
 void ble_gatt_srv_delete_peer_bond(const char*, uint8_t) {}
 void ble_gatt_srv_request_adv_refresh(void) {}
 void ble_gatt_srv_promote_relay_fast(uint16_t) {}
+void ble_gatt_srv_release_relay_fast(uint16_t) {}
+bool ble_gatt_srv_is_relay_conn_fast(uint16_t) { return false; }
+bool ble_gatt_srv_get_relay_conn_params(uint16_t, uint16_t* out_itvl, uint16_t* out_lat) {
+    if (out_itvl) *out_itvl = 0;
+    if (out_lat) *out_lat = 0;
+    return false;
+}
 
 #endif // CONFIG_BT_ENABLED && CONFIG_BT_NIMBLE_ROLE_PERIPHERAL

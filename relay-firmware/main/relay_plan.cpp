@@ -248,21 +248,31 @@ RelayPlanAckStatus relay_plan_install(const uint8_t* payload,
 }
 
 void relay_plan_abort(uint16_t plan_id) {
-    std::lock_guard<std::mutex> lock(s_plan_mutex);
-    if (!s_plan.running) return;
-    if (plan_id != RELAY_PLAN_ABORT_ANY && plan_id != s_plan.plan_id) return;
+    bool notify_done = false;
+    uint16_t pid = 0;
+    uint8_t sent = 0;
+    uint8_t fail = 0;
+    {
+        std::lock_guard<std::mutex> lock(s_plan_mutex);
+        if (!s_plan.running) return;
+        if (plan_id != RELAY_PLAN_ABORT_ANY && plan_id != s_plan.plan_id) return;
 
-    if (s_plan_timer) {
-        esp_timer_stop(s_plan_timer);
+        if (s_plan_timer) {
+            esp_timer_stop(s_plan_timer);
+        }
+        pid = s_plan.plan_id;
+        sent = s_plan.sent_count;
+        fail = s_plan.fail_count;
+        s_plan.running = false;
+        record_done_locked(pid, sent, fail, RelayPlanEndReason::ABORTED);
+        relay_can_hal_set_plan_active(false);
+        notify_done = true;
     }
-    const uint16_t pid = s_plan.plan_id;
-    const uint8_t sent = s_plan.sent_count;
-    const uint8_t fail = s_plan.fail_count;
-    s_plan.running = false;
-    record_done_locked(pid, sent, fail, RelayPlanEndReason::ABORTED);
-    relay_can_hal_set_plan_active(false);
-    ESP_LOGI(TAG, "PLAN_ABORT stopped plan_id=%u (sent=%u fail=%u)",
-             (unsigned)pid, (unsigned)sent, (unsigned)fail);
+    if (notify_done) {
+        relay_ble_wake();
+        ESP_LOGI(TAG, "PLAN_ABORT stopped plan_id=%u (sent=%u fail=%u)",
+                 (unsigned)pid, (unsigned)sent, (unsigned)fail);
+    }
 }
 
 bool relay_plan_pop_done(RelayPlanDonePayload& out_done) {

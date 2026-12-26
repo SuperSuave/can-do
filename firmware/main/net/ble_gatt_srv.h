@@ -49,3 +49,9 @@ void ble_gatt_srv_disconnect_handle(uint16_t conn_handle);
 void ble_gatt_srv_delete_peer_bond(const char* id_addr_str, uint8_t addr_type);
 void ble_gatt_srv_request_adv_refresh(void);
 void ble_gatt_srv_promote_relay_fast(uint16_t conn_handle);
+void ble_gatt_srv_release_relay_fast(uint16_t conn_handle);
+bool ble_gatt_srv_is_relay_conn_fast(uint16_t conn_handle);
+bool ble_gatt_srv_get_relay_conn_params(uint16_t conn_handle,
+                                        uint16_t* out_conn_itvl,
+                                        uint16_t* out_conn_latency);
+

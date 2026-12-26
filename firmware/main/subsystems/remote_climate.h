@@ -89,6 +89,13 @@ bool remote_climate_is_active(void);
  */
 void remote_climate_get_status(bool* active, float* target_temp, bool* defrost, uint32_t* remaining_sec);
 
+/**
+ * @brief Notify remote climate when a paired BLE relay transitions to READY.
+ *        Non-blocking: wakes REMOTE_CLIM if a pending_stop is armed for this relay.
+ */
+void remote_climate_on_relay_ready(const char* relay_id);
+
 #ifdef __cplusplus
 }
 #endif
+
