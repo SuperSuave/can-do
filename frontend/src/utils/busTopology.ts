@@ -12,6 +12,7 @@ import {
   normalizeCanTopology,
 } from '../types/settings';
 import { AutomationAction } from '../types/automation';
+import { getRelayReadyMap } from '../services/relayStore';
 
 export type BusPhyMode = 'classic_500k' | 'can_fd_500k_2m';
 
@@ -164,7 +165,30 @@ export function getConnectedBuses(topology?: CanTopologyConfig | null): Set<Vehi
   if (topo.can1 !== 'none' && isVehicleBusId(topo.can1)) {
     connected.add(topo.can1);
   }
+  for (const bus of Object.keys(topo.remote_buses ?? {})) {
+    if (isVehicleBusId(bus)) connected.add(bus);
+  }
   return connected;
+}
+
+/** True when the bus is carried only by a BLE relay (no local CAN port is wired to it). */
+export function isRemoteOnlyBus(busId: VehicleBusId, topology?: CanTopologyConfig | null): boolean {
+  const topo = getEffectiveTopology(topology);
+  return topo.can0 !== busId && topo.can1 !== busId && Boolean(topo.remote_buses?.[busId]);
+}
+
+/**
+ * True when `busId` is relay-only and its relay is known not to be READY.
+ * `relayReady` is the relay_id -> READY map; null/undefined (not loaded yet) never reports offline.
+ */
+export function isRemoteBusOffline(
+  busId: VehicleBusId,
+  topology?: CanTopologyConfig | null,
+  relayReady?: Record<string, boolean> | null
+): boolean {
+  if (!relayReady || !isRemoteOnlyBus(busId, topology)) return false;
+  const binding = getEffectiveTopology(topology).remote_buses?.[busId];
+  return Boolean(binding) && relayReady[binding!.relay_id] !== true;
 }
 
 export function isBusConnected(busId: VehicleBusId, topology?: CanTopologyConfig | null): boolean {
@@ -420,6 +444,8 @@ export interface CommandAvailability {
   rxDimmedReason?: string;
   txDimmedReason?: string;
   warningBadge?: string;
+  /** Set when the command works over a relay-carried bus whose relay is not READY (e.g. "I-CAN relay offline"). */
+  relayOfflineBadge?: string;
   requiredBus: VehicleBusId;
   requiredBuses: VehicleBusId[];
   busWired: boolean;
@@ -451,7 +477,8 @@ export function getCommandAvailability(
   cmd: Command | null | undefined,
   topology?: CanTopologyConfig | null,
   mitmEnabled = false,
-  equippedFeatures?: Set<string> | readonly string[] | null
+  equippedFeatures?: Set<string> | readonly string[] | null,
+  relayReady: Record<string, boolean> | null | undefined = getRelayReadyMap()
 ): CommandAvailability {
   const rxBuses = getCommandRxBuses(cmd);
   const txBuses = getCommandTxBuses(cmd);
@@ -518,6 +545,15 @@ export function getCommandAvailability(
       : undefined;
 
   const available = isTxCapable ? txAvailable : rxAvailable;
+  const relayBuses: VehicleBusId[] = isTxCapable
+    ? (reqTxBuses.length > 0 ? reqTxBuses : matchedTxBus ? [matchedTxBus] : [])
+    : matchedRxBus
+    ? [matchedRxBus]
+    : [];
+  const offlineRelayBus = available
+    ? relayBuses.find(b => isRemoteBusOffline(b, topology, relayReady))
+    : undefined;
+  const relayOfflineBadge = offlineRelayBus ? `${getBusLabel(offlineRelayBus, true)} relay offline` : undefined;
   const dimmedReason = isTxCapable ? txDimmedReason : rxDimmedReason;
   const reasonKind: CommandAvailability['reasonKind'] | undefined = isTxCapable
     ? txReasonKind
@@ -538,7 +574,8 @@ export function getCommandAvailability(
     dimmedReason,
     rxDimmedReason,
     txDimmedReason,
-    warningBadge,
+    warningBadge: warningBadge ?? relayOfflineBadge,
+    relayOfflineBadge,
     requiredBus,
     requiredBuses,
     busWired,

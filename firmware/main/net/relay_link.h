@@ -6,6 +6,7 @@
 #include "cJSON.h"
 #include "esp_err.h"
 #include "relay_proto.h"
+#include "types.h"
 
 // ============================================================================
 // Primary S3 Relay Link Manager (Milestone 1)
@@ -79,6 +80,15 @@ esp_err_t relay_link_send_tx_single(const std::string& relay_id,
                                     uint8_t len);
 esp_err_t relay_link_send_identify(const std::string& relay_id, uint16_t duration_ms = 5000U);
 esp_err_t relay_link_send_standby_hint(const std::string& relay_id, bool standby);
+
+// Milestone 2: push BUS_CONFIG for every `topo.remote_buses` binding (stored and replayed when the
+// relay is/becomes READY) and switch off relay ports that are no longer bound. Bindings that the
+// relay cannot honour (unknown relay, bad port, FD bus on a classic-only port) are logged and skipped.
+void relay_link_apply_topology(const CanTopology& topo);
+// Forget "Ignore" decisions so previously dismissed relays are offered again on the next beacon.
+void relay_link_clear_dismissed(void);
+// Paired relay totals for /api/system/status (ready = authenticated, subscribed, HELLO received).
+void relay_link_get_counts(size_t* out_paired, size_t* out_ready);
 
 // Status JSON builder (matches docs/relay_architecture.md §9 schema)
 cJSON* relay_link_build_status_json(void);

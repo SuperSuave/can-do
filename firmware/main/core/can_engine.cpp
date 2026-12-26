@@ -4,6 +4,7 @@
 #include "parser.h"
 #include "api.h"
 #include "gvret_server.h"
+#include "relay_link.h"
 #include <cstring>
 #include <ctime>
 #include <cmath>
@@ -716,6 +717,32 @@ void can_engine_apply_phy_config(bool hardware_ready) {
     }
 }
 
+// Parses `can_topology.remote_buses`: { "i_can": { "relay_id": "aabbccddeeff", "port": 0 }, ... }
+// Invalid entries are ignored (an absent/invalid map leaves every bus unbound).
+static void parse_remote_buses_json(cJSON* rb, CanTopology& topo) {
+    if (!cJSON_IsObject(rb)) return;
+    cJSON* item = nullptr;
+    cJSON_ArrayForEach(item, rb) {
+        if (!item->string || !cJSON_IsObject(item)) continue;
+        const LogicalBus bus = parse_logical_bus_str(item->string, LogicalBus::NONE);
+        if (bus == LogicalBus::NONE) continue;
+        cJSON* rid = cJSON_GetObjectItem(item, "relay_id");
+        cJSON* port = cJSON_GetObjectItem(item, "port");
+        if (!cJSON_IsString(rid) || strlen(rid->valuestring) != 12 || !cJSON_IsNumber(port)) continue;
+        if (port->valueint < 0 || port->valueint >= 2) continue;
+        RemoteBusBinding& b = topo.remote_buses[static_cast<uint8_t>(bus) - 1U];
+        bool ok = true;
+        for (int i = 0; i < 12; ++i) {
+            char c = static_cast<char>(std::tolower(static_cast<unsigned char>(rid->valuestring[i])));
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) { ok = false; break; }
+            b.relay_id[i] = c;
+        }
+        if (!ok) { memset(&b, 0, sizeof(b)); continue; }
+        b.relay_id[12] = '\0';
+        b.port = static_cast<uint8_t>(port->valueint);
+    }
+}
+
 void can_engine_load_preferences(bool hardware_ready) {
     CanTopology topo;
     bool mitm_en = false;
@@ -761,6 +788,7 @@ void can_engine_load_preferences(bool hardware_ready) {
                             if (cJSON_IsString(p0)) topo.phy_can0 = parse_phy_override_str(p0->valuestring);
                             if (cJSON_IsString(p1)) topo.phy_can1 = parse_phy_override_str(p1->valuestring);
                         }
+                        parse_remote_buses_json(cJSON_GetObjectItem(topo_obj, "remote_buses"), topo);
                     } else {
                         // Migration rule: default can0="m_can", can1=(mitm_bridge_enabled ? "m_can" : "none")
                         topo.can0 = LogicalBus::M_CAN;
@@ -777,6 +805,7 @@ void can_engine_load_preferences(bool hardware_ready) {
     parser_set_can_topology(topo, true);
     set_mitm_bridge_enabled(mitm_en);
     can_engine_apply_phy_config(hardware_ready);
+    relay_link_apply_topology(topo);
 }
 
 void set_sniffer_mode(bool enabled, bool hardware_listen_only) {
@@ -2703,6 +2732,37 @@ static __attribute__((noinline)) void execute_cycle_entity_step(const ActionStep
     }
 }
 
+// Dispatches a TRANSMIT_FRAME step whose logical bus is not wired to a local port onto a bound
+// remote relay port (TX_SINGLE over BLE). Returns false when no remote endpoint exists, true when
+// the step was handled (even if the relay rejected/dropped it; failures are logged).
+static bool try_remote_can_tx(const ActionStep& step, const twai_message_t& msg, uint32_t frame_delay_ms) {
+    if (step.logical_bus == LogicalBus::NONE) return false;
+    const CanTopology topo = parser_get_can_topology();
+    BusEndpoint ep = resolve_logical_bus_endpoint(step.logical_bus, topo);
+    if (ep.kind != BusEndpointKind::REMOTE && step.logical_bus_fallbacks != 0U) {
+        for (uint8_t v = 1; v <= 8U; ++v) {
+            if (!(step.logical_bus_fallbacks & logical_bus_bit(static_cast<LogicalBus>(v)))) continue;
+            BusEndpoint alt = resolve_logical_bus_endpoint(static_cast<LogicalBus>(v), topo);
+            if (alt.kind == BusEndpointKind::REMOTE) { ep = alt; break; }
+        }
+    }
+    if (ep.kind != BusEndpointKind::REMOTE) return false;
+
+    const uint8_t flags = msg.extd ? RELAY_FRAME_FLAG_EXTD : 0U;
+    const uint8_t dlc = msg.data_length_code <= 8 ? msg.data_length_code : 8;
+    for (int r = 0; r < step.repeat; r++) {
+        esp_err_t err = relay_link_send_tx_single(std::string(ep.relay_id), ep.port, flags,
+                                                  msg.identifier, msg.data, dlc);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "Remote TX 0x%03lX via relay %s port %u failed: %s",
+                     (unsigned long)msg.identifier, ep.relay_id, (unsigned)ep.port, esp_err_to_name(err));
+            if (err == ESP_ERR_INVALID_STATE || err == ESP_ERR_NOT_FOUND) break; // relay offline
+        }
+        if (frame_delay_ms > 0) vTaskDelay(pdMS_TO_TICKS(frame_delay_ms));
+    }
+    return true;
+}
+
 static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>& steps,
                                   uint32_t delay_ms, const EvalContext& ctx, int depth) {
     if (depth > MAX_BURST_RECURSION_DEPTH) {
@@ -2974,13 +3034,15 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
             }
         }
 
+        uint32_t frame_delay_ms = (step.delay_ms > 0) ? step.delay_ms : delay_ms;
         if (step.bus >= CAN_BUS_COUNT) {
-            ESP_LOGW(TAG, "Suppressing CAN TX for ID 0x%03lX: required vehicle bus is not wired to CAN0/CAN1",
-                     (unsigned long)tx_msg.identifier);
+            if (!try_remote_can_tx(step, tx_msg, frame_delay_ms)) {
+                ESP_LOGW(TAG, "Suppressing CAN TX for ID 0x%03lX: required vehicle bus is not wired to CAN0/CAN1 or a remote relay",
+                         (unsigned long)tx_msg.identifier);
+            }
             continue;
         }
         can_bus_t target_bus = (step.bus == 1) ? CAN_BUS_1 : CAN_BUS_0;
-        uint32_t frame_delay_ms = (step.delay_ms > 0) ? step.delay_ms : delay_ms;
         mitm_arm_can_id(tx_msg.identifier);
         for (int r = 0; r < step.repeat; r++) {
             twai_message_t msg_to_send = tx_msg;

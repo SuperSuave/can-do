@@ -4,7 +4,7 @@
 
 import { resolveDeviceBaseUrl } from '../utils/hostUtils';
 import { detectBrowserTimezone, normalizeTimezoneId } from '../utils/timezone';
-import { CanPortBusId, CANONICAL_VEHICLE_BUS_IDS } from './catalog';
+import { CanPortBusId, CANONICAL_VEHICLE_BUS_IDS, VehicleBusId } from './catalog';
 
 export type UpdatePolicy = 'auto' | 'prompt' | 'manual';
 
@@ -15,11 +15,22 @@ export interface CanPhyOverrideConfig {
   can1: CanPhyModeOverride;
 }
 
+export interface RemoteBusBindingConfig {
+  /** 12-char lowercase hex relay id (base eFuse MAC) */
+  relay_id: string;
+  /** Port on the relay (0 or 1) */
+  port: 0 | 1;
+}
+
+export type RemoteBusesConfig = Partial<Record<VehicleBusId, RemoteBusBindingConfig>>;
+
 export interface CanTopologyConfig {
   can0: CanPortBusId;
   can1: CanPortBusId;
   mitm_vehicle_port: 0 | 1;
   phy_override: CanPhyOverrideConfig;
+  /** Logical buses carried by paired BLE relays (local can0/can1 always win). Omitted when empty. */
+  remote_buses?: RemoteBusesConfig;
 }
 
 export interface FeatureOverridesConfig {
@@ -78,6 +89,25 @@ export const DEFAULT_CAN_TOPOLOGY: CanTopologyConfig = {
   },
 };
 
+export function normalizeRemoteBuses(raw: unknown): RemoteBusesConfig {
+  const out: RemoteBusesConfig = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const busId of CANONICAL_VEHICLE_BUS_IDS) {
+    const entry = (raw as Record<string, unknown>)[busId];
+    if (!entry || typeof entry !== 'object') continue;
+    const { relay_id, port } = entry as { relay_id?: unknown; port?: unknown };
+    if (typeof relay_id !== 'string' || !/^[0-9a-fA-F]{12}$/.test(relay_id)) continue;
+    if (port !== 0 && port !== 1) continue;
+    out[busId] = { relay_id: relay_id.toLowerCase(), port };
+  }
+  return out;
+}
+
+function withRemoteBuses(topology: CanTopologyConfig, rawRemote: unknown): CanTopologyConfig {
+  const remote = normalizeRemoteBuses(rawRemote);
+  return Object.keys(remote).length > 0 ? { ...topology, remote_buses: remote } : topology;
+}
+
 export function normalizeCanTopology(
   rawTopology?: Partial<CanTopologyConfig> | null,
   mitmBridgeEnabled?: boolean
@@ -110,15 +140,18 @@ export function normalizeCanTopology(
       ? (rawPhy.can1 as CanPhyModeOverride)
       : 'auto';
 
-  return {
-    can0,
-    can1,
-    mitm_vehicle_port,
-    phy_override: {
-      can0: phyCan0,
-      can1: phyCan1,
+  return withRemoteBuses(
+    {
+      can0,
+      can1,
+      mitm_vehicle_port,
+      phy_override: {
+        can0: phyCan0,
+        can1: phyCan1,
+      },
     },
-  };
+    rawTopology.remote_buses
+  );
 }
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -303,6 +336,11 @@ function mergeUserPreferences(current: UserPreferences, prefs: Partial<UserPrefe
         {
           ...(current.can_topology || DEFAULT_CAN_TOPOLOGY),
           ...prefs.can_topology,
+          // An explicit (possibly empty) remote_buses replaces; omitted keeps the current bindings.
+          remote_buses:
+            prefs.can_topology.remote_buses !== undefined
+              ? prefs.can_topology.remote_buses
+              : current.can_topology?.remote_buses,
           phy_override: {
             ...(current.can_topology?.phy_override || DEFAULT_CAN_TOPOLOGY.phy_override),
             ...(prefs.can_topology.phy_override || {}),

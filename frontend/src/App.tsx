@@ -31,6 +31,7 @@ import { GroupedCommandView } from './components/GroupedCommandView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CanDoLogo } from './components/CanDoLogo';
 import { GlobalStatusRibbon } from './components/GlobalStatusRibbon';
+import { RelayDiscoveryPrompt } from './components/relays/RelayDiscoveryPrompt';
 import { Tabs, Button, CloseButton, Chip, Badge } from '@heroui/react';
 import type { ExportFormat } from './components/ExportModal';
 import {
@@ -75,6 +76,7 @@ import {
   UserPreferences,
   FeatureOverridesConfig,
   getUserPreferences,
+  normalizeCanTopology,
   saveUserPreferences,
   saveUserPreferencesImmediate,
   saveUserPreferencesLocalOnly,
@@ -1801,6 +1803,10 @@ export default function App() {
       </div>
 
       {/* Global Blocking-Mode Status Ribbon (visible across all tabs only when blocking states are active) */}
+      <RelayDiscoveryPrompt
+        topology={normalizeCanTopology(userPreferences.can_topology, userPreferences.mitm_bridge_enabled)}
+        onChangeTopology={next => handleUpdatePreferences({ can_topology: next })}
+      />
       <GlobalStatusRibbon
         status={liveSystemStatus}
         canTopology={userPreferences.can_topology}

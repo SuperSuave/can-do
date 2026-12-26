@@ -2,6 +2,7 @@
 #include "auto_updater.h"
 #include "ble_mgr.h"
 #include "ble_gatt_srv.h"
+#include "relay_link.h"
 #include "esp_littlefs.h"
 #include <dirent.h>
 #include "parser.h"
@@ -3019,6 +3020,27 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
     cJSON_AddNumberToObject(root, "psram_free_heap",
                             (double)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 #endif
+    {
+        // Remote relay summary (Milestone 2): which logical buses are bound to relays and whether ready
+        size_t relays_paired = 0, relays_ready = 0;
+        relay_link_get_counts(&relays_paired, &relays_ready);
+        cJSON *relays_obj = cJSON_AddObjectToObject(root, "relays");
+        if (relays_obj) {
+            cJSON_AddNumberToObject(relays_obj, "paired_count", (double)relays_paired);
+            cJSON_AddNumberToObject(relays_obj, "ready_count", (double)relays_ready);
+            cJSON *rb_obj = cJSON_AddObjectToObject(relays_obj, "remote_buses");
+            const CanTopology rtopo = can_engine_get_topology();
+            for (uint8_t v = 1; rb_obj && v <= 8U; ++v) {
+                const RemoteBusBinding &b = rtopo.remote_buses[v - 1U];
+                if (!b.bound()) continue;
+                cJSON *e = cJSON_AddObjectToObject(rb_obj, logical_bus_to_str(static_cast<LogicalBus>(v)));
+                if (!e) continue;
+                cJSON_AddStringToObject(e, "relay_id", b.relay_id);
+                cJSON_AddNumberToObject(e, "port", b.port);
+                cJSON_AddBoolToObject(e, "ready", relay_link_is_ready(b.relay_id));
+            }
+        }
+    }
     cJSON_AddNumberToObject(root, "vbat_volts", static_cast<double>(vbat_sensor_get_last()));
     if (vbat_sensor_has_car_on_sense()) {
         float car_on_v = vbat_sensor_get_car_on_volts();
@@ -5051,6 +5073,120 @@ static esp_err_t api_ble_beacons_delete_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
+// ---------------------------------------------------------------------------
+// Remote BLE relays (docs/relay_architecture.md §9)
+// ---------------------------------------------------------------------------
+static esp_err_t send_relay_json(httpd_req_t *req, const char *status, cJSON *obj) {
+    httpd_resp_set_type(req, "application/json");
+    if (status) httpd_resp_set_status(req, status);
+    char *printed = cJSON_PrintUnformatted(obj);
+    cJSON_Delete(obj);
+    if (!printed) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed serializing relay JSON");
+        return ESP_OK;
+    }
+    httpd_resp_sendstr(req, printed);
+    free(printed);
+    return ESP_OK;
+}
+
+static esp_err_t send_relay_error(httpd_req_t *req, const char *status, const char *message) {
+    cJSON *err = cJSON_CreateObject();
+    if (!err) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, message);
+        return ESP_OK;
+    }
+    cJSON_AddStringToObject(err, "status", "error");
+    cJSON_AddStringToObject(err, "message", message);
+    return send_relay_json(req, status, err);
+}
+
+static esp_err_t api_relays_get_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    cJSON *root = relay_link_build_status_json();
+    if (!root) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+        return ESP_OK;
+    }
+    return send_relay_json(req, nullptr, root);
+}
+
+static esp_err_t api_relays_control_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    std::string body;
+    esp_err_t body_err = ESP_OK;
+    if (!read_req_body(req, 512, body, &body_err)) {
+        return body_err;
+    }
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (!root) return send_relay_error(req, "400 Bad Request", "Invalid JSON");
+
+    cJSON *action_item = cJSON_GetObjectItem(root, "action");
+    cJSON *id_item = cJSON_GetObjectItem(root, "relay_id");
+    cJSON *name_item = cJSON_GetObjectItem(root, "name");
+    const std::string action = cJSON_IsString(action_item) ? action_item->valuestring : "";
+    const std::string relay_id = cJSON_IsString(id_item) ? id_item->valuestring : "";
+    const std::string name = cJSON_IsString(name_item) ? name_item->valuestring : "";
+    cJSON_Delete(root);
+
+    const bool needs_id = (action == "pair" || action == "unpair" || action == "rename" ||
+                           action == "identify" || action == "dismiss");
+    if (action.empty() || (action != "cancel_pair" && action != "scan" && !needs_id)) {
+        return send_relay_error(req, "400 Bad Request", "Unknown action");
+    }
+    if (needs_id && relay_id.empty()) {
+        return send_relay_error(req, "400 Bad Request", "relay_id is required");
+    }
+
+    bool ok = true;
+    const char *fail_status = "409 Conflict";
+    const char *fail_msg = "Action failed";
+    if (action == "pair") {
+        ok = relay_link_start_pairing(relay_id, 60U);
+        fail_msg = "Cannot open pairing (relay not discovered, or maximum relays paired)";
+    } else if (action == "cancel_pair") {
+        relay_link_cancel_pairing();
+    } else if (action == "unpair") {
+        ok = relay_link_unpair(relay_id);
+        fail_status = "404 Not Found";
+        fail_msg = "Relay is not paired";
+        if (ok) {
+            // Strip every remote_buses binding that pointed at the removed relay.
+            CanTopology topo = parser_get_can_topology();
+            bool changed = false;
+            for (auto &b : topo.remote_buses) {
+                if (b.bound() && strcasecmp(b.relay_id, relay_id.c_str()) == 0) {
+                    b = RemoteBusBinding();
+                    changed = true;
+                }
+            }
+            if (changed) parser_set_can_topology(topo, true);
+        }
+    } else if (action == "rename") {
+        ok = !name.empty() && relay_link_rename(relay_id, name);
+        fail_status = name.empty() ? "400 Bad Request" : "404 Not Found";
+        fail_msg = name.empty() ? "name is required" : "Relay is not paired";
+    } else if (action == "identify") {
+        esp_err_t e = relay_link_send_identify(relay_id, 5000U);
+        ok = (e == ESP_OK);
+        fail_msg = "Relay is offline";
+    } else if (action == "dismiss") {
+        relay_link_dismiss_discovered(relay_id);
+    } else if (action == "scan") {
+        relay_link_clear_dismissed();
+    }
+
+    if (!ok) return send_relay_error(req, fail_status, fail_msg);
+    cJSON *resp = cJSON_CreateObject();
+    if (!resp) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+        return ESP_OK;
+    }
+    cJSON_AddStringToObject(resp, "status", "ok");
+    cJSON_AddStringToObject(resp, "action", action.c_str());
+    return send_relay_json(req, nullptr, resp);
+}
+
 static esp_err_t api_ble_gatt_pairing_mode_handler(httpd_req_t *req) {
     set_cors_headers(req);
     httpd_resp_set_type(req, "application/json");
@@ -5255,6 +5391,8 @@ httpd_handle_t start_webserver(void) {
         reg_uri("/api/ble/beacons", HTTP_POST, api_ble_beacons_post_handler);
         reg_uri("/api/ble/beacons", HTTP_DELETE, api_ble_beacons_delete_handler);
         reg_uri("/api/ble/gatt/pairing_mode", HTTP_POST, api_ble_gatt_pairing_mode_handler);
+        reg_uri("/api/relays", HTTP_GET, api_relays_get_handler);
+        reg_uri("/api/relays/control", HTTP_POST, api_relays_control_handler);
         reg_uri("/api/ble/gatt/phones", HTTP_POST, api_ble_gatt_phones_post_handler);
         reg_uri("/api/ble/gatt/phones", HTTP_DELETE, api_ble_gatt_phones_delete_handler);
         reg_uri("/api/mqtt", HTTP_GET, api_mqtt_get_handler);

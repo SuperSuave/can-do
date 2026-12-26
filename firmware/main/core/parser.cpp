@@ -1703,6 +1703,21 @@ static void parse_catalog_payload(cJSON* payload_json, CatalogStep& step) {
     }
 }
 
+// Remember the entity's TX logical bus so a step whose local port is unwired can still be
+// dispatched to a remote relay endpoint at execution time.
+static void set_catalog_step_logical_bus(const CanEntity& entity, CatalogStep& step) {
+    if (entity.tx_bus_primary != LogicalBus::NONE) {
+        step.logical_bus = entity.tx_bus_primary;
+        step.logical_bus_fallbacks = entity.tx_bus_fallbacks;
+    } else if (entity.rx_bus_primary != LogicalBus::NONE) {
+        step.logical_bus = entity.rx_bus_primary;
+        step.logical_bus_fallbacks = entity.rx_bus_fallbacks;
+    } else {
+        step.logical_bus = entity.vehicle_bus;
+        step.logical_bus_fallbacks = 0;
+    }
+}
+
 static bool parse_catalog_step(cJSON* a_item, const CanEntity& entity, CatalogStep& step) {
     if (!a_item) return false;
     cJSON* type = cJSON_GetObjectItem(a_item, "type");
@@ -1728,6 +1743,7 @@ static bool parse_catalog_step(cJSON* a_item, const CanEntity& entity, CatalogSt
     step.type = ActionType::TRANSMIT_FRAME;
     step.can_id = entity.action_can_id ? entity.action_can_id : entity.state_can_id;
     step.bus = entity.action_bus;
+    set_catalog_step_logical_bus(entity, step);
     step.delay_ms = entity.delay_ms;
 
     cJSON* cid = cJSON_GetObjectItem(a_item, "can_id");
@@ -1785,6 +1801,7 @@ static void synthesize_step_from_payload(cJSON* payload_json, const CanEntity& e
     step.type = ActionType::TRANSMIT_FRAME;
     step.can_id = entity.action_can_id ? entity.action_can_id : entity.state_can_id;
     step.bus = entity.action_bus;
+    set_catalog_step_logical_bus(entity, step);
     step.delay_ms = entity.delay_ms;
     parse_catalog_payload(payload_json, step);
 }

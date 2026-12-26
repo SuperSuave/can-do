@@ -8,6 +8,7 @@
 #include "ble_gatt_srv.h"
 #include "ble_mgr.h"
 #include "cred_store.h"
+#include "parser.h"
 #include "psram_alloc.h"
 #include "types.h"
 
@@ -815,6 +816,80 @@ bool relay_link_is_ready(const std::string& relay_id) {
     return (pr && pr->state == RelayConnState::READY && pr->conn_handle != BLE_HS_CONN_HANDLE_NONE);
 }
 
+void relay_link_clear_dismissed(void) {
+    std::lock_guard<std::mutex> lock(s_relay_mutex);
+    s_dismissed_ids.clear();
+}
+
+void relay_link_get_counts(size_t* out_paired, size_t* out_ready) {
+    size_t paired = 0, ready = 0;
+    {
+        std::lock_guard<std::mutex> lock(s_relay_mutex);
+        paired = s_paired_relays.size();
+        for (const auto& r : s_paired_relays) {
+            if (r.state == RelayConnState::READY && r.conn_handle != BLE_HS_CONN_HANDLE_NONE) ++ready;
+        }
+    }
+    if (out_paired) *out_paired = paired;
+    if (out_ready) *out_ready = ready;
+}
+
+void relay_link_apply_topology(const CanTopology& topo) {
+    if (!s_initialized.load(std::memory_order_acquire)) return;
+
+    struct Op {
+        std::string relay_id;
+        uint8_t port;
+        uint8_t bus;
+        RelayPhyMode phy;
+    };
+    std::vector<Op> ops;
+    {
+        std::lock_guard<std::mutex> lock(s_relay_mutex);
+        for (const auto& pr : s_paired_relays) {
+            for (uint8_t port = 0; port < pr.ports && port < RELAY_MAX_PORTS; ++port) {
+                uint8_t want_bus = 0;
+                for (uint8_t v = 1; v <= 8U; ++v) {
+                    const RemoteBusBinding& b = topo.remote_buses[v - 1U];
+                    if (!b.bound() || b.port != port || pr.relay_id != b.relay_id) continue;
+                    // A locally wired bus always wins, so its remote binding stays idle.
+                    if (resolve_logical_bus_port(static_cast<LogicalBus>(v), topo) < 2U) continue;
+                    want_bus = v;
+                    break;
+                }
+                RelayPhyMode phy = RelayPhyMode::OFF;
+                if (want_bus != 0) {
+                    const bool fd = logical_bus_is_fd(static_cast<LogicalBus>(want_bus));
+                    if (fd && (pr.fd_mask & static_cast<uint8_t>(1U << port)) == 0) {
+                        ESP_LOGW(TAG, "Relay %s port %u cannot carry FD bus %s; binding ignored",
+                                 pr.relay_id.c_str(), (unsigned)port,
+                                 logical_bus_to_str(static_cast<LogicalBus>(want_bus)));
+                        want_bus = 0;
+                    } else {
+                        phy = fd ? RelayPhyMode::FD_500K_2M : RelayPhyMode::CLASSIC_500K;
+                    }
+                }
+                const RelayPortRuntime& rt = pr.port_rt[port];
+                if (want_bus == 0) {
+                    if (rt.config_set && rt.phy_mode != RelayPhyMode::OFF) {
+                        ops.push_back({pr.relay_id, port, 0, RelayPhyMode::OFF});
+                    }
+                } else if (!rt.config_set || rt.assigned_bus != want_bus || rt.phy_mode != phy) {
+                    ops.push_back({pr.relay_id, port, want_bus, phy});
+                }
+            }
+        }
+    }
+    for (const auto& op : ops) {
+        esp_err_t err = relay_link_send_bus_config(op.relay_id, op.port, op.bus, op.phy, false);
+        // INVALID_STATE just means the relay is offline; the config is stored and replayed on READY.
+        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+            ESP_LOGW(TAG, "BUS_CONFIG %s port %u bus=%u failed: %s", op.relay_id.c_str(),
+                     (unsigned)op.port, (unsigned)op.bus, esp_err_to_name(err));
+        }
+    }
+}
+
 bool relay_link_is_connected(const std::string& relay_id) {
     const std::string norm = to_lower_hex(relay_id);
     std::lock_guard<std::mutex> lock(s_relay_mutex);
@@ -1225,6 +1300,9 @@ void relay_link_on_status_write(uint16_t conn_handle,
             persist_paired_relays();
         }
         if (became_ready) {
+            // Make sure every remote_buses binding for this relay is (re)configured, including
+            // bindings that were saved before the relay was paired.
+            relay_link_apply_topology(parser_get_can_topology());
             if (need_bus_replay) {
                 s_bus_config_replay_dirty.store(true, std::memory_order_release);
             }
@@ -1764,6 +1842,12 @@ bool relay_link_is_known_peer_addr(const char*) { return false; }
 bool relay_link_unpair(const std::string&) { return false; }
 bool relay_link_rename(const std::string&, const std::string&) { return false; }
 void relay_link_dismiss_discovered(const std::string&) {}
+void relay_link_clear_dismissed(void) {}
+void relay_link_get_counts(size_t* out_paired, size_t* out_ready) {
+    if (out_paired) *out_paired = 0;
+    if (out_ready) *out_ready = 0;
+}
+void relay_link_apply_topology(const CanTopology&) {}
 bool relay_link_is_ready(const std::string&) { return false; }
 bool relay_link_is_connected(const std::string&) { return false; }
 bool relay_link_get_port_caps(const std::string&, uint8_t*, uint8_t*) { return false; }

@@ -5,6 +5,7 @@ import type { Catalog, GitHubRepoConfig, Vehicle } from '../../types/catalog';
 import type { CanTopologyConfig, FeatureOverridesConfig, UserPreferences } from '../../types/settings';
 import type { SystemStatusSnapshot } from '../../utils/systemStatus';
 import { CanBusWiringSection } from '../CanBusWiringSection';
+import { RemoteRelaysCard, RemoteRelaysHeading } from '../relays/RemoteRelaysCard';
 import { VehicleFeatureOverridesSection } from '../VehicleFeatureOverridesSection';
 
 export interface VehicleWiringViewProps {
@@ -186,6 +187,12 @@ export const VehicleWiringView: React.FC<VehicleWiringViewProps> = ({
           onChangeTopology={onUpdateCanTopology}
           onChangeMitmEnabled={onToggleMitmBridge}
         />
+      </section>
+
+      {/* Section 3: Remote BLE relays */}
+      <section id="remote-relays-card" className="rounded-2xl dash-tactile-card p-4 sm:p-5 space-y-4">
+        <RemoteRelaysHeading />
+        <RemoteRelaysCard topology={currentTopology} onChangeTopology={onUpdateCanTopology} />
       </section>
     </div>
   );

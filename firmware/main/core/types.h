@@ -40,16 +40,46 @@ enum class CanPhyOverride : uint8_t {
     CAN_FD       = 2,
 };
 
+enum class BusEndpointKind : uint8_t {
+    NONE   = 0,
+    LOCAL  = 1,
+    REMOTE = 2,
+};
+
+// Binds a canonical logical bus (M_CAN..P_CAN) to a port on a paired BLE relay.
+struct RemoteBusBinding {
+    char relay_id[13] = {0}; // 12-char lowercase hex + NUL; empty = unbound
+    uint8_t port = 0;
+    bool bound() const { return relay_id[0] != '\0'; }
+    bool operator==(const RemoteBusBinding& o) const {
+        return port == o.port && std::memcmp(relay_id, o.relay_id, sizeof(relay_id)) == 0;
+    }
+};
+
+struct BusEndpoint {
+    BusEndpointKind kind = BusEndpointKind::NONE;
+    uint8_t port = CAN_PORT_UNASSIGNED; // Local CAN0/1 or remote relay port 0/1
+    char relay_id[13] = {0};
+};
+
 struct CanTopology {
     LogicalBus can0 = LogicalBus::M_CAN;
     LogicalBus can1 = LogicalBus::NONE;
     uint8_t mitm_vehicle_port = 0; // 0 = CAN0 is vehicle side, 1 = CAN1 is vehicle side
     CanPhyOverride phy_can0 = CanPhyOverride::AUTO;
     CanPhyOverride phy_can1 = CanPhyOverride::AUTO;
+    // Indexed by static_cast<uint8_t>(bus) - 1 for M_CAN..P_CAN (no heap).
+    RemoteBusBinding remote_buses[8];
     bool operator==(const CanTopology& o) const {
-        return can0 == o.can0 && can1 == o.can1 &&
-               mitm_vehicle_port == o.mitm_vehicle_port &&
-               phy_can0 == o.phy_can0 && phy_can1 == o.phy_can1;
+        if (!(can0 == o.can0 && can1 == o.can1 &&
+              mitm_vehicle_port == o.mitm_vehicle_port &&
+              phy_can0 == o.phy_can0 && phy_can1 == o.phy_can1)) {
+            return false;
+        }
+        for (size_t i = 0; i < 8; ++i) {
+            if (!(remote_buses[i] == o.remote_buses[i])) return false;
+        }
+        return true;
     }
     bool operator!=(const CanTopology& o) const { return !(*this == o); }
 };
@@ -133,6 +163,25 @@ constexpr inline uint8_t resolve_logical_bus_port(LogicalBus target, const CanTo
     if (topo.can0 == target) return 0U;
     if (topo.can1 == target) return 1U;
     return CAN_PORT_UNASSIGNED;
+}
+
+// Local ports always win; otherwise falls back to a bound remote relay port.
+inline BusEndpoint resolve_logical_bus_endpoint(LogicalBus target, const CanTopology& topo) {
+    BusEndpoint ep;
+    const uint8_t local = resolve_logical_bus_port(target, topo);
+    if (local < 2U) {
+        ep.kind = BusEndpointKind::LOCAL;
+        ep.port = local;
+        return ep;
+    }
+    const uint8_t v = static_cast<uint8_t>(target);
+    if (v >= 1U && v <= 8U && topo.remote_buses[v - 1U].bound()) {
+        ep.kind = BusEndpointKind::REMOTE;
+        ep.port = topo.remote_buses[v - 1U].port;
+        std::memcpy(ep.relay_id, topo.remote_buses[v - 1U].relay_id, sizeof(ep.relay_id));
+        ep.relay_id[12] = '\0';
+    }
+    return ep;
 }
 
 constexpr inline uint8_t logical_bus_bit(LogicalBus bus) {
@@ -355,6 +404,8 @@ struct CatalogStep {
     uint8_t repeat = 1;
     uint8_t nav_icon = 0;
     uint8_t dlc = 8;
+    LogicalBus logical_bus = LogicalBus::NONE; // Used for remote relay dispatch when `bus` is unwired locally
+    uint8_t logical_bus_fallbacks = 0;
 };
 
 inline PsramVector<ActionStep> catalog_steps_to_action_steps(const PsramVector<CatalogStep>& src) {
@@ -370,6 +421,8 @@ inline PsramVector<ActionStep> catalog_steps_to_action_steps(const PsramVector<C
         a.mask = cs.mask;
         a.repeat = cs.repeat;
         a.dlc = cs.dlc;
+        a.logical_bus = cs.logical_bus;
+        a.logical_bus_fallbacks = cs.logical_bus_fallbacks;
         a.nav_icon = cs.nav_icon;
         out.push_back(std::move(a));
     }
