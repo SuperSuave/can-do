@@ -22,6 +22,7 @@ export class CapacitorBleTransport implements BleTransport {
   readonly isMock = false;
   private initialized = false;
   private scanTimer: ReturnType<typeof setTimeout> | null = null;
+  private disconnectCallbacks = new Map<string, () => void>();
 
   async initialize(): Promise<void> {
     if (this.initialized) return;
@@ -72,12 +73,27 @@ export class CapacitorBleTransport implements BleTransport {
 
   async connect(bleDeviceId: string, onDisconnect?: () => void): Promise<void> {
     await this.initialize();
-    await BleClient.connect(bleDeviceId, () => {
-      onDisconnect?.();
-    });
+    if (onDisconnect) {
+      this.disconnectCallbacks.set(bleDeviceId, onDisconnect);
+    } else {
+      this.disconnectCallbacks.delete(bleDeviceId);
+    }
+    try {
+      await BleClient.connect(bleDeviceId, () => {
+        const cb = this.disconnectCallbacks.get(bleDeviceId);
+        this.disconnectCallbacks.delete(bleDeviceId);
+        cb?.();
+      });
+    } catch (err) {
+      this.disconnectCallbacks.delete(bleDeviceId);
+      throw err;
+    }
   }
 
   async disconnect(bleDeviceId: string): Promise<void> {
+    // Clear callback before calling BleClient.disconnect so intentional disconnects
+    // (such as background PaaK handoff) never trigger unexpected-disconnect listeners.
+    this.disconnectCallbacks.delete(bleDeviceId);
     try {
       await BleClient.disconnect(bleDeviceId);
     } catch {

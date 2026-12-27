@@ -28,6 +28,8 @@ export interface PaakBackgroundStatus {
   running: boolean;
   connected: boolean;
   authenticated: boolean;
+  bleActive?: boolean;
+  remoteActive?: boolean;
   ignoringBatteryOptimizations: boolean;
   transportMode?: BackgroundTransportMode;
   platform: 'android' | 'ios' | 'web';

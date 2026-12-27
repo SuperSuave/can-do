@@ -328,3 +328,37 @@ test('syncState(DASHBOARD_SYNC_ENTITY_IDS) chunks writes under BLE ATT MTU and a
 
   await client.disconnect();
 });
+
+test('intentional disconnect() suppresses native onDisconnect callback while unexpected drops still fire it', async () => {
+  const transport = new MockBleTransport({ scenario: 'unprovisioned', latencyMs: 1 });
+  // Simulate @capacitor-community/bluetooth-le firing onDisconnect even on intentional BleClient.disconnect()
+  let capturedOnDisconnect: (() => void) | undefined;
+  const origConnect = transport.connect.bind(transport);
+  const origDisconnect = transport.disconnect.bind(transport);
+  transport.connect = async (id, onDisconnect) => {
+    capturedOnDisconnect = onDisconnect;
+    return origConnect(id, onDisconnect);
+  };
+  transport.disconnect = async (id) => {
+    await origDisconnect(id);
+    capturedOnDisconnect?.();
+  };
+
+  const client = new CanDoBleClient(transport, new MemoryCredentialStore(), new MemoryAppStateStore());
+  let disconnectCount = 0;
+  client.onDisconnect(() => {
+    disconnectCount += 1;
+  });
+
+  await client.connect(transport.getBleDeviceId());
+  await client.pair('Handoff Phone');
+
+  // Intentional disconnect (e.g., background PaaK handoff) must NOT trigger onDisconnect / autoFallback
+  await client.disconnect();
+  assert.equal(disconnectCount, 0);
+
+  // Reconnect and simulate a genuine out-of-range drop -> MUST trigger onDisconnect
+  await client.connect(transport.getBleDeviceId());
+  transport.simulateDisconnect();
+  assert.equal(disconnectCount, 1);
+});

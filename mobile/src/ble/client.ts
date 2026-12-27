@@ -122,6 +122,7 @@ export class CanDoBleClient {
   private interactiveSubscribed = false;
   private activePhoneId: string | null = null;
   private nextReqId = 1;
+  private connectionGen = 0;
 
   private entityStates: Record<string, string> = {};
   private stateListeners = new Set<StateUpdateListener>();
@@ -194,11 +195,16 @@ export class CanDoBleClient {
       await this.disconnect();
     }
 
+    const connGen = ++this.connectionGen;
     this.resetReassemblers();
     this.interactiveSubscribed = false;
     await this.transport.connect(bleDeviceId, () => {
-      this.handleUnexpectedDisconnect();
+      this.handleUnexpectedDisconnect(connGen);
     });
+    if (connGen !== this.connectionGen) {
+      await this.transport.disconnect(bleDeviceId).catch(() => {});
+      throw new Error('Disconnected');
+    }
     this.activeBleDeviceId = bleDeviceId;
     this.lastBleDeviceId = bleDeviceId;
 
@@ -919,6 +925,7 @@ export class CanDoBleClient {
   }
 
   async disconnect(): Promise<void> {
+    ++this.connectionGen;
     const bleId = this.activeBleDeviceId;
     this.activeBleDeviceId = null;
     this.lastBleDeviceId = null;
@@ -939,7 +946,10 @@ export class CanDoBleClient {
     }
   }
 
-  private handleUnexpectedDisconnect(): void {
+  private handleUnexpectedDisconnect(connGen: number): void {
+    if (connGen !== this.connectionGen) {
+      return;
+    }
     const lastId = this.deviceInfo?.id ?? null;
     this.activeBleDeviceId = null;
     this.authenticated = false;

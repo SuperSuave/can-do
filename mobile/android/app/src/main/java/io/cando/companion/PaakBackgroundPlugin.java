@@ -46,14 +46,25 @@ public class PaakBackgroundPlugin extends Plugin {
             PaakBackgroundService.PREFS_NAME,
             Context.MODE_PRIVATE
         );
-        prefs.edit()
-            .putBoolean(PaakBackgroundService.KEY_ENABLED, enabled)
-            .putString(PaakBackgroundService.KEY_DEVICE_ID, deviceId)
-            .putString(PaakBackgroundService.KEY_BLE_DEVICE_ID, bleDeviceId)
-            .putString(PaakBackgroundService.KEY_DEVICE_NAME, deviceName)
-            .putString(PaakBackgroundService.KEY_PHONE_ID, phoneId)
-            .putString(PaakBackgroundService.KEY_SECRET_HEX, keyHex)
-            .apply();
+        SharedPreferences.Editor editor = prefs.edit()
+            .putBoolean(PaakBackgroundService.KEY_ENABLED, enabled);
+        if (deviceId != null && !deviceId.isEmpty()) {
+            editor.putString(PaakBackgroundService.KEY_DEVICE_ID, deviceId);
+        }
+        if (deviceName != null && !deviceName.isEmpty()) {
+            editor.putString(PaakBackgroundService.KEY_DEVICE_NAME, deviceName);
+        }
+        // Preserve existing paired BLE credentials if a remote-mode configure() passes empty strings
+        if (bleDeviceId != null && !bleDeviceId.isEmpty()) {
+            editor.putString(PaakBackgroundService.KEY_BLE_DEVICE_ID, bleDeviceId);
+        }
+        if (phoneId != null && !phoneId.isEmpty()) {
+            editor.putString(PaakBackgroundService.KEY_PHONE_ID, phoneId);
+        }
+        if (keyHex != null && keyHex.length() == 64) {
+            editor.putString(PaakBackgroundService.KEY_SECRET_HEX, keyHex);
+        }
+        editor.apply();
         BackgroundMonitorStore.saveConfig(
             getContext(),
             findMyCarEnabled,
@@ -109,6 +120,8 @@ public class PaakBackgroundPlugin extends Plugin {
         ret.put("running", PaakBackgroundService.isRunning());
         ret.put("connected", PaakBackgroundService.isConnected());
         ret.put("authenticated", PaakBackgroundService.isAuthenticated());
+        ret.put("bleActive", PaakBackgroundService.isBleActive());
+        ret.put("remoteActive", PaakBackgroundService.isRemoteActive());
         ret.put("ignoringBatteryOptimizations", checkIgnoringBatteryOptimizations());
         ret.put("transportMode", BackgroundRemoteStore.getTransportMode(getContext()));
         ret.put("platform", "android");

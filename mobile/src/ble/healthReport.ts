@@ -22,6 +22,8 @@ export interface HealthReportInput {
     running: boolean;
     connected: boolean;
     authenticated: boolean;
+    bleActive?: boolean;
+    remoteActive?: boolean;
     ignoringBatteryOptimizations: boolean;
     transportMode?: BackgroundTransportMode;
     platform: string;
@@ -135,15 +137,19 @@ function buildPhoneKeyItem(input: HealthReportInput): HealthCheckItem {
     }
     const remoteBackgroundRunning =
       input.bgStatus.running && isRemoteBackgroundMode(input.bgStatus.transportMode);
-    const serviceNote = remoteBackgroundRunning
-      ? `Remote background monitor is running over ${
-          input.bgStatus.transportMode === 'lan' ? 'Local Wi-Fi (LAN)' : 'MQTT'
-        }. Bluetooth phone key is not active in the background.`
-      : input.bgStatus.running
-        ? input.bgStatus.authenticated
-          ? 'Background service is connected and waiting.'
+    const serviceNote = input.bgStatus.running
+      ? input.bgStatus.authenticated
+        ? 'Background service is connected over Bluetooth and waiting.'
+        : remoteBackgroundRunning
+          ? input.bgStatus.bleActive
+            ? `Bluetooth phone key is listening alongside Remote (${
+                input.bgStatus.transportMode === 'lan' ? 'Local Wi-Fi (LAN)' : 'MQTT'
+              }) background monitoring.`
+            : `Remote background monitor is running over ${
+                input.bgStatus.transportMode === 'lan' ? 'Local Wi-Fi (LAN)' : 'MQTT'
+              }. Bluetooth phone key is not active in the background.`
           : 'Background service is listening.'
-        : 'Background service starts when the app goes to the background.';
+      : 'Background service starts when the app goes to the background.';
     return {
       id: 'phone-key',
       label: 'Phone key & background',

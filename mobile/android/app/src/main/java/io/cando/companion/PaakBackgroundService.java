@@ -121,6 +121,8 @@ public class PaakBackgroundService extends Service {
     private static volatile boolean sRunning = false;
     private static volatile boolean sConnected = false;
     private static volatile boolean sAuthenticated = false;
+    private static volatile boolean sBleActive = false;
+    private static volatile boolean sRemoteActive = false;
 
     private static final class PendingQuickOp {
         final String cmdJson;
@@ -172,6 +174,11 @@ public class PaakBackgroundService extends Service {
     private boolean stateCharSubscribed = false;
     private int abrpParkedIdleCount = 0;
     private final Runnable bgPollRunnable = this::runBackgroundPollTick;
+    private final Runnable bleReconnectRunnable = () -> {
+        if (sRunning && blePaakEnabled) {
+            connectAutoGatt();
+        }
+    };
     private Map<String, String> lastMonitorStates = null;
     private boolean lastChargingActive = false;
     private boolean chargingOngoingShown = false;
@@ -186,7 +193,10 @@ public class PaakBackgroundService extends Service {
     private String phoneId = "";
     private String keyHex = "";
 
+    private boolean blePaakEnabled = false;
     private boolean remoteMode = false;
+    private boolean remoteMonitorEnabled = false;
+    private boolean remoteRunning = false;
     private String transportMode = "ble";
     private String remoteLanBaseUrl = "";
     private String remoteMqttUrl = "";
@@ -218,6 +228,14 @@ public class PaakBackgroundService extends Service {
 
     public static boolean isAuthenticated() {
         return sAuthenticated;
+    }
+
+    public static boolean isBleActive() {
+        return sBleActive;
+    }
+
+    public static boolean isRemoteActive() {
+        return sRemoteActive;
     }
 
     /**
@@ -268,30 +286,33 @@ public class PaakBackgroundService extends Service {
         loadRemoteConfig();
         lastChargingActive = BackgroundMonitorStore.wasChargingActive(this);
         chargingOngoingShown = lastChargingActive && BackgroundMonitorStore.isChargingStatusEnabled(this);
-        if (remoteMode) {
-            boolean remoteReady = "lan".equals(transportMode)
-                ? !remoteLanBaseUrl.isEmpty()
-                : (!remoteMqttUrl.isEmpty() && !remoteMqttDeviceId.isEmpty());
-            if (!remoteReady) {
-                Log.w(TAG, "Remote background config incomplete; stopping service");
-                cleanupAndStop();
-                return START_NOT_STICKY;
-            }
-        } else {
-            if (bleDeviceId.isEmpty() || phoneId.isEmpty() || keyHex.length() != 64) {
-                Log.w(TAG, "PaaK background config incomplete; stopping service");
-                cleanupAndStop();
-                return START_NOT_STICKY;
-            }
-            if (!hasBleConnectPermission()) {
+
+        boolean bleCredsReady = !bleDeviceId.isEmpty() && !phoneId.isEmpty() && keyHex.length() == 64;
+        boolean blePermReady = hasBleConnectPermission();
+        blePaakEnabled = bleCredsReady && blePermReady;
+
+        boolean remoteReady = remoteMode && ("lan".equals(transportMode)
+            ? !remoteLanBaseUrl.isEmpty()
+            : (!remoteMqttUrl.isEmpty() && !remoteMqttDeviceId.isEmpty()));
+        remoteMonitorEnabled = remoteReady;
+
+        if (!blePaakEnabled && !remoteMonitorEnabled) {
+            if (bleCredsReady && !blePermReady) {
                 Log.w(TAG, "Missing BLUETOOTH_CONNECT permission; cannot start connectedDevice FGS");
-                cleanupAndStop();
-                return START_NOT_STICKY;
+            } else {
+                Log.w(TAG, "Background config incomplete (no valid BLE PaaK or Remote config); stopping service");
             }
+            cleanupAndStop();
+            return START_NOT_STICKY;
         }
 
         sRunning = true;
-        Notification notif = buildNotification(remoteMode ? "Monitoring in background" : "Listening for " + deviceName + "…");
+        sBleActive = blePaakEnabled;
+        sRemoteActive = remoteMonitorEnabled;
+        String initialText = blePaakEnabled
+            ? (sAuthenticated ? ("Phone-as-a-Key active · " + deviceName) : ("Listening for " + deviceName + "…"))
+            : "Monitoring in background";
+        Notification notif = buildNotification(initialText);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 int fgType = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
@@ -317,10 +338,24 @@ public class PaakBackgroundService extends Service {
             return START_NOT_STICKY;
         }
 
-        if (remoteMode) {
-            startRemoteTransport();
+        // Always keep BLE PaaK autoConnect running when paired credentials exist, even if
+        // remote monitoring (MQTT/LAN) is also configured for out-of-range status tracking.
+        if (blePaakEnabled) {
+            if (bluetoothGatt == null) {
+                connectAutoGatt();
+            }
         } else {
-            connectAutoGatt();
+            closeGatt();
+        }
+
+        if (remoteMonitorEnabled) {
+            if (sConnected && sAuthenticated) {
+                stopRemoteTransport();
+            } else if (!remoteRunning) {
+                startRemoteTransport();
+            }
+        } else {
+            stopRemoteTransport();
         }
         return START_STICKY;
     }
@@ -328,10 +363,15 @@ public class PaakBackgroundService extends Service {
     @Override
     public void onDestroy() {
         sRunning = false;
+        sBleActive = false;
+        sRemoteActive = false;
+        blePaakEnabled = false;
+        remoteMonitorEnabled = false;
         failActiveQuickOp("Service stopped");
         stopRemoteTransport();
         cancelParkLocationRequest();
         closeGatt();
+        mainHandler.removeCallbacksAndMessages(null);
         lastChargingActive = false;
         resetBackgroundMonitorState();
         cancelOngoingChargingNotification();
@@ -414,14 +454,21 @@ public class PaakBackgroundService extends Service {
             }
         } catch (IllegalArgumentException e) {
             Log.e(TAG, "Invalid BLE device address: " + bleDeviceId, e);
-            cleanupAndStop();
+            blePaakEnabled = false;
+            sBleActive = false;
+            if (!remoteMonitorEnabled) {
+                cleanupAndStop();
+            }
         }
     }
 
     @SuppressLint("MissingPermission")
     private void closeGatt() {
-        cancelParkLocationRequest();
-        mainHandler.removeCallbacksAndMessages(null);
+        mainHandler.removeCallbacks(bgPollRunnable);
+        mainHandler.removeCallbacks(bleReconnectRunnable);
+        if (!remoteRunning) {
+            cancelParkLocationRequest();
+        }
         if (bluetoothGatt != null) {
             try {
                 bluetoothGatt.disconnect();
@@ -436,11 +483,17 @@ public class PaakBackgroundService extends Service {
     }
 
     private void cleanupAndStop() {
+        blePaakEnabled = false;
+        remoteMonitorEnabled = false;
         stopRemoteTransport();
+        cancelParkLocationRequest();
         closeGatt();
+        mainHandler.removeCallbacksAndMessages(null);
         sRunning = false;
         sConnected = false;
         sAuthenticated = false;
+        sBleActive = false;
+        sRemoteActive = false;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE);
         } else {
@@ -465,21 +518,27 @@ public class PaakBackgroundService extends Service {
                 stateCharSubscribed = false;
                 abrpParkedIdleCount = 0;
                 mainHandler.removeCallbacks(bgPollRunnable);
-                cancelParkLocationRequest();
-                resetBackgroundMonitorState();
-                lastChargingActive = false;
-                BackgroundMonitorStore.setChargingActive(getApplicationContext(), false);
-                cancelOngoingChargingNotification();
                 failActiveQuickOp("BLE disconnected");
                 Log.i(TAG, "Background BLE disconnected (status=" + status + "); waiting for autoConnect");
-                updateNotification("Listening for " + deviceName + "…");
-                if (status != BluetoothGatt.GATT_SUCCESS && sRunning) {
+                if (remoteMonitorEnabled && sRunning) {
+                    // Hand off out-of-range status monitoring to LAN/MQTT while autoConnect keeps listening
+                    lastMonitorStates = null;
+                    parkLastGear = null;
+                    parkPushPending = false;
+                    updateNotification("Listening for " + deviceName + "…");
+                    mainHandler.post(PaakBackgroundService.this::startRemoteTransport);
+                } else {
+                    cancelParkLocationRequest();
+                    resetBackgroundMonitorState();
+                    lastChargingActive = false;
+                    BackgroundMonitorStore.setChargingActive(getApplicationContext(), false);
+                    cancelOngoingChargingNotification();
+                    updateNotification("Listening for " + deviceName + "…");
+                }
+                if (status != BluetoothGatt.GATT_SUCCESS && sRunning && blePaakEnabled) {
                     // Recover from Android GATT 133 / link errors with a clean delayed autoConnect
-                    mainHandler.postDelayed(() -> {
-                        if (sRunning) {
-                            connectAutoGatt();
-                        }
-                    }, 3000);
+                    mainHandler.removeCallbacks(bleReconnectRunnable);
+                    mainHandler.postDelayed(bleReconnectRunnable, 3000);
                 }
             }
         }
@@ -633,6 +692,8 @@ public class PaakBackgroundService extends Service {
                 sAuthenticated = true;
                 abrpParkedIdleCount = 0;
                 Log.i(TAG, "Silent background PaaK AUTH succeeded (STANDBY_FAR active)");
+                // Local BLE link is live: pause remote transport to avoid duplicate polling/alerts
+                mainHandler.post(this::stopRemoteTransport);
                 updateNotification("Phone-as-a-Key active · " + deviceName);
                 mainHandler.post(this::scheduleNextBackgroundPoll);
             } else if ("auth_err".equals(type)) {
@@ -647,7 +708,7 @@ public class PaakBackgroundService extends Service {
 
     private void scheduleNextBackgroundPoll() {
         mainHandler.removeCallbacks(bgPollRunnable);
-        if (remoteMode || !sRunning || !sConnected || !sAuthenticated) {
+        if (!sRunning || !sConnected || !sAuthenticated) {
             return;
         }
         boolean abrp = DrivingExtrasStore.isAbrpReady(this);
@@ -677,7 +738,7 @@ public class PaakBackgroundService extends Service {
     }
 
     private void runBackgroundPollTick() {
-        if (remoteMode || !sRunning || !sConnected || !sAuthenticated) {
+        if (!sRunning || !sConnected || !sAuthenticated) {
             return;
         }
         boolean abrp = DrivingExtrasStore.isAbrpReady(this);
@@ -875,8 +936,10 @@ public class PaakBackgroundService extends Service {
     private void sendParkLocation(Location location) {
         if (location == null || !isLinkReady()) return;
         if (!BackgroundMonitorStore.isFindMyCarEnabled(this)) return;
-        if (remoteMode) {
-            sendRemoteParkLocation(location);
+        if (!(sConnected && sAuthenticated)) {
+            if (remoteRunning && remoteOnline) {
+                sendRemoteParkLocation(location);
+            }
             return;
         }
         int reqId = sBgLocationReqId.incrementAndGet();
@@ -950,11 +1013,13 @@ public class PaakBackgroundService extends Service {
 
     private boolean isLinkReady() {
         if (!sRunning) return false;
-        if (remoteMode) return remoteOnline;
-        return sConnected && sAuthenticated;
+        if (sConnected && sAuthenticated) return true;
+        return remoteRunning && remoteOnline;
     }
 
     private void startRemoteTransport() {
+        if (!sRunning || !remoteMonitorEnabled || (sConnected && sAuthenticated)) return;
+        remoteRunning = true;
         resetRemoteMonitorForOffline();
         cancelOngoingChargingNotification();
         if ("lan".equals(transportMode)) {
@@ -985,6 +1050,7 @@ public class PaakBackgroundService extends Service {
     }
 
     private void stopRemoteTransport() {
+        remoteRunning = false;
         remoteOnline = false;
         mainHandler.removeCallbacks(remoteLanPollRunnable);
         mainHandler.removeCallbacks(mqttEvaluateRunnable);
@@ -1013,14 +1079,14 @@ public class PaakBackgroundService extends Service {
     }
 
     private void handleRemoteStates(Map<String, String> states) {
-        if (states == null) return;
+        if (states == null || (sConnected && sAuthenticated)) return;
         lastMonitorStates = states;
         handleBackgroundCharging(states);
         handleBackgroundParkLocation(states);
     }
 
     private void runLanPollTick() {
-        if (!sRunning || !remoteMode || !"lan".equals(transportMode)) return;
+        if (!sRunning || !remoteRunning || !"lan".equals(transportMode)) return;
         if (lanPollInFlight || remoteLanBaseUrl.isEmpty()) return;
         lanPollInFlight = true;
         final String url = remoteLanBaseUrl + "/api/states";
@@ -1035,20 +1101,24 @@ public class PaakBackgroundService extends Service {
             final Map<String, String> result = parsed;
             mainHandler.post(() -> {
                 lanPollInFlight = false;
-                if (!sRunning || !remoteMode || !"lan".equals(transportMode)) return;
+                if (!sRunning || !remoteRunning || !"lan".equals(transportMode)) return;
                 if (result != null) {
                     boolean wasOnline = remoteOnline;
                     lanPollFailures = 0;
                     remoteOnline = true;
                     if (!wasOnline) {
-                        updateNotification("Background monitoring active");
+                        updateNotification(blePaakEnabled
+                            ? ("Listening for " + deviceName + " · Remote active")
+                            : "Background monitoring active");
                     }
                     handleRemoteStates(result);
                 } else {
                     lanPollFailures++;
                     if (lanPollFailures == 2) {
                         handleRemoteLinkLost();
-                        updateNotification("Waiting for " + remoteDeviceLabel() + "…");
+                        updateNotification(blePaakEnabled
+                            ? ("Listening for " + deviceName + "…")
+                            : ("Waiting for " + remoteDeviceLabel() + "…"));
                     }
                 }
                 scheduleNextLanPoll();
@@ -1058,7 +1128,7 @@ public class PaakBackgroundService extends Service {
 
     private void scheduleNextLanPoll() {
         mainHandler.removeCallbacks(remoteLanPollRunnable);
-        if (!sRunning || !remoteMode || !"lan".equals(transportMode)) return;
+        if (!sRunning || !remoteRunning || !"lan".equals(transportMode)) return;
         long delayMs;
         if (lanPollFailures > 0) {
             delayMs = BG_ACTIVE_POLL_MS;
@@ -1120,7 +1190,7 @@ public class PaakBackgroundService extends Service {
     }
 
     private void connectMqtt() {
-        if (!sRunning || !remoteMode || !"mqtt".equals(transportMode)) return;
+        if (!sRunning || !remoteRunning || !"mqtt".equals(transportMode)) return;
         if (mqttConnecting) return;
         mainHandler.removeCallbacks(mqttRetryRunnable);
         closeMqttClient();
@@ -1153,7 +1223,9 @@ public class PaakBackgroundService extends Service {
                         mqttConnected = false;
                         mqttStates.clear();
                         handleRemoteLinkLost();
-                        updateNotification("Waiting for MQTT connection…");
+                        updateNotification(blePaakEnabled
+                            ? ("Listening for " + deviceName + "…")
+                            : "Waiting for MQTT connection…");
                         scheduleMqttReconnect();
                     });
                 }
@@ -1253,11 +1325,15 @@ public class PaakBackgroundService extends Service {
             mqttDeviceOnline = online;
             refreshMqttRemoteOnline();
             if (online) {
-                updateNotification("Background monitoring active");
+                updateNotification(blePaakEnabled
+                    ? ("Listening for " + deviceName + " · Remote active")
+                    : "Background monitoring active");
                 scheduleMqttEvaluate(MQTT_EVALUATE_DEBOUNCE_MS);
             } else {
                 handleRemoteLinkLost();
-                updateNotification("Waiting for " + remoteDeviceLabel() + "…");
+                updateNotification(blePaakEnabled
+                    ? ("Listening for " + deviceName + "…")
+                    : ("Waiting for " + remoteDeviceLabel() + "…"));
             }
             return;
         }
@@ -1277,18 +1353,18 @@ public class PaakBackgroundService extends Service {
 
     private void scheduleMqttEvaluate(long delayMs) {
         mainHandler.removeCallbacks(mqttEvaluateRunnable);
-        if (!sRunning || !remoteMode) return;
+        if (!sRunning || !remoteRunning) return;
         mainHandler.postDelayed(mqttEvaluateRunnable, delayMs);
     }
 
     private void evaluateMqttStates() {
-        if (!sRunning || !remoteMode || !"mqtt".equals(transportMode)) return;
+        if (!sRunning || !remoteRunning || !"mqtt".equals(transportMode)) return;
         if (!BackgroundRemoteParser.shouldEvaluateMqttStates(mqttConnected, mqttDeviceOnline)) return;
         handleRemoteStates(new HashMap<>(mqttStates));
     }
 
     private void scheduleMqttReconnect() {
-        if (!sRunning || !remoteMode || !"mqtt".equals(transportMode)) return;
+        if (!sRunning || !remoteRunning || !"mqtt".equals(transportMode)) return;
         long delay = mqttRetryDelayMs;
         mqttRetryDelayMs = Math.min(MQTT_RETRY_MAX_MS, mqttRetryDelayMs * 2);
         mainHandler.removeCallbacks(mqttRetryRunnable);
@@ -1296,7 +1372,7 @@ public class PaakBackgroundService extends Service {
     }
 
     private void retryMqttConnect() {
-        if (!sRunning || !remoteMode || !"mqtt".equals(transportMode)) return;
+        if (!sRunning || !remoteRunning || !"mqtt".equals(transportMode)) return;
         connectMqtt();
     }
 
@@ -1717,7 +1793,7 @@ public class PaakBackgroundService extends Service {
         PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, launch, piFlags);
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(remoteMode ? "CAN Do background" : "CAN Do Phone-as-a-Key")
+            .setContentTitle(blePaakEnabled ? "CAN Do Phone-as-a-Key" : "CAN Do background")
             .setContentText(text)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)

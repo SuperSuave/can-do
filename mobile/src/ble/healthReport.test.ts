@@ -170,8 +170,44 @@ test('running Remote background monitor is not reported as Bluetooth PaaK listen
     'Waiting far'
   );
   assert.equal(
+    describeBackgroundServiceStatus({ running: true, authenticated: false, bleActive: true, transportMode: 'mqtt' }),
+    'PaaK + MQTT'
+  );
+  assert.equal(
+    describeBackgroundServiceStatus({ running: true, authenticated: true, bleActive: true, transportMode: 'mqtt' }),
+    'Waiting far'
+  );
+  assert.equal(
     describeBackgroundServiceStatus({ running: false, authenticated: false, transportMode: 'mqtt' }),
     'App open'
+  );
+});
+
+test('concurrent BLE PaaK + Remote background monitor reports both active', () => {
+  const report = buildHealthReport(
+    baseInput({
+      transportMode: 'mqtt',
+      transportConnected: true,
+      bgStatus: {
+        supported: true,
+        running: true,
+        connected: false,
+        authenticated: false,
+        bleActive: true,
+        remoteActive: true,
+        ignoringBatteryOptimizations: true,
+        transportMode: 'mqtt',
+        platform: 'android',
+      },
+      remoteMode: 'mqtt',
+      remoteStatus: { connected: true, deviceOnline: true, error: null },
+    })
+  );
+  const byId = Object.fromEntries(report.items.map((item) => [item.id, item]));
+  assert.equal(byId['phone-key'].tone, 'ok');
+  assert.match(
+    byId['phone-key'].detail ?? '',
+    /Bluetooth phone key is listening alongside Remote \(MQTT\) background monitoring/
   );
 });
 
