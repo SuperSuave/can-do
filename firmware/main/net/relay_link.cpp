@@ -91,7 +91,7 @@ struct PairedRelay {
     uint8_t        fw_major = 0;
     uint8_t        fw_minor = 0;
     uint8_t        fw_patch = 0;
-    std::string    fw_version;            // Real PROJECT_VER string from extended HELLO (e.g. "2026.12.27-r002")
+    std::string    fw_version;            // Real PROJECT_VER string from extended HELLO (e.g. "2026.12.27-r003")
     bool           ota_capable = false;   // Persisted once 0105 subscription is observed
 
     // Live runtime state (not persisted)

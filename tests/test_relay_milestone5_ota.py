@@ -126,13 +126,13 @@ int main() {
         ext.fw_patch = 0;
         ext.mac_suffix[0] = 0x12;
         ext.mac_suffix[1] = 0x34;
-        snprintf(ext.fw_version, sizeof(ext.fw_version), "2026.12.27-r002");
+        snprintf(ext.fw_version, sizeof(ext.fw_version), "2026.12.27-r003");
         uint8_t buf[RELAY_HELLO_MAX_PAYLOAD_LEN] = {};
         size_t n = relay_encode_hello(ext, buf, sizeof(buf));
         assert(n == RELAY_HELLO_PAYLOAD_LEN + 1 + 15);
         RelayHelloPayload dec = {};
         assert(relay_decode_hello(buf, n, dec));
-        assert(strcmp(dec.fw_version, "2026.12.27-r002") == 0);
+        assert(strcmp(dec.fw_version, "2026.12.27-r003") == 0);
         // Old primary reading only first 9 bytes still decodes cleanly
         RelayHelloPayload old_dec = {};
         assert(relay_decode_hello(buf, RELAY_HELLO_PAYLOAD_LEN, old_dec));
@@ -151,7 +151,7 @@ int main() {
         img[0] = RELAY_ESP_IMAGE_MAGIC;
         relay_put_u16_le(img + 12, RELAY_ESP_CHIP_ID_C3);
         relay_put_u32_le(img + 32, RELAY_ESP_APP_DESC_MAGIC);
-        memcpy(img + 48, "2026.12.27-r002", 15);
+        memcpy(img + 48, "2026.12.27-r003", 15);
         memcpy(img + 80, "can-do-relay", 12);
         RelayEspImageInfo info = {};
         assert(relay_inspect_esp_image(img, sizeof(img), info));
@@ -263,7 +263,7 @@ class TestRelayMilestone5WindowedOtaSimulation(unittest.TestCase):
         buf[0] = 0xE9
         struct.pack_into("<H", buf, 12, chip_id)
         struct.pack_into("<I", buf, 32, 0xABCD5432)
-        buf[48:80] = b"2026.12.27-r002".ljust(32, b"\x00")
+        buf[48:80] = b"2026.12.27-r003".ljust(32, b"\x00")
         buf[80:112] = proj.ljust(32, b"\x00")
         return bytes(buf)
 
