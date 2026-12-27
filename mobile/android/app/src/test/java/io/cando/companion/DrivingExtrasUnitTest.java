@@ -31,7 +31,7 @@ public class DrivingExtrasUnitTest {
 
         String json = NavNotificationParser.buildNavJson(42, nav);
         assertTrue(json.contains("\"op\":\"nav\""));
-        assertTrue(json.contains("\"icon\":3"));
+        assertTrue(json.contains("\"icon\":13"));
         assertTrue(json.contains("\"street\":\"Main St\""));
     }
 
