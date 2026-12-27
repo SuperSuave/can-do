@@ -1685,7 +1685,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
           res = await fetch(`${base}/api/notify`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: msg, level: act.level || 'info' })
+            body: JSON.stringify({ message: msg, level: act.level || 'info', ...(act.subtitle ? { subtitle: act.subtitle } : {}) })
           });
         } catch {
           showToast(

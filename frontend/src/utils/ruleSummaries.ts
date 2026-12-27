@@ -405,7 +405,7 @@ export function formatActionSummary(act: AutomationAction, catalog?: Catalog): s
 
   if (aType === 'track_popup' || aType === 'popup') {
     const text = (act.text || act.popup_message || '').trim();
-    return `Message (${(act.level || 'info').toLowerCase()}): "${text || '...'}"`;
+    return `Message (${(act.level || 'info').toLowerCase()}): "${text || '...'}"${act.subtitle ? ` · HUD: "${act.subtitle}"` : ''}`;
   }
 
   if (aType === 'hud_nav' || aType === 'nav') {

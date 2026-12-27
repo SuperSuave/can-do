@@ -6471,6 +6471,102 @@
       "action_can_id": "0x4E8"
     },
     {
+      "id": "hud_display_mode",
+      "ha_metadata": {
+        "name": "HUD Display Mode",
+        "domain": "sensor",
+        "icon": "mdi:car-windshield-outline"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Cockpit & Controls",
+      "network": {
+        "bus": 0,
+        "type": "can_rx",
+        "state_can_id": "0x661"
+      },
+      "roles": [
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "CAN Do",
+        "github": "",
+        "notes": "HUD ECU display mode status on M-CAN 0x661 D1[2:0] (mask 0x07): 1=Disabled, 2=Standard, 3=Augmented Reality. Derived from Gen5W MICOM + VehicleSettings decompilation; matches live HUD_ModeStatus=3 on an AR-HUD car. Not yet verified against a raw 0x661 capture."
+      },
+      "options": [
+        {
+          "label": "Disabled",
+          "match": {
+            "D1": "0x01"
+          },
+          "mask": "0x07"
+        },
+        {
+          "label": "Standard",
+          "match": {
+            "D1": "0x02"
+          },
+          "mask": "0x07"
+        },
+        {
+          "label": "Augmented Reality",
+          "match": {
+            "D1": "0x03"
+          },
+          "mask": "0x07"
+        }
+      ],
+      "subcategory": "Cluster OSD Popups",
+      "state_can_id": "0x661"
+    },
+    {
+      "id": "hud_av_info_status",
+      "ha_metadata": {
+        "name": "HUD AV Info Enabled",
+        "domain": "binary_sensor",
+        "icon": "mdi:music-note"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Cockpit & Controls",
+      "network": {
+        "bus": 0,
+        "type": "can_rx",
+        "state_can_id": "0x660"
+      },
+      "roles": [
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "CAN Do",
+        "github": "",
+        "notes": "HUD content-selection 'AV Info' checkbox on M-CAN 0x660 D6[3:2] (mask 0x0C): 0=Off, 1=On. Derived from Gen5W MICOM decompilation; not yet verified against a raw 0x660 capture. track_popup only sends the 0x684 2-line popup when this is On."
+      },
+      "options": [
+        {
+          "label": "AV Info On",
+          "match": {
+            "D6": "0x04"
+          },
+          "mask": "0x0C"
+        },
+        {
+          "label": "AV Info Off",
+          "match": {
+            "D6": "0x00"
+          },
+          "mask": "0x0C",
+          "default": true
+        }
+      ],
+      "subcategory": "Cluster OSD Popups",
+      "state_can_id": "0x660"
+    },
+    {
       "id": "cluster_track_popup_state",
       "ha_metadata": {
         "name": "Cluster Track Popup Trigger State",

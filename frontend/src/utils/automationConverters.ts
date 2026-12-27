@@ -970,7 +970,8 @@ export function compileAction(
       ...(act.id ? { id: act.id } : {}),
       type: 'track_popup',
       level: act.level || 'info',
-      text: asString(act.text ?? rawAny.message ?? act.popup_message ?? rawAny.popup_text ?? '')
+      text: asString(act.text ?? rawAny.message ?? act.popup_message ?? rawAny.popup_text ?? ''),
+      ...(asString(act.subtitle ?? '').trim() ? { subtitle: asString(act.subtitle).trim() } : {})
     };
   }
 

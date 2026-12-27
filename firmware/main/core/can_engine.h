@@ -44,6 +44,15 @@ void can_engine_wake_time_scheduler(void);
 esp_err_t can_engine_get_status_info(twai_status_info_t* status_info);
 extern "C" bool can_engine_is_bus_awake(uint32_t max_silence_ms);
 bool can_engine_inject_frame(const twai_message_t* msg, can_bus_t bus = CAN_BUS_0);
+struct RelayRxFilterEntry;
+bool can_engine_inject_remote_frame(LogicalBus logical_bus,
+                                    uint32_t can_id,
+                                    const uint8_t* data,
+                                    uint8_t len,
+                                    bool extd = false);
+size_t can_engine_collect_remote_rx_filters(LogicalBus target_bus,
+                                            RelayRxFilterEntry* out,
+                                            size_t max_entries);
 bool evaluate_condition(const AutomationCondition& cond, bool mutate_sustained = true);
 bool evaluate_condition_readonly(const AutomationCondition& cond);
 bool is_match(const uint8_t* incoming_data, const EntityOption& option, uint8_t dlc = 8);

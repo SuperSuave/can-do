@@ -1226,3 +1226,255 @@ inline constexpr bool relay_decode_ota_ack(const uint8_t* in, size_t len, RelayO
     out.detail      = relay_get_u16_le(in + 8);
     return true;
 }
+
+// ============================================================================
+// Phase 2 RX Filtering (`0x20`/`0x21`) & Local ISO-TP UDS (`0x30`/`0x31`)
+// ============================================================================
+static constexpr uint8_t  RELAY_MAX_RX_FILTERS      = 32U;  // Per port (2 + 32*16 = 514 B <= 1280 B)
+static constexpr size_t   RELAY_RX_FILTER_ENTRY_LEN = 16U;  // [can_id:4][flags:1][min_int_ms:2][rsv:1][mask:8]
+static constexpr uint8_t  RELAY_MAX_RX_BATCH_FRAMES = 16U;
+static constexpr uint8_t  RELAY_UDS_MAX_REQ_LEN     = 7U;   // ISO-TP Single Frame payload (1..7 B)
+static constexpr uint16_t RELAY_UDS_MAX_RESP_LEN    = 220U; // Fits in single MTU-247 ATT write (220 + 6 + 6 = 232 B)
+static constexpr uint16_t RELAY_UDS_MIN_TIMEOUT_MS  = 100U;
+static constexpr uint16_t RELAY_UDS_MAX_TIMEOUT_MS  = 5000U;
+
+// 0x20 RX_FILTER_SET (S3 -> Relay, 2 + count * 16 B)
+struct RelayRxFilterEntry {
+    uint32_t can_id          = 0;
+    uint8_t  flags           = 0; // bit 0 = extd (29-bit ID)
+    uint16_t min_interval_ms = 0; // Rate cap (0 = immediate on change)
+    uint8_t  change_mask[8]  = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+};
+
+inline constexpr size_t relay_encode_rx_filter_set(uint8_t port,
+                                                   const RelayRxFilterEntry* entries,
+                                                   uint8_t count,
+                                                   uint8_t* out,
+                                                   size_t cap) {
+    if (!out || count > RELAY_MAX_RX_FILTERS) return 0;
+    if (count > 0 && !entries) return 0;
+    const size_t total = 2U + static_cast<size_t>(count) * RELAY_RX_FILTER_ENTRY_LEN;
+    if (cap < total) return 0;
+
+    out[0] = port;
+    out[1] = count;
+    size_t pos = 2U;
+    for (uint8_t i = 0; i < count; ++i) {
+        const RelayRxFilterEntry& e = entries[i];
+        relay_put_u32_le(out + pos + 0, e.can_id);
+        out[pos + 4] = e.flags;
+        relay_put_u16_le(out + pos + 5, e.min_interval_ms);
+        out[pos + 7] = 0U;
+        relay_copy_bytes(out + pos + 8, e.change_mask, 8U);
+        pos += RELAY_RX_FILTER_ENTRY_LEN;
+    }
+    return total;
+}
+
+inline constexpr bool relay_decode_rx_filter_set(const uint8_t* in,
+                                                 size_t len,
+                                                 uint8_t& out_port,
+                                                 RelayRxFilterEntry* out_entries,
+                                                 uint8_t max_entries,
+                                                 uint8_t& out_count) {
+    out_port = 0;
+    out_count = 0;
+    if (!in || len < 2U) return false;
+    const uint8_t count = in[1];
+    if (count > RELAY_MAX_RX_FILTERS || count > max_entries) return false;
+    const size_t need = 2U + static_cast<size_t>(count) * RELAY_RX_FILTER_ENTRY_LEN;
+    if (len != need) return false;
+    if (count > 0 && !out_entries) return false;
+
+    out_port = in[0];
+    out_count = count;
+    size_t pos = 2U;
+    for (uint8_t i = 0; i < count; ++i) {
+        RelayRxFilterEntry& e = out_entries[i];
+        e.can_id          = relay_get_u32_le(in + pos + 0);
+        e.flags           = in[pos + 4];
+        e.min_interval_ms = relay_get_u16_le(in + pos + 5);
+        relay_copy_bytes(e.change_mask, in + pos + 8, 8U);
+        pos += RELAY_RX_FILTER_ENTRY_LEN;
+    }
+    return true;
+}
+
+// 0x21 RX_BATCH (Relay -> S3, variable length <= RELAY_MAX_STATUS_MSG_LEN - RELAY_ENVELOPE_OVERHEAD)
+struct RelayRxBatchFrame {
+    uint8_t  frame_flags = 0;
+    uint32_t can_id      = 0;
+    uint8_t  len         = 0;
+    uint8_t  data[RELAY_FD_MAX_DLC] = {0};
+};
+
+inline constexpr size_t relay_encode_rx_batch(uint8_t port,
+                                              const RelayRxBatchFrame* frames,
+                                              uint8_t count,
+                                              uint8_t* out,
+                                              size_t cap) {
+    if (!out || !frames || count == 0 || count > RELAY_MAX_RX_BATCH_FRAMES) return 0;
+    if (cap < 2U) return 0;
+    out[0] = port;
+    out[1] = count;
+    size_t pos = 2U;
+    for (uint8_t i = 0; i < count; ++i) {
+        const RelayRxBatchFrame& f = frames[i];
+        if (!relay_frame_flags_valid(f.frame_flags)) return 0;
+        const uint8_t max_len = (f.frame_flags & RELAY_FRAME_FLAG_FDF) ? RELAY_FD_MAX_DLC : RELAY_CLASSIC_MAX_DLC;
+        if (f.len > max_len || pos + 6U + f.len > cap) return 0;
+        out[pos + 0] = f.frame_flags;
+        relay_put_u32_le(out + pos + 1, f.can_id);
+        out[pos + 5] = f.len;
+        if (f.len > 0) {
+            relay_copy_bytes(out + pos + 6, f.data, f.len);
+        }
+        pos += 6U + f.len;
+    }
+    return pos;
+}
+
+inline constexpr bool relay_decode_rx_batch(const uint8_t* in,
+                                            size_t len,
+                                            uint8_t& out_port,
+                                            RelayRxBatchFrame* out_frames,
+                                            uint8_t max_frames,
+                                            uint8_t& out_count) {
+    out_port = 0;
+    out_count = 0;
+    if (!in || !out_frames || len < 2U) return false;
+    const uint8_t count = in[1];
+    if (count == 0 || count > RELAY_MAX_RX_BATCH_FRAMES || count > max_frames) return false;
+
+    size_t pos = 2U;
+    for (uint8_t i = 0; i < count; ++i) {
+        if (pos + 6U > len) return false;
+        const uint8_t flags = in[pos + 0];
+        if (!relay_frame_flags_valid(flags)) return false;
+        const uint32_t cid = relay_get_u32_le(in + pos + 1);
+        const uint8_t dlen = in[pos + 5];
+        const uint8_t max_len = (flags & RELAY_FRAME_FLAG_FDF) ? RELAY_FD_MAX_DLC : RELAY_CLASSIC_MAX_DLC;
+        if (dlen > max_len || pos + 6U + dlen > len) return false;
+
+        RelayRxBatchFrame& f = out_frames[i];
+        f.frame_flags = flags;
+        f.can_id      = cid;
+        f.len         = dlen;
+        relay_zero_bytes(f.data, sizeof(f.data));
+        if (dlen > 0) {
+            relay_copy_bytes(f.data, in + pos + 6, dlen);
+        }
+        pos += 6U + dlen;
+    }
+    if (pos != len) return false;
+    out_port = in[0];
+    out_count = count;
+    return true;
+}
+
+// 0x30 UDS_QUERY (S3 -> Relay, 15 + req_len B)
+struct RelayUdsQueryPayload {
+    uint16_t query_id   = 0;
+    uint8_t  port       = 0;
+    uint8_t  flags      = 0; // bit 0 = extd (29-bit IDs)
+    uint32_t req_id     = 0;
+    uint32_t resp_id    = 0;
+    uint16_t timeout_ms = 1000U;
+    uint8_t  req_len    = 0;
+    uint8_t  req_data[RELAY_UDS_MAX_REQ_LEN] = {0};
+};
+
+static constexpr size_t RELAY_UDS_QUERY_HDR_LEN = 15U;
+
+inline constexpr size_t relay_encode_uds_query(const RelayUdsQueryPayload& q, uint8_t* out, size_t cap) {
+    if (!out || q.req_len == 0 || q.req_len > RELAY_UDS_MAX_REQ_LEN) return 0;
+    if (q.timeout_ms < RELAY_UDS_MIN_TIMEOUT_MS || q.timeout_ms > RELAY_UDS_MAX_TIMEOUT_MS) return 0;
+    const size_t total = RELAY_UDS_QUERY_HDR_LEN + q.req_len;
+    if (cap < total) return 0;
+
+    relay_put_u16_le(out + 0, q.query_id);
+    out[2] = q.port;
+    out[3] = q.flags;
+    relay_put_u32_le(out + 4, q.req_id);
+    relay_put_u32_le(out + 8, q.resp_id);
+    relay_put_u16_le(out + 12, q.timeout_ms);
+    out[14] = q.req_len;
+    relay_copy_bytes(out + 15, q.req_data, q.req_len);
+    return total;
+}
+
+inline constexpr bool relay_decode_uds_query(const uint8_t* in, size_t len, RelayUdsQueryPayload& out) {
+    if (!in || len < RELAY_UDS_QUERY_HDR_LEN + 1U) return false;
+    const uint8_t rlen = in[14];
+    if (rlen == 0 || rlen > RELAY_UDS_MAX_REQ_LEN || len != RELAY_UDS_QUERY_HDR_LEN + rlen) return false;
+    const uint16_t tmo = relay_get_u16_le(in + 12);
+    if (tmo < RELAY_UDS_MIN_TIMEOUT_MS || tmo > RELAY_UDS_MAX_TIMEOUT_MS) return false;
+
+    out.query_id   = relay_get_u16_le(in + 0);
+    out.port       = in[2];
+    out.flags      = in[3];
+    out.req_id     = relay_get_u32_le(in + 4);
+    out.resp_id    = relay_get_u32_le(in + 8);
+    out.timeout_ms = tmo;
+    out.req_len    = rlen;
+    relay_zero_bytes(out.req_data, sizeof(out.req_data));
+    relay_copy_bytes(out.req_data, in + 15, rlen);
+    return true;
+}
+
+// 0x31 UDS_RESP (Relay -> S3, 6 + resp_len B)
+enum class RelayUdsStatus : uint8_t {
+    OK           = 0,
+    TIMEOUT      = 1,
+    NRC          = 2,
+    PORT_OFFLINE = 3,
+    BUS_OFF      = 4,
+    TX_FAILED    = 5,
+    OVERFLOW     = 6,
+    BUSY         = 7,
+};
+
+struct RelayUdsRespHeader {
+    uint16_t       query_id = 0;
+    uint8_t        port     = 0;
+    RelayUdsStatus status   = RelayUdsStatus::OK;
+    uint16_t       resp_len = 0;
+};
+
+static constexpr size_t RELAY_UDS_RESP_HDR_LEN = 6U;
+
+inline constexpr size_t relay_encode_uds_resp(const RelayUdsRespHeader& hdr,
+                                              const uint8_t* resp_data,
+                                              uint8_t* out,
+                                              size_t cap) {
+    if (!out || hdr.resp_len > RELAY_UDS_MAX_RESP_LEN) return 0;
+    if (hdr.resp_len > 0 && !resp_data) return 0;
+    const size_t total = RELAY_UDS_RESP_HDR_LEN + hdr.resp_len;
+    if (cap < total) return 0;
+
+    relay_put_u16_le(out + 0, hdr.query_id);
+    out[2] = hdr.port;
+    out[3] = static_cast<uint8_t>(hdr.status);
+    relay_put_u16_le(out + 4, hdr.resp_len);
+    if (hdr.resp_len > 0) {
+        relay_copy_bytes(out + 6, resp_data, hdr.resp_len);
+    }
+    return total;
+}
+
+inline constexpr bool relay_decode_uds_resp(const uint8_t* in,
+                                            size_t len,
+                                            RelayUdsRespHeader& out_hdr,
+                                            const uint8_t*& out_data) {
+    out_data = nullptr;
+    if (!in || len < RELAY_UDS_RESP_HDR_LEN) return false;
+    const uint16_t rlen = relay_get_u16_le(in + 4);
+    if (rlen > RELAY_UDS_MAX_RESP_LEN || len != RELAY_UDS_RESP_HDR_LEN + rlen) return false;
+
+    out_hdr.query_id = relay_get_u16_le(in + 0);
+    out_hdr.port     = in[2];
+    out_hdr.status   = static_cast<RelayUdsStatus>(in[3]);
+    out_hdr.resp_len = rlen;
+    out_data = (rlen > 0) ? (in + 6) : nullptr;
+    return true;
+}

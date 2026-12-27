@@ -5,6 +5,7 @@
 #include "relay_plan.h"
 #include "relay_power.h"
 #include "relay_proto.h"
+#include "relay_rx_uds.h"
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -243,8 +244,9 @@ static void handle_begin(const uint8_t* raw, size_t len) {
         win_cap = RELAY_OTA_WINDOW_SIZE;
     }
 
-    // 4. Stop active CAN plans & put CAN transceivers into standby during flash update
+    // 4. Stop active CAN plans, UDS/RX, & put CAN transceivers into standby during flash update
     relay_plan_abort(RELAY_PLAN_ABORT_ANY);
+    relay_rx_uds_on_ota_start();
     relay_can_hal_set_standby_hint(true);
 
     uint8_t* win_buf = static_cast<uint8_t*>(malloc(win_cap));

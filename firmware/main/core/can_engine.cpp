@@ -29,6 +29,7 @@
 #include "network_mgr.h"
 #include "timezone_mgr.h"
 #include "remote_climate.h"
+#include "relay_proto.h"
 #include "ambient_anim.h"
 #include "vbat_sensor.h"
 #include "power_mgr.h"
@@ -1013,6 +1014,7 @@ void can_engine_publish_cached_entity_states_to_mqtt(void) {
 struct InjectedCanFrame {
     twai_message_t msg;
     can_bus_t bus;
+    LogicalBus remote_bus;
 };
 
 #if CONFIG_SPIRAM
@@ -1031,6 +1033,7 @@ bool can_engine_inject_frame(const twai_message_t* msg, can_bus_t bus) {
     InjectedCanFrame item = {};
     item.msg = *msg;
     item.bus = (bus == CAN_BUS_1) ? CAN_BUS_1 : CAN_BUS_0;
+    item.remote_bus = LogicalBus::NONE;
     bool ok = (xQueueSend(s_can_inject_queue, &item, 0) == pdTRUE);
     if (ok) {
         TaskHandle_t rx_task = s_can_rx_task_handle.load(std::memory_order_acquire);
@@ -1039,6 +1042,135 @@ bool can_engine_inject_frame(const twai_message_t* msg, can_bus_t bus) {
         }
     }
     return ok;
+}
+
+bool can_engine_inject_remote_frame(LogicalBus logical_bus,
+                                    uint32_t can_id,
+                                    const uint8_t* data,
+                                    uint8_t len,
+                                    bool extd) {
+    if (!s_can_inject_queue || logical_bus == LogicalBus::NONE) return false;
+    if (len > 0 && !data) return false;
+    InjectedCanFrame item = {};
+    item.msg.identifier = can_id;
+    item.msg.extd = extd ? 1 : 0;
+    item.msg.data_length_code = (len > 8U) ? 8U : len;
+    if (item.msg.data_length_code > 0) {
+        memcpy(item.msg.data, data, item.msg.data_length_code);
+    }
+    item.bus = CAN_BUS_0;
+    item.remote_bus = logical_bus;
+    bool ok = (xQueueSend(s_can_inject_queue, &item, 0) == pdTRUE);
+    if (ok) {
+        TaskHandle_t rx_task = s_can_rx_task_handle.load(std::memory_order_acquire);
+        if (rx_task != nullptr) {
+            xTaskNotifyGive(rx_task);
+        }
+    }
+    return ok;
+}
+
+static bool entity_matches_logical_rx_bus(const CanEntity& entity, LogicalBus target_bus) {
+    if (target_bus == LogicalBus::NONE) return false;
+    if (entity.rx_bus_primary == target_bus) return true;
+    if ((entity.rx_bus_fallbacks & logical_bus_bit(target_bus)) != 0) return true;
+    return (entity.rx_bus_primary == LogicalBus::NONE && entity.vehicle_bus == target_bus);
+}
+
+static bool trigger_matches_logical_rx_bus(const AutomationTrigger& trig, LogicalBus target_bus) {
+    if (target_bus == LogicalBus::NONE) return false;
+    if (trig.logical_bus == target_bus) return true;
+    return (trig.logical_bus_fallbacks & logical_bus_bit(target_bus)) != 0;
+}
+
+size_t can_engine_collect_remote_rx_filters(LogicalBus target_bus,
+                                            RelayRxFilterEntry* out,
+                                            size_t max_entries) {
+    if (target_bus == LogicalBus::NONE || !out || max_entries == 0) return 0;
+    size_t count = 0;
+
+    auto add_or_merge = [&](uint32_t can_id, const uint8_t mask[8], uint16_t min_iv_ms, uint8_t flags) {
+        if (can_id == 0) return;
+        for (size_t i = 0; i < count; ++i) {
+            if (out[i].can_id == can_id && out[i].flags == flags) {
+                for (int b = 0; b < 8; ++b) {
+                    out[i].change_mask[b] |= mask[b];
+                }
+                if (min_iv_ms < out[i].min_interval_ms) {
+                    out[i].min_interval_ms = min_iv_ms;
+                }
+                return;
+            }
+        }
+        if (count >= max_entries) return;
+        RelayRxFilterEntry& dst = out[count++];
+        dst = {};
+        dst.can_id = can_id;
+        memcpy(dst.change_mask, mask, 8);
+        dst.min_interval_ms = min_iv_ms;
+        dst.flags = flags;
+    };
+
+    // Pass 1: Catalog entities targeting this logical RX bus (hold g_catalog_mutex only)
+    {
+        std::lock_guard<std::mutex> lock(g_catalog_mutex);
+        for (const auto& entity : global_catalog) {
+            if (entity.state_can_id == 0) continue;
+            if (!entity_matches_logical_rx_bus(entity, target_bus)) continue;
+
+            uint8_t mask[8] = {0};
+            bool any_mask = false;
+            for (const auto& opt : entity.options) {
+                if (opt.match_mask == 0) continue;
+                for (int b = 0; b < 8; ++b) {
+                    if ((opt.match_mask & (1U << b)) != 0) {
+                        uint8_t bm = opt.byte_masks[b] ? opt.byte_masks[b] : 0xFFU;
+                        mask[b] |= bm;
+                        any_mask = true;
+                    }
+                }
+            }
+            if (!any_mask) {
+                memset(mask, 0xFF, sizeof(mask));
+            }
+            const uint8_t flags = (entity.state_can_id > 0x7FFU) ? RELAY_FRAME_FLAG_EXTD : 0U;
+            add_or_merge(entity.state_can_id, mask, 200U, flags);
+        }
+    }
+
+    // Pass 2: Enabled automation triggers targeting this logical RX bus (hold g_automations_mutex only)
+    {
+        std::lock_guard<std::mutex> lock(g_automations_mutex);
+        for (const auto& rule : global_automations) {
+            if (!rule.enabled) continue;
+            for (const auto& trig : rule.triggers) {
+                if (trig.can_id == 0) continue;
+                if (trig.type != "can_rx" && trig.type != "byte_transition") continue;
+                if (!trigger_matches_logical_rx_bus(trig, target_bus)) continue;
+
+                uint8_t mask[8] = {0};
+                if (trig.type == "byte_transition") {
+                    if (trig.byte_index >= 0 && trig.byte_index < 8) {
+                        mask[trig.byte_index] = trig.byte_mask ? trig.byte_mask : 0xFFU;
+                    } else {
+                        memset(mask, 0xFF, sizeof(mask));
+                    }
+                } else if (trig.match_mask != 0) {
+                    for (int b = 0; b < 8; ++b) {
+                        if ((trig.match_mask & (1U << b)) != 0) {
+                            mask[b] = trig.byte_masks[b] ? trig.byte_masks[b] : 0xFFU;
+                        }
+                    }
+                } else {
+                    memset(mask, 0xFF, sizeof(mask));
+                }
+                const uint8_t flags = (trig.can_id > 0x7FFU) ? RELAY_FRAME_FLAG_EXTD : 0U;
+                add_or_merge(trig.can_id, mask, 50U, flags);
+            }
+        }
+    }
+
+    return count;
 }
 
 void init_can_engine(void) {
@@ -3859,6 +3991,59 @@ static void flush_pending_live_entity_states(uint32_t now_ms) {
     }
 }
 
+static void decode_remote_can_frame_entities(uint32_t identifier,
+                                             const uint8_t* data,
+                                             uint8_t data_length_code,
+                                             LogicalBus remote_bus) {
+    if (!data || data_length_code == 0 || remote_bus == LogicalBus::NONE) return;
+    struct PendingEntityUpdate {
+        std::string id;
+        std::string mqtt_payload;
+        std::string ws_label;
+    };
+    std::vector<PendingEntityUpdate> pending_updates;
+    {
+        std::lock_guard<std::mutex> lock(g_catalog_mutex);
+        auto cat_it = catalog_by_can_id.find(make_bus_can_key(CAN_PORT_UNASSIGNED, identifier));
+        if (cat_it != catalog_by_can_id.end()) {
+            for (auto* entity_ptr : cat_it->second) {
+                if (!entity_ptr) continue;
+                auto& entity = *entity_ptr;
+                if (!entity_matches_logical_rx_bus(entity, remote_bus)) continue;
+                if (is_ambient_entity_id(entity.id) && ambient_anim_is_active()) continue;
+
+                for (const auto& opt : entity.options) {
+                    if (is_match(data, opt, data_length_code)) {
+                        if (entity.current_state != opt.label) {
+                            entity.current_state = opt.label;
+                            std::string payload = opt.label;
+                            if (entity.ha_domain == "switch") {
+                                std::string l_lower = opt.label;
+                                std::transform(l_lower.begin(), l_lower.end(), l_lower.begin(), ::tolower);
+                                if (l_lower.find("off") != std::string::npos ||
+                                    l_lower.find("disable") != std::string::npos ||
+                                    l_lower.find("inactive") != std::string::npos) {
+                                    payload = "OFF";
+                                } else {
+                                    payload = "ON";
+                                }
+                            }
+                            pending_updates.push_back({entity.id, std::move(payload), opt.label});
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    for (const auto& u : pending_updates) {
+        ESP_LOGD(TAG, "Remote RX state change (%s): %s -> %s",
+                 logical_bus_to_str(remote_bus), u.id.c_str(), u.ws_label.c_str());
+        mqtt_mgr_publish_entity_state(u.id, u.mqtt_payload);
+        broadcast_ws_state(u.id, u.ws_label);
+    }
+}
+
 void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t data_length_code, uint8_t frame_bus) {
     if (!data || data_length_code == 0) return;
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
@@ -4823,11 +5008,13 @@ void can_rx_task(void* arg) {
         }
 
         InjectedCanFrame injected = {};
+        LogicalBus frame_remote_bus = LogicalBus::NONE;
         if (!has_frame && s_can_inject_queue && xQueueReceive(s_can_inject_queue, &injected, 0) == pdTRUE) {
             rx_msg = injected.msg;
             normalize_twai_rx(rx_msg);
             has_frame = true;
             from_physical_bus = false;
+            frame_remote_bus = injected.remote_bus;
             frame_bus = (injected.bus == CAN_BUS_1) ? CAN_BUS_1 : CAN_BUS_0;
             can_twai_to_fd(&rx_msg, frame_bus, &rx_fd_msg);
         }
@@ -4852,6 +5039,89 @@ void can_rx_task(void* arg) {
         }
 
         if (has_frame) {
+            // Remote BLE relay RX_BATCH frame path: isolated from local physical CAN_BUS_0/1
+            if (frame_remote_bus != LogicalBus::NONE) {
+                can_engine_record_active_id(rx_msg.identifier);
+                if (!rx_msg.rtr) {
+                    uint8_t prev_data[8] = {0};
+                    uint8_t prev_dlc = 0;
+                    const bool has_prev = exchange_cached_can_frame(
+                        CAN_PORT_UNASSIGNED, rx_msg.identifier, rx_msg.data, rx_msg.data_length_code,
+                        prev_data, &prev_dlc);
+
+                    if (mqtt_mgr_is_monitored_id(rx_msg.identifier)) {
+                        const uint8_t dlc = rx_msg.data_length_code > 8 ? 8 : rx_msg.data_length_code;
+                        auto& track = s_mqtt_can_track[rx_msg.identifier];
+                        const bool changed_from_pub = !track.has_published ||
+                            track.last_pub_dlc != dlc ||
+                            memcmp(track.last_pub_data, rx_msg.data, dlc) != 0;
+                        if (changed_from_pub) {
+                            if (!track.has_published || (now_ms - track.last_pub_ms >= 250)) {
+                                if (mqtt_mgr_publish_can_state(rx_msg.identifier, rx_msg.data, dlc)) {
+                                    memcpy(track.last_pub_data, rx_msg.data, dlc);
+                                    track.last_pub_dlc = dlc;
+                                    track.last_pub_ms = now_ms;
+                                    track.has_published = true;
+                                    track.dirty = false;
+                                } else {
+                                    memcpy(track.pending_data, rx_msg.data, dlc);
+                                    track.pending_dlc = dlc;
+                                    track.dirty = true;
+                                }
+                            } else {
+                                memcpy(track.pending_data, rx_msg.data, dlc);
+                                track.pending_dlc = dlc;
+                                track.dirty = true;
+                            }
+                        } else {
+                            track.dirty = false;
+                        }
+                    }
+
+                    if (are_automations_active()) {
+                        if (g_automations_gen.load(std::memory_order_acquire) != auto_gen) {
+                            refresh_watched_auto_ids();
+                        }
+                        if (watched_auto_ids.find(rx_msg.identifier) != watched_auto_ids.end()) {
+                            std::vector<FiredRuleEvent> fired_events;
+                            {
+                                std::lock_guard<std::mutex> lock(g_automations_mutex);
+                                for (auto& rule : global_automations) {
+                                    if (!rule.enabled) continue;
+                                    for (const auto& cond : rule.conditions) {
+                                        tick_sustained_condition_tree(cond, rx_msg.identifier);
+                                    }
+                                    tick_sustained_conditions_in_steps(rule.actions, rx_msg.identifier);
+
+                                    const bool rule_running = (rule.is_running && rule.is_running->load());
+                                    for (const auto& trig : rule.triggers) {
+                                        if ((trig.type == "can_rx" || trig.type == "byte_transition") &&
+                                            trig.can_id == rx_msg.identifier &&
+                                            trig.bus == CAN_PORT_UNASSIGNED &&
+                                            trigger_matches_logical_rx_bus(trig, frame_remote_bus)) {
+                                            if (trig.for_ms > 0 && trig.click_count <= 1) {
+                                                update_sustained_trigger_state(
+                                                    trig, is_can_target_match(rx_msg.data, rx_msg.data_length_code, trig), now_ms);
+                                                continue;
+                                            }
+                                            if (rule_running) continue;
+                                            if (is_trigger_match(rx_msg.data, rx_msg.data_length_code,
+                                                                 has_prev ? prev_data : nullptr, prev_dlc, trig)) {
+                                                handle_trigger_press_edge(rule, trig, now_ms, "Remote CAN automation", &fired_events);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            dispatch_fired_rule_events(fired_events);
+                        }
+                    }
+
+                    decode_remote_can_frame_entities(rx_msg.identifier, rx_msg.data, rx_msg.data_length_code, frame_remote_bus);
+                }
+                continue;
+            }
+
             // Wake transceivers & MCP2518FD immediately on first received frame before MITM/automations run
             // (fast-path inline check keeps the 4000+ fps driving loop free of extra timer calls).
             s_last_can_activity_ms.store(now64_ms, std::memory_order_release);

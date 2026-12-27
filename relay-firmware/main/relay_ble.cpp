@@ -5,6 +5,7 @@
 #include "relay_plan.h"
 #include "relay_power.h"
 #include "relay_proto_dispatch.h"
+#include "relay_rx_uds.h"
 
 #include <NimBLEDevice.h>
 #include "host/ble_store.h"
@@ -416,6 +417,7 @@ static void reset_client_session(void) {
     s_chr_status = nullptr;
     s_chr_ota = nullptr;
     relay_ota_on_disconnect();
+    relay_rx_uds_on_disconnect();
     relay_proto_reset_reassembler();
     if (s_client && s_client->isConnected()) {
         s_client->disconnect();
@@ -822,6 +824,7 @@ void relay_ble_tick(void) {
         s_chr_status = nullptr;
         s_chr_ota = nullptr;
         relay_ota_on_disconnect();
+        relay_rx_uds_on_disconnect();
         relay_proto_reset_reassembler();
         // Only restart the 10s fast-reconnect active window when an established READY link drops;
         // failed handshake attempts must preserve the 1.5s -> 25s backoff schedule (§8.3).
@@ -851,8 +854,9 @@ void relay_ble_tick(void) {
             relay_proto_send_plan_done(done);
         }
 
-        // Suppress periodic heartbeats while BLE OTA is actively streaming so ATT/RF airtime stays clear
+        // Suppress periodic heartbeats & CAN RX/UDS while BLE OTA is actively streaming
         if (!relay_ota_is_active()) {
+            relay_rx_uds_tick();
             const uint32_t hb_period = relay_power_is_standby() ? HB_STANDBY_MS : HB_ACTIVE_MS;
             if ((ts - s_last_hb_ms) >= hb_period) {
                 s_last_hb_ms = ts;

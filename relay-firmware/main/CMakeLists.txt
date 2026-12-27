@@ -9,6 +9,7 @@ set(RELAY_SRCS
     "relay_can_hal.cpp"
     "relay_proto.cpp"
     "relay_plan.cpp"
+    "relay_rx_uds.cpp"
     "relay_power.cpp"
     "relay_ota.cpp"
     "relay_ble.cpp"

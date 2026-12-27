@@ -4,6 +4,7 @@
 #include "relay_ota.h"
 #include "relay_plan.h"
 #include "relay_power.h"
+#include "relay_rx_uds.h"
 
 #include "esp_app_desc.h"
 #include "esp_log.h"
@@ -98,6 +99,27 @@ bool relay_proto_send_plan_done(const RelayPlanDonePayload& done) {
     return send_envelope(RelayOpcode::PLAN_DONE, pl, n, true);
 }
 
+bool relay_proto_send_rx_batch(uint8_t port, const RelayRxBatchFrame* frames, uint8_t count) {
+    uint8_t pl[RELAY_MAX_STATUS_MSG_LEN - RELAY_ENVELOPE_OVERHEAD];
+    const size_t n = relay_encode_rx_batch(port, frames, count, pl, sizeof(pl));
+    if (n == 0) return false;
+    // RX_BATCH uses Write-No-Response for minimal radio latency & overhead
+    return send_envelope(RelayOpcode::RX_BATCH, pl, n, false);
+}
+
+bool relay_proto_send_uds_resp(uint16_t query_id, uint8_t port, RelayUdsStatus status, const uint8_t* data, uint16_t len) {
+    RelayUdsRespHeader hdr = {};
+    hdr.query_id = query_id;
+    hdr.port     = port;
+    hdr.status   = status;
+    hdr.resp_len = len;
+    uint8_t pl[RELAY_MAX_STATUS_MSG_LEN - RELAY_ENVELOPE_OVERHEAD];
+    const size_t n = relay_encode_uds_resp(hdr, data, pl, sizeof(pl));
+    if (n == 0) return false;
+    // UDS_RESP uses Write-With-Response for reliable request-response completion
+    return send_envelope(RelayOpcode::UDS_RESP, pl, n, true);
+}
+
 static void dispatch_envelope(const uint8_t* raw, size_t len, int64_t end_rx_us) {
     RelayEnvelopeView env;
     if (!relay_decode_envelope(raw, len, env)) {
@@ -180,6 +202,29 @@ static void dispatch_envelope(const uint8_t* raw, size_t len, int64_t end_rx_us)
             bool standby = false;
             if (relay_decode_standby_hint(env.payload, env.payload_len, standby)) {
                 relay_power_set_standby(standby);
+            }
+            break;
+        }
+
+        case RelayOpcode::RX_FILTER_SET: {
+            uint8_t port = 0;
+            uint8_t count = 0;
+            RelayRxFilterEntry entries[RELAY_MAX_RX_FILTERS];
+            if (relay_decode_rx_filter_set(env.payload, env.payload_len,
+                                           port, entries, RELAY_MAX_RX_FILTERS, count)) {
+                relay_rx_uds_set_filters(port, entries, count);
+            } else {
+                ESP_LOGW(TAG, "Malformed RX_FILTER_SET payload (len=%zu)", env.payload_len);
+            }
+            break;
+        }
+
+        case RelayOpcode::UDS_QUERY: {
+            RelayUdsQueryPayload q = {};
+            if (relay_decode_uds_query(env.payload, env.payload_len, q)) {
+                relay_rx_uds_start_query(q);
+            } else {
+                ESP_LOGW(TAG, "Malformed UDS_QUERY payload (len=%zu)", env.payload_len);
             }
             break;
         }

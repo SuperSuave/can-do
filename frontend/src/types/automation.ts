@@ -192,6 +192,7 @@ export interface AutomationAction {
   message?: string;
   popup_message?: string;
   popup_text?: string;
+  subtitle?: string;
   target_temp_c?: number;
   target_c?: number;
   defrost?: boolean;

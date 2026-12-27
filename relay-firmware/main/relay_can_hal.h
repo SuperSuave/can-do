@@ -26,11 +26,24 @@ esp_err_t relay_can_hal_transmit(uint8_t port,
                                  const uint8_t* data,
                                  uint8_t len);
 
+struct RelayCanRxFrame {
+    uint32_t can_id = 0;
+    uint8_t  len = 0;
+    uint8_t  flags = 0; // RELAY_FRAME_FLAG_EXTD | RELAY_FRAME_FLAG_FDF | RELAY_FRAME_FLAG_BRS | RELAY_FRAME_FLAG_RTR
+    uint8_t  data[RELAY_FD_MAX_DLC] = {0};
+};
+
+// Non-blocking CAN frame receive on a configured port (returns true if a frame was dequeued)
+bool relay_can_hal_receive(uint8_t port, RelayCanRxFrame* out);
+
 bool relay_can_hal_is_port_ready(uint8_t port);
+bool relay_can_hal_is_port_rx_ready(uint8_t port);
 bool relay_can_hal_is_port_fd_enabled(uint8_t port);
 bool relay_can_hal_is_port_bus_off(uint8_t port);
 
 void relay_can_hal_set_plan_active(bool active);
+void relay_can_hal_set_rx_active(bool active);
+void relay_can_hal_hold_active(uint32_t hold_ms);
 void relay_can_hal_set_standby_hint(bool standby);
 
 // Snapshot per-port status for STATUS_HEARTBEAT; returns true if state changed since last sample

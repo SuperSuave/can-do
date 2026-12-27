@@ -8,6 +8,7 @@
 #include "auto_updater.h"
 #include "ble_gatt_srv.h"
 #include "ble_mgr.h"
+#include "can_engine.h"
 #include "cred_store.h"
 #include "parser.h"
 #include "psram_alloc.h"
@@ -67,6 +68,7 @@ struct RelayPortRuntime {
     bool           listen_only      = false;
     bool           config_set       = false; // Configured via relay_link_send_bus_config()
     bool           config_dirty     = false; // Pending BUS_CONFIG send/replay on READY
+    bool           rx_filters_dirty = false; // Pending RX_FILTER_SET sync on READY
     uint32_t       config_gen       = 0;     // Monotonic per-port config version
     uint8_t        config_retry_cnt = 0;     // Bounded retries if BLE ctrl send transiently fails
     uint32_t       config_retry_ms  = 0;     // Next retry timestamp (ms)
@@ -158,6 +160,16 @@ struct FastWarmupWait {
     bool     aborted = false;
 };
 
+struct PendingUdsQuery {
+    bool           waiting = false;
+    bool           completed = false;
+    bool           aborted = false;
+    char           relay_id[13] = {0};
+    uint16_t       query_id = 0;
+    RelayUdsStatus status = RelayUdsStatus::TIMEOUT;
+    uint16_t       resp_len = 0;
+};
+
 static std::mutex s_relay_mutex;
 
 // StaticQueue_t MUST live in internal DRAM (.bss); only backing storage goes in PSRAM.
@@ -165,12 +177,16 @@ static StaticQueue_t s_relay_tx_queue_struct;
 static uint8_t* s_relay_tx_queue_storage = nullptr;
 static QueueHandle_t s_relay_tx_queue = nullptr;
 
-// PSRAM-backed single-slot buffers for PLAN_INSTALL (0 bytes internal DRAM, 0 bytes stack)
+// PSRAM-backed single-slot buffers for PLAN_INSTALL, RX_FILTER_SET & UDS_RESP (0 bytes internal DRAM)
 static uint8_t* s_plan_payload_buf = nullptr;
 static uint8_t* s_plan_env_buf = nullptr;
 static uint8_t* s_plan_send_buf = nullptr;
+static uint8_t* s_rx_filter_payload_buf = nullptr;
+static uint8_t* s_rx_filter_env_buf = nullptr;
+static uint8_t* s_uds_resp_buf = nullptr;
 static SemaphoreHandle_t s_plan_ack_sem = nullptr;
 static SemaphoreHandle_t s_conn_fast_sem = nullptr;
+static SemaphoreHandle_t s_uds_resp_sem = nullptr;
 
 static PsramVector<PairedRelay> s_paired_relays;
 static PsramVector<DiscoveredRelay> s_discovered_relays;
@@ -182,6 +198,7 @@ static std::atomic<bool>     s_standby{false};
 static std::atomic<bool>     s_standby_hint_dirty{false};
 static std::atomic<bool>     s_bus_config_replay_dirty{false};
 static std::atomic<bool>     s_bus_config_retry_pending{false};
+static std::atomic<bool>     s_rx_filters_dirty{false};
 static std::atomic<bool>     s_plan_tx_pending{false};
 static std::atomic<bool>     s_has_paired_relays{false};
 static std::atomic<bool>     s_pairing_open{false};
@@ -189,13 +206,15 @@ static std::atomic<uint16_t> s_pairing_target_suffix_u16{0}; // (mac[4] << 8) | 
 static std::atomic<bool>     s_ws_discovery_dirty{false};
 static std::atomic<bool>     s_ws_status_dirty{false};
 static std::atomic<uint16_t> s_next_msg_id{1};
+static std::atomic<uint16_t> s_next_uds_qid{1};
 
 // Protected by s_relay_mutex
-static std::string    s_pairing_target_id;
-static uint32_t       s_pairing_deadline_ms = 0;
-static uint32_t       s_last_prune_ms = 0;
-static PendingPlanTx  s_pending_plan;
-static FastWarmupWait s_fast_wait;
+static std::string     s_pairing_target_id;
+static uint32_t        s_pairing_deadline_ms = 0;
+static uint32_t        s_last_prune_ms = 0;
+static PendingPlanTx   s_pending_plan;
+static FastWarmupWait  s_fast_wait;
+static PendingUdsQuery s_pending_uds;
 
 static inline uint32_t now_ms(void) {
     return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
@@ -337,6 +356,7 @@ static bool mark_bus_config_replay_locked(PairedRelay& pr) {
             continue;
         }
         pr.port_rt[i].config_dirty = true;
+        pr.port_rt[i].rx_filters_dirty = true;
         pr.port_rt[i].config_retry_cnt = 0;
         pr.port_rt[i].config_retry_ms = 0;
         any = true;
@@ -543,12 +563,24 @@ void relay_link_init(void) {
     s_plan_send_buf = static_cast<uint8_t*>(
         heap_caps_malloc_prefer(RELAY_MAX_CTRL_MSG_LEN, 2,
                                 MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT));
+    s_rx_filter_payload_buf = static_cast<uint8_t*>(
+        heap_caps_malloc_prefer(RELAY_MAX_CTRL_MSG_LEN, 2,
+                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT));
+    s_rx_filter_env_buf = static_cast<uint8_t*>(
+        heap_caps_malloc_prefer(RELAY_MAX_CTRL_MSG_LEN, 2,
+                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT));
+    s_uds_resp_buf = static_cast<uint8_t*>(
+        heap_caps_malloc_prefer(RELAY_UDS_MAX_RESP_LEN, 2,
+                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT));
 #else
     s_relay_tx_queue_storage = static_cast<uint8_t*>(
         malloc(RELAY_TX_QUEUE_LEN * sizeof(RelayTxQueueItem)));
     s_plan_payload_buf = static_cast<uint8_t*>(malloc(RELAY_MAX_CTRL_MSG_LEN));
     s_plan_env_buf = static_cast<uint8_t*>(malloc(RELAY_MAX_CTRL_MSG_LEN));
     s_plan_send_buf = static_cast<uint8_t*>(malloc(RELAY_MAX_CTRL_MSG_LEN));
+    s_rx_filter_payload_buf = static_cast<uint8_t*>(malloc(RELAY_MAX_CTRL_MSG_LEN));
+    s_rx_filter_env_buf = static_cast<uint8_t*>(malloc(RELAY_MAX_CTRL_MSG_LEN));
+    s_uds_resp_buf = static_cast<uint8_t*>(malloc(RELAY_UDS_MAX_RESP_LEN));
 #endif
     if (s_relay_tx_queue_storage) {
         s_relay_tx_queue = xQueueCreateStatic(RELAY_TX_QUEUE_LEN, sizeof(RelayTxQueueItem),
@@ -561,6 +593,9 @@ void relay_link_init(void) {
     }
     if (!s_conn_fast_sem) {
         s_conn_fast_sem = xSemaphoreCreateBinary();
+    }
+    if (!s_uds_resp_sem) {
+        s_uds_resp_sem = xSemaphoreCreateBinary();
     }
     relay_ota_mgr_init();
 
@@ -577,9 +612,11 @@ void relay_link_shutdown(void) {
         s_pending_plan.tx_pending = false;
         s_pending_plan.disconnected = true;
         s_fast_wait.aborted = true;
+        s_pending_uds.aborted = true;
     }
     if (s_plan_ack_sem) xSemaphoreGive(s_plan_ack_sem);
     if (s_conn_fast_sem) xSemaphoreGive(s_conn_fast_sem);
+    if (s_uds_resp_sem) xSemaphoreGive(s_uds_resp_sem);
     relay_ota_mgr_shutdown();
 }
 
@@ -596,6 +633,7 @@ bool relay_link_has_pending_work(void) {
     if (s_plan_tx_pending.load(std::memory_order_relaxed)) return true;
     if (s_standby_hint_dirty.load(std::memory_order_relaxed)) return true;
     if (s_bus_config_replay_dirty.load(std::memory_order_relaxed)) return true;
+    if (s_rx_filters_dirty.load(std::memory_order_relaxed)) return true;
     if (s_ws_discovery_dirty.load(std::memory_order_relaxed)) return true;
     if (s_ws_status_dirty.load(std::memory_order_relaxed)) return true;
     return false;
@@ -1307,6 +1345,7 @@ void relay_link_on_ctrl_subscribed(uint16_t conn_handle, bool subscribed, uint32
     bool need_bus_replay = false;
     bool signal_plan = false;
     bool signal_fast = false;
+    bool signal_uds = false;
     std::string rid;
     {
         std::lock_guard<std::mutex> lock(s_relay_mutex);
@@ -1337,6 +1376,10 @@ void relay_link_on_ctrl_subscribed(uint16_t conn_handle, bool subscribed, uint32
                 s_fast_wait.aborted = true;
                 signal_fast = true;
             }
+            if (s_pending_uds.waiting && rid == s_pending_uds.relay_id) {
+                s_pending_uds.aborted = true;
+                signal_uds = true;
+            }
         }
     }
     if (signal_plan && s_plan_ack_sem) {
@@ -1345,12 +1388,16 @@ void relay_link_on_ctrl_subscribed(uint16_t conn_handle, bool subscribed, uint32
     if (signal_fast && s_conn_fast_sem) {
         xSemaphoreGive(s_conn_fast_sem);
     }
+    if (signal_uds && s_uds_resp_sem) {
+        xSemaphoreGive(s_uds_resp_sem);
+    }
     if (became_ready) {
         ESP_LOGI(TAG, "BLE relay %s is now READY (handle=%u)", rid.c_str(), conn_handle);
         relay_link_apply_topology(parser_get_can_topology());
         if (need_bus_replay) {
             s_bus_config_replay_dirty.store(true, std::memory_order_release);
         }
+        s_rx_filters_dirty.store(true, std::memory_order_release);
         s_standby_hint_dirty.store(true, std::memory_order_release);
         s_ws_status_dirty.store(true, std::memory_order_release);
         remote_climate_on_relay_ready(rid.c_str());
@@ -1436,6 +1483,7 @@ void relay_link_on_status_write(uint16_t conn_handle,
             if (need_bus_replay) {
                 s_bus_config_replay_dirty.store(true, std::memory_order_release);
             }
+            s_rx_filters_dirty.store(true, std::memory_order_release);
             s_standby_hint_dirty.store(true, std::memory_order_release);
             remote_climate_on_relay_ready(rid.c_str());
         }
@@ -1553,6 +1601,72 @@ void relay_link_on_status_write(uint16_t conn_handle,
         return;
     }
 
+    if (env.opcode == RelayOpcode::RX_BATCH) {
+        uint8_t port = 0;
+        uint8_t count = 0;
+        RelayRxBatchFrame frames[RELAY_MAX_RX_BATCH_FRAMES];
+        if (!relay_decode_rx_batch(env.payload, env.payload_len,
+                                   port, frames, RELAY_MAX_RX_BATCH_FRAMES, count)) {
+            return;
+        }
+        LogicalBus lbus = LogicalBus::NONE;
+        {
+            std::lock_guard<std::mutex> lock(s_relay_mutex);
+            PairedRelay* pr = find_paired_by_handle_locked(conn_handle);
+            if (!pr) return;
+            pr->last_status_ms = now_ms();
+            if (port < pr->ports && port < RELAY_MAX_PORTS &&
+                pr->port_rt[port].phy_mode != RelayPhyMode::OFF) {
+                lbus = static_cast<LogicalBus>(pr->port_rt[port].assigned_bus);
+            }
+        }
+        if (lbus != LogicalBus::NONE) {
+            for (uint8_t i = 0; i < count; ++i) {
+                const RelayRxBatchFrame& f = frames[i];
+                can_engine_inject_remote_frame(
+                    lbus, f.can_id, f.data, f.len,
+                    (f.frame_flags & RELAY_FRAME_FLAG_EXTD) != 0);
+            }
+        }
+        return;
+    }
+
+    if (env.opcode == RelayOpcode::UDS_RESP) {
+        RelayUdsRespHeader hdr = {};
+        const uint8_t* resp_data = nullptr;
+        if (!relay_decode_uds_resp(env.payload, env.payload_len, hdr, resp_data)) {
+            return;
+        }
+        bool signal_uds = false;
+        {
+            std::lock_guard<std::mutex> lock(s_relay_mutex);
+            PairedRelay* pr = find_paired_by_handle_locked(conn_handle);
+            if (pr) {
+                pr->last_status_ms = now_ms();
+                if (s_pending_uds.waiting &&
+                    s_pending_uds.query_id == hdr.query_id &&
+                    pr->relay_id == s_pending_uds.relay_id) {
+                    s_pending_uds.status = hdr.status;
+                    uint16_t copy_len = (hdr.resp_len > RELAY_UDS_MAX_RESP_LEN)
+                        ? RELAY_UDS_MAX_RESP_LEN
+                        : hdr.resp_len;
+                    if (copy_len > 0 && resp_data && s_uds_resp_buf) {
+                        memcpy(s_uds_resp_buf, resp_data, copy_len);
+                    } else {
+                        copy_len = 0;
+                    }
+                    s_pending_uds.resp_len = copy_len;
+                    s_pending_uds.completed = true;
+                    signal_uds = true;
+                }
+            }
+        }
+        if (signal_uds && s_uds_resp_sem) {
+            xSemaphoreGive(s_uds_resp_sem);
+        }
+        return;
+    }
+
     ESP_LOGD(TAG, "Unhandled relay status opcode 0x%02X from handle=%u",
              (unsigned)env.opcode, conn_handle);
 }
@@ -1607,6 +1721,7 @@ void relay_link_on_disconnect(uint16_t conn_handle) {
     std::string rid;
     bool signal_plan = false;
     bool signal_fast = false;
+    bool signal_uds = false;
     {
         std::lock_guard<std::mutex> lock(s_relay_mutex);
         PairedRelay* pr = find_paired_by_handle_locked(conn_handle);
@@ -1631,6 +1746,7 @@ void relay_link_on_disconnect(uint16_t conn_handle) {
             pr->plan_rtt_ewma_ms = 0;
             for (uint8_t i = 0; i < RELAY_MAX_PORTS; ++i) {
                 pr->port_rt[i].config_dirty = false;
+                pr->port_rt[i].rx_filters_dirty = false;
                 pr->port_rt[i].config_retry_cnt = 0;
                 pr->port_rt[i].config_retry_ms = 0;
             }
@@ -1639,6 +1755,10 @@ void relay_link_on_disconnect(uint16_t conn_handle) {
                 s_pending_plan.disconnected = true;
                 signal_plan = true;
             }
+            if (s_pending_uds.waiting && rid == s_pending_uds.relay_id) {
+                s_pending_uds.aborted = true;
+                signal_uds = true;
+            }
         }
     }
     if (signal_plan && s_plan_ack_sem) {
@@ -1646,6 +1766,9 @@ void relay_link_on_disconnect(uint16_t conn_handle) {
     }
     if (signal_fast && s_conn_fast_sem) {
         xSemaphoreGive(s_conn_fast_sem);
+    }
+    if (signal_uds && s_uds_resp_sem) {
+        xSemaphoreGive(s_uds_resp_sem);
     }
     if (!rid.empty()) {
         relay_ota_mgr_on_disconnect(rid);
@@ -1717,6 +1840,7 @@ esp_err_t relay_link_send_bus_config(const std::string& relay_id,
         pr->port_rt[port].config_retry_ms = 0;
         ready_now = (pr->state == RelayConnState::READY && pr->conn_handle != BLE_HS_CONN_HANDLE_NONE);
         pr->port_rt[port].config_dirty = ready_now;
+        pr->port_rt[port].rx_filters_dirty = ready_now;
     }
 
     // Route live BUS_CONFIG through the same lossless, deduplicated step-2b channel as reconnect replay
@@ -1724,6 +1848,7 @@ esp_err_t relay_link_send_bus_config(const std::string& relay_id,
     s_ws_status_dirty.store(true, std::memory_order_release);
     if (ready_now) {
         s_bus_config_replay_dirty.store(true, std::memory_order_release);
+        s_rx_filters_dirty.store(true, std::memory_order_release);
         ble_mgr_wake_worker();
         return ESP_OK;
     }
@@ -2080,6 +2205,153 @@ esp_err_t relay_link_send_plan_abort(const std::string& relay_id, uint16_t plan_
     return enqueue_ctrl_cmd(norm, RelayOpcode::PLAN_ABORT, buf, sizeof(buf));
 }
 
+void relay_link_refresh_rx_filters(void) {
+    if (!s_initialized.load(std::memory_order_acquire)) return;
+    bool any = false;
+    {
+        std::lock_guard<std::mutex> lock(s_relay_mutex);
+        for (auto& r : s_paired_relays) {
+            if (r.state != RelayConnState::READY || r.conn_handle == BLE_HS_CONN_HANDLE_NONE) {
+                continue;
+            }
+            for (uint8_t i = 0; i < r.ports && i < RELAY_MAX_PORTS; ++i) {
+                if (r.port_rt[i].config_set) {
+                    r.port_rt[i].rx_filters_dirty = true;
+                    any = true;
+                }
+            }
+        }
+    }
+    if (any) {
+        s_rx_filters_dirty.store(true, std::memory_order_release);
+        ble_mgr_wake_worker();
+    }
+}
+
+esp_err_t relay_link_uds_query(const std::string& relay_id,
+                               uint8_t port,
+                               uint32_t req_can_id,
+                               uint32_t resp_can_id,
+                               const uint8_t* req_data,
+                               uint8_t req_len,
+                               uint16_t timeout_ms,
+                               RelayUdsStatus* out_status,
+                               uint8_t* out_resp,
+                               size_t out_resp_cap,
+                               size_t* out_resp_len,
+                               bool extd) {
+    if (out_status) *out_status = RelayUdsStatus::TIMEOUT;
+    if (out_resp_len) *out_resp_len = 0;
+
+    if (!s_initialized.load(std::memory_order_acquire) ||
+        s_shutting_down.load(std::memory_order_relaxed) ||
+        !s_uds_resp_sem || !s_uds_resp_buf) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (!req_data || req_len == 0U || req_len > RELAY_UDS_MAX_REQ_LEN) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const std::string norm = to_lower_hex(relay_id);
+    if (norm.size() != 12) return ESP_ERR_INVALID_ARG;
+    if (relay_ota_mgr_is_in_progress(norm.c_str())) {
+        if (out_status) *out_status = RelayUdsStatus::BUSY;
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    if (timeout_ms < RELAY_UDS_MIN_TIMEOUT_MS) timeout_ms = RELAY_UDS_MIN_TIMEOUT_MS;
+    if (timeout_ms > RELAY_UDS_MAX_TIMEOUT_MS) timeout_ms = RELAY_UDS_MAX_TIMEOUT_MS;
+
+    uint16_t qid = s_next_uds_qid.fetch_add(1, std::memory_order_relaxed);
+    if (qid == 0U) qid = s_next_uds_qid.fetch_add(1, std::memory_order_relaxed);
+
+    {
+        std::lock_guard<std::mutex> lock(s_relay_mutex);
+        PairedRelay* pr = find_paired_by_id_locked(norm);
+        if (!pr || pr->state != RelayConnState::READY || pr->conn_handle == BLE_HS_CONN_HANDLE_NONE) {
+            if (out_status) *out_status = RelayUdsStatus::PORT_OFFLINE;
+            return ESP_ERR_INVALID_STATE;
+        }
+        if (port >= pr->ports) {
+            if (out_status) *out_status = RelayUdsStatus::PORT_OFFLINE;
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (s_pending_uds.waiting) {
+            if (out_status) *out_status = RelayUdsStatus::BUSY;
+            return ESP_ERR_INVALID_STATE;
+        }
+        xSemaphoreTake(s_uds_resp_sem, 0);
+        s_pending_uds = PendingUdsQuery{};
+        s_pending_uds.waiting = true;
+        memcpy(s_pending_uds.relay_id, norm.c_str(), 12);
+        s_pending_uds.relay_id[12] = '\0';
+        s_pending_uds.query_id = qid;
+    }
+
+    RelayUdsQueryPayload q = {};
+    q.query_id   = qid;
+    q.port       = port;
+    q.flags      = extd ? RELAY_FRAME_FLAG_EXTD : 0U;
+    q.req_id     = req_can_id;
+    q.resp_id    = resp_can_id;
+    q.timeout_ms = timeout_ms;
+    q.req_len    = req_len;
+    memcpy(q.req_data, req_data, req_len);
+
+    uint8_t pl[RELAY_UDS_QUERY_HDR_LEN + RELAY_UDS_MAX_REQ_LEN];
+    const size_t pl_len = relay_encode_uds_query(q, pl, sizeof(pl));
+    if (pl_len == 0) {
+        std::lock_guard<std::mutex> lock(s_relay_mutex);
+        s_pending_uds.waiting = false;
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    esp_err_t qerr = enqueue_ctrl_cmd(norm, RelayOpcode::UDS_QUERY, pl, pl_len);
+    if (qerr != ESP_OK) {
+        std::lock_guard<std::mutex> lock(s_relay_mutex);
+        s_pending_uds.waiting = false;
+        return qerr;
+    }
+
+    const int64_t deadline_us = esp_timer_get_time() + static_cast<int64_t>(timeout_ms + 1500U) * 1000LL;
+    esp_err_t result = ESP_ERR_TIMEOUT;
+    while (!s_shutting_down.load(std::memory_order_relaxed)) {
+        bool done = false;
+        {
+            std::lock_guard<std::mutex> lock(s_relay_mutex);
+            if (s_pending_uds.completed) {
+                if (out_status) *out_status = s_pending_uds.status;
+                if (s_pending_uds.resp_len > 0 && out_resp && out_resp_cap > 0) {
+                    const size_t copy_n = std::min<size_t>(s_pending_uds.resp_len, out_resp_cap);
+                    memcpy(out_resp, s_uds_resp_buf, copy_n);
+                    if (out_resp_len) *out_resp_len = copy_n;
+                }
+                result = (s_pending_uds.status == RelayUdsStatus::OK) ? ESP_OK : ESP_FAIL;
+                done = true;
+            } else if (s_pending_uds.aborted) {
+                if (out_status) *out_status = RelayUdsStatus::PORT_OFFLINE;
+                result = ESP_ERR_INVALID_STATE;
+                done = true;
+            }
+        }
+        if (done) break;
+
+        const int64_t rem_us = deadline_us - esp_timer_get_time();
+        if (rem_us <= 0) {
+            result = ESP_ERR_TIMEOUT;
+            break;
+        }
+        TickType_t wait_ticks = pdMS_TO_TICKS(static_cast<uint32_t>((rem_us + 999LL) / 1000LL));
+        if (wait_ticks == 0) wait_ticks = 1;
+        xSemaphoreTake(s_uds_resp_sem, wait_ticks);
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(s_relay_mutex);
+        s_pending_uds.waiting = false;
+    }
+    return result;
+}
+
 // ============================================================================
 // Periodic Tick (Called ONLY on ble_worker_task with NO locks held)
 // ============================================================================
@@ -2219,6 +2491,9 @@ void relay_link_tick(void) {
                         if (pr && rec.cfg.port < pr->ports &&
                             pr->port_rt[rec.cfg.port].config_gen == rec.config_gen) {
                             pr->port_rt[rec.cfg.port].config_retry_cnt = 0;
+                            if (pr->port_rt[rec.cfg.port].rx_filters_dirty) {
+                                s_rx_filters_dirty.store(true, std::memory_order_release);
+                            }
                         }
                     }
                     ESP_LOGI(TAG, "Sent/replayed BUS_CONFIG port=%u bus=%u phy=%u listen=%u to relay %s",
@@ -2289,6 +2564,71 @@ void relay_link_tick(void) {
             }
             if (signal && s_plan_ack_sem) {
                 xSemaphoreGive(s_plan_ack_sem);
+            }
+        }
+    }
+
+    // 2d. Push RX_FILTER_SET for READY relay ports whose filter table is dirty
+    //     (runs after BUS_CONFIG replay so ports are configured before filters arm)
+    if (s_rx_filters_dirty.exchange(false, std::memory_order_acq_rel) &&
+        s_rx_filter_payload_buf && s_rx_filter_env_buf) {
+        struct PendingRxFilterSync {
+            uint16_t     handle;
+            char         relay_id[13];
+            uint8_t      port;
+            uint8_t      assigned_bus;
+            RelayPhyMode phy_mode;
+        };
+        PsramVector<PendingRxFilterSync> to_sync;
+        {
+            std::lock_guard<std::mutex> lock(s_relay_mutex);
+            for (auto& r : s_paired_relays) {
+                if (r.state != RelayConnState::READY || r.conn_handle == BLE_HS_CONN_HANDLE_NONE) {
+                    continue;
+                }
+                for (uint8_t i = 0; i < r.ports && i < RELAY_MAX_PORTS; ++i) {
+                    auto& prt = r.port_rt[i];
+                    if (!prt.config_set || !prt.rx_filters_dirty) continue;
+                    if (prt.config_dirty) continue; // Wait until BUS_CONFIG finishes first
+                    prt.rx_filters_dirty = false;
+                    PendingRxFilterSync rec = {};
+                    rec.handle = r.conn_handle;
+                    memcpy(rec.relay_id, r.relay_id.c_str(), 12);
+                    rec.relay_id[12] = '\0';
+                    rec.port = i;
+                    rec.assigned_bus = prt.assigned_bus;
+                    rec.phy_mode = prt.phy_mode;
+                    to_sync.push_back(rec);
+                }
+            }
+        }
+
+        RelayRxFilterEntry entries[RELAY_MAX_RX_FILTERS];
+        for (const auto& rec : to_sync) {
+            if (relay_ota_mgr_is_in_progress(rec.relay_id)) continue;
+            uint8_t count = 0;
+            if (rec.phy_mode != RelayPhyMode::OFF && rec.assigned_bus != 0) {
+                count = static_cast<uint8_t>(can_engine_collect_remote_rx_filters(
+                    static_cast<LogicalBus>(rec.assigned_bus), entries, RELAY_MAX_RX_FILTERS));
+            }
+            const size_t pl_len = relay_encode_rx_filter_set(
+                rec.port, entries, count,
+                s_rx_filter_payload_buf, RELAY_MAX_CTRL_MSG_LEN - RELAY_ENVELOPE_OVERHEAD);
+            if (pl_len == 0) continue;
+            const uint16_t mid = s_next_msg_id.fetch_add(1, std::memory_order_relaxed);
+            const size_t env_len = relay_encode_envelope(
+                RelayOpcode::RX_FILTER_SET, mid, s_rx_filter_payload_buf, pl_len,
+                s_rx_filter_env_buf, RELAY_MAX_CTRL_MSG_LEN);
+            if (env_len > 0) {
+                if (ble_gatt_srv_send_relay_ctrl(rec.handle, s_rx_filter_env_buf, env_len)) {
+                    ESP_LOGI(TAG, "Synced RX_FILTER_SET port=%u bus=%s count=%u to relay %s",
+                             (unsigned)rec.port,
+                             logical_bus_to_str(static_cast<LogicalBus>(rec.assigned_bus)),
+                             (unsigned)count, rec.relay_id);
+                } else {
+                    ESP_LOGW(TAG, "Failed sending RX_FILTER_SET port=%u to relay %s (handle=%u)",
+                             (unsigned)rec.port, rec.relay_id, rec.handle);
+                }
             }
         }
     }
@@ -2600,6 +2940,12 @@ bool relay_link_get_conn_timing(const std::string&, uint16_t* out_itvl, uint16_t
 }
 esp_err_t relay_link_install_plan(const std::string&, uint16_t, uint16_t, const RelayPlanEntry*, uint8_t, uint32_t, RelayPlanAckPayload*, int64_t*, int64_t*) { return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t relay_link_send_plan_abort(const std::string&, uint16_t) { return ESP_ERR_NOT_SUPPORTED; }
+void relay_link_refresh_rx_filters(void) {}
+esp_err_t relay_link_uds_query(const std::string&, uint8_t, uint32_t, uint32_t, const uint8_t*, uint8_t, uint16_t, RelayUdsStatus* out_status, uint8_t*, size_t, size_t* out_resp_len, bool) {
+    if (out_status) *out_status = RelayUdsStatus::PORT_OFFLINE;
+    if (out_resp_len) *out_resp_len = 0;
+    return ESP_ERR_NOT_SUPPORTED;
+}
 cJSON* relay_link_build_status_json(void) {
     cJSON* root = cJSON_CreateObject();
     if (root) {

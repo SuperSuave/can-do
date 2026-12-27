@@ -134,6 +134,21 @@ esp_err_t relay_link_start_ota_cloud(const std::string& relay_id,
                                      std::string* err_out = nullptr);
 bool relay_link_abort_ota(void);
 
+// Milestone 5 Phase 2: Remote RX filter sync & Local ISO-TP UDS query
+void relay_link_refresh_rx_filters(void);
+esp_err_t relay_link_uds_query(const std::string& relay_id,
+                               uint8_t port,
+                               uint32_t req_can_id,
+                               uint32_t resp_can_id,
+                               const uint8_t* req_data,
+                               uint8_t req_len,
+                               uint16_t timeout_ms,
+                               RelayUdsStatus* out_status,
+                               uint8_t* out_resp,
+                               size_t out_resp_cap,
+                               size_t* out_resp_len,
+                               bool extd = false);
+
 // Status JSON builder (matches docs/relay_architecture.md §9 schema)
 cJSON* relay_link_build_status_json(void);
 

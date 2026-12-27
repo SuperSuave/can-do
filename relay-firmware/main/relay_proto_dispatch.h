@@ -21,3 +21,5 @@ bool relay_proto_send_hello(const uint8_t mac_suffix[2]);
 bool relay_proto_send_heartbeat(bool force_send, bool clear_deltas);
 bool relay_proto_send_plan_ack(uint16_t plan_id, RelayPlanAckStatus status, uint16_t anchored_lead_ms);
 bool relay_proto_send_plan_done(const RelayPlanDonePayload& done);
+bool relay_proto_send_rx_batch(uint8_t port, const RelayRxBatchFrame* frames, uint8_t count);
+bool relay_proto_send_uds_resp(uint16_t query_id, uint8_t port, RelayUdsStatus status, const uint8_t* data, uint16_t len);

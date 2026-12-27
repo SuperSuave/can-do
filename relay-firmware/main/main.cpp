@@ -4,6 +4,7 @@
 #include "relay_ota.h"
 #include "relay_plan.h"
 #include "relay_power.h"
+#include "relay_rx_uds.h"
 
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
@@ -39,8 +40,9 @@ extern "C" void app_main(void) {
     // 4. Initialize board CAN HAL (TWAI and/or MCP2518FD; puts transceivers in standby when idle)
     ESP_ERROR_CHECK(relay_can_hal_init());
 
-    // 5. Initialize esp_timer TX Plan runner
+    // 5. Initialize esp_timer TX Plan runner & Phase 2 RX/UDS engine
     relay_plan_init();
+    relay_rx_uds_init();
 
     // 6. Initialize NimBLE Central/Broadcaster state machine
     relay_ble_init(relay_power_factory_reset_requested());
@@ -59,11 +61,15 @@ extern "C" void app_main(void) {
              (unsigned long)esp_get_free_heap_size(),
              (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
 
-    // 8. Cooperative event-driven main loop (immediate wake on ctrl/OTA RX/disconnect, 20ms max tick)
+    // 8. Cooperative event-driven main loop (immediate wake on ctrl/OTA RX/disconnect;
+    //    tighten poll cadence to 2ms during active ISO-TP UDS so 0x30 FC fires within <3ms)
     while (true) {
         relay_ble_tick();
         relay_can_hal_tick();
         relay_power_tick(relay_ble_is_paired(), relay_ble_is_ready(), relay_ota_is_active());
-        relay_ble_wait_event(20);
+        const uint32_t wait_ms = relay_rx_uds_has_active_uds()
+            ? 2U
+            : (relay_rx_uds_has_active_rx() ? 5U : 20U);
+        relay_ble_wait_event(wait_ms);
     }
 }

@@ -138,7 +138,7 @@ All characteristics live under the S3's single `NimBLEServer` instance (`s_serve
 | :--- | :---: | :--- | :---: | :--- |
 | **`info`** | `0101` | `READ` | Relay reads S3 | Binary/compact struct: `proto_ver`, `pairing_open`, `target_mac_suffix[2]`, `primary_id` |
 | **`auth`** | `0102` | `READ \| READ_ENC \| WRITE \| WRITE_ENC \| NOTIFY` | Bidirectional (encrypted) | Pairing handshake & reconnect nonce/HMAC-SHA256 verification |
-| **`ctrl`** | `0103` | `INDICATE \| NOTIFY` *(encrypted)* | **S3 → Relay** | Chunked binary commands (`BUS_CONFIG`, `TX_SINGLE`, `PLAN_INSTALL`, `PLAN_ABORT`, `IDENTIFY`, `STANDBY_HINT`, future `RX_FILTER_SET`/`UDS_QUERY`) |
+| **`ctrl`** | `0103` | `INDICATE \| NOTIFY` *(encrypted)* | **S3 → Relay** | Chunked binary commands (`BUS_CONFIG`, `TX_SINGLE`, `PLAN_INSTALL`, `PLAN_ABORT`, `IDENTIFY`, `STANDBY_HINT`, `RX_FILTER_SET`, `UDS_QUERY`) |
 | **`status`** | `0104` | `WRITE \| WRITE_NR \| WRITE_ENC` | **Relay → S3** | Binary `HELLO`, `PLAN_ACK`, `PLAN_DONE`, `STATUS_HEARTBEAT` (future `RX_BATCH`/`UDS_RESP`). ACKs use Write-With-Response; periodic heartbeats may use Write-No-Response. |
 | **`ota`** | `0105` | `NOTIFY \| INDICATE \| WRITE \| WRITE_ENC` | Bidirectional | BLE DFU firmware streaming (Milestone 5): 4 KB windowed CRC-32 commits + full-image SHA-256 + ESP-IDF header/chip verification (~620 KB in ~21–30 s) |
 
@@ -451,4 +451,4 @@ All primary S3 additions must satisfy [`GEMINI.md`](../GEMINI.md) and [`esp32-me
 
 ### Milestone 5 — BLE OTA & Phase 2 RX / D-CAN UDS
 - **BLE OTA on `0105` (Implemented):** Primary S3 stages the relay `.bin` in PSRAM (via `POST /api/relays/ota?relay_id=...` or `POST /api/relays/control` `action:"ota_cloud"`), closes HTTPS/TLS before BLE starts, validates ESP-IDF header (`project_name="can-do-relay"` + `chip_id`), promotes BLE to fast params, streams 4 KB windows (`OTA_BEGIN`, `OTA_DATA*`, `OTA_COMMIT` with CRC-32, `OTA_END` with full-image SHA-256) with stop-and-wait `OTA_ACK` so flash erases never drop BLE packets, reboots the relay onto its inactive OTA slot with bootloader rollback enabled, and waits for `HELLO` reconnect reporting the new `PROJECT_VER` tag.
-- **Phase 2 RX / D-CAN UDS (Pending):** Implement `RX_FILTER_SET` / `RX_BATCH` (filtered, rate-limited RX for I-CAN/B-CAN/E-CAN) and `UDS_QUERY` / `UDS_RESP` (local ISO-TP for OBD-II **D-CAN** BMS `0x7E4 → 0x7EC`).
+- **Phase 2 RX / D-CAN UDS (Implemented):** `RX_FILTER_SET` (`0x20`) / `RX_BATCH` (`0x21`) for filtered, change-masked, rate-limited remote RX (auto-synced from `global_catalog` + `global_automations` and injected into `can_engine` on `CAN_PORT_UNASSIGNED` without altering local `CAN_BUS_0`/`CAN_BUS_1`), and `UDS_QUERY` (`0x30`) / `UDS_RESP` (`0x31`) for local ISO-TP D-CAN BMS polling (`0x7E4 → 0x7EC`, `<3 ms` local `0x30` Flow Control, feeding directly into `uds_engine.cpp`'s `decode_bms_payload()`).

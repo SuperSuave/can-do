@@ -6,7 +6,9 @@
 #include "gvret_server.h"
 #include "mqtt_mgr.h"
 #include "network_mgr.h"
+#include "parser.h"
 #include "power_mgr.h"
+#include "relay_link.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -622,8 +624,11 @@ static void uds_worker_task(void* arg) {
             }
         }
 
-        // 6. Schedule active UDS query if triple-gate is open, D-CAN is wired, and vehicle is stationary
-        if (can_get_dcan_bus() >= 0 && uds_engine_is_gate_open(cfg)) {
+        // 6. Schedule active UDS query if triple-gate is open, D-CAN is wired (local or remote relay), and vehicle is stationary
+        const BusEndpoint dcan_ep = resolve_logical_bus_endpoint(LogicalBus::D_CAN, parser_get_can_topology());
+        const bool dcan_local = (dcan_ep.kind == BusEndpointKind::LOCAL && can_get_dcan_bus() >= 0);
+        const bool dcan_remote = (!dcan_local && dcan_ep.kind == BusEndpointKind::REMOTE && dcan_ep.relay_id[0] != '\0');
+        if ((dcan_local || dcan_remote) && uds_engine_is_gate_open(cfg)) {
             // Suppress active UDS queries while vehicle is in motion / driving:
             // E-GMP gateway isolates OBD-II UDS while driving, and passive broadcast frames (0x152, 0x2FC, 0x30E) stream live telemetry
             bool driving = false;
@@ -650,46 +655,89 @@ static void uds_worker_task(void* arg) {
             if (!driving) {
                 int64_t interval_ms = compute_poll_interval_ms(cfg.awake_interval_sec, backoff_shift);
                 if (!has_polled || (now - last_poll_ms) >= interval_ms) {
-                    bool session_active = false;
-                    {
-                        std::lock_guard<std::mutex> lock(s_isotp_mutex);
-                        // Drop any stale ISO-TP session before initiating a new poll; avoid overlapping an active one
-                        if (s_isotp_expected_len > 0) {
-                            if ((now - s_isotp_last_frame_ms) > ISOTP_NCR_TIMEOUT_MS ||
-                                (now - s_isotp_start_ms) > ISOTP_SESSION_TIMEOUT_MS) {
-                                reset_isotp_session_locked();
-                            } else {
-                                session_active = true;
+                    if (dcan_local) {
+                        bool session_active = false;
+                        {
+                            std::lock_guard<std::mutex> lock(s_isotp_mutex);
+                            // Drop any stale ISO-TP session before initiating a new poll; avoid overlapping an active one
+                            if (s_isotp_expected_len > 0) {
+                                if ((now - s_isotp_last_frame_ms) > ISOTP_NCR_TIMEOUT_MS ||
+                                    (now - s_isotp_start_ms) > ISOTP_SESSION_TIMEOUT_MS) {
+                                    reset_isotp_session_locked();
+                                } else {
+                                    session_active = true;
+                                }
+                            }
+                            if (!session_active) {
+                                // Arm in-flight poll window before TX so an immediate BMS reply on CAN_RX is accepted
+                                s_poll_sent_ms = now;
+                                s_poll_inflight = true;
                             }
                         }
-                        if (!session_active) {
-                            // Arm in-flight poll window before TX so an immediate BMS reply on CAN_RX is accepted
-                            s_poll_sent_ms = now;
-                            s_poll_inflight = true;
-                        }
-                    }
 
-                    if (!session_active) {
+                        if (!session_active) {
+                            last_poll_ms = now;
+                            has_polled = true;
+
+                            // Dispatch UDS Request for PID 220101 to BMS (0x7E4)
+                            uint8_t req[8] = { 0x03, 0x22, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00 };
+                            esp_err_t tx_err = send_can_frame(BMS_REQ_CAN_ID, req, 8, pdMS_TO_TICKS(20));
+                            if (tx_err != ESP_OK) {
+                                {
+                                    std::lock_guard<std::mutex> lock(s_isotp_mutex);
+                                    s_poll_inflight = false;
+                                }
+                                if (backoff_shift < 10) {
+                                    backoff_shift++;
+                                }
+                                int64_t next_ms = compute_poll_interval_ms(cfg.awake_interval_sec, backoff_shift);
+                                ESP_LOGW(TAG, "BMS UDS poll TX failed (%s); backing off poll interval to %lus",
+                                         esp_err_to_name(tx_err), (unsigned long)(next_ms / 1000LL));
+                                poll_pending_outcome = false;
+                            } else {
+                                poll_pending_outcome = true;
+                            }
+                        }
+                    } else if (dcan_remote &&
+                               relay_link_is_ready(dcan_ep.relay_id) &&
+                               !relay_link_is_ota_in_progress(dcan_ep.relay_id)) {
                         last_poll_ms = now;
                         has_polled = true;
+                        poll_pending_outcome = false;
 
-                        // Dispatch UDS Request for PID 220101 to BMS (0x7E4)
-                        uint8_t req[8] = { 0x03, 0x22, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00 };
-                        esp_err_t tx_err = send_can_frame(BMS_REQ_CAN_ID, req, 8, pdMS_TO_TICKS(20));
-                        if (tx_err != ESP_OK) {
-                            {
-                                std::lock_guard<std::mutex> lock(s_isotp_mutex);
-                                s_poll_inflight = false;
+                        const uint8_t req_pid[3] = { 0x22, 0x01, 0x01 };
+                        RelayUdsStatus uds_st = RelayUdsStatus::TIMEOUT;
+                        size_t resp_len = 0;
+                        esp_err_t qerr = relay_link_uds_query(
+                            dcan_ep.relay_id, dcan_ep.port,
+                            BMS_REQ_CAN_ID, BMS_RESP_CAN_ID,
+                            req_pid, sizeof(req_pid),
+                            static_cast<uint16_t>(UDS_POLL_RESPONSE_TIMEOUT_MS),
+                            &uds_st, s_worker_decode_buf, sizeof(s_worker_decode_buf),
+                            &resp_len, false);
+
+                        if (qerr == ESP_OK && uds_st == RelayUdsStatus::OK && resp_len > 0) {
+                            if (decode_bms_payload(s_worker_decode_buf, resp_len)) {
+                                if (backoff_shift > 0) {
+                                    ESP_LOGI(TAG, "Valid remote BMS decode via relay %s; resetting UDS poll backoff",
+                                             dcan_ep.relay_id);
+                                    backoff_shift = 0;
+                                }
                             }
+                        } else {
                             if (backoff_shift < 10) {
                                 backoff_shift++;
                             }
                             int64_t next_ms = compute_poll_interval_ms(cfg.awake_interval_sec, backoff_shift);
-                            ESP_LOGW(TAG, "BMS UDS poll TX failed (%s); backing off poll interval to %lus",
-                                     esp_err_to_name(tx_err), (unsigned long)(next_ms / 1000LL));
-                            poll_pending_outcome = false;
-                        } else {
-                            poll_pending_outcome = true;
+                            if (uds_st == RelayUdsStatus::NRC && resp_len >= 3) {
+                                ESP_LOGW(TAG, "Remote BMS UDS NRC 0x%02X via relay %s; backing off to %lus",
+                                         (unsigned)s_worker_decode_buf[2], dcan_ep.relay_id,
+                                         (unsigned long)(next_ms / 1000LL));
+                            } else {
+                                ESP_LOGW(TAG, "Remote BMS UDS query via relay %s failed (err=%s, uds_status=%u); backing off to %lus",
+                                         dcan_ep.relay_id, esp_err_to_name(qerr), (unsigned)uds_st,
+                                         (unsigned long)(next_ms / 1000LL));
+                            }
                         }
                     }
                 }

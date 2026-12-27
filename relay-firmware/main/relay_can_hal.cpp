@@ -38,6 +38,7 @@ static bool s_twai_listen_only = false;
 static uint32_t s_last_mcp_sleep_fail_ms = 0;
 #endif
 static std::atomic<bool> s_plan_active{false};
+static std::atomic<bool> s_rx_active{false};
 static std::atomic<bool> s_standby_hint{false};
 static std::atomic<uint32_t> s_transceiver_hold_until_ms{0};
 
@@ -64,8 +65,12 @@ extern "C" bool board_can_is_standby(void) {
 #endif
 
 static void wake_transceivers_now(uint32_t hold_ms) {
-    const uint32_t until = now_ms() + hold_ms;
-    s_transceiver_hold_until_ms.store(until ? until : 1U, std::memory_order_release);
+    const uint32_t ts = now_ms();
+    const uint32_t until = ts + hold_ms;
+    const uint32_t cur = s_transceiver_hold_until_ms.load(std::memory_order_acquire);
+    if (cur == 0 || static_cast<int32_t>(until - cur) > 0) {
+        s_transceiver_hold_until_ms.store(until ? until : 1U, std::memory_order_release);
+    }
 #if CONFIG_IDF_TARGET_ESP32S3
     dual_can_wake_from_sleep();
 #endif
@@ -325,12 +330,77 @@ esp_err_t relay_can_hal_transmit(uint8_t port,
     return ret;
 }
 
+bool relay_can_hal_receive(uint8_t port, RelayCanRxFrame* out) {
+    if (port >= RELAY_BOARD_PORTS || !out) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(s_can_mutex);
+    const PortConfigState& ps = s_ports[port];
+    if (!ps.hw_online || ps.phy_mode == RelayPhyMode::OFF) {
+        return false;
+    }
+
+    if (port == 0 && RELAY_PORT0_IS_TWAI) {
+        if (!s_twai_installed || !s_twai_running) {
+            return false;
+        }
+        twai_message_t msg = {};
+        if (twai_receive(&msg, 0) != ESP_OK) {
+            return false;
+        }
+        out->can_id = msg.identifier;
+        out->len = (msg.data_length_code > RELAY_CLASSIC_MAX_DLC)
+            ? RELAY_CLASSIC_MAX_DLC
+            : msg.data_length_code;
+        out->flags = 0;
+        if (msg.extd) out->flags |= RELAY_FRAME_FLAG_EXTD;
+        if (msg.rtr)  out->flags |= RELAY_FRAME_FLAG_RTR;
+        if (out->len > 0) {
+            memcpy(out->data, msg.data, out->len);
+        }
+        board_led_can_activity();
+        return true;
+    }
+
+#if CONFIG_IDF_TARGET_ESP32S3
+    const can_bus_t bus = (port == 0) ? CAN_BUS_0 : CAN_BUS_1;
+    if (!dual_can_is_available(bus) || dual_can_is_sleeping(bus)) {
+        return false;
+    }
+    can_fd_frame_t frame = {};
+    if (dual_can_poll_receive(bus, &frame) != ESP_OK) {
+        return false;
+    }
+    out->can_id = frame.identifier;
+    out->len = (frame.len > RELAY_FD_MAX_DLC) ? RELAY_FD_MAX_DLC : frame.len;
+    out->flags = 0;
+    if (frame.flags.extd) out->flags |= RELAY_FRAME_FLAG_EXTD;
+    if (frame.flags.fdf)  out->flags |= RELAY_FRAME_FLAG_FDF;
+    if (frame.flags.brs)  out->flags |= RELAY_FRAME_FLAG_BRS;
+    if (frame.flags.rtr)  out->flags |= RELAY_FRAME_FLAG_RTR;
+    if (out->len > 0) {
+        memcpy(out->data, frame.data, out->len);
+    }
+    board_led_can_activity();
+    return true;
+#else
+    return false;
+#endif
+}
+
 bool relay_can_hal_is_port_ready(uint8_t port) {
     if (port >= RELAY_BOARD_PORTS) return false;
     std::lock_guard<std::mutex> lock(s_can_mutex);
     return s_ports[port].hw_online &&
            s_ports[port].phy_mode != RelayPhyMode::OFF &&
            !s_ports[port].listen_only;
+}
+
+bool relay_can_hal_is_port_rx_ready(uint8_t port) {
+    if (port >= RELAY_BOARD_PORTS) return false;
+    std::lock_guard<std::mutex> lock(s_can_mutex);
+    return s_ports[port].hw_online &&
+           s_ports[port].phy_mode != RelayPhyMode::OFF;
 }
 
 bool relay_can_hal_is_port_fd_enabled(uint8_t port) {
@@ -375,6 +445,19 @@ void relay_can_hal_set_plan_active(bool active) {
     }
 }
 
+void relay_can_hal_set_rx_active(bool active) {
+    s_rx_active.store(active, std::memory_order_release);
+    if (active && !s_standby_hint.load(std::memory_order_acquire)) {
+        std::lock_guard<std::mutex> lock(s_can_mutex);
+        wake_transceivers_now(TX_POST_SETTLE_MS);
+    }
+}
+
+void relay_can_hal_hold_active(uint32_t hold_ms) {
+    std::lock_guard<std::mutex> lock(s_can_mutex);
+    wake_transceivers_now(hold_ms);
+}
+
 void relay_can_hal_set_standby_hint(bool standby) {
     s_standby_hint.store(standby, std::memory_order_release);
 }
@@ -397,9 +480,17 @@ void relay_can_hal_tick(void) {
         }
     }
 
-    // 2. Drive transceivers to Standby whenever idle (synchronized under s_can_mutex
+    // 2. Keep transceivers awake while an RX filter is active and car is not in standby;
+    //    otherwise drive transceivers to Standby whenever idle (synchronized under s_can_mutex
     //    so relay_can_hal_transmit() on esp_timer can never be raced into STB=1 mid-TX).
-    if (!s_plan_active.load(std::memory_order_acquire)) {
+    const bool rx_awake = s_rx_active.load(std::memory_order_acquire) &&
+                          !s_standby_hint.load(std::memory_order_acquire);
+    if (rx_awake) {
+#if CONFIG_IDF_TARGET_ESP32S3
+        dual_can_wake_from_sleep();
+#endif
+        board_can_set_standby(false);
+    } else if (!s_plan_active.load(std::memory_order_acquire)) {
         const uint32_t hold_until = s_transceiver_hold_until_ms.load(std::memory_order_acquire);
         const uint32_t ts = now_ms();
         if (hold_until == 0 || static_cast<int32_t>(ts - hold_until) >= 0) {

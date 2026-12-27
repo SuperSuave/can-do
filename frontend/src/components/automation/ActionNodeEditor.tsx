@@ -3386,6 +3386,20 @@ export function ActionNodeEditor({
                       </p>
                     )}
                   </div>
+                  <div className="sm:col-span-2">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-[11px] font-sans text-muted">HUD line 2 (optional)</label>
+                      <span className="text-[11px] font-mono text-muted">{(act.subtitle || '').length}/32</span>
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={32}
+                      value={act.subtitle || ''}
+                      onChange={e => onUpdate({ ...act, subtitle: e.target.value })}
+                      placeholder="Subtitle for 2-line HUD (cluster shows 'message: subtitle')"
+                      className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-foreground"
+                    />
+                  </div>
                 </>
               );
             })()}
