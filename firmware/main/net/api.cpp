@@ -4780,6 +4780,17 @@ static esp_err_t api_nav_handler(httpd_req_t *req) {
         }
     }
 
+    cJSON *ar_horizon_item = cJSON_GetObjectItem(root, "ar_horizon");
+    if (ar_horizon_item && cJSON_IsString(ar_horizon_item)) {
+        if (strcmp(ar_horizon_item->valuestring, "block") == 0) {
+            hud_nav_set_ar_horizon_mode(HUD_AR_HORIZON_BLOCK);
+        } else if (strcmp(ar_horizon_item->valuestring, "passthrough") == 0) {
+            hud_nav_set_ar_horizon_mode(HUD_AR_HORIZON_PASSTHROUGH);
+        } else if (strcmp(ar_horizon_item->valuestring, "auto") == 0) {
+            hud_nav_set_ar_horizon_mode(HUD_AR_HORIZON_AUTO);
+        }
+    }
+
     bool updated = hud_nav_update(&instr);
     cJSON_Delete(root);
 
@@ -4791,6 +4802,31 @@ static esp_err_t api_nav_handler(httpd_req_t *req) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to update HUD navigation");
         return ESP_OK;
     }
+}
+
+static esp_err_t api_nav_get_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    hud_nav_status_t st = {};
+    hud_nav_get_status(&st);
+    const char *plat_str = (st.platform == HUD_PLATFORM_GEN2_CCAN) ? "gen2" : "egmp";
+    const char *ar_mode_str = (st.ar_horizon_mode == HUD_AR_HORIZON_BLOCK) ? "block"
+                            : (st.ar_horizon_mode == HUD_AR_HORIZON_PASSTHROUGH) ? "passthrough"
+                            : "auto";
+    char resp[256];
+    snprintf(resp, sizeof(resp),
+             "{\"active\":%s,\"platform\":\"%s\",\"ar_horizon\":\"%s\","
+             "\"ar_hud_detected\":%s,\"ar_hud_adasmap_mask\":\"0x%04X\","
+             "\"factory_route_active\":%s,\"adasis_suppressed\":%s}",
+             st.active ? "true" : "false",
+             plat_str,
+             ar_mode_str,
+             st.ar_hud_detected ? "true" : "false",
+             (unsigned int)st.ar_hud_adasmap_mask,
+             st.factory_route_active ? "true" : "false",
+             st.adasis_suppressed ? "true" : "false");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, resp);
+    return ESP_OK;
 }
 
 static void ws_send_initial_snapshot(void *arg) {
@@ -5522,6 +5558,7 @@ httpd_handle_t start_webserver(void) {
         reg_uri("/api/location", HTTP_GET, api_get_phone_location_handler);
         reg_uri("/api/location", HTTP_POST, api_phone_location_handler);
         reg_uri("/api/notify", HTTP_POST, api_notify_handler);
+        reg_uri("/api/nav", HTTP_GET, api_nav_get_handler);
         reg_uri("/api/nav", HTTP_POST, api_nav_handler);
         reg_uri("/api/test_automation", HTTP_POST, api_test_automation_handler);
         reg_uri("/api/automations/test", HTTP_POST, api_test_automation_handler);

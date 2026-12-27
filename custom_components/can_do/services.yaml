@@ -72,14 +72,14 @@ set_hud_nav:
           unit_of_measurement: m
     bars:
       name: Proximity Countdown Bars
-      description: Number of countdown blocks shown as turn approaches (0 to 8).
+      description: Proximity countdown bar graph shown as turn approaches (0=hidden, 1–8 blocks or 10–100% on E-GMP 0x640 D8).
       example: 4
       default: 0
       required: false
       selector:
         number:
           min: 0
-          max: 8
+          max: 100
     street:
       name: Street Name
       description: Street or road name displayed on the cluster navigation screen (e.g. "Main St").
@@ -118,15 +118,28 @@ set_hud_nav:
         object:
     platform:
       name: Vehicle HUD Platform
-      description: Optional HUD protocol override (egmp = M-CAN 0x4CC/0x4E8/0x63E, gen2 = legacy C-CAN 0x562).
+      description: Optional HUD protocol override (egmp = M-CAN 0x4CC/0x4E8/0x63E/0x640/0x642 in both Standard and AR HUD modes, gen2 = legacy C-CAN 0x562).
       required: false
       selector:
         select:
           options:
-            - label: E-GMP M-CAN (0x4CC / 0x4E8 / 0x63E)
+            - label: E-GMP M-CAN (0x4CC / 0x4E8 / 0x63E / 0x640 / 0x642)
               value: egmp
             - label: Legacy Gen 2 C-CAN (0x562)
               value: gen2
+    ar_horizon:
+      name: AR-HUD ADASIS v2.3 Horizon Policy
+      description: Controls MITM handling of factory ADASIS v2.3 electronic horizon frames (0x4B4–0x4C1, 0x4DC, 0x4DE) on AR-HUD vehicles while third-party TBT is active. Auto suppresses ADASIS only if factory nav simultaneously has an active route.
+      required: false
+      selector:
+        select:
+          options:
+            - label: Auto (Suppress Only on Dual-Route Conflict)
+              value: auto
+            - label: Passthrough (Preserve HDA/NSCC Horizon)
+              value: passthrough
+            - label: Block Always While Active
+              value: block
 
 clear_hud_nav:
   name: Clear HUD Navigation

@@ -13,26 +13,27 @@ import java.util.regex.Pattern;
  * hud_nav.c (op="nav") and track_popup.c (op="notify").
  */
 public final class NavNotificationParser {
-    // hud_maneuver_icon_t codes from firmware/main/subsystems/hud_nav.h
+    // Verified E-GMP 0x4CC Navigation.DisplayType codes matching firmware/main/subsystems/hud_nav.h
+    // (identical across Standard 0x02 and AR 0x03 HUD modes; turns use 0x0D with direction_deg angle)
     public static final int ICON_NONE = 0x00;
-    public static final int ICON_STRAIGHT = 0x01;
-    public static final int ICON_SLIGHT_RIGHT = 0x02;
-    public static final int ICON_TURN_RIGHT = 0x03;
-    public static final int ICON_SHARP_RIGHT = 0x04;
-    public static final int ICON_UTURN_LEFT = 0x05;
-    public static final int ICON_UTURN_RIGHT = 0x06;
-    public static final int ICON_SLIGHT_LEFT = 0x07;
-    public static final int ICON_TURN_LEFT = 0x08;
-    public static final int ICON_SHARP_LEFT = 0x09;
-    public static final int ICON_ROUNDABOUT_1 = 0x0A;
-    public static final int ICON_ROUNDABOUT_2 = 0x0B;
-    public static final int ICON_ROUNDABOUT_3 = 0x0C;
-    public static final int ICON_ROUNDABOUT_4 = 0x0D;
-    public static final int ICON_FORK_LEFT = 0x0E;
-    public static final int ICON_FORK_RIGHT = 0x0F;
-    public static final int ICON_OFFRAMP_LEFT = 0x10;
+    public static final int ICON_DESTINATION = 0x03;
+    public static final int ICON_STRAIGHT = 0x0B;
+    public static final int ICON_SLIGHT_RIGHT = 0x0D;
+    public static final int ICON_TURN_RIGHT = 0x0D;
+    public static final int ICON_SHARP_RIGHT = 0x0D;
+    public static final int ICON_SLIGHT_LEFT = 0x0D;
+    public static final int ICON_TURN_LEFT = 0x0D;
+    public static final int ICON_SHARP_LEFT = 0x0D;
     public static final int ICON_OFFRAMP_RIGHT = 0x11;
-    public static final int ICON_DESTINATION = 0x1F;
+    public static final int ICON_OFFRAMP_LEFT = 0x12;
+    public static final int ICON_FORK_RIGHT = 0x19;
+    public static final int ICON_FORK_LEFT = 0x1A;
+    public static final int ICON_ROUNDABOUT_1 = 0x1B;
+    public static final int ICON_ROUNDABOUT_2 = 0x1B;
+    public static final int ICON_ROUNDABOUT_3 = 0x1B;
+    public static final int ICON_ROUNDABOUT_4 = 0x1B;
+    public static final int ICON_UTURN_LEFT = 0x1F;
+    public static final int ICON_UTURN_RIGHT = 0x1F;
 
     public static final int MAX_STREET_CHARS = 40;
     public static final int MAX_POPUP_CHARS = 50; // TRACK_POPUP_MAX_TEXT_CODE_UNITS
@@ -79,7 +80,7 @@ public final class NavNotificationParser {
         }
 
         public String signature() {
-            return icon + "|" + distanceMeters + "|" + barGraph + "|" + cameraAlert + "|" + street;
+            return icon + "|" + directionDeg + "|" + distanceMeters + "|" + barGraph + "|" + cameraAlert + "|" + street;
         }
     }
 

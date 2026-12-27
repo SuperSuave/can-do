@@ -120,6 +120,7 @@ export interface HudNavPayload {
   lanes?: number;
   lane_directions?: number[];
   lane_recommended?: number[];
+  ar_horizon?: 'auto' | 'passthrough' | 'block';
 }
 
 export type ClusterNotifyLevel = 'info' | 'warning' | 'error' | 'raw';

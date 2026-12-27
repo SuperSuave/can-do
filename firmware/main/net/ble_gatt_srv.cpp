@@ -2226,6 +2226,17 @@ static void handle_cmd_write(const GattRxItem& item) {
             }
         }
 
+        cJSON* ar_horizon = cJSON_GetObjectItem(root, "ar_horizon");
+        if (ar_horizon && cJSON_IsString(ar_horizon)) {
+            if (strcmp(ar_horizon->valuestring, "block") == 0) {
+                hud_nav_set_ar_horizon_mode(HUD_AR_HORIZON_BLOCK);
+            } else if (strcmp(ar_horizon->valuestring, "passthrough") == 0) {
+                hud_nav_set_ar_horizon_mode(HUD_AR_HORIZON_PASSTHROUGH);
+            } else if (strcmp(ar_horizon->valuestring, "auto") == 0) {
+                hud_nav_set_ar_horizon_mode(HUD_AR_HORIZON_AUTO);
+            }
+        }
+
         // Call hud_nav_update while root is still alive (instr.street_name points into root)
         bool ok = hud_nav_update(&instr);
         cJSON_Delete(root);

@@ -79,6 +79,48 @@ def encode_egmp_tbt_sub2_0x63e(distance_meters: int, active: bool = True) -> byt
     ])
 
 
+def scale_egmp_bar_graph_pct(bar_graph: int) -> int:
+    """Scale bar_graph (1-8 blocks, 9-10 tenths, or 10-100%) to verified 0x640 D7 (0..100 in 10% steps)."""
+    if bar_graph in (0, 0x0F, 0xFF):
+        return 0
+    if bar_graph <= 8:
+        return ((bar_graph * 10 + 4) // 8) * 10
+    if bar_graph <= 10:
+        return bar_graph * 10
+    if bar_graph >= 100:
+        return 100
+    return ((bar_graph + 5) // 10) * 10
+
+
+def encode_egmp_remaindis_0x640(
+    distance_meters: int,
+    bar_graph: int = 0,
+    active: bool = True,
+) -> bytes:
+    """Encode verified E-GMP M-CAN REMAINDIS / TBT_TRAP_INFO frame (0x640)."""
+    if not active:
+        return bytes([0xFF, 0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0xFF, 0x00])
+    dist_int, tenths, unit = scale_egmp_distance(distance_meters)
+    unit_tenths = 0xFF if dist_int == 0xFFFF else (((unit & 0x0F) << 4) | (tenths & 0x0F))
+    return bytes([
+        dist_int & 0xFF,
+        (dist_int >> 8) & 0xFF,
+        unit_tenths,
+        0x00,
+        0xFF,
+        0xFF,
+        0xFF,
+        scale_egmp_bar_graph_pct(bar_graph),
+    ])
+
+
+def encode_egmp_clu_pe14_0x642(active: bool = True) -> bytes:
+    """Encode verified E-GMP M-CAN CLU_PE_E_14 neutral active/idle frame (0x642)."""
+    if not active:
+        return bytes([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00])
+    return bytes([0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00])
+
+
 def encode_egmp_street_isotp(street_name: str) -> bytes:
     """Encode E-GMP crossroad/street ISO-TP payload (0x6E7 / 0x6DF, opcode 0xF0 + UTF-16LE)."""
     if not street_name:
@@ -191,8 +233,45 @@ class TestHudNavProtocol(unittest.TestCase):
         clamped = encode_egmp_lane_guidance_isotp(12)
         self.assertEqual(clamped[1], 8)
 
+    def test_companion_0x640_remaindis_bar_graph_and_0x642_clu_pe14(self) -> None:
+        """Verify 0x640 (REMAINDIS + TBT_TRAP_INFO bar graph) and 0x642 (CLU_PE_E_14) layouts."""
+        # 250 m (0x00FA LE, unit=0 m, tenths=0 -> D2=0x00), 4/8 bars -> 50% (0x32)
+        self.assertEqual(
+            encode_egmp_remaindis_0x640(distance_meters=250, bar_graph=4, active=True),
+            bytes([0xFA, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x32]),
+        )
+        # 1900 m -> 1.9 km (0x0001 LE, unit=1 km high nibble, tenths=9 low nibble -> D2=0x19), 90% bar (0x5A)
+        self.assertEqual(
+            encode_egmp_remaindis_0x640(distance_meters=1900, bar_graph=90, active=True),
+            bytes([0x01, 0x00, 0x19, 0x00, 0xFF, 0xFF, 0xFF, 0x5A]),
+        )
+        # Legacy Gen2 inactive sentinel 0x0F maps cleanly to 0x00 (hidden) on E-GMP 0x640 D7
+        self.assertEqual(scale_egmp_bar_graph_pct(0), 0)
+        self.assertEqual(scale_egmp_bar_graph_pct(0x0F), 0)
+        self.assertEqual(scale_egmp_bar_graph_pct(0xFF), 0)
+        self.assertEqual(scale_egmp_bar_graph_pct(1), 10)
+        self.assertEqual(scale_egmp_bar_graph_pct(4), 50)
+        self.assertEqual(scale_egmp_bar_graph_pct(8), 100)
+        self.assertEqual(scale_egmp_bar_graph_pct(10), 100)
+        self.assertEqual(scale_egmp_bar_graph_pct(50), 50)
+        self.assertEqual(scale_egmp_bar_graph_pct(100), 100)
+
+        # Empirical EV6 idle 0x640 and active/idle 0x642 frames
+        self.assertEqual(
+            encode_egmp_remaindis_0x640(0, 0, active=False),
+            bytes([0xFF, 0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0xFF, 0x00]),
+        )
+        self.assertEqual(
+            encode_egmp_clu_pe14_0x642(active=True),
+            bytes([0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00]),
+        )
+        self.assertEqual(
+            encode_egmp_clu_pe14_0x642(active=False),
+            bytes([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00]),
+        )
+
     def test_catalog_and_firmware_use_verified_egmp_ids(self) -> None:
-        """Verify catalog and firmware migrated off legacy 0x29B/0x29C/0x6E2 to verified E-GMP IDs."""
+        """Verify catalog, firmware, and Android companion use verified E-GMP TBT + AR-HUD IDs."""
         catalog = json.loads((REPO_ROOT / "catalog" / "can_do_catalog.json").read_text(encoding="utf-8"))
         by_id = {c["id"]: c for c in catalog["commands"]}
 
@@ -204,23 +283,43 @@ class TestHudNavProtocol(unittest.TestCase):
         self.assertEqual(hud["network"]["street_fc_can_id"], "0x6C5")
         self.assertEqual(
             hud["network"]["mitm"]["block_can_ids"],
-            ["0x4CC", "0x4E8", "0x63E", "0x6E7", "0x6DF", "0x680", "0x681"],
+            ["0x4CC", "0x4E8", "0x63E", "0x640", "0x642", "0x6E7", "0x6DF", "0x680", "0x681"],
         )
+        # ADASIS v2.3 must NOT be unconditionally blocked in catalog MITM (would starve HDA/NSCC/ISLA)
+        self.assertNotIn("0x4B4", hud["network"]["mitm"]["block_can_ids"])
         self.assertEqual(
             hud["network"]["mitm"]["reverse_block_can_ids"],
             ["0x6C5", "0x6F4", "0x6D0", "0x6AA"],
         )
 
         hud_c = (REPO_ROOT / "firmware" / "main" / "subsystems" / "hud_nav.c").read_text(encoding="utf-8")
-        self.assertIn("0x4CCU", hud_c)
-        self.assertIn("0x4E8U", hud_c)
-        self.assertIn("0x63EU", hud_c)
-        self.assertIn("0x6E7U", hud_c)
-        self.assertIn("0x6DFU", hud_c)
-        self.assertIn("0x680U", hud_c)
-        self.assertIn("0x681U", hud_c)
+        for expected_id in (
+            "0x4CCU", "0x4E8U", "0x63EU", "0x640U", "0x642U", "0x644U",
+            "0x6E7U", "0x6DFU", "0x680U", "0x681U",
+            "0x661U", "0x4B4U", "0x4B5U", "0x4B8U", "0x4B9U",
+            "0x4BAU", "0x4BCU", "0x4BDU", "0x4BEU", "0x4BFU",
+            "0x4C1U", "0x4DCU", "0x4DEU",
+        ):
+            self.assertIn(expected_id, hud_c)
+        self.assertIn("should_suppress_adasis_v23_now", hud_c)
         self.assertNotIn("0x29BU", hud_c)
         self.assertNotIn("0x29CU", hud_c)
+
+        # Android NavNotificationParser must use verified E-GMP 0x4CC DisplayType codes
+        parser_java = (
+            REPO_ROOT / "mobile" / "android" / "app" / "src" / "main" / "java"
+            / "io" / "cando" / "companion" / "NavNotificationParser.java"
+        ).read_text(encoding="utf-8")
+        self.assertIn("ICON_STRAIGHT = 0x0B;", parser_java)
+        self.assertIn("ICON_TURN_RIGHT = 0x0D;", parser_java)
+        self.assertIn("ICON_TURN_LEFT = 0x0D;", parser_java)
+        self.assertIn("ICON_DESTINATION = 0x03;", parser_java)
+        self.assertIn("ICON_OFFRAMP_RIGHT = 0x11;", parser_java)
+        self.assertIn("ICON_OFFRAMP_LEFT = 0x12;", parser_java)
+        self.assertIn("ICON_FORK_RIGHT = 0x19;", parser_java)
+        self.assertIn("ICON_FORK_LEFT = 0x1A;", parser_java)
+        self.assertIn("ICON_ROUNDABOUT_1 = 0x1B;", parser_java)
+        self.assertIn("ICON_UTURN_LEFT = 0x1F;", parser_java)
 
 
 if __name__ == "__main__":

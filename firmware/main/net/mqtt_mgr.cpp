@@ -1554,6 +1554,17 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                             }
                         }
 
+                        cJSON* ar_horizon_item = cJSON_GetObjectItem(root, "ar_horizon");
+                        if (ar_horizon_item && cJSON_IsString(ar_horizon_item)) {
+                            if (strcmp(ar_horizon_item->valuestring, "block") == 0) {
+                                hud_nav_set_ar_horizon_mode(HUD_AR_HORIZON_BLOCK);
+                            } else if (strcmp(ar_horizon_item->valuestring, "passthrough") == 0) {
+                                hud_nav_set_ar_horizon_mode(HUD_AR_HORIZON_PASSTHROUGH);
+                            } else if (strcmp(ar_horizon_item->valuestring, "auto") == 0) {
+                                hud_nav_set_ar_horizon_mode(HUD_AR_HORIZON_AUTO);
+                            }
+                        }
+
                         hud_nav_update(&instr);
                     }
                     cJSON_Delete(root);

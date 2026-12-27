@@ -15,9 +15,32 @@
 #define HUD_NAV_SOURCE_BUS      (can_get_mitm_module_bus())
 
 // Verified E-GMP M-CAN TBT Arbitration IDs (EV6 Micom dec_micom_sw.bin + live EV6 logs)
+// Note: Both Standard (0x02) and AR (0x03) HUD modes consume this identical 2D TBT set.
 #define HUD_NAV_EGMP_TBT_ID             0x4CCU // TBT_INFO (primary maneuver, 8B classic CAN)
 #define HUD_NAV_EGMP_SUB_INFO_ID        0x4E8U // TBT_SUB_INFO (remaining dist, ETA, compass, flag)
 #define HUD_NAV_EGMP_SUB_INFO2_ID       0x63EU // TBT_SUB_INFO2_C (point 1 & point 2 distances)
+#define HUD_NAV_EGMP_REMAINDIS_ID       0x640U // REMAINDIS / ROADEVENTINFO_C / TBT_TRAP_INFO (D7 = bar graph 0..100%)
+#define HUD_NAV_EGMP_CLU_PE14_ID        0x642U // CLU_PE_E_14 (advanced junction/pattern guidance)
+#define HUD_NAV_EGMP_THEME_ID           0x644U // THEME_E_01 (TBT color theme; passed through to preserve drive-mode theme)
+
+// AR-HUD ADASIS v2.3 Electronic Horizon handshake & stream IDs (EV6 Micom FUN_0007417c / FUN_000cfcd8)
+#define HUD_NAV_EGMP_HUD_STATUS_ID      0x661U // HUD status RX; D3..D4 LE = HUD_REQUIRED_ADASMAP_MSG
+#define HUD_NAV_EGMP_V23_POS_ID         0x4B4U // V2_3_POS_PE (live position/offset along route)
+#define HUD_NAV_EGMP_V23_PATH_ID        0x4B5U // V2_3_PATH_PE_00 (path geometry, turn angle, lanes, slope)
+#define HUD_NAV_EGMP_V23_META_ID        0x4B8U // V2_3_META_E
+#define HUD_NAV_EGMP_V23_SEG_ID         0x4B9U // V2_3_SEG_E
+#define HUD_NAV_EGMP_V23_PROSHORT0_ID   0x4BAU // V2_3_PROSHORT_E_00
+#define HUD_NAV_EGMP_V23_PROSHORT_RSVD  0x4BBU // Reserved ADASIS v2.3 range slot
+#define HUD_NAV_EGMP_V23_PROSHORT1_ID   0x4BCU // V2_3_PROSHORT_E_01
+#define HUD_NAV_EGMP_V23_PROSHORT2_ID   0x4BDU // V2_3_PROSHORT_E_02
+#define HUD_NAV_EGMP_V23_PROLONG_ID     0x4BEU // V2_3_PROLONG_E
+#define HUD_NAV_EGMP_V23_STUB_ID        0x4BFU // V2_3_STUB_E
+#define HUD_NAV_EGMP_V23_SEG_SUB_ID     0x4C1U // V2_3_SEG_SUB_E
+#define HUD_NAV_EGMP_V23_PROSH_SUB_ID   0x4DCU // V2_3_PROSHORT_SUB_E
+#define HUD_NAV_EGMP_V23_PROLN_SUB_ID   0x4DEU // V2_3_PROLONG_SUB_E
+
+#define HUD_FACTORY_ROUTE_STALE_US      3000000LL // 3s without active factory 0x4CC -> assume idle
+#define HUD_AR_HUD_STALE_US             5000000LL // 5s without 0x661 -> stale
 
 // Mirrored E-GMP M-CAN ISO-TP channels (Cluster + HUD)
 #define HUD_NAV_EGMP_TEXT_CLU_TX_ID     0x6E7U // Crossroad/Dest text -> Cluster (opcode 0xF0/0xF2/0xF4)
@@ -58,9 +81,16 @@
 #define PENDING_CH_HUD                  (1U << 1)
 
 static hud_platform_type_t s_platform = HUD_PLATFORM_EGMP_CANFD;
-static bool s_nav_active = false;
+static volatile hud_ar_horizon_mode_t s_ar_horizon_mode = HUD_AR_HORIZON_AUTO;
+static volatile bool s_nav_active = false;
 static uint8_t s_clear_frames_remaining = 0U;
 static uint8_t s_alive_counter = 0U;
+
+// Lock-free telemetry sniffed on can_rx_task for AR-HUD / dual-route conflict detection
+static volatile uint16_t s_ar_hud_adasmap_mask = 0U;
+static volatile int64_t s_ar_hud_last_seen_us = 0;
+static volatile bool s_factory_route_active = false;
+static volatile int64_t s_factory_route_last_us = 0;
 
 static hud_nav_instruction_t s_current_instruction = {0};
 static char s_active_street_name[HUD_MAX_STREET_CHARS * 4] = {0};
@@ -96,6 +126,77 @@ static void scale_egmp_distance(uint16_t distance_meters, uint16_t *out_int, uin
         *out_tenths = 0U;
         *out_unit = HUD_UNIT_METERS;
     }
+}
+
+static uint8_t scale_egmp_bar_graph_pct(uint8_t bar_graph) {
+    // Verified EV6 0x640 D7 (TBT_TRAP_INFO barGraphLevel): 0..100 in 10% steps (0x00..0x64; 0x00 = hidden).
+    // Accepts legacy 1..8 countdown blocks, 9..10 tenths, 10..100 percent, or 0/0x0F/0xFF inactive sentinels.
+    if (bar_graph == 0U || bar_graph == 0x0FU || bar_graph == 0xFFU) {
+        return 0x00U;
+    }
+    if (bar_graph <= 8U) {
+        return (uint8_t)(((bar_graph * 10U + 4U) / 8U) * 10U);
+    }
+    if (bar_graph <= 10U) {
+        return (uint8_t)(bar_graph * 10U);
+    }
+    if (bar_graph >= 100U) {
+        return 100U;
+    }
+    return (uint8_t)(((bar_graph + 5U) / 10U) * 10U);
+}
+
+static bool is_egmp_adasis_v23_id(uint32_t id) {
+    switch (id) {
+        case HUD_NAV_EGMP_V23_POS_ID:
+        case HUD_NAV_EGMP_V23_PATH_ID:
+        case HUD_NAV_EGMP_V23_META_ID:
+        case HUD_NAV_EGMP_V23_SEG_ID:
+        case HUD_NAV_EGMP_V23_PROSHORT0_ID:
+        case HUD_NAV_EGMP_V23_PROSHORT_RSVD:
+        case HUD_NAV_EGMP_V23_PROSHORT1_ID:
+        case HUD_NAV_EGMP_V23_PROSHORT2_ID:
+        case HUD_NAV_EGMP_V23_PROLONG_ID:
+        case HUD_NAV_EGMP_V23_STUB_ID:
+        case HUD_NAV_EGMP_V23_SEG_SUB_ID:
+        case HUD_NAV_EGMP_V23_PROSH_SUB_ID:
+        case HUD_NAV_EGMP_V23_PROLN_SUB_ID:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static bool is_factory_tbt_icon_active(uint8_t icon) {
+    return (icon != HUD_MANEUVER_NONE &&
+            icon != HUD_MANEUVER_NO_INFO &&
+            icon != HUD_MANEUVER_NO_ROUTE_COMPASS);
+}
+
+static bool is_factory_route_active_now(int64_t now_us) {
+    if (!s_factory_route_active) {
+        return false;
+    }
+    int64_t last_us = s_factory_route_last_us;
+    if (last_us <= 0 || (now_us - last_us) > HUD_FACTORY_ROUTE_STALE_US) {
+        return false;
+    }
+    return true;
+}
+
+static bool should_suppress_adasis_v23_now(int64_t now_us) {
+    if (!s_nav_active || s_platform != HUD_PLATFORM_EGMP_CANFD) {
+        return false;
+    }
+    hud_ar_horizon_mode_t mode = s_ar_horizon_mode;
+    if (mode == HUD_AR_HORIZON_BLOCK) {
+        return true;
+    }
+    if (mode == HUD_AR_HORIZON_PASSTHROUGH) {
+        return false;
+    }
+    // HUD_AR_HORIZON_AUTO: only suppress when factory nav simultaneously has an active route
+    return is_factory_route_active_now(now_us);
 }
 
 static bool start_isotp_on_channel_unlocked(uint32_t tx_id, uint32_t fc_id, uint8_t padding,
@@ -326,9 +427,14 @@ extern bool can_engine_is_bus_awake(uint32_t max_silence_ms);
 
 void hud_nav_init(hud_platform_type_t platform) {
     s_platform = platform;
+    s_ar_horizon_mode = HUD_AR_HORIZON_AUTO;
     s_nav_active = false;
     s_clear_frames_remaining = 0U;
     s_alive_counter = 0U;
+    s_ar_hud_adasmap_mask = 0U;
+    s_ar_hud_last_seen_us = 0;
+    s_factory_route_active = false;
+    s_factory_route_last_us = 0;
     s_pending_street_mask = 0U;
     s_pending_clear_street_mask = 0U;
     s_pending_lane_mask = 0U;
@@ -364,7 +470,33 @@ void hud_nav_set_platform(hud_platform_type_t platform) {
         s_platform = platform;
     }
     ESP_LOGI(TAG, "Switched HUD platform to %s",
-             (s_platform == HUD_PLATFORM_GEN2_CCAN) ? "gen2 (0x562)" : "egmp (0x4CC/0x4E8/0x63E)");
+             (s_platform == HUD_PLATFORM_GEN2_CCAN) ? "gen2 (0x562)" : "egmp (0x4CC/0x4E8/0x63E/0x640/0x642)");
+}
+
+void hud_nav_set_ar_horizon_mode(hud_ar_horizon_mode_t mode) {
+    s_ar_horizon_mode = mode;
+    const char *mode_str = (mode == HUD_AR_HORIZON_BLOCK) ? "block"
+                         : (mode == HUD_AR_HORIZON_PASSTHROUGH) ? "passthrough"
+                         : "auto";
+    ESP_LOGI(TAG, "Set AR-HUD ADASIS v2.3 horizon MITM mode to %s", mode_str);
+}
+
+void hud_nav_get_status(hud_nav_status_t *out_status) {
+    if (!out_status) {
+        return;
+    }
+    int64_t now_us = esp_timer_get_time();
+    int64_t ar_last = s_ar_hud_last_seen_us;
+    bool ar_fresh = (ar_last > 0 && (now_us - ar_last) <= HUD_AR_HUD_STALE_US);
+    uint16_t ar_mask = ar_fresh ? s_ar_hud_adasmap_mask : 0U;
+
+    out_status->active = s_nav_active;
+    out_status->platform = s_platform;
+    out_status->ar_horizon_mode = s_ar_horizon_mode;
+    out_status->ar_hud_detected = (ar_mask != 0U);
+    out_status->ar_hud_adasmap_mask = ar_mask;
+    out_status->factory_route_active = is_factory_route_active_now(now_us);
+    out_status->adasis_suppressed = should_suppress_adasis_v23_now(now_us);
 }
 
 void hud_nav_tick_100ms(void) {
@@ -397,17 +529,25 @@ void hud_nav_tick_100ms(void) {
     twai_message_t tbt_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
     twai_message_t sub_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
     twai_message_t sub2_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
+    twai_message_t remain_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
+    twai_message_t clu14_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
     bool send_sub = false;
     bool send_sub2 = false;
+    bool send_remain = false;
+    bool send_clu14 = false;
 
     s_alive_counter = (s_alive_counter + 1U) & 0x0FU;
 
     if (platform == HUD_PLATFORM_EGMP_CANFD) {
-        tbt_frame.identifier = HUD_NAV_EGMP_TBT_ID;       // 0x4CC
-        sub_frame.identifier = HUD_NAV_EGMP_SUB_INFO_ID;  // 0x4E8
+        tbt_frame.identifier = HUD_NAV_EGMP_TBT_ID;        // 0x4CC
+        sub_frame.identifier = HUD_NAV_EGMP_SUB_INFO_ID;   // 0x4E8
         sub2_frame.identifier = HUD_NAV_EGMP_SUB_INFO2_ID; // 0x63E
+        remain_frame.identifier = HUD_NAV_EGMP_REMAINDIS_ID; // 0x640
+        clu14_frame.identifier = HUD_NAV_EGMP_CLU_PE14_ID; // 0x642
         send_sub = true;
         send_sub2 = true;
+        send_remain = true;
+        send_clu14 = true;
 
         if (s_nav_active) {
             uint16_t dist_int = 0xFFFFU;
@@ -463,6 +603,33 @@ void hud_nav_tick_100ms(void) {
             sub2_frame.data[5] = 0xFFU;
             sub2_frame.data[6] = 0x00U;
             sub2_frame.data[7] = 0x00U;
+
+            // 0x640 (REMAINDIS / ROADEVENTINFO_C / TBT_TRAP_INFO):
+            //   D0-D1: Remaining distance to maneuver, 16-bit LE (0xFFFF invalid)
+            //   D2:    (scale_unit << 4) | tenths (0xFF invalid; nibbles swapped vs 0x4E8/0x63E)
+            //   D3-D6: 00 FF FF FF (idle nv_display_TG & ROADEVENTINFO_C)
+            //   D7:    barGraphLevel (0..100 in 10% steps: 0x00..0x64; 0x00 hidden)
+            remain_frame.data[0] = (uint8_t)(dist_int & 0xFFU);
+            remain_frame.data[1] = (uint8_t)((dist_int >> 8U) & 0xFFU);
+            remain_frame.data[2] = (dist_int == 0xFFFFU)
+                ? 0xFFU
+                : (uint8_t)(((dist_unit & 0x0FU) << 4U) | (dist_tenths & 0x0FU));
+            remain_frame.data[3] = 0x00U;
+            remain_frame.data[4] = 0xFFU;
+            remain_frame.data[5] = 0xFFU;
+            remain_frame.data[6] = 0xFFU;
+            remain_frame.data[7] = scale_egmp_bar_graph_pct(s_current_instruction.bar_graph);
+
+            // 0x642 (CLU_PE_E_14) — empirical EV6 active-guidance neutral frame
+            // (prevents stale factory advanced junction/pattern guidance from persisting)
+            clu14_frame.data[0] = 0x00U;
+            clu14_frame.data[1] = 0x00U;
+            clu14_frame.data[2] = 0xFFU;
+            clu14_frame.data[3] = 0xFFU;
+            clu14_frame.data[4] = 0xFFU;
+            clu14_frame.data[5] = 0xFFU;
+            clu14_frame.data[6] = 0x00U;
+            clu14_frame.data[7] = 0x00U;
         } else {
             // Clear / idle settle frames matching empirical EV6 idle bus state
             tbt_frame.data[0] = HUD_MANEUVER_NONE;
@@ -491,6 +658,24 @@ void hud_nav_tick_100ms(void) {
             sub2_frame.data[5] = 0xFFU;
             sub2_frame.data[6] = 0x00U;
             sub2_frame.data[7] = 0x00U;
+
+            remain_frame.data[0] = 0xFFU;
+            remain_frame.data[1] = 0xFFU;
+            remain_frame.data[2] = 0xFFU;
+            remain_frame.data[3] = 0x00U;
+            remain_frame.data[4] = 0xFFU;
+            remain_frame.data[5] = 0xFFU;
+            remain_frame.data[6] = 0xFFU;
+            remain_frame.data[7] = 0x00U;
+
+            clu14_frame.data[0] = 0xFFU;
+            clu14_frame.data[1] = 0xFFU;
+            clu14_frame.data[2] = 0xFFU;
+            clu14_frame.data[3] = 0xFFU;
+            clu14_frame.data[4] = 0xFFU;
+            clu14_frame.data[5] = 0xFFU;
+            clu14_frame.data[6] = 0x00U;
+            clu14_frame.data[7] = 0x00U;
 
             if (s_clear_frames_remaining > 0U) {
                 s_clear_frames_remaining--;
@@ -549,15 +734,55 @@ void hud_nav_tick_100ms(void) {
     if (send_sub2) {
         can_send(HUD_NAV_TARGET_BUS, &sub2_frame, pdMS_TO_TICKS(10));
     }
+    if (send_remain) {
+        can_send(HUD_NAV_TARGET_BUS, &remain_frame, pdMS_TO_TICKS(10));
+    }
+    if (send_clu14) {
+        can_send(HUD_NAV_TARGET_BUS, &clu14_frame, pdMS_TO_TICKS(10));
+    }
 }
 
 void hud_nav_rx(const twai_message_t *msg, can_bus_t rx_bus) {
+    if (!msg) {
+        return;
+    }
+
+    if (s_platform == HUD_PLATFORM_EGMP_CANFD) {
+        // Track AR-HUD ADASIS v2.3 handshake from HUD ECU on vehicle bus (0x661 D3..D4 LE)
+        if (rx_bus == HUD_NAV_TARGET_BUS &&
+            msg->identifier == HUD_NAV_EGMP_HUD_STATUS_ID &&
+            msg->data_length_code >= 5U) {
+            s_ar_hud_adasmap_mask = (uint16_t)msg->data[3] | ((uint16_t)msg->data[4] << 8U);
+            s_ar_hud_last_seen_us = esp_timer_get_time();
+        }
+        // Track whether factory Head Unit navigation currently has an active route (source-bus 0x4CC)
+        if (rx_bus == HUD_NAV_SOURCE_BUS &&
+            msg->identifier == HUD_NAV_EGMP_TBT_ID &&
+            msg->data_length_code >= 1U) {
+            s_factory_route_active = is_factory_tbt_icon_active(msg->data[0]);
+            s_factory_route_last_us = esp_timer_get_time();
+        }
+    }
+
     if (s_nav_active || s_clear_frames_remaining > 0U || isotp_tx_busy(&s_nav_isotp)) {
         isotp_tx_rx(&s_nav_isotp, msg, rx_bus);
     }
 }
 
 fwd_result_t hud_nav_fwd(twai_message_t *msg, can_bus_t fwd_bus) {
+    if (!msg) {
+        return FWD_PASSTHROUGH;
+    }
+
+    // Observe factory Head Unit route state even while suppressing 0x4CC in MITM
+    if (s_platform == HUD_PLATFORM_EGMP_CANFD &&
+        fwd_bus == HUD_NAV_TARGET_BUS &&
+        msg->identifier == HUD_NAV_EGMP_TBT_ID &&
+        msg->data_length_code >= 1U) {
+        s_factory_route_active = is_factory_tbt_icon_active(msg->data[0]);
+        s_factory_route_last_us = esp_timer_get_time();
+    }
+
     if (!s_nav_active && s_clear_frames_remaining == 0U &&
         s_pending_street_mask == 0U && s_pending_clear_street_mask == 0U &&
         s_pending_lane_mask == 0U && !isotp_tx_busy(&s_nav_isotp)) {
@@ -570,10 +795,19 @@ fwd_result_t hud_nav_fwd(twai_message_t *msg, can_bus_t fwd_bus) {
             if (msg->identifier == HUD_NAV_EGMP_TBT_ID ||
                 msg->identifier == HUD_NAV_EGMP_SUB_INFO_ID ||
                 msg->identifier == HUD_NAV_EGMP_SUB_INFO2_ID ||
+                msg->identifier == HUD_NAV_EGMP_REMAINDIS_ID ||
+                msg->identifier == HUD_NAV_EGMP_CLU_PE14_ID ||
                 msg->identifier == HUD_NAV_EGMP_TEXT_CLU_TX_ID ||
                 msg->identifier == HUD_NAV_EGMP_TEXT_HUD_TX_ID ||
                 msg->identifier == HUD_NAV_EGMP_LANE_CLU_TX_ID ||
                 msg->identifier == HUD_NAV_EGMP_LANE_HUD_TX_ID) {
+                return FWD_BLOCK;
+            }
+            // In AR-HUD mode, suppress conflicting factory ADASIS v2.3 route geometry
+            // only when factory nav also has an active route (AUTO) or explicitly blocked.
+            // When no factory route is active, ADASIS v2.3 passes through for HDA/NSCC/ISLA.
+            if (is_egmp_adasis_v23_id(msg->identifier) &&
+                should_suppress_adasis_v23_now(esp_timer_get_time())) {
                 return FWD_BLOCK;
             }
         }

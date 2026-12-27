@@ -48,14 +48,37 @@ typedef enum {
 
 typedef enum {
     HUD_PLATFORM_GEN2_CCAN  = 0, // Legacy Gen 2 C-CAN (0x562 / 0x542 / 0x6E2)
-    HUD_PLATFORM_EGMP_CANFD = 1, // E-GMP M-CAN (0x4CC / 0x4E8 / 0x63E + 0x6E7/0x6DF + 0x680/0x681)
+    HUD_PLATFORM_EGMP_CANFD = 1, // E-GMP M-CAN (0x4CC/0x4E8/0x63E/0x640/0x642 + 0x6E7/0x6DF + 0x680/0x681)
 } hud_platform_type_t;
+
+// Policy for handling factory ADASIS v2.3 Electronic Horizon frames (0x4B4-0x4C1, 0x4DC, 0x4DE)
+// in MITM mode while third-party TBT guidance is active on AR-HUD equipped vehicles:
+//   AUTO        — Pass ADASIS v2.3 through normally (preserves HDA2/NSCC/ISLA/Smart Regen),
+//                 and only suppress it when factory nav simultaneously has an active route
+//                 so the AR-HUD does not draw conflicting 3D world-projected turn chevrons.
+//   PASSTHROUGH — Never suppress factory ADASIS v2.3 frames.
+//   BLOCK       — Always suppress factory ADASIS v2.3 frames while third-party TBT is active.
+typedef enum {
+    HUD_AR_HORIZON_AUTO        = 0,
+    HUD_AR_HORIZON_PASSTHROUGH = 1,
+    HUD_AR_HORIZON_BLOCK       = 2,
+} hud_ar_horizon_mode_t;
+
+typedef struct {
+    bool active;
+    hud_platform_type_t platform;
+    hud_ar_horizon_mode_t ar_horizon_mode;
+    bool ar_hud_detected;           // Observed 0x661 D3..D4 (HUD_REQUIRED_ADASMAP_MSG) != 0
+    uint16_t ar_hud_adasmap_mask;   // Latest 16-bit LE bitmask from 0x661 D3..D4
+    bool factory_route_active;      // Observed active factory route on source-bus 0x4CC
+    bool adasis_suppressed;         // True when ADASIS v2.3 is actively being suppressed in MITM
+} hud_nav_status_t;
 
 typedef struct {
     hud_maneuver_icon_t icon;
     uint16_t direction_deg;      // 0–359 degrees turn/heading angle (quantized in 7.5° steps)
     uint16_t distance_meters;    // 0–65534 meters (auto-scaled to km >= 1000m on E-GMP), 0xFFFF = invalid
-    uint8_t bar_graph;           // Legacy Gen 2 only (0–8 blocks, 0xF inactive); unused on E-GMP 0x4CC
+    uint8_t bar_graph;           // Proximity bar: 0/0x0F=hidden, 1–8 blocks (or 10–100% on E-GMP 0x640 D7)
     uint8_t speed_limit_kph;     // Reserved / SLIF integration
     bool speed_camera_alert;     // Reserved / TBT_TRAP_INFO integration
     const char *street_name;     // UTF-8 road/crossroad name (sent via 0xF0 UTF-16LE on 0x6E7/0x6DF)
@@ -77,7 +100,17 @@ void hud_nav_init(hud_platform_type_t platform);
 void hud_nav_set_platform(hud_platform_type_t platform);
 
 /**
- * Periodic 100ms tick to transmit TBT CAN frames (0x4CC / 0x4E8 / 0x63E on E-GMP)
+ * Configure AR-HUD ADASIS v2.3 Electronic Horizon MITM suppression policy.
+ */
+void hud_nav_set_ar_horizon_mode(hud_ar_horizon_mode_t mode);
+
+/**
+ * Read current HUD navigation runtime state (including AR-HUD 0x661 and factory route conflict detection).
+ */
+void hud_nav_get_status(hud_nav_status_t *out_status);
+
+/**
+ * Periodic 100ms tick to transmit TBT CAN frames (0x4CC/0x4E8/0x63E/0x640/0x642 on E-GMP)
  * and service sequential mirrored ISO-TP street/lane transfers.
  */
 void hud_nav_tick_100ms(void);

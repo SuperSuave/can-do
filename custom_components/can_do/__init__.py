@@ -79,7 +79,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Register HUD navigation services
     async def async_handle_set_hud_nav(call: Any) -> None:
         """Handle can_do.set_hud_nav service call."""
-        icon = call.data.get("icon", 1)
+        icon = call.data.get("icon", 11)
         distance = call.data.get("distance", 0)
         bars = call.data.get("bars", 0)
         street = call.data.get("street")
@@ -90,6 +90,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         lane_directions = call.data.get("lane_directions")
         lane_recommended = call.data.get("lane_recommended")
         platform = call.data.get("platform")
+        ar_horizon = call.data.get("ar_horizon")
         for coord in _get_target_coordinators(hass, call):
             await coord.async_send_hud_nav(
                 icon=icon,
@@ -103,6 +104,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 lane_directions=lane_directions,
                 lane_recommended=lane_recommended,
                 platform=platform,
+                ar_horizon=ar_horizon,
             )
 
     async def async_handle_clear_hud_nav(call: Any) -> None:

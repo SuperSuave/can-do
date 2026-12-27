@@ -20,7 +20,7 @@ This document provides a comprehensive technical reference for the CAN bus signa
 13. [Central Gateway Body State, EV Controls & Power Supervision (`0x410` / `0x541` / `0x559`)](#13-central-gateway-body-state-ev-controls--power-supervision-0x410--0x541--0x559)
 14. [Cockpit Physical Controls & Steering Wheel Switches (`0x4A2` / `0x448` / `0x651` / `0x1CF`)](#14-cockpit-physical-controls--steering-wheel-switches-0x4a2--0x448--0x651--0x1cf)
 15. [Virtual Engine Sound System (VESS) & EV Charging Voice Prompts (`0x387` / `0x4FF` / `0x485`)](#15-virtual-engine-sound-system-vess--ev-charging-voice-prompts-0x387--0x4ff--0x485)
-16. [Navigation & Head-Up Display Turn-by-Turn Guidance (`0x4CC` / `0x4E8` / `0x63E`)](#16-navigation--head-up-display-turn-by-turn-guidance-0x4cc--0x4e8--0x63e)
+16. [Navigation & Head-Up Display Turn-by-Turn Guidance (`0x4CC` / `0x4E8` / `0x63E` / `0x640` / `0x642` & AR-HUD ADASIS v2.3)](#16-navigation--head-up-display-turn-by-turn-guidance-0x4cc--0x4e8--0x63e--0x640--0x642--ar-hud-adasis-v23)
 17. [Unified Diagnostic Services (UDS) & Firmware Flashing (`0x7DF` / `0x7EC` / `0x7E4`)](#17-unified-diagnostic-services-uds--firmware-flashing-0x7df--0x7ec--0x7e4)
 18. [Tire Pressure Monitoring System (TPMS) & Wheel Speed Dynamics (`0x593` / `0x4B0` / `0x4B1`)](#18-tire-pressure-monitoring-system-tpms--wheel-speed-dynamics-0x593--0x4b0--0x4b1)
 19. [Electronic Parking Brake (EPB), Auto Hold & Braking Dynamics (`0x490` / `0x47F` / `0x220` / `0x412`)](#19-electronic-parking-brake-epb-auto-hold--braking-dynamics-0x490--0x47f--0x220--0x412)
@@ -1373,11 +1373,16 @@ Confirmed live on 2023 Kia EV6 GT-Line US (replaces non-updating `0x30C`). Send 
 
 ---
 
-## 16. Navigation & Head-Up Display Turn-by-Turn Guidance (`0x4CC` / `0x4E8` / `0x63E`)
+## 16. Navigation & Head-Up Display Turn-by-Turn Guidance (`0x4CC` / `0x4E8` / `0x63E` / `0x640` / `0x642` & AR-HUD ADASIS v2.3)
 
-Empirically verified against Mobis STD5W Head Unit MICOM firmware (`dec_micom_sw.bin`, `FUN_0007417C` / `Navigation.Func.TBT_INFO`), decompiled `ClusterService.java`, and live Kia EV6 M-CAN route-guidance captures (`ev6-7-7-26.csv`, `ev6-7-7-26_logs_2.csv`).
+Empirically verified against Mobis STD5W Head Unit MICOM firmware (`dec_micom_sw.bin`, `FUN_0007417C` / `FUN_00074aac` / `FUN_000cfcd8`), decompiled `ClusterService.java` / `Navigation.java` / `HeadUpUtils.java`, and live Kia EV6 M-CAN route-guidance captures (`ev6-7-7-26.csv`, `ev6-7-7-26_logs_2.csv`).
 
 > [!IMPORTANT]
+> **Standard (`0x02`) vs. AR (`0x03`) HUD Mode Parity:**
+> * Unlike Audio Tracks (where Android transmits a separate 128-byte `0x684` Title+Artist frame alongside the mirrored `0x664..0x677` channels), **there is no separate "AR-only" 2D TBT text/icon ISO-TP channel**.
+> * Neither `ClusterService` nor the navigation stack reads `HUD_ModeStatus` (`USMService.getHUD_ModeStatus()` is only read by `VehicleSettings` / `HeadUpUtils.java`).
+> * Both Standard (`0x02`) and AR (`0x03`) HUD modes consume the **exact same core 2D TBT set** (`0x4CC`, `0x4E8`, `0x63E`, `0x640`, `0x642`, `0x6E7`→`0x6DF`, `0x680`→`0x681`).
+>
 > **Legacy / Non-E-GMP ID Corrections:**
 > * **`0x29B`** on E-GMP EV6 is an 8-byte **camera** frame (`ALL_HU_AVM_E_02`, `FUN_0004F320`), **not** HUD navigation.
 > * **`0x29C`** does **not** exist in the EV6 MICOM TX/RX tables or live M-CAN captures; HUD on/off, height, and brightness settings use internal MICOM IPC (`0x1101`–`0x1123`), not CAN frames.
@@ -1406,7 +1411,7 @@ Replaces legacy `0x115` (`HU_CLU_PE_02`). Note that `ClusterService` sends big-e
 
 ---
 
-### 16.2 Companion TBT Sub-Info Frames (`0x4E8` & `0x63E`, M-CAN, 8 bytes)
+### 16.2 Companion TBT Frames (`0x4E8`, `0x63E`, `0x640`, `0x642`, `0x644`, M-CAN, 8 bytes)
 
 * **`0x4E8` (`TBT_SUB_INFO`)**: Carries remaining trip distance, ETA hours/minutes, compass heading, and destination flag:
   * `D1` (`0`): `(distance_tenths << 4) | distance_unit` (`0xFF` when invalid)
@@ -1424,6 +1429,26 @@ Replaces legacy `0x115` (`HU_CLU_PE_02`). Note that `ClusterService` sends big-e
   * `D5–D6` (`4–5`): Point 2 distance integer, 16-bit LE (`0xFFFF` invalid)
   * `D7–D8` (`6–7`): `0x00 0x00`
   * Idle: `FF FF FF FF FF FF 00 00`
+* **`0x640` (`REMAINDIS` / `ROADEVENTINFO_C` / `TBT_TRAP_INFO`)**: Empirically verified in live EV6 captures to carry remaining maneuver distance, road event alerts, and the **E-GMP proximity countdown bar graph**:
+  * `D1–D2` (`0–1`): `remained_distance` integer, 16-bit LE (`0xFFFF` invalid)
+  * `D3` (`2`): `(scale_unit << 4) | under_decimal` (`0xFF` invalid; note MICOM swaps nibbles vs. `0x4E8`/`0x63E`, e.g., `0x30` = ft `.0`, `0x23` = mi `.3`)
+  * `D4` (`3`): Low bits `[1:0]` = `nv_display_TG` (`0x00` normal); high nibble `[7:4]` = `ROADEVENTINFO_C` (`0x0` idle)
+  * `D5–D7` (`4–6`): `ROADEVENTINFO_C` (`FF FF FF` idle)
+  * `D8` (`7`): **`TBT_TRAP_INFO` `barGraphLevel`** — proximity countdown bar graph `0`–`100` in 10% increments (`0x00` hidden, `0x0A`=10% ... `0x64`=100%; verified all 11 steps `0x00..0x64` in `ev6-7-7-26_logs_2.csv`)
+  * Empirical Active Example (850 ft, 50% bar): `52 03 30 00 FF FF FF 32` | Idle: `FF FF FF 00 FF FF FF 00`
+* **`0x642` (`CLU_PE_E_14`)**: Advanced junction / pattern guidance (`ClusterService.updateCluDataNew_14`):
+  * `D1–D2` (`0–1`): `advanced_tbt_display` (16-bit LE)
+  * `D3–D4` (`2–3`): `advanced_tbt_direction` (16-bit LE)
+  * `D5–D6` (`4–5`): `advanced_tbt_direction1` (16-bit LE)
+  * `D7` (`6`): `pattern_guide_lane`
+  * `D8` (`7`): `(pattern_guide_color & 0x0F) << 4`
+  * Empirical Active Neutral: `00 00 FF FF FF FF 00 00` | Idle: `FF FF FF FF FF FF 00 00`
+  * `hud_nav` suppresses factory `0x642` in MITM mode and transmits the neutral active frame so factory junction patterns do not bleed over third-party guidance.
+* **`0x644` (`THEME_E_01`)**: Event-driven TBT/HUD color theme (`ClusterService.updateThemeData_01`):
+  * `D1` (`0`): `(pattern_branch_color << 4) | lane_info_color`
+  * `D2` (`1`): `(tbt_arrow_color << 4) | car_mark_color`
+  * `D3` (`2`): `(route_color << 4) | bar_graph_color`
+  * Intentionally passed through by `hud_nav` MITM so drive-mode TBT color themes remain intact.
 
 ---
 
@@ -1437,6 +1462,36 @@ The EV6 Head Unit transmits identical mirrored ISO 15765-2 payloads (padded with
 | **Turn List / Next Junction** | `0x6E7` / `0x6C5` | `0x6DF` / `0x6F4` | Byte 0 = `0xF2` + header + UTF-16LE text (clear: 3-byte SF `F2 00 00`) |
 | **Destination Name** | `0x6E7` / `0x6C5` | `0x6DF` / `0x6F4` | Byte 0 = `0xF4`, Byte 1 = `(type << 4)` + UTF-16LE name (clear: `F4 00 00`) |
 | **Multi-Lane Guidance** | `0x680` / `0x6D0` | `0x681` / `0x6AA` | 81-byte (`0x51`) payload: Byte 0 = `0xF1`, Byte 1 = `num_lanes`, Byte 2 = `0x00`, Bytes `3..18` = per-lane status (`0x01`=recommended, `0x03`=normal), Bytes `19..66` = 16×3-byte lane arrow codes (clear: `F1 00 00...`) |
+
+---
+
+### 16.4 AR-HUD Mode & ADASIS v2.3 Electronic Horizon (`0x661`, `0x4B4`–`0x4C1`, `0x4DC`, `0x4DE`)
+
+In AR Mode (`0x03`), the AR-HUD ECU renders **world-locked 3D turn arrows on the road** by fusing an **ADASIS v2.3 Electronic Horizon** stream from the Head Unit with front camera (`FR_CMR_*`) and front radar (`FR_RDR_*`) kinematics:
+
+* **AR-HUD Handshake RX (`0x661`, M-CAN, DLC 5, HUD → AVN)**:
+  * Verified in `dec_micom_sw.bin` (`rxsig 5`, read by `FUN_000cfcd8` in `FUN_00074aac` `case 0x2e`) and live EV6 logs (`AB 08 00 3F 00`).
+  * Bytes **`D4–D5`** (`0`-indexed `D3..D4`, 16-bit LE) carry **`HUD_REQUIRED_ADASMAP_MSG`** (`Navigation.HANDSHAKING_RX.HUD_REQUIRED_ADASMAP_MSG = 7`; live EV6 value `0x003F`).
+* **ADASIS v2.3 Electronic Horizon TX Stream (AVN → M-CAN, `FUN_0007417c` `case 0x31..0x3D`)**:
+
+| CAN ID | MICOM / `Navigation.Func` Name | Role |
+| :---: | :--- | :--- |
+| **`0x4B4`** | `V2_3_POS_PE` | Live vehicle position/offset along the active route path |
+| **`0x4B5`** | `V2_3_PATH_PE_00` | Path geometry, turn angle, lane count, slope |
+| **`0x4B8`** | `V2_3_META_E` | Horizon metadata (country, units, driving side, protocol version) |
+| **`0x4B9`** | `V2_3_SEG_E` | Upcoming road segment attributes |
+| **`0x4BA`–`0x4BD`** | `V2_3_PROSHORT_E_00..02` | Short profile points (curvature, speed limits, heading) |
+| **`0x4BE`** | `V2_3_PROLONG_E` | Long profile attributes |
+| **`0x4BF`** | `V2_3_STUB_E` | Upcoming intersection branches / stubs |
+| **`0x4C1`** | `V2_3_SEG_SUB_E` | Extended segment attributes |
+| **`0x4DC`** | `V2_3_PROSHORT_SUB_E` | Extended short profile attributes |
+| **`0x4DE`** | `V2_3_PROLONG_SUB_E` | Extended long profile attributes |
+
+> [!NOTE]
+> **Practical Implications & MITM Dual-Route Handling in `can-do`:**
+> 1. Third-party `hud_nav` TBT injection (`0x4CC`/`0x4E8`/`0x63E`/`0x640`/`0x642` + `0x6E7`/`0x6DF` + `0x680`/`0x681`) works identically in both Standard and AR HUD modes for the 2D arrow, distance, proximity bar graph, street name, and multi-lane guidance.
+> 2. Floating 3D world-projected AR turn chevrons are **not** generated from `0x4CC` alone—they require a live ADASIS v2.3 horizon synchronized with vehicle kinematics.
+> 3. **Dual-Route Conflict Protection (`ar_horizon` = `"auto"` default):** Because ADAS_DRV (HDA2/NSCC-C), FR_CMR (ISLA), and VCU (Smart Regen Link-to-Nav) also consume the Head Unit's continuous ADASIS v2.3 stream when no factory route is active, `hud_nav_fwd()` does **not** unconditionally block ADASIS v2.3. Instead, it sniffs source-bus `0x4CC` to detect whether factory navigation simultaneously has an active route: when idle, ADASIS v2.3 passes through untouched; when a factory route is active concurrently with third-party `hud_nav`, ADASIS v2.3 (`0x4B4`–`0x4C1`, `0x4DC`, `0x4DE`) is automatically suppressed (configurable via `ar_horizon`: `"auto"`, `"passthrough"`, or `"block"`, and inspectable via `GET /api/nav`).
 
 
 ---

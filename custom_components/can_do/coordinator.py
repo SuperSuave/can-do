@@ -966,7 +966,7 @@ class CanDoDataCoordinator:
 
     async def async_send_hud_nav(
         self,
-        icon: int = 1,
+        icon: int = 11,
         distance_meters: int = 0,
         bars: int = 0,
         street: str | None = None,
@@ -977,6 +977,7 @@ class CanDoDataCoordinator:
         lane_directions: list[int] | None = None,
         lane_recommended: list[int | bool] | None = None,
         platform: str | None = None,
+        ar_horizon: str | None = None,
     ) -> None:
         """Send HUD turn-by-turn navigation instruction to ESP32 edge device over MQTT."""
         payload_obj: dict[str, Any] = {
@@ -1000,6 +1001,8 @@ class CanDoDataCoordinator:
             payload_obj["lane_recommended"] = lane_recommended
         if platform:
             payload_obj["platform"] = platform
+        if ar_horizon:
+            payload_obj["ar_horizon"] = ar_horizon
 
         json_payload = json.dumps(payload_obj)
         nav_topic = self.nav_topic

@@ -54,7 +54,7 @@ public class CanDoNotificationListener extends NotificationListenerService {
                 NavNotificationParser.parseNavigation(title, effectiveText, subText);
             if (parsed != null) {
                 String sig = parsed.signature();
-                String maneuverKey = parsed.icon + "|" + parsed.street;
+                String maneuverKey = parsed.icon + "|" + parsed.directionDeg + "|" + parsed.street;
                 long now = System.currentTimeMillis();
                 boolean changedManeuver = !maneuverKey.equals(lastNavKey);
                 if (!sig.equals(lastNavSignature) && (changedManeuver || now - lastNavSentAtMs >= NAV_MIN_INTERVAL_MS)) {

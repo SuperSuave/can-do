@@ -1094,6 +1094,7 @@ class TestMultiDeviceIsolationAndLifecycle(unittest.TestCase):
                 "lane_directions": [1, 3],
                 "lane_recommended": [0, 1],
                 "platform": "egmp",
+                "ar_horizon": "auto",
             }
             await hass._services_reg[("can_do", "set_hud_nav")](call_hud)
             coord1.async_send_hud_nav.assert_awaited_once_with(
@@ -1108,6 +1109,7 @@ class TestMultiDeviceIsolationAndLifecycle(unittest.TestCase):
                 lane_directions=[1, 3],
                 lane_recommended=[0, 1],
                 platform="egmp",
+                ar_horizon="auto",
             )
             coord2.async_send_hud_nav.assert_not_awaited()
 
@@ -1411,6 +1413,7 @@ class TestStateParsingAliasingAndCommands(unittest.TestCase):
                     lane_directions=[1, 1, 3, 4],
                     lane_recommended=[0, 1, 1, 0],
                     platform="egmp",
+                    ar_horizon="auto",
                 )
                 mock_pub.assert_awaited_once()
                 sent_payload = json.loads(mock_pub.await_args.args[2])
@@ -1419,6 +1422,7 @@ class TestStateParsingAliasingAndCommands(unittest.TestCase):
                 self.assertEqual(sent_payload["lane_directions"], [1, 1, 3, 4])
                 self.assertEqual(sent_payload["lane_recommended"], [0, 1, 1, 0])
                 self.assertEqual(sent_payload["platform"], "egmp")
+                self.assertEqual(sent_payload["ar_horizon"], "auto")
 
         _run(_scenario())
 
@@ -1428,14 +1432,14 @@ class TestStateParsingAliasingAndCommands(unittest.TestCase):
             svc_data = yaml.safe_load(svc_path.read_text(encoding="utf-8"))
             level_opts = svc_data["notify"]["fields"]["level"]["selector"]["select"]["options"]
             self.assertIn("critical", [o["value"] for o in level_opts])
-            for field in ("direction", "lanes", "lane_directions", "lane_recommended", "platform"):
+            for field in ("direction", "lanes", "lane_directions", "lane_recommended", "platform", "ar_horizon"):
                 self.assertIn(field, svc_data["set_hud_nav"]["fields"])
             for dead_field in ("speed_limit", "camera_alert"):
                 self.assertNotIn(dead_field, svc_data["set_hud_nav"]["fields"])
         else:
             svc_text = svc_path.read_text(encoding="utf-8")
             self.assertIn("critical", svc_text)
-            for field in ("direction", "lanes", "lane_directions", "lane_recommended", "platform"):
+            for field in ("direction", "lanes", "lane_directions", "lane_recommended", "platform", "ar_horizon"):
                 self.assertIn(f"{field}:", svc_text)
             for dead_field in ("speed_limit:", "camera_alert:"):
                 self.assertNotIn(dead_field, svc_text)
