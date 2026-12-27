@@ -204,11 +204,12 @@ class TestHaCrossLayerParity(unittest.TestCase):
         blinker = CanDoBinarySensorEntity(coord, cmds["turn_signal_left"])
         self.assertFalse(blinker.is_on)
 
-        # 3. Audio Quiet Mode switch: stale retained "ON" vs raw 0x60C off (301A00003C030340)
-        _rx("audio_quiet_mode", "ON", retain=True)
-        _rx("0x60C", "301A00003C030340", retain=True)
-        quiet_sw = CanDoSwitchEntity(coord, cmds["audio_quiet_mode"])
-        self.assertFalse(quiet_sw.is_on)
+        # 3. Cabin Audio Mode (Quiet / Family / Kids) select: stale retained "Quiet Mode" vs raw 0x60E centered (D3=0x0A -> "Family Mode")
+        _rx("audio_quiet_mode", "Quiet Mode", retain=True)
+        _rx("0x60E", "190A0A0A0A0A0000", retain=True)
+        quiet_sel = CanDoSelectEntity(coord, cmds["audio_quiet_mode"])
+        self.assertEqual(quiet_sel.current_option, "Family Mode")
+        self.assertNotIn("audio_kids_music_mode", cmds)
 
         # 4. Climate: live remote_climate = "OFF" overrides older retained remote_climate_tmu = "Remote Climate On"
         _rx("remote_climate_tmu", "Remote Climate On", retain=True)

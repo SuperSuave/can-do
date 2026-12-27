@@ -451,8 +451,23 @@
       "category": "Cockpit & Controls",
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
         "type": "can_rx",
-        "state_can_id": "0x448"
+        "state_can_id": "0x448",
+        "mitm": {
+          "mode": "on_demand",
+          "bus": "m_can",
+          "direction": "vehicle_to_module",
+          "block_can_ids": [
+            "0x448"
+          ],
+          "match": {
+            "D6": "0x10"
+          },
+          "mask": "0xF0"
+        }
       },
       "match": {
         "D6": "0x10"
@@ -1125,8 +1140,23 @@
       "category": "Cockpit & Controls",
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
         "type": "can_rx",
-        "state_can_id": "0x652"
+        "state_can_id": "0x652",
+        "mitm": {
+          "mode": "on_demand",
+          "bus": "m_can",
+          "direction": "vehicle_to_module",
+          "block_can_ids": [
+            "0x652"
+          ],
+          "match": {
+            "D3": "0x04"
+          },
+          "mask": "0x0F"
+        }
       },
       "match": {
         "D3": "0x04"
@@ -12641,9 +12671,9 @@
     {
       "id": "audio_quiet_mode",
       "ha_metadata": {
-        "name": "OEM Quiet Mode (Rear Mute)",
-        "domain": "switch",
-        "icon": "mdi:volume-off"
+        "name": "Cabin Audio Mode (Quiet / Family / Kids)",
+        "domain": "select",
+        "icon": "mdi:speaker-multiple"
       },
       "tags": [
         "all_egmp"
@@ -12658,151 +12688,179 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Decoded from HKMC_RearCareMode (RearCareManager / IMicomAudioService) & AMP_HU_PE_01: Mutes rear speakers (D8 bit 1 = 1 / 0x02), shifts fader fully forward (D3 = 0x00), and clamps front cabin volume to level 25 (0x19) or 7 on CAN ID 0x520 (Gen 2/C-CAN/M-CAN) or 0x60C (Gen 3 E-GMP)."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Unified cabin fader mode on live-confirmed 0x637 TX -> 0x60E RX (Bus 0 / M-CAN): Quiet Mode fades speakers all the way to the front (D3 = 0x14 / +10), Family Mode centers audio (D3 = 0x0A / 0), and Kids Mode fades speakers all the way to the rear (D3 = 0x00 / -10). All other bytes are 0xFF (no change); sends 3x command + 3x 0xFF release @ 40ms."
       },
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
         "type": "can_rx_tx",
-        "state_can_id": "0x60C",
-        "action_can_id": "0x60C",
+        "state_can_id": "0x60E",
+        "action_can_id": "0x637",
+        "delay_ms": 40,
         "base_payload": [
-          "0x19",
-          "0x00",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x00"
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF",
+          "0xFF"
         ]
       },
       "options": [
         {
-          "label": "Quiet Mode On",
+          "label": "Quiet Mode",
           "match": {
-            "D8": "0x02"
+            "D3": "0x14"
           },
+          "mask": "0xFF",
           "payload": {
-            "D1": "0x19",
-            "D2": "0x00",
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0x14",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0x14",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Family Mode",
+          "match": {
+            "D3": "0x0A"
+          },
+          "mask": "0xFF",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0x0A",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0x0A",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "default": true
+        },
+        {
+          "label": "Kids Mode",
+          "match": {
+            "D3": "0x00"
+          },
+          "mask": "0xFF",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
             "D3": "0x00",
-            "D4": "0x0A",
-            "D5": "0x0A",
-            "D6": "0x0A",
-            "D7": "0x0A",
-            "D8": "0x02"
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
-          "mask": "0x02"
-        },
-        {
-          "label": "Quiet Mode Off",
-          "match": {
-            "D8": "0x00"
-          },
-          "payload": {
-            "D1": "0x19",
-            "D2": "0x00",
-            "D3": "0x0A",
-            "D4": "0x0A",
-            "D5": "0x0A",
-            "D6": "0x0A",
-            "D7": "0x0A",
-            "D8": "0x00"
-          },
-          "mask": "0x02",
-          "default": true
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0x00",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         }
       ],
       "subcategory": "Audio & Media",
-      "action_can_id": "0x60C",
-      "state_can_id": "0x60C"
-    },
-    {
-      "id": "audio_kids_music_mode",
-      "ha_metadata": {
-        "name": "Kids Music Mode (Front Mute & Rear Fade)",
-        "domain": "switch",
-        "icon": "mdi:music-box"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Cockpit & Controls",
-      "roles": [
-        "trigger",
-        "condition",
-        "state",
-        "action"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "notes": "Opposite of OEM Quiet Mode decoded from AMP_HU_PE_01: Completely fades audio to rear speakers (Fader D3 = 0x14 / +10 Rear), mutes front speakers (D8 bit 2 = 1 / 0x04), and applies safe volume cap (D1 = 0x16 / 22) on CAN ID 0x520 (Gen 2/C-CAN/M-CAN) or 0x60C (Gen 3 E-GMP)."
-      },
-      "network": {
-        "bus": 0,
-        "type": "can_rx_tx",
-        "state_can_id": "0x60C",
-        "action_can_id": "0x60C",
-        "base_payload": [
-          "0x16",
-          "0x00",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x0A",
-          "0x00"
-        ]
-      },
-      "options": [
-        {
-          "label": "Kids Music Mode On",
-          "match": {
-            "D3": "0x14",
-            "D8": "0x04"
-          },
-          "mask": {
-            "D3": "0xFF",
-            "D8": "0x04"
-          },
-          "payload": {
-            "D1": "0x16",
-            "D2": "0x00",
-            "D3": "0x14",
-            "D4": "0x0A",
-            "D5": "0x0A",
-            "D6": "0x0A",
-            "D7": "0x0A",
-            "D8": "0x04"
-          }
-        },
-        {
-          "label": "Kids Music Mode Off",
-          "match": {
-            "D3": "0x0A",
-            "D8": "0x00"
-          },
-          "mask": {
-            "D3": "0xFF",
-            "D8": "0x04"
-          },
-          "payload": {
-            "D1": "0x16",
-            "D2": "0x00",
-            "D3": "0x0A",
-            "D4": "0x0A",
-            "D5": "0x0A",
-            "D6": "0x0A",
-            "D7": "0x0A",
-            "D8": "0x00"
-          },
-          "default": true
-        }
-      ],
-      "subcategory": "Audio & Media",
-      "action_can_id": "0x60C",
-      "state_can_id": "0x60C"
+      "action_can_id": "0x637",
+      "state_can_id": "0x60E"
     },
     {
       "id": "audio_master_mute",

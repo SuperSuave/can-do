@@ -198,6 +198,9 @@ export function deriveRuleRequirements(
     const cmdById = findCommandById(catalog, trig.source_command_id || trig.target_entity_id);
     if (cmdById) {
       recordReadCommand(cmdById, [trig.option_label]);
+      if (trig.mitm_block) {
+        mitmRecSet.add(getCommandMitmBus(cmdById));
+      }
       return;
     }
     if (trig.source && NON_CAN_TRIGGER_SOURCES.has(trig.source)) {
@@ -207,9 +210,15 @@ export function deriveRuleRequirements(
       const cmdByCan = findCommandByCanId(catalog, trig.can_id);
       if (cmdByCan) {
         recordReadCommand(cmdByCan, [trig.option_label]);
+        if (trig.mitm_block) {
+          mitmRecSet.add(getCommandMitmBus(cmdByCan));
+        }
       } else {
         // Fallback: unrecognized raw CAN trigger defaults to M-CAN
         recordBusGroup(['m_can']);
+        if (trig.mitm_block) {
+          mitmRecSet.add('m_can');
+        }
       }
     }
   };

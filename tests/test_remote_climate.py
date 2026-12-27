@@ -500,6 +500,21 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(focus["options"][0]["steps"][0]["payload"]["D1"], "0xFF")
         self.assertEqual(focus["options"][0]["steps"][1]["payload"]["D2"], "0xFF")
 
+        # 2b. Unified Cabin Audio Mode (Quiet / Family / Kids) on 0x637 -> 0x60E (D3 Fader)
+        self.assertNotIn("audio_kids_music_mode", cmds)
+        cabin_mode = cmds["audio_quiet_mode"]
+        self.assertEqual(cabin_mode["ha_metadata"]["domain"], "select")
+        self.assertEqual(cabin_mode.get("action_can_id"), "0x637")
+        self.assertEqual(cabin_mode.get("state_can_id"), "0x60E")
+        cm_opts = {o["label"]: o for o in cabin_mode["options"]}
+        self.assertEqual(list(cm_opts.keys()), ["Quiet Mode", "Family Mode", "Kids Mode"])
+        self.assertEqual(cm_opts["Quiet Mode"]["steps"][0]["payload"]["D3"], "0x14")
+        self.assertEqual(cm_opts["Family Mode"]["steps"][0]["payload"]["D3"], "0x0A")
+        self.assertEqual(cm_opts["Kids Mode"]["steps"][0]["payload"]["D3"], "0x00")
+        self.assertTrue(check_match([0x19, 0x0A, 0x14, 0x0A, 0x0A, 0x0A, 0x00, 0x00], cm_opts["Quiet Mode"]["match"], mask_spec=cm_opts["Quiet Mode"]["mask"]))
+        self.assertTrue(check_match([0x19, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x00, 0x00], cm_opts["Family Mode"]["match"], mask_spec=cm_opts["Family Mode"]["mask"]))
+        self.assertTrue(check_match([0x19, 0x0A, 0x00, 0x0A, 0x0A, 0x0A, 0x00, 0x00], cm_opts["Kids Mode"]["match"], mask_spec=cm_opts["Kids Mode"]["mask"]))
+
         # 3. 0x631 -> 0x60D Mute & AMP Toggle
         mute = cmds["audio_master_mute"]
         self.assertEqual(mute.get("action_can_id"), "0x631")

@@ -1038,7 +1038,7 @@ class CanDoDataCoordinator:
         )
 
         # Native E-GMP Meridian/External AMP path: 0x637 (Vol/Bal/Fad/EQ, 0xFF=no change) & 0x631 (Mute)
-        if not can_id and is_egmp and not any(x is not None for x in (quiet_mode, kids_mode, surround, sdvc)):
+        if not can_id and is_egmp and not any(x is not None for x in (surround, sdvc)):
             data_637 = [0xFF] * 8
             has_637 = False
             if volume is not None:
@@ -1049,6 +1049,15 @@ class CanDoDataCoordinator:
                 has_637 = True
             if fader is not None:
                 data_637[2] = max(0, min(20, int(fader + 10)))
+                has_637 = True
+            elif quiet_mode is True:
+                data_637[2] = 0x14  # Full Front (+10)
+                has_637 = True
+            elif kids_mode is True:
+                data_637[2] = 0x00  # Full Rear (-10)
+                has_637 = True
+            elif quiet_mode is False or kids_mode is False:
+                data_637[2] = 0x0A  # Family Mode / Centered (0)
                 has_637 = True
             if bass is not None:
                 data_637[3] = max(0, min(20, int(bass + 10)))

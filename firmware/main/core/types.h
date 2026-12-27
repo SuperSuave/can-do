@@ -553,6 +553,8 @@ struct AutomationTrigger {
 
     // Multi-press click count requirement (1 = single, 2 = double, 3 = triple)
     uint8_t click_count = 1;
+    // Block matching vehicle->module CAN frame on the MITM bridge while this rule is enabled
+    bool mitm_block = false;
     std::shared_ptr<struct MultiClickState> multi_click;
 };
 

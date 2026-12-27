@@ -17,6 +17,7 @@ export interface AutomationTrigger {
   can_id?: string;
   bus?: number;
   click_count?: number; // 1 = single, 2 = double, 3 = triple
+  mitm_block?: boolean; // Block matching vehicle->module CAN frame on MITM bridge while rule is enabled
   for_sec?: number;
   for_ms?: number;
   byte_index?: number;

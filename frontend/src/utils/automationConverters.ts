@@ -2482,6 +2482,9 @@ export function decompileAutomationRule(
           clone.for_sec = 0;
           clone.for_ms = 0;
         }
+        if (clone.mitm_block !== undefined) {
+          clone.mitm_block = Boolean(clone.mitm_block);
+        }
         if (clone.can_id !== undefined && clone.can_id !== null) {
           clone.can_id = formatCanId(clone.can_id);
         }
@@ -2660,6 +2663,9 @@ export function compileAutomationRule(
         ...(trig.source_command_name ? { source_command_name: trig.source_command_name } : {}),
         ...(trig.option_label ? { option_label: trig.option_label } : {}),
         ...(isMultiClick ? { click_count: effectiveClickCount } : {}),
+        ...(trig.mitm_block && !isTimeScheduleTrigger && !isBleButtonTrigger && !isLocationTrigger
+          ? { mitm_block: true }
+          : {}),
         ...sustainedFields
       };
 

@@ -1588,6 +1588,57 @@ test('Button triggers support single, double, and triple press (click_count: 1, 
   assert.strictEqual(decompiled.triggers[3].ble_action, 'press');
 });
 
+test('CAN triggers round-trip mitm_block cleanly through compile and decompile', () => {
+  const starCmd: Command = {
+    id: 'sw_star',
+    name: 'Star Button',
+    category: 'Cockpit & Controls',
+    roles: ['trigger'],
+    network: {
+      bus: 0,
+      state_can_id: '0x448',
+      mitm: {
+        mode: 'on_demand',
+        bus: 'm_can',
+        direction: 'vehicle_to_module',
+        block_can_ids: ['0x448'],
+        match: { D6: '0x10' },
+        mask: '0xF0',
+      },
+    },
+    match: { D6: '0x10' },
+    mask: '0xF0',
+  };
+  const catalog: Catalog = { can_do_version: '2026.12.27', vehicles: [], commands: [starCmd] };
+
+  const compiled = compileAutomationRule(
+    {
+      id: 'rule_mitm_star',
+      name: 'Block Star',
+      enabled: true,
+      ha_expose: true,
+      ha_icon: 'mdi:steering',
+      exec_mode: 'one_shot',
+      trigger_mode: 'any',
+      cooldown_ms: 0,
+      triggers: [
+        { id: 't_block', source: 'preset', source_command_id: 'sw_star', can_id: '0x448', match: { D6: '0x10' }, mask: '0xF0', mitm_block: true },
+        { id: 't_pass', source: 'preset', source_command_id: 'sw_star', can_id: '0x448', match: { D6: '0x10' }, mask: '0xF0', mitm_block: false },
+      ],
+      conditions: [],
+      actions: [],
+    },
+    catalog
+  );
+
+  assert.strictEqual(compiled.triggers[0].mitm_block, true);
+  assert.strictEqual(compiled.triggers[1].mitm_block, undefined);
+
+  const decompiled = decompileAutomationRule(compiled, catalog);
+  assert.strictEqual(decompiled.triggers[0].mitm_block, true);
+  assert.strictEqual(decompiled.triggers[1].mitm_block, undefined);
+});
+
 test('Trigger name defaults to chosen option and preserves custom names across option changes', () => {
   const starCmd: Command = {
     id: 'sw_star',

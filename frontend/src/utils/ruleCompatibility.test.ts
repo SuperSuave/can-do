@@ -252,4 +252,32 @@ describe('ruleCompatibility dynamic catalog derivation', () => {
     assert.equal(actEval.status, 'blocked');
     assert.deepEqual(actEval.missingBuses, ['b_can']);
   });
+
+  it('recommends MITM only when a trigger opts into mitm_block (sw_star / avn_star)', () => {
+    const catalogPath = path.resolve(process.cwd(), '../catalog/can_do_catalog.json');
+    const rawCatalog = JSON.parse(fs.readFileSync(catalogPath, 'utf-8')) as Catalog;
+
+    const swStar = rawCatalog.commands.find(c => c.id === 'sw_star');
+    const avnStar = rawCatalog.commands.find(c => c.id === 'avn_star');
+    assert.equal(swStar?.network?.mitm?.direction, 'vehicle_to_module');
+    assert.equal(avnStar?.network?.mitm?.direction, 'vehicle_to_module');
+
+    const unblockedRule = makeBaseRule({
+      triggers: [{ id: 't1', source: 'preset', source_command_id: 'sw_star', can_id: '0x448' }],
+    });
+    const unblockedEval = evaluateRuleCompatibility(unblockedRule, rawCatalog, TOPO_M_ONLY, false);
+    assert.equal(unblockedEval.status, 'ready');
+    assert.deepEqual(unblockedEval.missingMitmRecommendedBuses, []);
+
+    const blockedRule = makeBaseRule({
+      triggers: [{ id: 't1', source: 'preset', source_command_id: 'sw_star', can_id: '0x448', mitm_block: true }],
+    });
+    const blockedNoMitm = evaluateRuleCompatibility(blockedRule, rawCatalog, TOPO_M_ONLY, false);
+    assert.equal(blockedNoMitm.status, 'warning');
+    assert.deepEqual(blockedNoMitm.missingMitmRecommendedBuses, ['m_can']);
+
+    const blockedWithMitm = evaluateRuleCompatibility(blockedRule, rawCatalog, TOPO_M_MITM, true);
+    assert.equal(blockedWithMitm.status, 'ready');
+    assert.deepEqual(blockedWithMitm.missingMitmRecommendedBuses, []);
+  });
 });

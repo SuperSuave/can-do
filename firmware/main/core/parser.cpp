@@ -293,6 +293,8 @@ struct CompiledMitmRule {
 
 static PsramVector<CompiledMitmRule> s_mitm_rules;
 static PsramUnorderedMap<uint32_t, PsramVector<size_t>> s_mitm_rules_by_can_id;
+static PsramVector<CompiledMitmRule> s_trigger_mitm_rules;
+static PsramUnorderedMap<uint32_t, PsramVector<size_t>> s_trigger_mitm_by_can_id;
 static std::mutex s_mitm_mutex;
 
 static void rebuild_mitm_rules_locked(void) {
@@ -349,8 +351,61 @@ static void rebuild_mitm_rules_locked(void) {
         std::lock_guard<std::mutex> mlock(s_mitm_mutex);
         s_mitm_rules.swap(new_rules);
         s_mitm_rules_by_can_id.swap(new_by_can_id);
-        g_has_mitm_rules.store(!s_mitm_rules.empty(), std::memory_order_release);
+        g_has_mitm_rules.store(!s_mitm_rules.empty() || !s_trigger_mitm_rules.empty(), std::memory_order_release);
     }
+}
+
+// Caller must hold g_automations_mutex
+static void rebuild_trigger_mitm_rules_locked(void) {
+    CanTopology topo = parser_get_can_topology();
+    const uint8_t veh = (topo.mitm_vehicle_port == 1) ? 1U : 0U;
+    const uint8_t mod = (veh == 0U) ? 1U : 0U;
+
+    PsramVector<CompiledMitmRule> new_rules;
+    PsramUnorderedMap<uint32_t, PsramVector<size_t>> new_by_can_id;
+
+    for (const auto& rule : global_automations) {
+        if (!rule.enabled) continue;
+        for (const auto& tr : rule.triggers) {
+            if (!tr.mitm_block || tr.can_id == 0) continue;
+
+            CompiledMitmRule mrule;
+            mrule.entity_id = rule.id;
+            mrule.cfg.mode = MitmMode::ALWAYS;
+            mrule.cfg.direction = MitmDirection::VEHICLE_TO_MODULE;
+            mrule.cfg.source_bus = veh;
+            mrule.cfg.target_bus = mod;
+            const LogicalBus eff_bus = (tr.logical_bus != LogicalBus::NONE) ? tr.logical_bus : LogicalBus::M_CAN;
+            mrule.cfg.bus = eff_bus;
+            mrule.cfg.topology_active = can_topology_allows_mitm(topo) && (topo.can0 == eff_bus);
+            mrule.cfg.block_can_ids.push_back(tr.can_id);
+            if (tr.match_mask != 0) {
+                mrule.cfg.has_match = true;
+                mrule.cfg.match_mask = tr.match_mask;
+                memcpy(mrule.cfg.match_payload, tr.match_payload, 8);
+                memcpy(mrule.cfg.byte_masks, tr.byte_masks, 8);
+            }
+
+            size_t idx = new_rules.size();
+            new_rules.push_back(std::move(mrule));
+            auto& vec = new_by_can_id[tr.can_id];
+            if (std::find(vec.begin(), vec.end(), idx) == vec.end()) {
+                vec.push_back(idx);
+            }
+        }
+    }
+
+    {
+        std::lock_guard<std::mutex> mlock(s_mitm_mutex);
+        s_trigger_mitm_rules.swap(new_rules);
+        s_trigger_mitm_by_can_id.swap(new_by_can_id);
+        g_has_mitm_rules.store(!s_mitm_rules.empty() || !s_trigger_mitm_rules.empty(), std::memory_order_release);
+    }
+}
+
+void parser_rebuild_trigger_mitm_rules(void) {
+    std::lock_guard<std::mutex> auto_lock(g_automations_mutex);
+    rebuild_trigger_mitm_rules_locked();
 }
 
 static void rebuild_catalog_can_id_index_locked(void) {
@@ -403,6 +458,7 @@ void parser_set_can_topology(const CanTopology& topo, bool reresolve_loaded) {
         reresolve_action_steps_bus(rule.actions, topo);
     }
     if (!global_automations.empty()) {
+        rebuild_trigger_mitm_rules_locked();
         g_automations_gen.fetch_add(1, std::memory_order_release);
     }
 }
@@ -445,48 +501,54 @@ void mitm_arm_can_id(uint32_t can_id, uint32_t hold_ms_override) {
 bool mitm_should_block_bridged_frame(uint32_t can_id, uint8_t rx_bus, uint8_t dst_bus, const uint8_t* data, uint8_t dlc) {
     if (!g_has_mitm_rules.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::mutex> mlock(s_mitm_mutex);
-    auto it = s_mitm_rules_by_can_id.find(can_id);
-    if (it == s_mitm_rules_by_can_id.end()) return false;
 
     int64_t now_ms = esp_timer_get_time() / 1000LL;
-    for (size_t idx : it->second) {
-        if (idx >= s_mitm_rules.size()) continue;
-        const auto& rule = s_mitm_rules[idx];
-        if (rule.cfg.mode == MitmMode::NONE) continue;
-        if (!rule.cfg.topology_active) continue;
-        if (rule.cfg.mode == MitmMode::ON_DEMAND && rule.active_until_ms <= now_ms) continue;
+    auto check_rule_set = [&](const PsramVector<CompiledMitmRule>& rules,
+                              const PsramUnorderedMap<uint32_t, PsramVector<size_t>>& by_can_id) -> bool {
+        auto it = by_can_id.find(can_id);
+        if (it == by_can_id.end()) return false;
+        for (size_t idx : it->second) {
+            if (idx >= rules.size()) continue;
+            const auto& rule = rules[idx];
+            if (rule.cfg.mode == MitmMode::NONE) continue;
+            if (!rule.cfg.topology_active) continue;
+            if (rule.cfg.mode == MitmMode::ON_DEMAND && rule.active_until_ms <= now_ms) continue;
 
-        bool dir_match = false;
-        if (rx_bus == rule.cfg.source_bus && dst_bus == rule.cfg.target_bus) {
-            dir_match = std::find(rule.cfg.block_can_ids.begin(), rule.cfg.block_can_ids.end(), can_id) != rule.cfg.block_can_ids.end();
-        } else if (rx_bus == rule.cfg.target_bus && dst_bus == rule.cfg.source_bus) {
-            dir_match = std::find(rule.cfg.reverse_block_can_ids.begin(), rule.cfg.reverse_block_can_ids.end(), can_id) != rule.cfg.reverse_block_can_ids.end();
-        }
-        if (!dir_match) continue;
+            bool dir_match = false;
+            if (rx_bus == rule.cfg.source_bus && dst_bus == rule.cfg.target_bus) {
+                dir_match = std::find(rule.cfg.block_can_ids.begin(), rule.cfg.block_can_ids.end(), can_id) != rule.cfg.block_can_ids.end();
+            } else if (rx_bus == rule.cfg.target_bus && dst_bus == rule.cfg.source_bus) {
+                dir_match = std::find(rule.cfg.reverse_block_can_ids.begin(), rule.cfg.reverse_block_can_ids.end(), can_id) != rule.cfg.reverse_block_can_ids.end();
+            }
+            if (!dir_match) continue;
 
-        if (rule.cfg.has_match && rule.cfg.match_mask != 0) {
-            bool payload_ok = true;
-            for (int b = 0; b < 8; ++b) {
-                if (rule.cfg.match_mask & (1 << b)) {
-                    if (!data || b >= dlc) {
-                        payload_ok = false;
-                        break;
-                    }
-                    bool eq = ((data[b] & rule.cfg.byte_masks[b]) == (rule.cfg.match_payload[b] & rule.cfg.byte_masks[b]));
-                    if (rule.cfg.invert_mask & (1 << b)) {
-                        eq = !eq;
-                    }
-                    if (!eq) {
-                        payload_ok = false;
-                        break;
+            if (rule.cfg.has_match && rule.cfg.match_mask != 0) {
+                bool payload_ok = true;
+                for (int b = 0; b < 8; ++b) {
+                    if (rule.cfg.match_mask & (1 << b)) {
+                        if (!data || b >= dlc) {
+                            payload_ok = false;
+                            break;
+                        }
+                        bool eq = ((data[b] & rule.cfg.byte_masks[b]) == (rule.cfg.match_payload[b] & rule.cfg.byte_masks[b]));
+                        if (rule.cfg.invert_mask & (1 << b)) {
+                            eq = !eq;
+                        }
+                        if (!eq) {
+                            payload_ok = false;
+                            break;
+                        }
                     }
                 }
+                if (!payload_ok) continue;
             }
-            if (!payload_ok) continue;
+            return true;
         }
-        return true;
-    }
-    return false;
+        return false;
+    };
+
+    if (check_rule_set(s_mitm_rules, s_mitm_rules_by_can_id)) return true;
+    return check_rule_set(s_trigger_mitm_rules, s_trigger_mitm_by_can_id);
 }
 
 
@@ -2091,6 +2153,10 @@ bool parse_automation(cJSON* auto_json, AutomationRule& out_rule) {
             if (cJSON_IsNumber(cc_item) && cc_item->valueint >= 1 && cc_item->valueint <= 5) {
                 tr.click_count = static_cast<uint8_t>(cc_item->valueint);
             }
+            cJSON* mb_item = cJSON_GetObjectItem(t_item, "mitm_block");
+            if (cJSON_IsBool(mb_item)) {
+                tr.mitm_block = cJSON_IsTrue(mb_item);
+            }
             tr.for_ms = (tr.click_count > 1) ? 0 : parse_sustained_for_ms(t_item);
             if (tr.for_ms > 0) {
                 tr.sustained = std::make_shared<SustainedState>();
@@ -3210,6 +3276,7 @@ bool load_automations_from_fs(const char* filepath) {
         std::lock_guard<std::mutex> lock(g_automations_mutex);
         global_automations.swap(new_rules);
         active_count = global_automations.size();
+        rebuild_trigger_mitm_rules_locked();
         g_automations_gen.fetch_add(1, std::memory_order_release);
     }
 

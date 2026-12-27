@@ -3156,6 +3156,7 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
                 broadcast_ws_automation_event(matched_rule_id, matched_rule_name);
                 return manual_ok;
             }
+            parser_rebuild_trigger_mitm_rules();
             mqtt_mgr_publish_entity_state(matched_rule_id, matched_state);
             broadcast_ws_state(matched_rule_id, matched_state);
             ESP_LOGI(TAG, "Automation rule '%s' %s via entity command", matched_rule_id.c_str(), matched_state == "ON" ? "enabled" : "disabled");

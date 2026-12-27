@@ -148,7 +148,7 @@ set_audio_dsp:
           step: 1
     fader:
       name: Fader (Front / Rear)
-      description: Front-to-rear speaker balance (-10 = Full Front, 0 = Center, +10 = Full Rear).
+      description: Front-to-rear speaker balance (-10 = Full Rear, 0 = Center, +10 = Full Front).
       example: 0
       required: false
       selector:
@@ -197,14 +197,14 @@ set_audio_dsp:
           max: 10
           step: 1
     quiet_mode:
-      name: OEM Quiet Mode
-      description: Enable OEM Quiet Mode (mutes rear channels and clamps front volume to 25).
+      name: Quiet Mode (Front Speakers)
+      description: Enable Quiet Mode (fades speakers all the way to the front; off returns to centered Family Mode).
       required: false
       selector:
         boolean:
     kids_mode:
-      name: Kids Music Mode
-      description: Enable Kids Music Mode (mutes front channels, fades 100% to rear speakers, and caps volume).
+      name: Kids Mode (Rear Speakers)
+      description: Enable Kids Mode (fades speakers all the way to the rear; off returns to centered Family Mode).
       required: false
       selector:
         boolean:

@@ -228,21 +228,22 @@ export function formatTriggerSummary(trig: AutomationTrigger, catalog?: Catalog)
   const sustainedMs = trig.for_ms ?? (trig.for_sec ? trig.for_sec * 1000 : 0);
   const sustained = sustainedMs > 0 ? ` · hold ${formatDurationMsCompact(sustainedMs)}` : '';
   const clicks = trig.click_count && trig.click_count > 1 ? ` · ${trig.click_count}x press` : '';
+  const mitmTag = trig.mitm_block ? ' · MITM block' : '';
   const opt = trig.option_label || resolved.matchedOption?.label;
 
   if (trig.type === 'byte_transition' || (trig.from !== undefined && trig.to !== undefined)) {
     const fromVal = trig.from || '*';
     const toVal = trig.to || trig.value || '*';
-    return `CAN ${cid} · ${byteKey}: ${fromVal} ➔ ${toVal}${opt ? ` (${opt})` : ''}${sustained}${clicks}`;
+    return `CAN ${cid} · ${byteKey}: ${fromVal} ➔ ${toVal}${opt ? ` (${opt})` : ''}${sustained}${clicks}${mitmTag}`;
   }
 
   if (opt) {
-    return `CAN ${cid} · ${opt}${sustained}${clicks}`;
+    return `CAN ${cid} · ${opt}${sustained}${clicks}${mitmTag}`;
   }
 
   const targetVal = trig.value || trig.evaluate?.value;
   if (targetVal) {
-    return `CAN ${cid} · ${byteKey} == ${targetVal}${sustained}${clicks}`;
+    return `CAN ${cid} · ${byteKey} == ${targetVal}${sustained}${clicks}${mitmTag}`;
   }
 
   return `CAN ${cid} (Bus ${trig.bus ?? 0})${sustained}${clicks}`;

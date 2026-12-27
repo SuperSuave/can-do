@@ -15,7 +15,8 @@ import {
   Sliders,
   GripVertical,
   MapPin,
-  AlertTriangle
+  AlertTriangle,
+  Shield
 } from 'lucide-react';
 import { AutomationTrigger, AutomationAction, AutomationCondition } from '../../types/automation';
 import { Catalog, CommandOption } from '../../types/catalog';
@@ -1259,6 +1260,36 @@ export function TriggerNodeEditor({
       {/* Single / Double / Triple Press Count Selector for Button Triggers or Custom/Advanced CAN Triggers */}
       {(isButtonEntity || (!hasOptions && !isRangeEntity) || showAdvanced) &&
         renderPressCountSelector('warning')}
+
+      {/* Per-trigger MITM OEM press blocker (shown for MITM-capable triggers like sw_star / avn_star, or in Advanced view) */}
+      {(Boolean(catalogCmd?.network?.mitm) || Boolean(trig.mitm_block) || showAdvanced) && (
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Shield className={`w-3.5 h-3.5 shrink-0 ${trig.mitm_block ? 'text-warning' : 'text-muted'}`} />
+            <div className="min-w-0">
+              <span className="text-[11px] font-sans font-medium text-foreground block leading-tight">
+                Block OEM press (MITM)
+              </span>
+              <span className="text-[10px] font-sans text-muted block leading-tight">
+                Stops the head unit from seeing this button while this automation is enabled
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(trig.mitm_block)}
+            onClick={() => onUpdate({ ...trig, mitm_block: !trig.mitm_block })}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition shrink-0 ${
+              trig.mitm_block
+                ? 'dash-tactile-raised-accent bg-warning-soft text-warning-soft-foreground border border-warning/65 ring-1 ring-warning/35'
+                : 'dash-tactile-btn text-muted hover:text-foreground'
+            }`}
+          >
+            {trig.mitm_block ? 'Blocking' : 'Off'}
+          </button>
+        </div>
+      )}
 
       {/* Advanced Details View */}
       {((!hasOptions && !isRangeEntity) || showAdvanced) && (() => {
