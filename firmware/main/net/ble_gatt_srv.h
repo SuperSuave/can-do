@@ -36,6 +36,12 @@ bool ble_gatt_srv_send_relay_ctrl(uint16_t conn_handle,
                                   const uint8_t* data,
                                   size_t len,
                                   int64_t* out_end_tx_us = nullptr);
+bool ble_gatt_srv_send_relay_ota(uint16_t conn_handle,
+                                 const uint8_t* data,
+                                 size_t len,
+                                 bool force_indicate = false);
+bool ble_gatt_srv_is_relay_ota_subscribed(uint16_t conn_handle);
+uint16_t ble_gatt_srv_get_relay_mtu(uint16_t conn_handle);
 bool ble_gatt_srv_set_relay_authenticated(uint16_t conn_handle,
                                           const char* relay_id,
                                           const uint8_t expected_nonce[16] = nullptr,

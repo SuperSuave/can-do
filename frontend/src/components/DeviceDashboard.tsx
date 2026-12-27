@@ -199,7 +199,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       return 'auto';
     }
     const saved = localStorage.getItem('cando_device_host');
-    if (saved && saved !== 'http://192.168.107.50' && saved !== '192.168.107.50') {
+    if (saved && saved !== 'http://192.168.4.1' && saved !== '192.168.4.1') {
       return saved;
     }
     return getDefaultDeviceHost();

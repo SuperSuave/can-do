@@ -1,5 +1,5 @@
 {
-  "can_do_version": "2026.12.26-r006",
+  "can_do_version": "2026.12.27-r001",
   "vehicles": [
     {
       "id": "all_egmp",
@@ -552,7 +552,7 @@
       ],
       "mask": "0x0F",
       "contributor": {
-        "name": "SuperSuave",
+        "name": "SuaveEV",
         "github": "SuperSuave",
         "notes": "Verified live on 2023 Kia EV6 (D3=0x04 -> 0x00)"
       },
@@ -2164,7 +2164,7 @@
       "contributor": {
         "name": "Electroniq Buttons Community",
         "github": "",
-        "notes": "Driver cabin target temperature. State on CAN ID 0x380 Byte D2, Command on CAN ID 0x4A0 Byte D2 (Range 0x06 to 0x1A: 62°F to 82°F in 1°F increments, raw = temp_F - 56)."
+        "notes": "Driver cabin target temperature. State on CAN ID 0x380 Byte D2, Command on CAN ID 0x4A0 Byte D2 (Range 0x06 to 0x1A: 62\u00b0F to 82\u00b0F in 1\u00b0F increments, raw = temp_F - 56)."
       },
       "network": {
         "bus": 0,
@@ -2176,7 +2176,7 @@
         "min": 62,
         "max": 82,
         "step": 1,
-        "unit": "°F",
+        "unit": "\u00b0F",
         "raw_min": "0x06",
         "raw_max": "0x1A",
         "delay_ms": 20
@@ -2206,7 +2206,7 @@
       "contributor": {
         "name": "Electroniq Buttons Community",
         "github": "",
-        "notes": "Passenger cabin target temperature. State on CAN ID 0x380 Byte D3, Command on CAN ID 0x4A0 Byte D8 (Range 0x06 to 0x1A: 62°F to 82°F in 1°F increments, raw = temp_F - 56)."
+        "notes": "Passenger cabin target temperature. State on CAN ID 0x380 Byte D3, Command on CAN ID 0x4A0 Byte D8 (Range 0x06 to 0x1A: 62\u00b0F to 82\u00b0F in 1\u00b0F increments, raw = temp_F - 56)."
       },
       "network": {
         "bus": 0,
@@ -2218,7 +2218,7 @@
         "min": 62,
         "max": 82,
         "step": 1,
-        "unit": "°F",
+        "unit": "\u00b0F",
         "raw_min": "0x06",
         "raw_max": "0x1A",
         "delay_ms": 20
@@ -5954,7 +5954,7 @@
         "name": "SuaveEV",
         "github": "supersuave",
         "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x4A1 Byte D2[5:4] (mask 0x30, idle 0xFF; 3x cmd + 3x FF idle @ 40ms: 0xDF=On [raw 1], 0xCF=Off [raw 0]; 1-stage only — raw 2 / 0xEF has no effect; 0x4A2 has no effect on EV6). Live RX state on 0x418 Byte D2[3:2] (mask 0x0C: 0x00=Off, 0x04=On; D1 is CRC and D2[7:4] increments on transitions)."
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x4A1 Byte D2[5:4] (mask 0x30, idle 0xFF; 3x cmd + 3x FF idle @ 40ms: 0xDF=On [raw 1], 0xCF=Off [raw 0]; 1-stage only \u2014 raw 2 / 0xEF has no effect; 0x4A2 has no effect on EV6). Live RX state on 0x418 Byte D2[3:2] (mask 0x0C: 0x00=Off, 0x04=On; D1 is CRC and D2[7:4] increments on transitions)."
       },
       "subcategory": "Steering Wheel Heat",
       "action_can_id": "0x4A1",
@@ -6324,18 +6324,18 @@
       },
       "options": [
         {
-          "label": "Info Notification (ⓘ)",
+          "label": "Info Notification (\u24d8)",
           "level": "info",
           "popup_message": "Preconditioning Active",
           "default": true
         },
         {
-          "label": "Warning Notification (⚠)",
+          "label": "Warning Notification (\u26a0)",
           "level": "warning",
           "popup_message": "Battery Cold / Limited"
         },
         {
-          "label": "Fault Notification (‼)",
+          "label": "Fault Notification (\u203c)",
           "level": "error",
           "popup_message": "Charge Interrupted"
         },
@@ -8965,7 +8965,7 @@
         "type": "can_rx",
         "state_can_id": "0x31C",
         "state_byte": "D1",
-        "unit": "°C",
+        "unit": "\u00b0C",
         "factor": 0.5,
         "offset": -41,
         "min": -40,
@@ -8976,7 +8976,7 @@
       "contributor": {
         "name": "Electroniq Buttons Community",
         "github": "",
-        "notes": "Decoded outdoor ambient temperature (CR_Datc_OutTempC) from DATC_31_1000ms_2 frame 0x31C Byte D1: (raw * 0.5) - 41 °C (valid raw 0x02..0xCA = -40..60 °C). Note: CLU_02_100ms_1 0x226 Byte D4 is CLU_OutTempC (always 0xFF on US °F clusters), and 0x227 bits 51-58 is CLU_OutTempF."
+        "notes": "Decoded outdoor ambient temperature (CR_Datc_OutTempC) from DATC_31_1000ms_2 frame 0x31C Byte D1: (raw * 0.5) - 41 \u00b0C (valid raw 0x02..0xCA = -40..60 \u00b0C). Note: CLU_02_100ms_1 0x226 Byte D4 is CLU_OutTempC (always 0xFF on US \u00b0F clusters), and 0x227 bits 51-58 is CLU_OutTempF."
       },
       "subcategory": "Environment",
       "state_can_id": "0x31C"
@@ -9851,7 +9851,7 @@
         "icon": "mdi:thermometer-chevron-down",
         "device_class": "temperature",
         "state_class": "measurement",
-        "unit_of_measurement": "°C"
+        "unit_of_measurement": "\u00b0C"
       },
       "tags": [
         "all_egmp"
@@ -9860,7 +9860,7 @@
         "bus": 0,
         "type": "can_rx",
         "state_can_id": "0x7EC",
-        "unit": "°C",
+        "unit": "\u00b0C",
         "vehicle_bus": "d_can"
       },
       "category": "High Voltage & Charging",
@@ -9870,7 +9870,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Lowest HV battery module temperature in °C (UDS 0x7EC primary; passive E-GMP CAN fallback from 0x152 Byte D1 signed °C)."
+        "notes": "Lowest HV battery module temperature in \u00b0C (UDS 0x7EC primary; passive E-GMP CAN fallback from 0x152 Byte D1 signed \u00b0C)."
       },
       "subcategory": "BMS & Telemetry",
       "state_can_id": "0x7EC"
@@ -9883,7 +9883,7 @@
         "icon": "mdi:thermometer-chevron-up",
         "device_class": "temperature",
         "state_class": "measurement",
-        "unit_of_measurement": "°C"
+        "unit_of_measurement": "\u00b0C"
       },
       "tags": [
         "all_egmp"
@@ -9892,7 +9892,7 @@
         "bus": 0,
         "type": "can_rx",
         "state_can_id": "0x7EC",
-        "unit": "°C",
+        "unit": "\u00b0C",
         "vehicle_bus": "d_can"
       },
       "category": "High Voltage & Charging",
@@ -9902,7 +9902,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Highest HV battery module temperature in °C (UDS 0x7EC primary; passive E-GMP CAN fallback from 0x152 Byte D2 signed °C)."
+        "notes": "Highest HV battery module temperature in \u00b0C (UDS 0x7EC primary; passive E-GMP CAN fallback from 0x152 Byte D2 signed \u00b0C)."
       },
       "subcategory": "BMS & Telemetry",
       "state_can_id": "0x7EC"
@@ -11525,7 +11525,7 @@
         "name": "HV Battery Module Min & Max Temp",
         "domain": "sensor",
         "icon": "mdi:thermometer-chevron-up",
-        "unit_of_measurement": "°C",
+        "unit_of_measurement": "\u00b0C",
         "device_class": "temperature",
         "state_class": "measurement"
       },
@@ -11541,17 +11541,17 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Highest/lowest HV battery module temperature (Gen 2 BMS 0x5D7 D1/D2 - 40 °C; passive Gen 3 E-GMP fallback from BMS 0x152 D2 max / D1 min signed °C)."
+        "notes": "Highest/lowest HV battery module temperature (Gen 2 BMS 0x5D7 D1/D2 - 40 \u00b0C; passive Gen 3 E-GMP fallback from BMS 0x152 D2 max / D1 min signed \u00b0C)."
       },
       "network": {
         "bus": 0,
         "type": "can_rx",
         "state_can_id": "0x5D7",
-        "unit": "°C"
+        "unit": "\u00b0C"
       },
       "options": [
         {
-          "label": "Battery Optimal Warm (20°C - 35°C)",
+          "label": "Battery Optimal Warm (20\u00b0C - 35\u00b0C)",
           "evaluate": {
             "byte": "D1",
             "operator": ">=",
@@ -11560,7 +11560,7 @@
           "default": true
         },
         {
-          "label": "Battery High Temp (> 45°C / 113°F)",
+          "label": "Battery High Temp (> 45\u00b0C / 113\u00b0F)",
           "evaluate": {
             "byte": "D1",
             "operator": ">",
@@ -11568,7 +11568,7 @@
           }
         },
         {
-          "label": "Battery Cold (< 10°C / 50°F)",
+          "label": "Battery Cold (< 10\u00b0C / 50\u00b0F)",
           "evaluate": {
             "byte": "D2",
             "operator": "<",
@@ -11576,7 +11576,7 @@
           }
         },
         {
-          "label": "Battery Freezing (< 0°C / 32°F)",
+          "label": "Battery Freezing (< 0\u00b0C / 32\u00b0F)",
           "evaluate": {
             "byte": "D2",
             "operator": "<",
@@ -11887,7 +11887,7 @@
         "name": "SuaveEV",
         "github": "supersuave",
         "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0 & 1: DATC_07_200ms frame 0x384 Byte D4[3:0] (mask 0x0F, 5 Hz) reports 0x00=Off and 0x02..0x09=Speeds 1–8 (matching 0x31B D4[3:0] at 5x update rate)."
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0 & 1: DATC_07_200ms frame 0x384 Byte D4[3:0] (mask 0x0F, 5 Hz) reports 0x00=Off and 0x02..0x09=Speeds 1\u20138 (matching 0x31B D4[3:0] at 5x update rate)."
       },
       "network": {
         "bus": 0,
@@ -12151,7 +12151,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Front center radar longitudinal control frame 0x420 (SCC11): commanded acceleration/deceleration request (aReqValue, 0.01 m/s² signed 11-bit) and StopReq standstill brake hold flag (Byte D3 bit 0)."
+        "notes": "Front center radar longitudinal control frame 0x420 (SCC11): commanded acceleration/deceleration request (aReqValue, 0.01 m/s\u00b2 signed 11-bit) and StopReq standstill brake hold flag (Byte D3 bit 0)."
       },
       "network": {
         "bus": 0,
@@ -13103,7 +13103,7 @@
         "name": "SuaveEV",
         "github": "supersuave",
         "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 Kia EV6 Meridian AMP (Bus 0): TX on 0x637 D1 (0x00..0x4B = 0–75; 0xFF in other bytes = no change; 3x cmd + 3x FF release @ 40ms); RX on 0x60E D1."
+        "notes": "Live-confirmed on 2023 Kia EV6 Meridian AMP (Bus 0): TX on 0x637 D1 (0x00..0x4B = 0\u201375; 0xFF in other bytes = no change; 3x cmd + 3x FF release @ 40ms); RX on 0x60E D1."
       },
       "network": {
         "bus": 0,
@@ -14485,7 +14485,7 @@
         "name": "SuaveEV",
         "github": "supersuave",
         "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x49F Byte D2[7:4] (mask 0xF0, idle 0xFF; 3x cmd + 3x FF release @ 25ms, no CRC/counter required). Raw = speed + 1 (0x0F=Climate Off, 0x2F..0x9F=Speeds 1–8; wakes climate from Off). Live RX on 0x384 D4[3:0] (5 Hz) and 0x31B D4[3:0] (1 Hz): 0x00=Off, 0x02..0x09=Speeds 1–8."
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x49F Byte D2[7:4] (mask 0xF0, idle 0xFF; 3x cmd + 3x FF release @ 25ms, no CRC/counter required). Raw = speed + 1 (0x0F=Climate Off, 0x2F..0x9F=Speeds 1\u20138; wakes climate from Off). Live RX on 0x384 D4[3:0] (5 Hz) and 0x31B D4[3:0] (1 Hz): 0x00=Off, 0x02..0x09=Speeds 1\u20138."
       },
       "options": [
         {
@@ -17242,7 +17242,7 @@
       "exec_mode": "one_shot",
       "cooldown_ms": 500,
       "contributor": {
-        "name": "SuperSuave",
+        "name": "SuaveEV",
         "github": "SuperSuave",
         "notes": "Verified on 2023 Hyundai Ioniq 5"
       },

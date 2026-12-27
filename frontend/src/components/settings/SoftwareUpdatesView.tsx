@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Button, ProgressBar, Spinner, Switch } from '@heroui/react';
 import {
+  Bluetooth,
   Check,
   ChevronDown,
   Clock,
@@ -13,6 +14,8 @@ import {
   Sparkles,
   Upload,
 } from 'lucide-react';
+import { describeRelayHw, relayControl } from '../../services/relayStore';
+import { useRelays } from '../relays/useRelays';
 import type { Catalog } from '../../types/catalog';
 import type { UserPreferences } from '../../types/settings';
 import type { SystemStatusSnapshot } from '../../utils/systemStatus';
@@ -72,6 +75,10 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
   onSubmitOtaUpload,
 }) => {
   const [manualOtaOpen, setManualOtaOpen] = useState(false);
+  const [relayNotice, setRelayNotice] = useState<string | null>(null);
+  const relaysSnapshot = useRelays();
+  const pairedRelays = relaysSnapshot?.paired_relays ?? [];
+  const relayOta = relaysSnapshot?.ota;
 
   const binLabel = isDevkitDevice ? 'S3 DevKit .bin' : 'S3 .bin';
   const lastCheckLabel =
@@ -297,6 +304,124 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
             Sync this version again
           </button>
         </div>
+      )}
+
+      {/* Paired BLE Relays Firmware Section (shown when >= 1 relay is paired) */}
+      {pairedRelays.length > 0 && (
+        <section className="rounded-2xl dash-tactile-card p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <Bluetooth className="w-4 h-4 text-accent" aria-hidden="true" />
+                <span>Paired BLE Relays</span>
+              </h3>
+              <p className="text-xs text-muted mt-0.5">
+                Update paired CAN relays wirelessly over Bluetooth from this device
+              </p>
+            </div>
+            {relaysSnapshot?.latest_relay_version && (
+              <span className="text-[11px] font-mono text-muted shrink-0">
+                Target: {relaysSnapshot.latest_relay_version}
+              </span>
+            )}
+          </div>
+
+          {relayNotice && (
+            <p role="alert" className="text-xs text-danger">
+              {relayNotice}
+            </p>
+          )}
+
+          <ul className="divide-y divide-separator">
+            {pairedRelays.map(relay => {
+              const isThisOta = relayOta?.relay_id === relay.relay_id && relayOta.stage !== 'idle';
+              const isIndet =
+                relayOta?.stage === 'validating' ||
+                relayOta?.stage === 'verifying' ||
+                relayOta?.stage === 'rebooting';
+              return (
+                <li key={relay.relay_id} className="py-3 first:pt-1 last:pb-0 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-foreground">{relay.name}</span>
+                        <span className="text-xs font-mono text-accent">{relay.fw_version}</span>
+                        {relay.update_available && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-accent-soft text-accent border border-accent/30 text-[10px] font-semibold">
+                            Update available
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-muted">
+                        {describeRelayHw(relay.hw_type, relay.ports, relay.fd_mask)} · {relay.state}
+                      </p>
+                    </div>
+
+                    {relay.ota_supported ? (
+                      <Button
+                        variant={relay.update_available ? 'primary' : 'secondary'}
+                        size="sm"
+                        isDisabled={
+                          relay.state !== 'ready' ||
+                          Boolean(relayOta?.in_progress) ||
+                          isExecutingUpdate
+                        }
+                        onPress={async () => {
+                          setRelayNotice(null);
+                          const res = await relayControl({
+                            action: 'ota_cloud',
+                            relay_id: relay.relay_id,
+                          });
+                          if (!res.ok) setRelayNotice(res.message || 'Failed to start relay update');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0"
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{relay.update_available ? 'Update via BLE' : 'Reinstall via BLE'}</span>
+                      </Button>
+                    ) : (
+                      <span className="text-[11px] text-warning">
+                        USB flash required once to enable BLE OTA
+                      </span>
+                    )}
+                  </div>
+
+                  {isThisOta && relayOta && (
+                    <div className="space-y-1.5">
+                      {relayOta.in_progress ? (
+                        <>
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span id={`upd-relay-ota-${relay.relay_id}`} className="text-foreground font-medium">
+                              {relayOta.message || 'Updating relay…'}
+                            </span>
+                            <span className="font-mono tabular-nums text-accent">
+                              {isIndet ? relayOta.stage : `${relayOta.progress}%`}
+                            </span>
+                          </div>
+                          <progress
+                            className="relay-ota-progress w-full h-2 block"
+                            max={100}
+                            value={isIndet ? undefined : relayOta.progress}
+                            aria-labelledby={`upd-relay-ota-${relay.relay_id}`}
+                          />
+                        </>
+                      ) : (
+                        <p
+                          role={relayOta.stage === 'error' ? 'alert' : 'status'}
+                          className={`text-xs ${relayOta.stage === 'error' ? 'text-danger' : 'text-success'}`}
+                        >
+                          {relayOta.stage === 'error'
+                            ? relayOta.error || relayOta.message || 'Relay update failed'
+                            : relayOta.message || 'Relay updated'}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
       {/* Update Policy & Scheduling */}

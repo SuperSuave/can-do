@@ -65,3 +65,8 @@ cJSON* auto_updater_build_status_json(void);
  * Compare two CalVer/SemVer version strings (e.g., "2026.12.20-r002" > "2026.12.20-r001").
  */
 bool auto_updater_is_version_newer(const std::string& remote, const std::string& current);
+
+/**
+ * Return the latest remote version discovered by the updater (empty if not checked yet).
+ */
+std::string auto_updater_get_remote_version(void);

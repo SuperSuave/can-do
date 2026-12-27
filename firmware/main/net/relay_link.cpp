@@ -5,15 +5,18 @@
 #if CONFIG_BT_ENABLED && CONFIG_BT_NIMBLE_ROLE_PERIPHERAL
 
 #include "api.h"
+#include "auto_updater.h"
 #include "ble_gatt_srv.h"
 #include "ble_mgr.h"
 #include "cred_store.h"
 #include "parser.h"
 #include "psram_alloc.h"
+#include "relay_ota_mgr.h"
 #include "remote_climate.h"
 #include "remote_climate_plan.h"
 #include "types.h"
 
+#include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -86,12 +89,15 @@ struct PairedRelay {
     uint8_t        fw_major = 0;
     uint8_t        fw_minor = 0;
     uint8_t        fw_patch = 0;
+    std::string    fw_version;            // Real PROJECT_VER string from extended HELLO (e.g. "2026.12.27-r001")
+    bool           ota_capable = false;   // Persisted once 0105 subscription is observed
 
     // Live runtime state (not persisted)
     RelayConnState state = RelayConnState::OFFLINE;
     uint16_t       conn_handle = BLE_HS_CONN_HANDLE_NONE;
     bool           ctrl_subscribed = false;
     uint32_t       ctrl_sub_seq = 0;
+    bool           ota_subscribed = false;
     bool           hello_received = false;
     int8_t         rssi = -100;
     uint32_t       uptime_s = 0;
@@ -386,6 +392,12 @@ static void load_paired_relays(void) {
         }
         cJSON* pat = cJSON_GetObjectItem(item, "peer_addr_type");
         pr.peer_addr_type = cJSON_IsNumber(pat) ? static_cast<uint8_t>(pat->valueint) : 0;
+        cJSON* fwv = cJSON_GetObjectItem(item, "fw_version");
+        if (cJSON_IsString(fwv) && fwv->valuestring[0] != '\0') {
+            pr.fw_version = fwv->valuestring;
+        }
+        cJSON* otac = cJSON_GetObjectItem(item, "ota_capable");
+        pr.ota_capable = cJSON_IsBool(otac) && cJSON_IsTrue(otac);
         s_paired_relays.push_back(std::move(pr));
     }
     update_paired_flag_locked();
@@ -408,6 +420,12 @@ static void persist_paired_relays(void) {
             cJSON_AddNumberToObject(obj, "fd_mask", r.fd_mask);
             cJSON_AddStringToObject(obj, "peer_addr", r.peer_addr.c_str());
             cJSON_AddNumberToObject(obj, "peer_addr_type", r.peer_addr_type);
+            if (!r.fw_version.empty()) {
+                cJSON_AddStringToObject(obj, "fw_version", r.fw_version.c_str());
+            }
+            if (r.ota_capable) {
+                cJSON_AddBoolToObject(obj, "ota_capable", true);
+            }
             cJSON_AddItemToArray(arr, obj);
         }
     }
@@ -544,6 +562,7 @@ void relay_link_init(void) {
     if (!s_conn_fast_sem) {
         s_conn_fast_sem = xSemaphoreCreateBinary();
     }
+    relay_ota_mgr_init();
 
     load_paired_relays();
     ESP_LOGI(TAG, "Relay Link manager initialized (paired=%zu)", s_paired_relays.size());
@@ -561,6 +580,7 @@ void relay_link_shutdown(void) {
     }
     if (s_plan_ack_sem) xSemaphoreGive(s_plan_ack_sem);
     if (s_conn_fast_sem) xSemaphoreGive(s_conn_fast_sem);
+    relay_ota_mgr_shutdown();
 }
 
 void relay_link_set_standby(bool standby) {
@@ -816,6 +836,10 @@ bool relay_link_unpair(const std::string& relay_id) {
             }
         }
         update_paired_flag_locked();
+    }
+    if (removed && relay_ota_mgr_is_in_progress(norm.c_str())) {
+        relay_ota_mgr_abort();
+        relay_ota_mgr_on_disconnect(norm);
     }
 
     if (!removed) return false;
@@ -1356,16 +1380,29 @@ void relay_link_on_status_write(uint16_t conn_handle,
             return;
         }
 
-        bool caps_changed = false;
+        const bool ota_sub_live = ble_gatt_srv_is_relay_ota_subscribed(conn_handle);
+        bool meta_changed = false;
         bool became_ready = false;
         bool need_bus_replay = false;
         std::string rid;
+        std::string fw_str;
         {
             std::lock_guard<std::mutex> lock(s_relay_mutex);
             PairedRelay* pr = find_paired_by_handle_locked(conn_handle);
             if (!pr) return;
-            if (pr->hw_type != hello.hw_type || pr->ports != hello.ports || pr->fd_mask != hello.fd_mask) {
-                caps_changed = true;
+
+            if (hello.fw_version[0] != '\0') {
+                fw_str = hello.fw_version;
+            } else {
+                char fw_buf[24];
+                snprintf(fw_buf, sizeof(fw_buf), "%u.%u.%u",
+                         (unsigned)hello.fw_major, (unsigned)hello.fw_minor, (unsigned)hello.fw_patch);
+                fw_str = fw_buf;
+            }
+
+            if (pr->hw_type != hello.hw_type || pr->ports != hello.ports || pr->fd_mask != hello.fd_mask ||
+                pr->fw_version != fw_str || (ota_sub_live && !pr->ota_capable)) {
+                meta_changed = true;
             }
             pr->hw_type = hello.hw_type;
             pr->ports = hello.ports;
@@ -1374,6 +1411,11 @@ void relay_link_on_status_write(uint16_t conn_handle,
             pr->fw_major = hello.fw_major;
             pr->fw_minor = hello.fw_minor;
             pr->fw_patch = hello.fw_patch;
+            pr->fw_version = fw_str;
+            if (ota_sub_live) {
+                pr->ota_subscribed = true;
+                pr->ota_capable = true;
+            }
             pr->hello_received = true;
             pr->last_status_ms = now_ms();
             if (pr->ctrl_subscribed && pr->state != RelayConnState::READY) {
@@ -1383,7 +1425,8 @@ void relay_link_on_status_write(uint16_t conn_handle,
             }
             rid = pr->relay_id;
         }
-        if (caps_changed) {
+        relay_ota_mgr_on_hello(rid, fw_str);
+        if (meta_changed) {
             persist_paired_relays();
         }
         if (became_ready) {
@@ -1397,10 +1440,10 @@ void relay_link_on_status_write(uint16_t conn_handle,
             remote_climate_on_relay_ready(rid.c_str());
         }
         s_ws_status_dirty.store(true, std::memory_order_release);
-        ESP_LOGI(TAG, "Relay %s HELLO: hw=%s ports=%u fd_mask=0x%X max_plan=%u fw=%u.%u.%u%s",
+        ESP_LOGI(TAG, "Relay %s HELLO: hw=%s ports=%u fd_mask=0x%X max_plan=%u fw=%s ota=%d%s",
                  rid.c_str(), relay_hw_type_to_str(hello.hw_type),
                  (unsigned)hello.ports, (unsigned)hello.fd_mask, (unsigned)hello.max_plan_entries,
-                 (unsigned)hello.fw_major, (unsigned)hello.fw_minor, (unsigned)hello.fw_patch,
+                 fw_str.c_str(), ota_sub_live ? 1 : 0,
                  became_ready ? " -> READY" : "");
         return;
     }
@@ -1514,6 +1557,52 @@ void relay_link_on_status_write(uint16_t conn_handle,
              (unsigned)env.opcode, conn_handle);
 }
 
+void relay_link_on_ota_subscribed(uint16_t conn_handle, bool subscribed) {
+    bool persist = false;
+    std::string rid;
+    {
+        std::lock_guard<std::mutex> lock(s_relay_mutex);
+        PairedRelay* pr = find_paired_by_handle_locked(conn_handle);
+        if (!pr) return;
+        rid = pr->relay_id;
+        pr->ota_subscribed = subscribed;
+        if (subscribed && !pr->ota_capable) {
+            pr->ota_capable = true;
+            persist = true;
+        }
+    }
+    if (!subscribed && !rid.empty()) {
+        relay_ota_mgr_on_disconnect(rid);
+    }
+    if (persist) {
+        persist_paired_relays();
+    }
+    s_ws_status_dirty.store(true, std::memory_order_release);
+}
+
+void relay_link_on_ota_write(uint16_t conn_handle,
+                             const uint8_t* data,
+                             size_t len,
+                             bool sec_ok) {
+    if (!sec_ok || !data || len < RELAY_OTA_ACK_LEN) return;
+    RelayOtaAckPayload ack = {};
+    if (!relay_decode_ota_ack(data, len, ack)) {
+        return;
+    }
+    std::string rid;
+    {
+        std::lock_guard<std::mutex> lock(s_relay_mutex);
+        PairedRelay* pr = find_paired_by_handle_locked(conn_handle);
+        if (pr) {
+            pr->last_status_ms = now_ms();
+            rid = pr->relay_id;
+        }
+    }
+    if (!rid.empty()) {
+        relay_ota_mgr_on_ack(rid, ack);
+    }
+}
+
 void relay_link_on_disconnect(uint16_t conn_handle) {
     std::string rid;
     bool signal_plan = false;
@@ -1533,6 +1622,7 @@ void relay_link_on_disconnect(uint16_t conn_handle) {
             pr->state = RelayConnState::OFFLINE;
             pr->ctrl_subscribed = false;
             pr->ctrl_sub_seq = 0;
+            pr->ota_subscribed = false;
             pr->hello_received = false;
             pr->rssi = -100;
             pr->conn_params_known = false;
@@ -1558,6 +1648,7 @@ void relay_link_on_disconnect(uint16_t conn_handle) {
         xSemaphoreGive(s_conn_fast_sem);
     }
     if (!rid.empty()) {
+        relay_ota_mgr_on_disconnect(rid);
         s_ws_status_dirty.store(true, std::memory_order_release);
         ESP_LOGI(TAG, "BLE relay %s disconnected (handle=%u)", rid.c_str(), conn_handle);
     }
@@ -1650,6 +1741,8 @@ esp_err_t relay_link_send_tx_single(const std::string& relay_id,
     const bool is_fd = (frame_flags & RELAY_FRAME_FLAG_FDF) != 0;
     const uint8_t max_len = is_fd ? RELAY_FD_MAX_DLC : RELAY_CLASSIC_MAX_DLC;
     if (len > max_len || (len > 0 && !data)) return ESP_ERR_INVALID_ARG;
+
+    if (relay_ota_mgr_is_in_progress(norm.c_str())) return ESP_ERR_INVALID_STATE;
 
     {
         std::lock_guard<std::mutex> lock(s_relay_mutex);
@@ -1860,6 +1953,10 @@ esp_err_t relay_link_install_plan(const std::string& relay_id,
 
     const std::string norm = to_lower_hex(relay_id);
     if (norm.size() != 12) return ESP_ERR_INVALID_ARG;
+
+    if (relay_ota_mgr_is_in_progress(norm.c_str())) {
+        return ESP_ERR_INVALID_STATE;
+    }
 
     {
         std::lock_guard<std::mutex> lock(s_relay_mutex);
@@ -2280,9 +2377,65 @@ void relay_link_tick(void) {
     }
 }
 
+bool relay_link_get_ota_target(const std::string& relay_id,
+                               uint16_t* out_conn_handle,
+                               RelayHwType* out_hw_type,
+                               bool* out_ota_subscribed) {
+    if (out_conn_handle) *out_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+    if (out_hw_type) *out_hw_type = RelayHwType::UNKNOWN;
+    if (out_ota_subscribed) *out_ota_subscribed = false;
+
+    const std::string norm = to_lower_hex(relay_id);
+    std::lock_guard<std::mutex> lock(s_relay_mutex);
+    PairedRelay* pr = find_paired_by_id_locked(norm);
+    if (!pr || pr->state != RelayConnState::READY || pr->conn_handle == BLE_HS_CONN_HANDLE_NONE) {
+        return false;
+    }
+    if (out_conn_handle) *out_conn_handle = pr->conn_handle;
+    if (out_hw_type) *out_hw_type = pr->hw_type;
+    if (out_ota_subscribed) *out_ota_subscribed = pr->ota_subscribed;
+    return true;
+}
+
+void relay_link_emit_status_ws(void) {
+    emit_ws_relay_status();
+}
+
+bool relay_link_is_ota_in_progress(const char* relay_id) {
+    return relay_ota_mgr_is_in_progress(relay_id);
+}
+
+esp_err_t relay_link_start_ota_buffer(const std::string& relay_id,
+                                      uint8_t* image_buf,
+                                      size_t image_len,
+                                      std::string* err_out) {
+    return relay_ota_mgr_start_buffer(relay_id, image_buf, image_len, err_out);
+}
+
+esp_err_t relay_link_start_ota_cloud(const std::string& relay_id,
+                                     const std::string& optional_url,
+                                     std::string* err_out) {
+    return relay_ota_mgr_start_cloud(relay_id, optional_url, err_out);
+}
+
+bool relay_link_abort_ota(void) {
+    return relay_ota_mgr_abort();
+}
+
 cJSON* relay_link_build_status_json(void) {
     cJSON* root = cJSON_CreateObject();
     if (!root) return nullptr;
+
+    // Fetch external statuses BEFORE locking s_relay_mutex (strict zero-nested-lock discipline)
+    const esp_app_desc_t* app_desc = esp_app_get_description();
+    const std::string primary_ver = (app_desc && app_desc->version[0]) ? std::string(app_desc->version) : "";
+    const std::string remote_ver = auto_updater_get_remote_version();
+    std::string latest_relay_ver = primary_ver;
+    if (!remote_ver.empty() &&
+        (latest_relay_ver.empty() || auto_updater_is_version_newer(remote_ver, latest_relay_ver))) {
+        latest_relay_ver = remote_ver;
+    }
+    cJSON* ota_obj = relay_ota_mgr_build_status_json();
 
     const uint32_t ts = now_ms();
     std::lock_guard<std::mutex> lock(s_relay_mutex);
@@ -2296,6 +2449,11 @@ cJSON* relay_link_build_status_json(void) {
         rem_s = (s_pairing_deadline_ms - ts + 999U) / 1000U;
     }
     cJSON_AddNumberToObject(root, "pairing_remaining_s", rem_s);
+    cJSON_AddStringToObject(root, "primary_version", primary_ver.c_str());
+    cJSON_AddStringToObject(root, "latest_relay_version", latest_relay_ver.c_str());
+    if (ota_obj) {
+        cJSON_AddItemToObject(root, "ota", ota_obj);
+    }
 
     cJSON* paired_arr = cJSON_CreateArray();
     if (paired_arr) {
@@ -2305,15 +2463,25 @@ cJSON* relay_link_build_status_json(void) {
             cJSON_AddStringToObject(obj, "relay_id", r.relay_id.c_str());
             cJSON_AddStringToObject(obj, "name", r.name.c_str());
             cJSON_AddStringToObject(obj, "hw_type", relay_hw_type_to_str(r.hw_type));
+            cJSON_AddStringToObject(obj, "fw_target", relay_hw_type_to_target_str(r.hw_type));
             cJSON_AddStringToObject(obj, "state", relay_state_str(r.state));
             cJSON_AddNumberToObject(obj, "ports", r.ports);
             cJSON_AddNumberToObject(obj, "fd_mask", r.fd_mask);
             cJSON_AddNumberToObject(obj, "rssi", r.rssi);
             cJSON_AddNumberToObject(obj, "vbat_volts", std::round(static_cast<double>(r.vbat_mv) / 10.0) / 100.0);
-            char fw_buf[24];
-            snprintf(fw_buf, sizeof(fw_buf), "%u.%u.%u",
-                     (unsigned)r.fw_major, (unsigned)r.fw_minor, (unsigned)r.fw_patch);
-            cJSON_AddStringToObject(obj, "fw_version", fw_buf);
+            std::string fw_str = r.fw_version;
+            if (fw_str.empty()) {
+                char fw_buf[24];
+                snprintf(fw_buf, sizeof(fw_buf), "%u.%u.%u",
+                         (unsigned)r.fw_major, (unsigned)r.fw_minor, (unsigned)r.fw_patch);
+                fw_str = fw_buf;
+            }
+            cJSON_AddStringToObject(obj, "fw_version", fw_str.c_str());
+            const bool ota_sup = (r.state == RelayConnState::READY) ? r.ota_subscribed : r.ota_capable;
+            cJSON_AddBoolToObject(obj, "ota_supported", ota_sup);
+            const bool upd_avail = !latest_relay_ver.empty() &&
+                                   auto_updater_is_version_newer(latest_relay_ver, fw_str);
+            cJSON_AddBoolToObject(obj, "update_available", upd_avail);
             uint32_t age_ms = (r.last_status_ms != 0) ? (ts - r.last_status_ms) : 0U;
             cJSON_AddNumberToObject(obj, "last_status_age_ms", age_ms);
 
@@ -2395,9 +2563,29 @@ void relay_link_fill_info_char(uint8_t out_buf[RELAY_INFO_CHAR_LEN]) { memset(ou
 void relay_link_on_auth_write(uint16_t, const uint8_t*, size_t, bool, const uint8_t[16], const char*, uint8_t) {}
 void relay_link_on_status_write(uint16_t, const uint8_t*, size_t, bool) {}
 void relay_link_on_ctrl_subscribed(uint16_t, bool, uint32_t) {}
+void relay_link_on_ota_subscribed(uint16_t, bool) {}
+void relay_link_on_ota_write(uint16_t, const uint8_t*, size_t, bool) {}
 void relay_link_on_disconnect(uint16_t) {}
 void relay_link_on_rssi(uint16_t, int8_t) {}
 void relay_link_on_conn_params_updated(uint16_t, uint16_t, uint16_t) {}
+bool relay_link_get_ota_target(const std::string&, uint16_t* h, RelayHwType* hw, bool* sub) {
+    if (h) *h = 0xFFFFU;
+    if (hw) *hw = RelayHwType::UNKNOWN;
+    if (sub) *sub = false;
+    return false;
+}
+void relay_link_emit_status_ws(void) {}
+bool relay_link_is_ota_in_progress(const char*) { return false; }
+esp_err_t relay_link_start_ota_buffer(const std::string&, uint8_t* buf, size_t, std::string* err_out) {
+    if (buf) free(buf);
+    if (err_out) *err_out = "BLE disabled";
+    return ESP_ERR_NOT_SUPPORTED;
+}
+esp_err_t relay_link_start_ota_cloud(const std::string&, const std::string&, std::string* err_out) {
+    if (err_out) *err_out = "BLE disabled";
+    return ESP_ERR_NOT_SUPPORTED;
+}
+bool relay_link_abort_ota(void) { return false; }
 esp_err_t relay_link_send_bus_config(const std::string&, uint8_t, uint8_t, RelayPhyMode, bool) { return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t relay_link_send_tx_single(const std::string&, uint8_t, uint8_t, uint32_t, const uint8_t*, uint8_t) { return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t relay_link_send_identify(const std::string&, uint16_t) { return ESP_ERR_NOT_SUPPORTED; }

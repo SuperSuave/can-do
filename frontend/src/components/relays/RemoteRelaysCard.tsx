@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { Bluetooth, Radar } from 'lucide-react';
+import { Bluetooth, Download, Radar, Upload } from 'lucide-react';
 import type { VehicleBusId } from '../../types/catalog';
 import type { CanTopologyConfig } from '../../types/settings';
 import {
   describeRelayHw,
   relayControl,
   relayPortSupportsFd,
+  uploadRelayOta,
   type DiscoveredRelay,
   type PairedRelay,
+  type RelayOtaStatus,
 } from '../../services/relayStore';
 import {
   assignRelayPortBus,
@@ -32,18 +34,41 @@ const STATE_STYLES: Record<string, string> = {
 
 const btn = 'px-2.5 py-1 rounded-lg border border-border text-[11px] font-medium hover:bg-surface-secondary disabled:opacity-50';
 
+function isOtaStageIndeterminate(ota: RelayOtaStatus): boolean {
+  return ota.stage === 'validating' || ota.stage === 'verifying' || ota.stage === 'rebooting';
+}
+
 /** Settings card: manage paired BLE relays and assign their CAN ports to vehicle buses. */
 export const RemoteRelaysCard: React.FC<RemoteRelaysCardProps> = ({ topology, onChangeTopology }) => {
   const snapshot = useRelays();
   const [pairTarget, setPairTarget] = useState<DiscoveredRelay | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [confirmUnpair, setConfirmUnpair] = useState<string | null>(null);
+  const [uploadOpenFor, setUploadOpenFor] = useState<string | null>(null);
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
 
   const run = async (req: Parameters<typeof relayControl>[0], okText?: string) => {
     const res = await relayControl(req);
     setNotice(res.ok ? (okText ? { text: okText, error: false } : null) : { text: res.message || 'Failed', error: true });
     return res.ok;
+  };
+
+  const handleUploadBin = async (relay: PairedRelay, e: React.FormEvent) => {
+    e.preventDefault();
+    if (!uploadFile || uploading) return;
+    setUploading(true);
+    setNotice(null);
+    const res = await uploadRelayOta(relay.relay_id, uploadFile);
+    setUploading(false);
+    if (res.ok) {
+      setUploadFile(null);
+      setUploadOpenFor(null);
+      setNotice({ text: `Streaming ${uploadFile.name} to ${relay.name} over BLE…`, error: false });
+    } else {
+      setNotice({ text: res.message || 'Relay firmware upload failed', error: true });
+    }
   };
 
   const unpair = async (relay: PairedRelay) => {
@@ -55,6 +80,8 @@ export const RemoteRelaysCard: React.FC<RemoteRelaysCardProps> = ({ topology, on
 
   const paired = snapshot?.paired_relays ?? [];
   const discovered = snapshot?.discovered_relays ?? [];
+  const ota = snapshot?.ota;
+  const anyOtaRunning = Boolean(ota?.in_progress || uploading);
 
   return (
     <div className="space-y-4">
@@ -110,9 +137,20 @@ export const RemoteRelaysCard: React.FC<RemoteRelaysCardProps> = ({ topology, on
                   <h4 className="text-sm font-semibold text-foreground truncate">{relay.name}</h4>
                 )}
                 <p className="text-[11px] text-muted">
-                  {describeRelayHw(relay.hw_type, relay.ports, relay.fd_mask)} · fw {relay.fw_version}
+                  {describeRelayHw(relay.hw_type, relay.ports, relay.fd_mask)} · fw{' '}
+                  <span className="font-mono">{relay.fw_version}</span>
+                  {relay.update_available && (
+                    <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded-full bg-accent-soft text-accent border border-accent/30 text-[10px] font-semibold">
+                      Update{snapshot?.latest_relay_version ? ` → ${snapshot.latest_relay_version}` : ' available'}
+                    </span>
+                  )}
                   {relay.state === 'ready' ? ` · ${relay.vbat_volts.toFixed(2)} V · ${relay.rssi} dBm` : ''}
                 </p>
+                {relay.state === 'ready' && relay.ota_supported === false && (
+                  <p className="text-[11px] text-warning mt-0.5">
+                    Flash once via USB ({relay.fw_target ? `relay-${relay.fw_target.replace(/^esp32/, '')}.bin` : 'relay .bin'}) to enable wireless BLE updates.
+                  </p>
+                )}
               </div>
               <span
                 className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${STATE_STYLES[relay.state] ?? STATE_STYLES.offline}`}
@@ -167,16 +205,99 @@ export const RemoteRelaysCard: React.FC<RemoteRelaysCardProps> = ({ topology, on
               })}
             </div>
 
+            {/* Active or finished BLE OTA status for this relay */}
+            {ota && ota.relay_id === relay.relay_id && ota.stage !== 'idle' && (
+              <div className="rounded-lg border border-accent/30 bg-accent-soft/40 p-2.5 space-y-2">
+                {ota.in_progress ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span id={`relay-ota-label-${relay.relay_id}`} className="font-medium text-foreground">
+                        {ota.message || 'Updating relay firmware…'}
+                        {ota.target_version ? ` (${ota.target_version})` : ''}
+                      </span>
+                      <span className="font-mono tabular-nums text-accent shrink-0">
+                        {isOtaStageIndeterminate(ota) ? ota.stage : `${ota.progress}%`}
+                      </span>
+                    </div>
+                    <progress
+                      className="relay-ota-progress w-full h-2 block"
+                      max={100}
+                      value={isOtaStageIndeterminate(ota) ? undefined : ota.progress}
+                      aria-labelledby={`relay-ota-label-${relay.relay_id}`}
+                    />
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+                      <span className="font-mono tabular-nums">
+                        {ota.total_bytes > 0
+                          ? `${Math.round(ota.bytes_sent / 1024)} / ${Math.round(ota.total_bytes / 1024)} KB`
+                          : ota.stage}
+                      </span>
+                      <button
+                        type="button"
+                        className={`${btn} text-danger`}
+                        aria-label={`Cancel firmware update for ${relay.name}`}
+                        onClick={() => void run({ action: 'ota_abort' })}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <p
+                    role={ota.stage === 'error' ? 'alert' : 'status'}
+                    className={`text-xs ${ota.stage === 'error' ? 'text-danger' : 'text-success'}`}
+                  >
+                    {ota.stage === 'error' ? ota.error || ota.message || 'Relay update failed' : ota.message || 'Relay updated'}
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap gap-2">
+              {relay.ota_supported && (
+                <>
+                  <button
+                    type="button"
+                    className={`${btn} inline-flex items-center gap-1 ${
+                      relay.update_available ? 'border-accent/50 text-accent bg-accent-soft/40' : ''
+                    }`}
+                    disabled={relay.state !== 'ready' || anyOtaRunning}
+                    aria-label={`${relay.update_available ? 'Update' : 'Reinstall'} firmware for ${relay.name} over BLE`}
+                    onClick={() => void run({ action: 'ota_cloud', relay_id: relay.relay_id })}
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    {relay.update_available ? 'Update firmware' : 'Reinstall firmware'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`${btn} inline-flex items-center gap-1`}
+                    disabled={relay.state !== 'ready' || anyOtaRunning}
+                    aria-expanded={uploadOpenFor === relay.relay_id}
+                    aria-label={`Upload firmware file for ${relay.name}`}
+                    onClick={() => {
+                      setUploadFile(null);
+                      setUploadOpenFor(prev => (prev === relay.relay_id ? null : relay.relay_id));
+                    }}
+                  >
+                    <Upload className="h-3 w-3" aria-hidden="true" />
+                    Upload .bin
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 className={btn}
-                disabled={relay.state !== 'ready'}
+                disabled={relay.state !== 'ready' || anyOtaRunning}
+                aria-label={`Identify LED on ${relay.name}`}
                 onClick={() => void run({ action: 'identify', relay_id: relay.relay_id }, 'Relay LED is blinking')}
               >
                 Identify LED
               </button>
-              <button type="button" className={btn} onClick={() => setRenaming({ id: relay.relay_id, name: relay.name })}>
+              <button
+                type="button"
+                className={btn}
+                aria-label={`Rename ${relay.name}`}
+                onClick={() => setRenaming({ id: relay.relay_id, name: relay.name })}
+              >
                 Rename
               </button>
               {confirmUnpair === relay.relay_id ? (
@@ -189,11 +310,52 @@ export const RemoteRelaysCard: React.FC<RemoteRelaysCardProps> = ({ topology, on
                   </button>
                 </>
               ) : (
-                <button type="button" className={`${btn} text-danger`} onClick={() => setConfirmUnpair(relay.relay_id)}>
+                <button
+                  type="button"
+                  className={`${btn} text-danger`}
+                  aria-label={`Unpair ${relay.name}`}
+                  onClick={() => setConfirmUnpair(relay.relay_id)}
+                >
                   Unpair
                 </button>
               )}
             </div>
+
+            {uploadOpenFor === relay.relay_id && relay.ota_supported && (
+              <form
+                onSubmit={e => void handleUploadBin(relay, e)}
+                className="rounded-lg border border-border bg-surface p-2.5 space-y-2"
+              >
+                <div>
+                  <label htmlFor={`relay-ota-file-${relay.relay_id}`} className="block text-[11px] font-medium text-foreground">
+                    Relay firmware binary (.bin)
+                  </label>
+                  <p id={`relay-ota-hint-${relay.relay_id}`} className="text-[11px] text-muted">
+                    Expected app binary:{' '}
+                    <code className="font-mono">can-do-relay-{relay.fw_target || 'esp32c3'}.bin</code> (not merged).
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id={`relay-ota-file-${relay.relay_id}`}
+                    aria-describedby={`relay-ota-hint-${relay.relay_id}`}
+                    type="file"
+                    accept=".bin"
+                    required
+                    disabled={anyOtaRunning}
+                    onChange={e => setUploadFile(e.target.files?.[0] ?? null)}
+                    className="text-xs text-muted file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border file:border-border file:text-[11px] file:font-medium file:bg-surface-secondary file:text-foreground cursor-pointer"
+                  />
+                  <button
+                    type="submit"
+                    className={`${btn} border-accent/50 text-accent bg-accent-soft/40`}
+                    disabled={!uploadFile || anyOtaRunning || relay.state !== 'ready'}
+                  >
+                    {uploading ? 'Uploading…' : 'Flash over BLE'}
+                  </button>
+                </div>
+              </form>
+            )}
           </li>
         ))}
       </ul>

@@ -2152,7 +2152,7 @@ bool api_is_ota_in_progress(void) {
 
 static esp_err_t api_ota_handler(httpd_req_t *req) {
     set_cors_headers(req);
-    if (auto_updater_is_installing() || g_ota_state.in_progress.exchange(true)) {
+    if (auto_updater_is_installing() || relay_link_is_ota_in_progress() || g_ota_state.in_progress.exchange(true)) {
         httpd_resp_set_status(req, "409 Conflict");
         httpd_resp_set_type(req, "application/json");
         if (req->content_len > 0) {
@@ -2496,7 +2496,7 @@ static esp_err_t api_ota_cloud_pull_handler(httpd_req_t *req) {
         return ESP_OK;
     }
 
-    if (auto_updater_is_installing() || g_ota_state.in_progress.exchange(true)) {
+    if (auto_updater_is_installing() || relay_link_is_ota_in_progress() || g_ota_state.in_progress.exchange(true)) {
         httpd_resp_set_status(req, "409 Conflict");
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, "{\"status\":\"error\",\"message\":\"OTA already in progress\"}");
@@ -5115,7 +5115,7 @@ static esp_err_t api_relays_control_handler(httpd_req_t *req) {
     set_cors_headers(req);
     std::string body;
     esp_err_t body_err = ESP_OK;
-    if (!read_req_body(req, 512, body, &body_err)) {
+    if (!read_req_body(req, 1024, body, &body_err)) {
         return body_err;
     }
     cJSON *root = cJSON_Parse(body.c_str());
@@ -5124,14 +5124,16 @@ static esp_err_t api_relays_control_handler(httpd_req_t *req) {
     cJSON *action_item = cJSON_GetObjectItem(root, "action");
     cJSON *id_item = cJSON_GetObjectItem(root, "relay_id");
     cJSON *name_item = cJSON_GetObjectItem(root, "name");
+    cJSON *url_item = cJSON_GetObjectItem(root, "url");
     const std::string action = cJSON_IsString(action_item) ? action_item->valuestring : "";
     const std::string relay_id = cJSON_IsString(id_item) ? id_item->valuestring : "";
     const std::string name = cJSON_IsString(name_item) ? name_item->valuestring : "";
+    const std::string url = cJSON_IsString(url_item) ? url_item->valuestring : "";
     cJSON_Delete(root);
 
     const bool needs_id = (action == "pair" || action == "unpair" || action == "rename" ||
-                           action == "identify" || action == "dismiss");
-    if (action.empty() || (action != "cancel_pair" && action != "scan" && !needs_id)) {
+                           action == "identify" || action == "dismiss" || action == "ota_cloud");
+    if (action.empty() || (action != "cancel_pair" && action != "scan" && action != "ota_abort" && !needs_id)) {
         return send_relay_error(req, "400 Bad Request", "Unknown action");
     }
     if (needs_id && relay_id.empty()) {
@@ -5141,6 +5143,7 @@ static esp_err_t api_relays_control_handler(httpd_req_t *req) {
     bool ok = true;
     const char *fail_status = "409 Conflict";
     const char *fail_msg = "Action failed";
+    std::string dynamic_fail_msg;
     if (action == "pair") {
         ok = relay_link_start_pairing(relay_id, 60U);
         fail_msg = "Cannot open pairing (relay not discovered, or maximum relays paired)";
@@ -5237,6 +5240,20 @@ static esp_err_t api_relays_control_handler(httpd_req_t *req) {
         relay_link_dismiss_discovered(relay_id);
     } else if (action == "scan") {
         relay_link_clear_dismissed();
+    } else if (action == "ota_cloud") {
+        esp_err_t e = relay_link_start_ota_cloud(relay_id, url, &dynamic_fail_msg);
+        ok = (e == ESP_OK);
+        if (!ok) {
+            if (e == ESP_ERR_NOT_FOUND) fail_status = "404 Not Found";
+            else if (e == ESP_ERR_INVALID_ARG) fail_status = "400 Bad Request";
+            else if (e == ESP_ERR_NO_MEM) fail_status = "503 Service Unavailable";
+            else fail_status = "409 Conflict";
+            fail_msg = dynamic_fail_msg.empty() ? "Failed to start relay cloud OTA" : dynamic_fail_msg.c_str();
+        }
+    } else if (action == "ota_abort") {
+        ok = relay_link_abort_ota();
+        fail_status = "409 Conflict";
+        fail_msg = "No relay firmware update is currently running";
     }
 
     if (!ok) return send_relay_error(req, fail_status, fail_msg);
@@ -5247,6 +5264,87 @@ static esp_err_t api_relays_control_handler(httpd_req_t *req) {
     }
     cJSON_AddStringToObject(resp, "status", "ok");
     cJSON_AddStringToObject(resp, "action", action.c_str());
+    return send_relay_json(req, nullptr, resp);
+}
+
+static esp_err_t api_relays_ota_upload_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    char query[128] = {0};
+    char relay_id_buf[32] = {0};
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, "relay_id", relay_id_buf, sizeof(relay_id_buf)) != ESP_OK ||
+        relay_id_buf[0] == '\0') {
+        if (req->content_len > 0) httpd_resp_set_hdr(req, "Connection", "close");
+        send_relay_error(req, "400 Bad Request", "Missing relay_id query parameter");
+        return (req->content_len > 0) ? ESP_FAIL : ESP_OK;
+    }
+
+    if (api_is_ota_in_progress() || auto_updater_is_installing() || relay_link_is_ota_in_progress()) {
+        if (req->content_len > 0) httpd_resp_set_hdr(req, "Connection", "close");
+        send_relay_error(req, "409 Conflict", "An OTA update is already in progress");
+        return (req->content_len > 0) ? ESP_FAIL : ESP_OK;
+    }
+
+    if (req->content_len < RELAY_OTA_MIN_IMAGE_SIZE || req->content_len > RELAY_OTA_MAX_IMAGE_SIZE) {
+        if (req->content_len > 0) httpd_resp_set_hdr(req, "Connection", "close");
+        send_relay_error(req, "400 Bad Request", "Invalid relay firmware size (expected 64 KB to 1920 KB)");
+        return (req->content_len > 0) ? ESP_FAIL : ESP_OK;
+    }
+
+    power_mgr_request_active(60000U);
+
+    const size_t total_len = req->content_len;
+    uint8_t *psram_buf = static_cast<uint8_t *>(
+        heap_caps_malloc(total_len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!psram_buf) {
+        ESP_LOGE(TAG, "Failed allocating %zu B PSRAM for relay OTA upload (free PSRAM=%zu)",
+                 total_len, heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        httpd_resp_set_hdr(req, "Connection", "close");
+        send_relay_error(req, "503 Service Unavailable", "Not enough free PSRAM to stage relay firmware");
+        return ESP_FAIL;
+    }
+
+    size_t received = 0;
+    int timeout_retries = 0;
+    while (received < total_len) {
+        const size_t to_read = std::min<size_t>(4096U, total_len - received);
+        const int r = httpd_req_recv(req, reinterpret_cast<char *>(psram_buf + received), to_read);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) {
+            if (++timeout_retries > kMaxOtaTimeoutRetries) {
+                free(psram_buf);
+                httpd_resp_set_hdr(req, "Connection", "close");
+                send_relay_error(req, "408 Request Timeout", "Relay firmware upload timed out");
+                return ESP_FAIL;
+            }
+            continue;
+        }
+        if (r <= 0) {
+            free(psram_buf);
+            return ESP_FAIL;
+        }
+        timeout_retries = 0;
+        received += static_cast<size_t>(r);
+    }
+
+    std::string ota_err;
+    // Transfers ownership of psram_buf to relay_link (always freed even on error)
+    esp_err_t err = relay_link_start_ota_buffer(relay_id_buf, psram_buf, received, &ota_err);
+    if (err != ESP_OK) {
+        const char *status = "409 Conflict";
+        if (err == ESP_ERR_INVALID_ARG || err == ESP_ERR_INVALID_SIZE) status = "400 Bad Request";
+        else if (err == ESP_ERR_NOT_FOUND) status = "404 Not Found";
+        else if (err == ESP_ERR_NO_MEM) status = "503 Service Unavailable";
+        return send_relay_error(req, status, ota_err.empty() ? "Failed to start relay BLE OTA" : ota_err.c_str());
+    }
+
+    cJSON *resp = cJSON_CreateObject();
+    if (!resp) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+        return ESP_OK;
+    }
+    cJSON_AddStringToObject(resp, "status", "started");
+    cJSON_AddStringToObject(resp, "relay_id", relay_id_buf);
+    cJSON_AddNumberToObject(resp, "size", static_cast<double>(received));
     return send_relay_json(req, nullptr, resp);
 }
 
@@ -5456,6 +5554,7 @@ httpd_handle_t start_webserver(void) {
         reg_uri("/api/ble/gatt/pairing_mode", HTTP_POST, api_ble_gatt_pairing_mode_handler);
         reg_uri("/api/relays", HTTP_GET, api_relays_get_handler);
         reg_uri("/api/relays/control", HTTP_POST, api_relays_control_handler);
+        reg_uri("/api/relays/ota", HTTP_POST, api_relays_ota_upload_handler);
         reg_uri("/api/ble/gatt/phones", HTTP_POST, api_ble_gatt_phones_post_handler);
         reg_uri("/api/ble/gatt/phones", HTTP_DELETE, api_ble_gatt_phones_delete_handler);
         reg_uri("/api/mqtt", HTTP_GET, api_mqtt_get_handler);

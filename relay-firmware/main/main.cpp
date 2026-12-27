@@ -1,9 +1,11 @@
 #include "relay_ble.h"
 #include "relay_board.h"
 #include "relay_can_hal.h"
+#include "relay_ota.h"
 #include "relay_plan.h"
 #include "relay_power.h"
 
+#include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -25,7 +27,9 @@ extern "C" void app_main(void) {
     }
     ESP_ERROR_CHECK(nvs_err);
 
-    ESP_LOGI(TAG, "=== CAN Do BLE Relay v%u.%u.%u (%s) ===",
+    const esp_app_desc_t* app = esp_app_get_description();
+    ESP_LOGI(TAG, "=== CAN Do BLE Relay %s (proto v%u.%u.%u, %s) ===",
+             (app && app->version[0]) ? app->version : "unknown",
              (unsigned)RELAY_FW_MAJOR, (unsigned)RELAY_FW_MINOR, (unsigned)RELAY_FW_PATCH,
              RELAY_BOARD_NAME);
 
@@ -55,11 +59,11 @@ extern "C" void app_main(void) {
              (unsigned long)esp_get_free_heap_size(),
              (unsigned long)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
 
-    // 8. Cooperative event-driven main loop (immediate wake on ctrl RX/disconnect, 20ms max tick)
+    // 8. Cooperative event-driven main loop (immediate wake on ctrl/OTA RX/disconnect, 20ms max tick)
     while (true) {
         relay_ble_tick();
         relay_can_hal_tick();
-        relay_power_tick(relay_ble_is_paired(), relay_ble_is_ready());
+        relay_power_tick(relay_ble_is_paired(), relay_ble_is_ready(), relay_ota_is_active());
         relay_ble_wait_event(20);
     }
 }

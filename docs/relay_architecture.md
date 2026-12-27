@@ -140,7 +140,7 @@ All characteristics live under the S3's single `NimBLEServer` instance (`s_serve
 | **`auth`** | `0102` | `READ \| READ_ENC \| WRITE \| WRITE_ENC \| NOTIFY` | Bidirectional (encrypted) | Pairing handshake & reconnect nonce/HMAC-SHA256 verification |
 | **`ctrl`** | `0103` | `INDICATE \| NOTIFY` *(encrypted)* | **S3 → Relay** | Chunked binary commands (`BUS_CONFIG`, `TX_SINGLE`, `PLAN_INSTALL`, `PLAN_ABORT`, `IDENTIFY`, `STANDBY_HINT`, future `RX_FILTER_SET`/`UDS_QUERY`) |
 | **`status`** | `0104` | `WRITE \| WRITE_NR \| WRITE_ENC` | **Relay → S3** | Binary `HELLO`, `PLAN_ACK`, `PLAN_DONE`, `STATUS_HEARTBEAT` (future `RX_BATCH`/`UDS_RESP`). ACKs use Write-With-Response; periodic heartbeats may use Write-No-Response. |
-| **`ota`** *(reserved)* | `0105` | `INDICATE \| WRITE_ENC` | Bidirectional | Reserved for Phase 2+ BLE DFU firmware streaming (~400–500 KB image in ~25–35 s) |
+| **`ota`** | `0105` | `NOTIFY \| INDICATE \| WRITE \| WRITE_ENC` | Bidirectional | BLE DFU firmware streaming (Milestone 5): 4 KB windowed CRC-32 commits + full-image SHA-256 + ESP-IDF header/chip verification (~620 KB in ~21–30 s) |
 
 > **Why `ctrl` is S3 `INDICATE`/`NOTIFY` and `status` is Relay `WRITE`:** In BLE GATT, only the Server (S3) can notify/indicate and only the Client (relay) can write. Reusing S3's existing outbound chunker ([`send_framed_notify()`](../firmware/main/net/ble_gatt_srv.cpp#L663-L733)) on `ctrl` keeps all multi-chunk logic in the direction S3 already implements, while `status` messages from relay → S3 fit in a single ATT write (MTU 247). Every `ctrl` message carries a CRC-16 and `msg_id`, and `PLAN_INSTALL` requires an explicit `PLAN_ACK` write on `status`.
 
@@ -191,7 +191,7 @@ Extend `GattSession` with `SessionRole role = SessionRole::UNKNOWN;` (assigned `
 
 | Opcode | Name | Direction | Phase | Payload Summary |
 | :---: | :--- | :---: | :---: | :--- |
-| `0x01` | `HELLO` | Relay → S3 | v1 | `hw_type (u8)`, `ports (u8)`, `fd_mask (u8)`, `max_plan_entries (u8)`, `fw_major/minor/patch (3B)`, `mac_suffix (2B)` |
+| `0x01` | `HELLO` | Relay → S3 | v1 | `hw_type (u8)`, `ports (u8)`, `fd_mask (u8)`, `max_plan_entries (u8)`, `fw_major/minor/patch (3B)`, `mac_suffix (2B)`, optional trailing `[ver_len (u8)][fw_version (PROJECT_VER)]` |
 | `0x02` | `BUS_CONFIG` | S3 → Relay | v1 | `port (u8)`, `logical_bus (u8)`, `phy_mode (u8: 0=off, 1=classic_500k, 2=fd_500k_2m)`, `listen_only (u8)` |
 | `0x03` | `TX_SINGLE` | S3 → Relay | v1 | `port (u8)`, `frame_flags (u8)`, `can_id (u32)`, `len (u8)`, `data[len]` |
 | `0x04` | `PLAN_INSTALL` | S3 → Relay | v1 | `plan_id (u16)`, `lead_ms (u16)`, `entry_count (u8)`, `entries[]` (see §5.3) |
@@ -404,7 +404,8 @@ Because a relay wired to permanent 12V (KL30) stays powered while the vehicle is
     ]
   }
   ```
-- **`POST /api/relays/control`** — `{ "action": "pair" | "cancel_pair" | "unpair" | "rename" | "identify" | "dismiss" | "scan", "relay_id"?: "...", "name"?: "..." }`.
+- **`POST /api/relays/control`** — `{ "action": "pair" | "cancel_pair" | "unpair" | "rename" | "identify" | "dismiss" | "scan" | "ota_cloud" | "ota_abort", "relay_id"?: "...", "name"?: "...", "url"?: "..." }`.
+- **`POST /api/relays/ota?relay_id=<id>`** — Streams a raw `can-do-relay-<target>.bin` application image (`application/octet-stream`) into Primary S3 PSRAM, validates the ESP-IDF image header (`magic=0xE9`, `project_name="can-do-relay"`, `chip_id` match), and starts asynchronous BLE OTA streaming on characteristic `0105`.
 - **`GET /api/system/status`** — Adds compact `"relays": { "paired_count": N, "ready_count": M, "remote_buses": { "i_can": { "relay_id": "...", "port": 0, "ready": true } } }`.
 - **WebSocket (`/ws`)** — Emits `relay_discovered` (triggers auto-prompt toast) and `relay_status` (live online/offline/port updates).
 - **UI Touchpoints:**
@@ -449,5 +450,5 @@ All primary S3 additions must satisfy [`GEMINI.md`](../GEMINI.md) and [`esp32-me
 - Measure actual skew between M-CAN tick 0 and relay `0x39B` offsets under cabin RF/coex load; verify adaptive `lead_ms` + half-RTT compensation and confirm reliable `0x2AD` (`04 01` / `00 02`) confirmation.
 
 ### Milestone 5 — BLE OTA & Phase 2 RX / D-CAN UDS
-- Implement BLE OTA on characteristic `0105` (primary S3 streams `relay-firmware` `.bin` to relay dual-OTA partitions).
-- Implement `RX_FILTER_SET` / `RX_BATCH` (filtered, rate-limited RX for I-CAN/B-CAN/E-CAN) and `UDS_QUERY` / `UDS_RESP` (local ISO-TP for OBD-II **D-CAN** BMS `0x7E4 → 0x7EC`).
+- **BLE OTA on `0105` (Implemented):** Primary S3 stages the relay `.bin` in PSRAM (via `POST /api/relays/ota?relay_id=...` or `POST /api/relays/control` `action:"ota_cloud"`), closes HTTPS/TLS before BLE starts, validates ESP-IDF header (`project_name="can-do-relay"` + `chip_id`), promotes BLE to fast params, streams 4 KB windows (`OTA_BEGIN`, `OTA_DATA*`, `OTA_COMMIT` with CRC-32, `OTA_END` with full-image SHA-256) with stop-and-wait `OTA_ACK` so flash erases never drop BLE packets, reboots the relay onto its inactive OTA slot with bootloader rollback enabled, and waits for `HELLO` reconnect reporting the new `PROJECT_VER` tag.
+- **Phase 2 RX / D-CAN UDS (Pending):** Implement `RX_FILTER_SET` / `RX_BATCH` (filtered, rate-limited RX for I-CAN/B-CAN/E-CAN) and `UDS_QUERY` / `UDS_RESP` (local ISO-TP for OBD-II **D-CAN** BMS `0x7E4 → 0x7EC`).

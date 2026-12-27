@@ -14,10 +14,11 @@
 // ============================================================================
 
 static constexpr uint8_t RELAY_FW_MAJOR = 0;
-static constexpr uint8_t RELAY_FW_MINOR = 1;
+static constexpr uint8_t RELAY_FW_MINOR = 2;
 static constexpr uint8_t RELAY_FW_PATCH = 0;
 
 #if CONFIG_IDF_TARGET_ESP32S3
+static constexpr uint16_t RELAY_BOARD_CHIP_ID = RELAY_ESP_CHIP_ID_S3;
 
 #if defined(CAN_DO_BOARD_DEVKIT)
 static constexpr RelayHwType RELAY_BOARD_HW_TYPE  = RelayHwType::S3_DEVKIT;
@@ -40,6 +41,7 @@ static constexpr bool        RELAY_PORT1_IS_MCP   = true;
 #endif
 
 #elif CONFIG_IDF_TARGET_ESP32C3
+static constexpr uint16_t RELAY_BOARD_CHIP_ID = RELAY_ESP_CHIP_ID_C3;
 
 static constexpr RelayHwType RELAY_BOARD_HW_TYPE  = RelayHwType::WICAN_OBD_C3;
 static constexpr uint8_t     RELAY_BOARD_PORTS    = 1;

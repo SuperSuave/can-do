@@ -1,12 +1,15 @@
 #include "relay_proto_dispatch.h"
 #include "relay_board.h"
 #include "relay_can_hal.h"
+#include "relay_ota.h"
 #include "relay_plan.h"
 #include "relay_power.h"
 
+#include "esp_app_desc.h"
 #include "esp_log.h"
 
 #include <atomic>
+#include <cstdio>
 
 static const char* TAG = "RELAY_PROTO";
 
@@ -44,7 +47,12 @@ bool relay_proto_send_hello(const uint8_t mac_suffix[2]) {
     h.mac_suffix[0]    = mac_suffix[0];
     h.mac_suffix[1]    = mac_suffix[1];
 
-    uint8_t pl[RELAY_HELLO_PAYLOAD_LEN];
+    const esp_app_desc_t* app = esp_app_get_description();
+    if (app && app->version[0] != '\0') {
+        snprintf(h.fw_version, sizeof(h.fw_version), "%s", app->version);
+    }
+
+    uint8_t pl[RELAY_HELLO_MAX_PAYLOAD_LEN];
     const size_t n = relay_encode_hello(h, pl, sizeof(pl));
     if (n == 0) return false;
     // HELLO uses Write-With-Response so S3 reliably transitions relay -> READY
@@ -120,6 +128,10 @@ static void dispatch_envelope(const uint8_t* raw, size_t len, int64_t end_rx_us)
         }
 
         case RelayOpcode::TX_SINGLE: {
+            if (relay_ota_is_active()) {
+                ESP_LOGW(TAG, "Ignoring TX_SINGLE while BLE OTA is active");
+                break;
+            }
             RelayTxSinglePayload tx;
             if (relay_decode_tx_single(env.payload, env.payload_len, tx)) {
                 esp_err_t err = relay_can_hal_transmit(
@@ -134,6 +146,12 @@ static void dispatch_envelope(const uint8_t* raw, size_t len, int64_t end_rx_us)
         }
 
         case RelayOpcode::PLAN_INSTALL: {
+            if (relay_ota_is_active()) {
+                const uint16_t pid = (env.payload && env.payload_len >= 2U) ? relay_get_u16_le(env.payload) : 0U;
+                ESP_LOGW(TAG, "Rejecting PLAN_INSTALL plan_id=%u while BLE OTA is active", (unsigned)pid);
+                relay_proto_send_plan_ack(pid, RelayPlanAckStatus::ERR_PORT_OFFLINE, 0U);
+                break;
+            }
             uint16_t pid = 0;
             uint16_t lead_ms = 0;
             RelayPlanAckStatus st = relay_plan_install(

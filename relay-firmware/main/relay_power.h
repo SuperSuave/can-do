@@ -8,7 +8,7 @@
 // ============================================================================
 
 void relay_power_init(void);
-void relay_power_tick(bool ble_paired, bool ble_ready);
+void relay_power_tick(bool ble_paired, bool ble_ready, bool ota_active = false);
 
 // Returns true if 3x quick power-cycle (or held button at boot) requested factory reset
 bool relay_power_factory_reset_requested(void);

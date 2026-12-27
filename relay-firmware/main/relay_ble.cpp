@@ -1,6 +1,7 @@
 #include "relay_ble.h"
 #include "relay_board.h"
 #include "relay_can_hal.h"
+#include "relay_ota.h"
 #include "relay_plan.h"
 #include "relay_power.h"
 #include "relay_proto_dispatch.h"
@@ -83,6 +84,7 @@ static NimBLEClient* s_client = nullptr;
 static NimBLERemoteCharacteristic* s_chr_auth   = nullptr;
 static NimBLERemoteCharacteristic* s_chr_ctrl   = nullptr;
 static NimBLERemoteCharacteristic* s_chr_status = nullptr;
+static NimBLERemoteCharacteristic* s_chr_ota    = nullptr;
 
 static std::atomic<bool> s_connected{false};
 static std::atomic<bool> s_ready{false};
@@ -325,11 +327,25 @@ static void on_ctrl_notify(NimBLERemoteCharacteristic* pChr, uint8_t* pData, siz
     }
 }
 
+static void on_ota_notify(NimBLERemoteCharacteristic* pChr, uint8_t* pData, size_t len, bool isNotify) {
+    (void)pChr;
+    (void)isNotify;
+    if (!pData || len == 0) return;
+    relay_ota_on_rx(pData, len);
+}
+
 static bool send_status_write(const uint8_t* data, size_t len, bool require_response) {
     if (!s_client || !s_client->isConnected() || !s_chr_status || !data || len == 0) {
         return false;
     }
     return s_chr_status->writeValue(data, len, require_response);
+}
+
+static bool send_ota_ack_write(const uint8_t* data, size_t len) {
+    if (!s_client || !s_client->isConnected() || !s_chr_ota || !data || len == 0) {
+        return false;
+    }
+    return s_chr_ota->writeValue(data, len, true);
 }
 
 // ============================================================================
@@ -398,6 +414,8 @@ static void reset_client_session(void) {
     s_chr_auth = nullptr;
     s_chr_ctrl = nullptr;
     s_chr_status = nullptr;
+    s_chr_ota = nullptr;
+    relay_ota_on_disconnect();
     relay_proto_reset_reassembler();
     if (s_client && s_client->isConnected()) {
         s_client->disconnect();
@@ -464,6 +482,7 @@ static bool connect_and_handshake(const NimBLEAddress& target_addr, bool pairing
     s_chr_auth   = pRelaySvc->getCharacteristic(RELAY_CHAR_AUTH_UUID);
     s_chr_ctrl   = pRelaySvc->getCharacteristic(RELAY_CHAR_CTRL_UUID);
     s_chr_status = pRelaySvc->getCharacteristic(RELAY_CHAR_STATUS_UUID);
+    s_chr_ota    = pRelaySvc->getCharacteristic(RELAY_CHAR_OTA_UUID);
     if (!pInfo || !s_chr_auth || !s_chr_ctrl || !s_chr_status) {
         ESP_LOGW(TAG, "Relay service incomplete (missing required characteristics)");
         reset_client_session();
@@ -606,6 +625,20 @@ static bool connect_and_handshake(const NimBLEAddress& target_addr, bool pairing
         return false;
     }
 
+    // Subscribe to `ota` (0105) notifications BEFORE sending HELLO so primary S3 immediately
+    // sees ota_supported=true (gracefully optional when connected to an older primary).
+    if (s_chr_ota) {
+        if (s_chr_ota->canNotify()) {
+            if (!s_chr_ota->subscribe(true, on_ota_notify, true)) {
+                ESP_LOGW(TAG, "Failed subscribing to relay OTA characteristic (BLE OTA disabled for this session)");
+            }
+        } else if (s_chr_ota->canIndicate()) {
+            if (!s_chr_ota->subscribe(false, on_ota_notify, true)) {
+                ESP_LOGW(TAG, "Failed subscribing to relay OTA indications");
+            }
+        }
+    }
+
     relay_proto_reset_reassembler();
 
     // Send HELLO (0x01) via Write-With-Response so primary transitions us -> READY
@@ -706,6 +739,7 @@ void relay_ble_init(bool do_factory_reset) {
     }
 
     relay_proto_init(&send_status_write);
+    relay_ota_init(&send_ota_ack_write);
 
     ESP_LOGI(TAG, "Initializing Relay NimBLE (%s, hw=%s, ports=%u, fd=0x%X)...",
              s_device_name, relay_hw_type_to_str(RELAY_BOARD_HW_TYPE),
@@ -768,6 +802,9 @@ void relay_ble_wait_event(uint32_t max_wait_ms) {
     if (s_ctrl_rx_queue && uxQueueMessagesWaiting(s_ctrl_rx_queue) > 0) {
         return;
     }
+    if (relay_ota_has_pending_work()) {
+        return;
+    }
     if (s_disconnected_event.load(std::memory_order_acquire)) {
         return;
     }
@@ -783,6 +820,8 @@ void relay_ble_tick(void) {
         s_chr_auth = nullptr;
         s_chr_ctrl = nullptr;
         s_chr_status = nullptr;
+        s_chr_ota = nullptr;
+        relay_ota_on_disconnect();
         relay_proto_reset_reassembler();
         // Only restart the 10s fast-reconnect active window when an established READY link drops;
         // failed handshake attempts must preserve the 1.5s -> 25s backoff schedule (§8.3).
@@ -793,6 +832,9 @@ void relay_ble_tick(void) {
         }
         // Note: any running TX plan continues autonomously to completion (§7.3)
     }
+
+    // Service BLE OTA control commands, flash commits, inactivity timeout, and post-OTA reboot
+    relay_ota_tick();
 
     // 1. READY state: drain ctrl chunks, send PLAN_DONE, send periodic / state-change heartbeats
     if (s_ready.load(std::memory_order_acquire) && s_client && s_client->isConnected()) {
@@ -809,14 +851,17 @@ void relay_ble_tick(void) {
             relay_proto_send_plan_done(done);
         }
 
-        const uint32_t hb_period = relay_power_is_standby() ? HB_STANDBY_MS : HB_ACTIVE_MS;
-        if ((ts - s_last_hb_ms) >= hb_period) {
-            s_last_hb_ms = ts;
-            relay_proto_send_heartbeat(true, true);
-        } else if ((ts - s_last_state_check_ms) >= 250U) {
-            s_last_state_check_ms = ts;
-            // Send immediately on port state transition without clearing periodic TX deltas
-            relay_proto_send_heartbeat(false, false);
+        // Suppress periodic heartbeats while BLE OTA is actively streaming so ATT/RF airtime stays clear
+        if (!relay_ota_is_active()) {
+            const uint32_t hb_period = relay_power_is_standby() ? HB_STANDBY_MS : HB_ACTIVE_MS;
+            if ((ts - s_last_hb_ms) >= hb_period) {
+                s_last_hb_ms = ts;
+                relay_proto_send_heartbeat(true, true);
+            } else if ((ts - s_last_state_check_ms) >= 250U) {
+                s_last_state_check_ms = ts;
+                // Send immediately on port state transition without clearing periodic TX deltas
+                relay_proto_send_heartbeat(false, false);
+            }
         }
         return;
     }

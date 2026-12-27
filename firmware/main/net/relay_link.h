@@ -63,6 +63,11 @@ void relay_link_on_status_write(uint16_t conn_handle,
                                 size_t len,
                                 bool sec_ok);
 void relay_link_on_ctrl_subscribed(uint16_t conn_handle, bool subscribed, uint32_t sub_seq = 0);
+void relay_link_on_ota_subscribed(uint16_t conn_handle, bool subscribed);
+void relay_link_on_ota_write(uint16_t conn_handle,
+                             const uint8_t* data,
+                             size_t len,
+                             bool sec_ok);
 void relay_link_on_disconnect(uint16_t conn_handle);
 void relay_link_on_rssi(uint16_t conn_handle, int8_t rssi);
 void relay_link_on_conn_params_updated(uint16_t conn_handle, uint16_t conn_itvl, uint16_t conn_latency);
@@ -111,6 +116,23 @@ void relay_link_apply_topology(const CanTopology& topo);
 void relay_link_clear_dismissed(void);
 // Paired relay totals for /api/system/status (ready = authenticated, subscribed, HELLO received).
 void relay_link_get_counts(size_t* out_paired, size_t* out_ready);
+
+// Milestone 5: BLE OTA (characteristic 0105)
+bool relay_link_get_ota_target(const std::string& relay_id,
+                               uint16_t* out_conn_handle,
+                               RelayHwType* out_hw_type,
+                               bool* out_ota_subscribed);
+void relay_link_emit_status_ws(void);
+bool relay_link_is_ota_in_progress(const char* relay_id = nullptr);
+// Takes ownership of heap-allocated (PSRAM) image_buf and frees it even on error.
+esp_err_t relay_link_start_ota_buffer(const std::string& relay_id,
+                                      uint8_t* image_buf,
+                                      size_t image_len,
+                                      std::string* err_out = nullptr);
+esp_err_t relay_link_start_ota_cloud(const std::string& relay_id,
+                                     const std::string& optional_url = "",
+                                     std::string* err_out = nullptr);
+bool relay_link_abort_ota(void);
 
 // Status JSON builder (matches docs/relay_architecture.md §9 schema)
 cJSON* relay_link_build_status_json(void);

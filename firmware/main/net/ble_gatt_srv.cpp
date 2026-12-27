@@ -66,6 +66,7 @@ static constexpr uint8_t GATT_CHAR_ID_PROV         = 3;
 static constexpr uint8_t GATT_CHAR_ID_CATALOG      = 4;
 static constexpr uint8_t GATT_CHAR_ID_RELAY_AUTH   = 10;
 static constexpr uint8_t GATT_CHAR_ID_RELAY_STATUS = 11;
+static constexpr uint8_t GATT_CHAR_ID_RELAY_OTA    = 12;
 
 static constexpr uint8_t CHUNK_FLAG_START          = 0x01;
 static constexpr uint8_t CHUNK_FLAG_END            = 0x02;
@@ -171,6 +172,9 @@ struct GattSession {
     bool relay_ctrl_subscribed = false;
     bool relay_ctrl_indicate = false;
     uint32_t relay_ctrl_sub_seq = 0;
+    bool relay_ota_subscribed = false;
+    bool relay_ota_notify = false;
+    bool relay_ota_indicate = false;
     bool relay_fast_requested = false;
     bool disconnect_requested = false;
     uint32_t last_interactive_ms = 0;
@@ -1513,10 +1517,52 @@ class RelayStatusCharCallbacks : public NimBLECharacteristicCallbacks {
 } s_relay_status_callbacks;
 
 class RelayOtaCharCallbacks : public NimBLECharacteristicCallbacks {
-    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
+    void onSubscribe(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo, uint16_t subValue) override {
         (void)pChar;
-        ESP_LOGD(TAG, "Relay OTA characteristic write ignored (reserved for Phase 2, handle=%u)",
-                 connInfo.getConnHandle());
+        const bool sub_notify = (subValue & 0x01) != 0;
+        const bool sub_indicate = (subValue & 0x02) != 0;
+        const bool sub_any = sub_notify || sub_indicate;
+        const bool sec_ok = connInfo.isEncrypted() && connInfo.getSecKeySize() >= 16;
+        if (sub_any && !sec_ok) {
+            ESP_LOGW(TAG, "Ignoring unencrypted relay OTA subscribe (handle=%u)", connInfo.getConnHandle());
+            return;
+        }
+        const uint16_t handle = connInfo.getConnHandle();
+        bool valid_relay = false;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(handle);
+            if (s && s->role != SessionRole::PHONE) {
+                if (sub_any) {
+                    s->role = SessionRole::RELAY;
+                }
+                s->relay_ota_subscribed = sub_any;
+                s->relay_ota_notify = sub_notify;
+                s->relay_ota_indicate = sub_indicate;
+                valid_relay = true;
+            }
+        }
+        if (valid_relay) {
+            relay_link_on_ota_subscribed(handle, sub_any);
+            ble_mgr_wake_worker();
+        }
+    }
+
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
+        if (!s_gatt_rx_queue) return;
+        NimBLEAttValue val = pChar->getValue();
+        if (val.size() == 0 || val.size() > GATT_RX_MAX_PAYLOAD) return;
+
+        GattRxItem item = {};
+        item.conn_handle = connInfo.getConnHandle();
+        item.char_id = GATT_CHAR_ID_RELAY_OTA;
+        item.sec_ok = (connInfo.isEncrypted() && connInfo.getSecKeySize() >= 16) ? 1 : 0;
+        item.len = static_cast<uint16_t>(val.size());
+        memcpy(item.data, val.data(), item.len);
+
+        if (xQueueSend(s_gatt_rx_queue, &item, 0) == pdTRUE) {
+            ble_mgr_wake_worker();
+        }
     }
 } s_relay_ota_callbacks;
 
@@ -1586,6 +1632,31 @@ static void handle_relay_status_write(const GattRxItem& item) {
         return;
     }
     relay_link_on_status_write(item.conn_handle, item.data, item.len, item.sec_ok != 0);
+}
+
+static void handle_relay_ota_write(const GattRxItem& item) {
+    bool authed_relay = false;
+    bool kick = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(item.conn_handle);
+        if (s && s->authenticated && s->role == SessionRole::RELAY && item.sec_ok) {
+            authed_relay = true;
+        } else if (s) {
+            if (++s->failed_auth_count >= AUTH_MAX_FAILURES) {
+                kick = true;
+            }
+        }
+    }
+    if (!authed_relay) {
+        if (kick && s_server) {
+            ESP_LOGW(TAG, "Disconnecting unauthenticated handle=%u after unauthorized relay OTA write",
+                     item.conn_handle);
+            s_server->disconnect(item.conn_handle);
+        }
+        return;
+    }
+    relay_link_on_ota_write(item.conn_handle, item.data, item.len, item.sec_ok != 0);
 }
 
 static void handle_auth_write(const GattRxItem& item) {
@@ -3549,7 +3620,8 @@ void ble_gatt_srv_init(void) {
 
         s_char_relay_ota = pRelaySvc->createCharacteristic(
             RELAY_CHAR_OTA_UUID,
-            NIMBLE_PROPERTY::INDICATE | NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC,
+            NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::INDICATE |
+            NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC,
             256);
         s_char_relay_ota->setCallbacks(&s_relay_ota_callbacks);
 
@@ -3593,6 +3665,8 @@ void ble_gatt_srv_tick(void) {
                 handle_relay_auth_write(item);
             } else if (item.char_id == GATT_CHAR_ID_RELAY_STATUS) {
                 handle_relay_status_write(item);
+            } else if (item.char_id == GATT_CHAR_ID_RELAY_OTA) {
+                handle_relay_ota_write(item);
             }
         }
     }
@@ -4127,6 +4201,67 @@ bool ble_gatt_srv_send_relay_ctrl(uint16_t conn_handle,
     return true;
 }
 
+bool ble_gatt_srv_send_relay_ota(uint16_t conn_handle,
+                                 const uint8_t* data,
+                                 size_t len,
+                                 bool force_indicate) {
+    if (!s_char_relay_ota || !data || len == 0 || len > 248U || conn_handle == BLE_HS_CONN_HANDLE_NONE) {
+        return false;
+    }
+
+    bool use_indicate = false;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(conn_handle);
+        if (!s || !s->authenticated || s->role != SessionRole::RELAY || !s->relay_ota_subscribed) {
+            return false;
+        }
+        use_indicate = (force_indicate && s->relay_ota_indicate) ||
+                       (!s->relay_ota_notify && s->relay_ota_indicate);
+    }
+
+    const int max_attempts = use_indicate ? 30 : 25;
+    for (int attempt = 0; attempt < max_attempts; ++attempt) {
+        const bool ok = use_indicate
+            ? s_char_relay_ota->indicate(data, len, conn_handle)
+            : s_char_relay_ota->notify(data, len, conn_handle);
+        if (ok) {
+            return true;
+        }
+        if (s_shutting_down.load(std::memory_order_relaxed)) {
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+        bool still_ok = false;
+        {
+            std::lock_guard<std::mutex> lock(s_gatt_mutex);
+            GattSession* s = find_session_locked(conn_handle);
+            still_ok = (s && s->authenticated && s->role == SessionRole::RELAY && s->relay_ota_subscribed);
+        }
+        if (!still_ok) return false;
+    }
+    return false;
+}
+
+bool ble_gatt_srv_is_relay_ota_subscribed(uint16_t conn_handle) {
+    if (conn_handle == BLE_HS_CONN_HANDLE_NONE) return false;
+    std::lock_guard<std::mutex> lock(s_gatt_mutex);
+    GattSession* s = find_session_locked(conn_handle);
+    return s && s->authenticated && s->role == SessionRole::RELAY && s->relay_ota_subscribed;
+}
+
+uint16_t ble_gatt_srv_get_relay_mtu(uint16_t conn_handle) {
+    if (conn_handle == BLE_HS_CONN_HANDLE_NONE) return 23;
+    uint16_t mtu = 23;
+    {
+        std::lock_guard<std::mutex> lock(s_gatt_mutex);
+        GattSession* s = find_session_locked(conn_handle);
+        if (s) mtu = s->mtu;
+    }
+    const uint16_t live_mtu = ble_att_mtu(conn_handle);
+    return (live_mtu > mtu) ? live_mtu : mtu;
+}
+
 bool ble_gatt_srv_set_relay_authenticated(uint16_t conn_handle,
                                           const char* relay_id,
                                           const uint8_t expected_nonce[16],
@@ -4327,6 +4462,9 @@ uint32_t ble_gatt_srv_next_wakeup_ms(void) { return 1000U; }
 
 bool ble_gatt_srv_send_relay_auth(uint16_t, const uint8_t*, size_t) { return false; }
 bool ble_gatt_srv_send_relay_ctrl(uint16_t, const uint8_t*, size_t, int64_t*) { return false; }
+bool ble_gatt_srv_send_relay_ota(uint16_t, const uint8_t*, size_t, bool) { return false; }
+bool ble_gatt_srv_is_relay_ota_subscribed(uint16_t) { return false; }
+uint16_t ble_gatt_srv_get_relay_mtu(uint16_t) { return 23; }
 bool ble_gatt_srv_set_relay_authenticated(uint16_t, const char*, const uint8_t[16], bool*, uint32_t*) { return false; }
 bool ble_gatt_srv_get_relay_session_state(uint16_t, const uint8_t[16], bool*, uint32_t*) { return false; }
 void ble_gatt_srv_disconnect_handle(uint16_t) {}

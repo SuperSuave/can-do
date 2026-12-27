@@ -303,7 +303,7 @@ static void enter_low_vbat_deep_sleep(uint16_t vbat_mv) {
     esp_deep_sleep_start();
 }
 
-void relay_power_tick(bool ble_paired, bool ble_ready) {
+void relay_power_tick(bool ble_paired, bool ble_ready, bool ota_active) {
     const uint32_t ts = now_ms();
 
     // 1. Clear factory-reset boot counter after 10s of stable uptime
@@ -335,7 +335,18 @@ void relay_power_tick(bool ble_paired, bool ble_ready) {
         }
     }
 
-    // 3. LED feedback: IDENTIFY rapid blink > UNPAIRED fast blink > SEARCHING slow pulse > READY solid
+    // 3. LED feedback: OTA alternating > IDENTIFY rapid blink > UNPAIRED fast blink > SEARCHING slow pulse > READY solid
+    if (ota_active) {
+        if ((ts - s_last_led_ms) >= 120U) {
+            s_last_led_ms = ts;
+            s_led_phase = !s_led_phase;
+            board_led_power(true);
+            board_led_wifi(s_led_phase);
+            board_led_can_set(!s_led_phase);
+        }
+        return;
+    }
+
     if (s_identify_until_ms != 0 && static_cast<int32_t>(s_identify_until_ms - ts) > 0) {
         if ((ts - s_last_led_ms) >= 100U) {
             s_last_led_ms = ts;

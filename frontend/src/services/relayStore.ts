@@ -22,14 +22,38 @@ export interface PairedRelay {
   relay_id: string;
   name: string;
   hw_type: string;
+  fw_target?: string;
   state: 'ready' | 'connecting' | 'offline' | string;
   ports: number;
   fd_mask: number;
   rssi: number;
   vbat_volts: number;
   fw_version: string;
+  ota_supported?: boolean;
+  update_available?: boolean;
   last_status_age_ms: number;
   port_status: RelayPortStatus[];
+}
+
+export interface RelayOtaStatus {
+  in_progress: boolean;
+  relay_id: string;
+  stage:
+    | 'idle'
+    | 'downloading'
+    | 'validating'
+    | 'transferring'
+    | 'verifying'
+    | 'rebooting'
+    | 'complete'
+    | 'error'
+    | string;
+  progress: number;
+  bytes_sent: number;
+  total_bytes: number;
+  target_version: string;
+  message: string;
+  error: string;
 }
 
 export interface DiscoveredRelay {
@@ -47,6 +71,9 @@ export interface RelaysSnapshot {
   pairing_active: boolean;
   pairing_target_id: string;
   pairing_remaining_s: number;
+  primary_version?: string;
+  latest_relay_version?: string;
+  ota?: RelayOtaStatus;
   paired_relays: PairedRelay[];
   discovered_relays: DiscoveredRelay[];
 }
@@ -58,12 +85,15 @@ export type RelayControlAction =
   | 'rename'
   | 'identify'
   | 'dismiss'
-  | 'scan';
+  | 'scan'
+  | 'ota_cloud'
+  | 'ota_abort';
 
 export interface RelayControlRequest {
   action: RelayControlAction;
   relay_id?: string;
   name?: string;
+  url?: string;
 }
 
 export interface RelayControlResult {
@@ -74,6 +104,7 @@ export interface RelayControlResult {
 export const RELAY_HW_LABELS: Record<string, string> = {
   wican_obd_c3: 'WiCAN-OBD (C3)',
   wican_eb_s3: 'WiCAN-EB-S3',
+  s3_devkit: 'S3 DevKit 2-CH',
   s3_devkit_2ch: 'S3 DevKit 2-CH',
   generic_c3: 'Generic C3',
   generic_s3: 'Generic S3',
@@ -94,12 +125,30 @@ function toArray<T>(v: unknown): T[] {
   return Array.isArray(v) ? (v as T[]) : [];
 }
 
+function normalizeOtaStatus(raw: any): RelayOtaStatus | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  return {
+    in_progress: Boolean(raw.in_progress),
+    relay_id: typeof raw.relay_id === 'string' ? raw.relay_id : '',
+    stage: typeof raw.stage === 'string' ? raw.stage : 'idle',
+    progress: Math.max(0, Math.min(100, Number(raw.progress) || 0)),
+    bytes_sent: Number(raw.bytes_sent) || 0,
+    total_bytes: Number(raw.total_bytes) || 0,
+    target_version: typeof raw.target_version === 'string' ? raw.target_version : '',
+    message: typeof raw.message === 'string' ? raw.message : '',
+    error: typeof raw.error === 'string' ? raw.error : '',
+  };
+}
+
 export function normalizeRelaysSnapshot(raw: any): RelaysSnapshot | null {
   if (!raw || typeof raw !== 'object') return null;
   return {
     pairing_active: Boolean(raw.pairing_active),
     pairing_target_id: typeof raw.pairing_target_id === 'string' ? raw.pairing_target_id : '',
     pairing_remaining_s: Number(raw.pairing_remaining_s) || 0,
+    primary_version: typeof raw.primary_version === 'string' ? raw.primary_version : undefined,
+    latest_relay_version: typeof raw.latest_relay_version === 'string' ? raw.latest_relay_version : undefined,
+    ota: normalizeOtaStatus(raw.ota),
     paired_relays: toArray<PairedRelay>(raw.paired_relays).map(r => ({
       ...r,
       port_status: toArray<RelayPortStatus>((r as any).port_status),
@@ -221,8 +270,29 @@ export async function relayControl(req: RelayControlRequest): Promise<RelayContr
   }
 }
 
+export async function uploadRelayOta(relayId: string, file: File): Promise<RelayControlResult> {
+  const base = deviceBaseUrl();
+  if (!base) return { ok: false, message: 'Device is not reachable from this page' };
+  try {
+    const res = await fetch(`${base}/api/relays/ota?relay_id=${encodeURIComponent(relayId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    });
+    const body = await res.json().catch(() => null);
+    void refreshRelays();
+    if (!res.ok || body?.status === 'error') {
+      return { ok: false, message: body?.message || `Device returned ${res.status}` };
+    }
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, message: e?.message || 'Upload failed' };
+  }
+}
+
 function syncPolling() {
-  const shouldPoll = listeners.size > 0 && Boolean(snapshot?.pairing_active);
+  const shouldPoll =
+    listeners.size > 0 && Boolean(snapshot?.pairing_active || snapshot?.ota?.in_progress);
   if (shouldPoll && !pollTimer) {
     pollTimer = setInterval(() => void refreshRelays(), 1500);
   } else if (!shouldPoll && pollTimer) {

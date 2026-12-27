@@ -79,6 +79,38 @@ inline const char* relay_hw_type_to_str(RelayHwType hw) {
     }
 }
 
+static constexpr uint16_t RELAY_ESP_CHIP_ID_C3 = 0x0005U;
+static constexpr uint16_t RELAY_ESP_CHIP_ID_S3 = 0x0009U;
+
+inline constexpr uint16_t relay_hw_type_to_chip_id(RelayHwType hw) {
+    switch (hw) {
+        case RelayHwType::WICAN_OBD_C3:
+        case RelayHwType::GENERIC_C3:
+            return RELAY_ESP_CHIP_ID_C3;
+        case RelayHwType::WICAN_EB_S3:
+        case RelayHwType::S3_DEVKIT:
+        case RelayHwType::GENERIC_S3:
+            return RELAY_ESP_CHIP_ID_S3;
+        default:
+            return 0U;
+    }
+}
+
+inline const char* relay_hw_type_to_target_str(RelayHwType hw) {
+    switch (hw) {
+        case RelayHwType::WICAN_OBD_C3:
+        case RelayHwType::GENERIC_C3:
+            return "esp32c3";
+        case RelayHwType::WICAN_EB_S3:
+        case RelayHwType::GENERIC_S3:
+            return "esp32s3";
+        case RelayHwType::S3_DEVKIT:
+            return "esp32s3-devkit";
+        default:
+            return "";
+    }
+}
+
 // Physical CAN transceiver/controller mode (BUS_CONFIG)
 enum class RelayPhyMode : uint8_t {
     OFF          = 0,
@@ -230,6 +262,22 @@ inline constexpr uint16_t relay_crc16_ccitt(const uint8_t* data, size_t len) {
     return crc;
 }
 
+// Standard IEEE 802.3 CRC-32 (zero lookup-table RAM cost for 4 KB BLE OTA windows)
+inline constexpr uint32_t relay_crc32(const uint8_t* data, size_t len, uint32_t init = 0xFFFFFFFFU) {
+    uint32_t crc = init;
+    for (size_t i = 0; i < len; ++i) {
+        crc ^= static_cast<uint32_t>(data[i]);
+        for (int bit = 0; bit < 8; ++bit) {
+            if (crc & 1U) {
+                crc = (crc >> 1) ^ 0xEDB88320U;
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+    return crc ^ 0xFFFFFFFFU;
+}
+
 inline constexpr uint8_t relay_pack_ports_fd(uint8_t ports, uint8_t fd_mask) {
     return static_cast<uint8_t>((ports & 0x0FU) | ((fd_mask & 0x0FU) << 4));
 }
@@ -348,7 +396,11 @@ inline constexpr bool relay_decode_envelope(const uint8_t* buf, size_t len, Rela
 // Message Payloads (v1 Opcodes)
 // ============================================================================
 
-// 0x01 HELLO (Relay -> S3, 9 B)
+// 0x01 HELLO (Relay -> S3, 9 B base + optional trailing [ver_len:1][fw_version:ver_len])
+static constexpr size_t RELAY_HELLO_PAYLOAD_LEN     = 9;
+static constexpr size_t RELAY_HELLO_MAX_VER_LEN     = 31;
+static constexpr size_t RELAY_HELLO_MAX_PAYLOAD_LEN = RELAY_HELLO_PAYLOAD_LEN + 1 + RELAY_HELLO_MAX_VER_LEN;
+
 struct RelayHelloPayload {
     RelayHwType hw_type          = RelayHwType::UNKNOWN;
     uint8_t     ports            = 0;
@@ -358,9 +410,8 @@ struct RelayHelloPayload {
     uint8_t     fw_minor         = 0;
     uint8_t     fw_patch         = 0;
     uint8_t     mac_suffix[2]    = {0, 0};
+    char        fw_version[32]   = {0}; // Optional PROJECT_VER string (e.g. "2026.12.27-r001")
 };
-
-static constexpr size_t RELAY_HELLO_PAYLOAD_LEN = 9;
 
 inline constexpr size_t relay_encode_hello(const RelayHelloPayload& h, uint8_t* out, size_t cap) {
     if (!out || cap < RELAY_HELLO_PAYLOAD_LEN) return 0;
@@ -373,6 +424,18 @@ inline constexpr size_t relay_encode_hello(const RelayHelloPayload& h, uint8_t* 
     out[6] = h.fw_patch;
     out[7] = h.mac_suffix[0];
     out[8] = h.mac_suffix[1];
+
+    size_t vlen = 0;
+    while (vlen < RELAY_HELLO_MAX_VER_LEN && h.fw_version[vlen] != '\0') {
+        ++vlen;
+    }
+    if (vlen > 0 && cap >= RELAY_HELLO_PAYLOAD_LEN + 1U + vlen) {
+        out[9] = static_cast<uint8_t>(vlen);
+        for (size_t i = 0; i < vlen; ++i) {
+            out[10 + i] = static_cast<uint8_t>(h.fw_version[i]);
+        }
+        return RELAY_HELLO_PAYLOAD_LEN + 1U + vlen;
+    }
     return RELAY_HELLO_PAYLOAD_LEN;
 }
 
@@ -388,6 +451,29 @@ inline constexpr bool relay_decode_hello(const uint8_t* in, size_t len, RelayHel
     out.fw_patch         = in[6];
     out.mac_suffix[0]    = in[7];
     out.mac_suffix[1]    = in[8];
+    for (size_t i = 0; i < sizeof(out.fw_version); ++i) {
+        out.fw_version[i] = '\0';
+    }
+    if (len >= RELAY_HELLO_PAYLOAD_LEN + 1U) {
+        const size_t vlen = in[9];
+        if (vlen > 0 && vlen <= RELAY_HELLO_MAX_VER_LEN &&
+            len >= RELAY_HELLO_PAYLOAD_LEN + 1U + vlen) {
+            bool printable = true;
+            for (size_t i = 0; i < vlen; ++i) {
+                const uint8_t ch = in[10 + i];
+                if (ch < 0x20U || ch > 0x7EU) {
+                    printable = false;
+                    break;
+                }
+            }
+            if (printable) {
+                for (size_t i = 0; i < vlen; ++i) {
+                    out.fw_version[i] = static_cast<char>(in[10 + i]);
+                }
+                out.fw_version[vlen] = '\0';
+            }
+        }
+    }
     return true;
 }
 
@@ -859,3 +945,284 @@ private:
     int64_t m_end_rx_us = 0;
     uint8_t m_buf[RELAY_MAX_CTRL_MSG_LEN] = {0};
 };
+
+// ============================================================================
+// BLE OTA Protocol on Characteristic `ota` (0105) — Milestone 5
+//
+// Windowed stop-and-wait streaming (4 KB sectors):
+//   S3 -> Relay (NOTIFY on 0105):   OTA_BEGIN, OTA_DATA*, OTA_COMMIT, OTA_END, OTA_ABORT
+//   Relay -> S3 (WRITE on 0105):    OTA_ACK
+//
+// Flash erase/write runs ONLY during OTA_COMMIT while S3 waits for OTA_ACK,
+// eliminating BLE packet loss during flash cache stalls. Each 4 KB window is
+// verified by CRC-32 before writing, and the complete image is verified by
+// SHA-256 + ESP-IDF esp_ota_end() before switching the boot partition.
+// ============================================================================
+static constexpr uint8_t  RELAY_OTA_PROTO_VER          = 1;
+static constexpr uint16_t RELAY_OTA_WINDOW_SIZE        = 4096U;
+static constexpr uint32_t RELAY_OTA_MIN_IMAGE_SIZE     = 65536U;    // 64 KB
+static constexpr uint32_t RELAY_OTA_MAX_IMAGE_SIZE     = 1966080U;  // 1920 KB (fits 4MB C3 dual-OTA)
+static constexpr size_t   RELAY_OTA_DATA_HDR_LEN       = 6U;        // [op][win_seq][offset:4]
+static constexpr size_t   RELAY_OTA_MAX_DATA_CHUNK     = 236U;      // 6 + 236 = 242 B <= 244 B @ MTU 247
+static constexpr size_t   RELAY_OTA_BEGIN_LEN          = 43U;
+static constexpr size_t   RELAY_OTA_COMMIT_LEN         = 12U;
+static constexpr size_t   RELAY_OTA_END_LEN            = 6U;
+static constexpr size_t   RELAY_OTA_ABORT_LEN          = 2U;
+static constexpr size_t   RELAY_OTA_ACK_LEN            = 10U;
+static constexpr uint8_t  RELAY_OTA_END_FLAG_REBOOT    = 0x01U;
+
+static constexpr size_t   RELAY_ESP_IMAGE_HDR_MIN_LEN  = 288U;
+static constexpr uint8_t  RELAY_ESP_IMAGE_MAGIC        = 0xE9U;
+static constexpr uint32_t RELAY_ESP_APP_DESC_MAGIC     = 0xABCD5432U;
+
+enum class RelayOtaOp : uint8_t {
+    BEGIN  = 0x01, // S3 -> Relay
+    DATA   = 0x02, // S3 -> Relay
+    COMMIT = 0x03, // S3 -> Relay
+    END    = 0x04, // S3 -> Relay
+    ABORT  = 0x05, // S3 -> Relay
+    ACK    = 0x80, // Relay -> S3
+};
+
+enum class RelayOtaStatus : uint8_t {
+    OK                = 0x00,
+    NEED_RESEND       = 0x01,
+    REBOOTING         = 0x02,
+    ABORTED           = 0x03,
+    ERR_BAD_STATE     = 0x10,
+    ERR_TOO_LARGE     = 0x11,
+    ERR_CHIP_MISMATCH = 0x12,
+    ERR_FLASH         = 0x13,
+    ERR_SHA256        = 0x14,
+    ERR_OOM           = 0x15,
+    ERR_LOW_VBAT      = 0x16,
+    ERR_UNSUPPORTED   = 0x17,
+};
+
+inline const char* relay_ota_status_to_str(RelayOtaStatus st) {
+    switch (st) {
+        case RelayOtaStatus::OK:                return "ok";
+        case RelayOtaStatus::NEED_RESEND:       return "need_resend";
+        case RelayOtaStatus::REBOOTING:         return "rebooting";
+        case RelayOtaStatus::ABORTED:           return "aborted";
+        case RelayOtaStatus::ERR_BAD_STATE:     return "bad_state";
+        case RelayOtaStatus::ERR_TOO_LARGE:     return "image_too_large";
+        case RelayOtaStatus::ERR_CHIP_MISMATCH: return "chip_or_firmware_mismatch";
+        case RelayOtaStatus::ERR_FLASH:         return "flash_write_error";
+        case RelayOtaStatus::ERR_SHA256:        return "sha256_mismatch";
+        case RelayOtaStatus::ERR_OOM:           return "relay_out_of_memory";
+        case RelayOtaStatus::ERR_LOW_VBAT:      return "low_battery_voltage";
+        case RelayOtaStatus::ERR_UNSUPPORTED:   return "ota_unsupported";
+        default:                                return "unknown_error";
+    }
+}
+
+struct RelayOtaBeginPayload {
+    uint8_t  proto_ver        = RELAY_OTA_PROTO_VER;
+    uint32_t total_size       = 0;
+    uint16_t window_size      = RELAY_OTA_WINDOW_SIZE;
+    uint16_t expected_chip_id = 0;
+    uint8_t  flags            = 0;
+    uint8_t  sha256[32]       = {0};
+};
+
+struct RelayOtaDataView {
+    uint8_t        win_seq  = 0;
+    uint32_t       offset   = 0;
+    const uint8_t* data     = nullptr;
+    size_t         data_len = 0;
+};
+
+struct RelayOtaCommitPayload {
+    uint8_t  win_seq    = 0;
+    uint32_t win_offset = 0;
+    uint16_t win_len    = 0;
+    uint32_t win_crc32  = 0;
+};
+
+struct RelayOtaEndPayload {
+    uint8_t  flags      = RELAY_OTA_END_FLAG_REBOOT;
+    uint32_t total_size = 0;
+};
+
+struct RelayOtaAckPayload {
+    RelayOtaStatus status      = RelayOtaStatus::OK;
+    uint32_t       next_offset = 0;
+    uint16_t       max_window  = RELAY_OTA_WINDOW_SIZE;
+    uint16_t       detail      = 0;
+};
+
+struct RelayEspImageInfo {
+    uint16_t chip_id          = 0;
+    char     version[32]      = {0};
+    char     project_name[32] = {0};
+};
+
+inline constexpr bool relay_cstr_eq(const char* a, const char* b) {
+    if (!a || !b) return false;
+    size_t i = 0;
+    while (a[i] != '\0' && b[i] != '\0') {
+        if (a[i] != b[i]) return false;
+        ++i;
+    }
+    return a[i] == b[i];
+}
+
+// Inspects the first >=288 bytes of an ESP-IDF application binary:
+//   - offset 0:   esp_image_header_t.magic (0xE9)
+//   - offset 12:  esp_image_header_t.chip_id (u16 LE: 0x0005=C3, 0x0009=S3)
+//   - offset 32:  esp_app_desc_t.magic_word (0xABCD5432)
+//   - offset 48:  esp_app_desc_t.version[32]
+//   - offset 80:  esp_app_desc_t.project_name[32]
+inline constexpr bool relay_inspect_esp_image(const uint8_t* data, size_t len, RelayEspImageInfo& out) {
+    if (!data || len < RELAY_ESP_IMAGE_HDR_MIN_LEN) return false;
+    if (data[0] != RELAY_ESP_IMAGE_MAGIC) return false;
+    if (relay_get_u32_le(data + 32) != RELAY_ESP_APP_DESC_MAGIC) return false;
+
+    out.chip_id = relay_get_u16_le(data + 12);
+    for (size_t i = 0; i < sizeof(out.version); ++i) {
+        out.version[i] = '\0';
+        out.project_name[i] = '\0';
+    }
+    for (size_t i = 0; i < 31; ++i) {
+        const uint8_t c = data[48 + i];
+        if (c == 0U) break;
+        if (c < 0x20U || c > 0x7EU) return false;
+        out.version[i] = static_cast<char>(c);
+    }
+    for (size_t i = 0; i < 31; ++i) {
+        const uint8_t c = data[80 + i];
+        if (c == 0U) break;
+        if (c < 0x20U || c > 0x7EU) return false;
+        out.project_name[i] = static_cast<char>(c);
+    }
+    return out.project_name[0] != '\0';
+}
+
+inline constexpr bool relay_is_valid_relay_image(const RelayEspImageInfo& info, uint16_t expected_chip_id) {
+    if (!relay_cstr_eq(info.project_name, "can-do-relay")) return false;
+    if (expected_chip_id != 0U && info.chip_id != expected_chip_id) return false;
+    return info.chip_id == RELAY_ESP_CHIP_ID_C3 || info.chip_id == RELAY_ESP_CHIP_ID_S3;
+}
+
+inline constexpr size_t relay_encode_ota_begin(const RelayOtaBeginPayload& b, uint8_t* out, size_t cap) {
+    if (!out || cap < RELAY_OTA_BEGIN_LEN) return 0;
+    out[0] = static_cast<uint8_t>(RelayOtaOp::BEGIN);
+    out[1] = b.proto_ver;
+    relay_put_u32_le(out + 2, b.total_size);
+    relay_put_u16_le(out + 6, b.window_size);
+    relay_put_u16_le(out + 8, b.expected_chip_id);
+    out[10] = b.flags;
+    relay_copy_bytes(out + 11, b.sha256, 32);
+    return RELAY_OTA_BEGIN_LEN;
+}
+
+inline constexpr bool relay_decode_ota_begin(const uint8_t* in, size_t len, RelayOtaBeginPayload& out) {
+    if (!in || len < RELAY_OTA_BEGIN_LEN) return false;
+    if (in[0] != static_cast<uint8_t>(RelayOtaOp::BEGIN)) return false;
+    if (in[1] != RELAY_OTA_PROTO_VER) return false;
+    out.proto_ver        = in[1];
+    out.total_size       = relay_get_u32_le(in + 2);
+    out.window_size      = relay_get_u16_le(in + 6);
+    out.expected_chip_id = relay_get_u16_le(in + 8);
+    out.flags            = in[10];
+    relay_copy_bytes(out.sha256, in + 11, 32);
+    return true;
+}
+
+inline constexpr size_t relay_encode_ota_data(uint8_t win_seq,
+                                              uint32_t offset,
+                                              const uint8_t* chunk,
+                                              size_t chunk_len,
+                                              uint8_t* out,
+                                              size_t cap) {
+    if (!out || !chunk || chunk_len == 0 || chunk_len > RELAY_OTA_MAX_DATA_CHUNK) return 0;
+    if (cap < RELAY_OTA_DATA_HDR_LEN + chunk_len) return 0;
+    out[0] = static_cast<uint8_t>(RelayOtaOp::DATA);
+    out[1] = win_seq;
+    relay_put_u32_le(out + 2, offset);
+    relay_copy_bytes(out + 6, chunk, chunk_len);
+    return RELAY_OTA_DATA_HDR_LEN + chunk_len;
+}
+
+inline constexpr bool relay_decode_ota_data(const uint8_t* in, size_t len, RelayOtaDataView& out) {
+    if (!in || len <= RELAY_OTA_DATA_HDR_LEN) return false;
+    if (in[0] != static_cast<uint8_t>(RelayOtaOp::DATA)) return false;
+    const size_t dlen = len - RELAY_OTA_DATA_HDR_LEN;
+    if (dlen > RELAY_OTA_MAX_DATA_CHUNK) return false;
+    out.win_seq  = in[1];
+    out.offset   = relay_get_u32_le(in + 2);
+    out.data     = in + 6;
+    out.data_len = dlen;
+    return true;
+}
+
+inline constexpr size_t relay_encode_ota_commit(const RelayOtaCommitPayload& c, uint8_t* out, size_t cap) {
+    if (!out || cap < RELAY_OTA_COMMIT_LEN) return 0;
+    out[0] = static_cast<uint8_t>(RelayOtaOp::COMMIT);
+    out[1] = c.win_seq;
+    relay_put_u32_le(out + 2, c.win_offset);
+    relay_put_u16_le(out + 6, c.win_len);
+    relay_put_u32_le(out + 8, c.win_crc32);
+    return RELAY_OTA_COMMIT_LEN;
+}
+
+inline constexpr bool relay_decode_ota_commit(const uint8_t* in, size_t len, RelayOtaCommitPayload& out) {
+    if (!in || len < RELAY_OTA_COMMIT_LEN) return false;
+    if (in[0] != static_cast<uint8_t>(RelayOtaOp::COMMIT)) return false;
+    out.win_seq    = in[1];
+    out.win_offset = relay_get_u32_le(in + 2);
+    out.win_len    = relay_get_u16_le(in + 6);
+    out.win_crc32  = relay_get_u32_le(in + 8);
+    return true;
+}
+
+inline constexpr size_t relay_encode_ota_end(const RelayOtaEndPayload& e, uint8_t* out, size_t cap) {
+    if (!out || cap < RELAY_OTA_END_LEN) return 0;
+    out[0] = static_cast<uint8_t>(RelayOtaOp::END);
+    out[1] = e.flags;
+    relay_put_u32_le(out + 2, e.total_size);
+    return RELAY_OTA_END_LEN;
+}
+
+inline constexpr bool relay_decode_ota_end(const uint8_t* in, size_t len, RelayOtaEndPayload& out) {
+    if (!in || len < RELAY_OTA_END_LEN) return false;
+    if (in[0] != static_cast<uint8_t>(RelayOtaOp::END)) return false;
+    out.flags      = in[1];
+    out.total_size = relay_get_u32_le(in + 2);
+    return true;
+}
+
+inline constexpr size_t relay_encode_ota_abort(uint8_t reason, uint8_t* out, size_t cap) {
+    if (!out || cap < RELAY_OTA_ABORT_LEN) return 0;
+    out[0] = static_cast<uint8_t>(RelayOtaOp::ABORT);
+    out[1] = reason;
+    return RELAY_OTA_ABORT_LEN;
+}
+
+inline constexpr bool relay_decode_ota_abort(const uint8_t* in, size_t len, uint8_t& out_reason) {
+    if (!in || len < RELAY_OTA_ABORT_LEN) return false;
+    if (in[0] != static_cast<uint8_t>(RelayOtaOp::ABORT)) return false;
+    out_reason = in[1];
+    return true;
+}
+
+inline constexpr size_t relay_encode_ota_ack(const RelayOtaAckPayload& a, uint8_t* out, size_t cap) {
+    if (!out || cap < RELAY_OTA_ACK_LEN) return 0;
+    out[0] = static_cast<uint8_t>(RelayOtaOp::ACK);
+    out[1] = static_cast<uint8_t>(a.status);
+    relay_put_u32_le(out + 2, a.next_offset);
+    relay_put_u16_le(out + 6, a.max_window);
+    relay_put_u16_le(out + 8, a.detail);
+    return RELAY_OTA_ACK_LEN;
+}
+
+inline constexpr bool relay_decode_ota_ack(const uint8_t* in, size_t len, RelayOtaAckPayload& out) {
+    if (!in || len < RELAY_OTA_ACK_LEN) return false;
+    if (in[0] != static_cast<uint8_t>(RelayOtaOp::ACK)) return false;
+    out.status      = static_cast<RelayOtaStatus>(in[1]);
+    out.next_offset = relay_get_u32_le(in + 2);
+    out.max_window  = relay_get_u16_le(in + 6);
+    out.detail      = relay_get_u16_le(in + 8);
+    return true;
+}

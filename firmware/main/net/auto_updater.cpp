@@ -6,6 +6,7 @@
 #include "network_mgr.h"
 #include "parser.h"
 #include "power_mgr.h"
+#include "relay_link.h"
 #include "timezone_mgr.h"
 #include "uds_engine.h"
 #include "vbat_sensor.h"
@@ -347,7 +348,7 @@ static std::string evaluate_auto_install_block_reason(const UpdaterConfig& cfg,
                                                       const UpdaterRuntimeState& st) {
     if (cfg.policy != UpdatePolicyMode::AUTO) return "policy_not_auto";
     if (!has_selected_component_update(cfg, st)) return "no_update";
-    if (api_is_ota_in_progress() || power_mgr_is_restarting()) return "ota_busy";
+    if (api_is_ota_in_progress() || relay_link_is_ota_in_progress() || power_mgr_is_restarting()) return "ota_busy";
 
     NetworkStatusInfo net = network_mgr_get_status();
     if (!net.sta_connected || net.switching) return "wifi_disconnected";
@@ -1398,4 +1399,9 @@ cJSON* auto_updater_build_status_json(void) {
     cJSON_AddStringToObject(root, "last_check_error", st_copy.last_check_error.c_str());
 
     return root;
+}
+
+std::string auto_updater_get_remote_version(void) {
+    std::lock_guard<std::mutex> lock(s_upd_mutex);
+    return s_state.remote_version;
 }

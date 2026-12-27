@@ -27,6 +27,7 @@ idf_component_register(
         "net/ble_gatt_srv.cpp"
         "net/ble_mgr.cpp"
         "net/relay_link.cpp"
+        "net/relay_ota_mgr.cpp"
         "net/config_server.c"
         "net/gvret_server.cpp"
         "net/mqtt_mgr.cpp"
