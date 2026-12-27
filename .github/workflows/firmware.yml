@@ -139,6 +139,7 @@ jobs:
             firmware/build/bootloader/bootloader.bin
             firmware/build/partition_table/partition-table.bin
             firmware/build/flasher_args.json
+          retention-days: 7
           if-no-files-found: error
 
   build-relay:
@@ -201,6 +202,7 @@ jobs:
             relay-firmware/build/bootloader/bootloader.bin
             relay-firmware/build/partition_table/partition-table.bin
             relay-firmware/build/flasher_args.json
+          retention-days: 7
           if-no-files-found: error
 
   build-mobile:
@@ -281,6 +283,7 @@ jobs:
         with:
           name: can-do-companion-android-apk
           path: mobile/android/app/build/outputs/apk/debug/can-do-companion-debug.apk
+          retention-days: 7
           if-no-files-found: error
 
   release:

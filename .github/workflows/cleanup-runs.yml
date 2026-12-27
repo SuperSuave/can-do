@@ -1,0 +1,81 @@
+name: Cleanup Old Workflow Runs
+
+on:
+  schedule:
+    # Run daily at 04:00 UTC
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      retain_days:
+        description: "Delete completed workflow runs older than this many days"
+        required: false
+        default: "7"
+        type: string
+      dry_run:
+        description: "List matching runs without deleting them"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  actions: write
+
+concurrency:
+  group: cleanup-old-workflow-runs
+  cancel-in-progress: true
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete workflow runs older than retention window
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RETAIN_DAYS: ${{ inputs.retain_days || '7' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          set -euo pipefail
+
+          if ! [[ "$RETAIN_DAYS" =~ ^[0-9]+$ ]]; then
+            echo "::error::retain_days must be a non-negative integer (got '$RETAIN_DAYS')"
+            exit 1
+          fi
+
+          CUTOFF=$(date -u -d "${RETAIN_DAYS} days ago" +"%Y-%m-%dT%H:%M:%SZ")
+          echo "Repository: ${GITHUB_REPOSITORY}"
+          echo "Retaining runs newer than: ${CUTOFF} (${RETAIN_DAYS} days)"
+          echo "Dry run: ${DRY_RUN}"
+
+          # Fetch all matching runs before deleting so pagination does not shift mid-loop
+          RUNS_FILE=$(mktemp)
+          trap 'rm -f "$RUNS_FILE"' EXIT
+
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs?per_page=100" \
+            | jq -r --arg cutoff "$CUTOFF" --argjson self "$GITHUB_RUN_ID" \
+              '.workflow_runs[] | select(.status == "completed" and .id != $self and .created_at < $cutoff) | "\(.id)\t\(.name)\t\(.created_at)"' \
+            > "$RUNS_FILE"
+
+          DELETED=0
+          FAILED=0
+
+          while IFS=$'\t' read -r run_id workflow_name created_at; do
+            [ -n "$run_id" ] || continue
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "[dry-run] Would delete run #${run_id} (${workflow_name}, created ${created_at})"
+              DELETED=$((DELETED + 1))
+            else
+              echo "Deleting run #${run_id} (${workflow_name}, created ${created_at})"
+              if gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --silent; then
+                DELETED=$((DELETED + 1))
+              else
+                echo "::warning::Failed to delete run #${run_id}"
+                FAILED=$((FAILED + 1))
+              fi
+            fi
+          done < "$RUNS_FILE"
+
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry run complete: ${DELETED} run(s) would be deleted."
+          else
+            echo "Cleanup complete: ${DELETED} run(s) deleted, ${FAILED} failed."
+          fi
