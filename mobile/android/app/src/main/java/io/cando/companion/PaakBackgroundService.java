@@ -174,11 +174,7 @@ public class PaakBackgroundService extends Service {
     private boolean stateCharSubscribed = false;
     private int abrpParkedIdleCount = 0;
     private final Runnable bgPollRunnable = this::runBackgroundPollTick;
-    private final Runnable bleReconnectRunnable = () -> {
-        if (sRunning && blePaakEnabled) {
-            connectAutoGatt();
-        }
-    };
+    private final Runnable bleReconnectRunnable = this::runBleReconnect;
     private Map<String, String> lastMonitorStates = null;
     private boolean lastChargingActive = false;
     private boolean chargingOngoingShown = false;
@@ -426,6 +422,12 @@ public class PaakBackgroundService extends Service {
                 == PackageManager.PERMISSION_GRANTED
             || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void runBleReconnect() {
+        if (sRunning && blePaakEnabled) {
+            connectAutoGatt();
+        }
     }
 
     @SuppressLint("MissingPermission")
