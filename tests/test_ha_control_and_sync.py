@@ -1022,7 +1022,7 @@ class TestMultiDeviceIsolationAndLifecycle(unittest.TestCase):
             call_b.data = {"device_id": "ev6_b", "message": "Gate Open", "title": "Home", "level": "warning"}
             await hass._services_reg[("can_do", "notify")](call_b)
             coord1.async_send_notification.assert_not_awaited()
-            coord2.async_send_notification.assert_awaited_once_with("Home: Gate Open", level="warning", hold_ms=None)
+            coord2.async_send_notification.assert_awaited_once_with("Home: Gate Open", level="warning", hold_ms=None, subtitle=None)
 
             # Untargeted can_do.notify broadcasts to both
             coord2.async_send_notification.reset_mock()

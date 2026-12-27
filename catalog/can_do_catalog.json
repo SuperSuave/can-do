@@ -6288,7 +6288,7 @@
       "contributor": {
         "name": "Electroniq Buttons Community",
         "github": "",
-        "notes": "Arbitrary UTF-16LE text rendered in instrument cluster OSD via ISO-TP transport (0x6E0 default, or paired active media transport)"
+        "notes": "Arbitrary UTF-16LE text rendered in instrument cluster OSD via ISO-TP (active media transport, or Apps 0x6E0 when media is off). When the HUD is enabled with AV Info on (0x660/0x661), also sends a 2-line Title+Subtitle frame on 0x684 and the mirrored HUD single-line channel (0x677/0x66A-0x66C/0x668)."
       },
       "network": {
         "bus": 0,
@@ -6343,10 +6343,31 @@
           "source_bus": 1,
           "target_bus": 0,
           "block_can_ids": [
-            "0x6E0"
+            "0x6E0",
+            "0x6D2",
+            "0x6D4",
+            "0x6D6",
+            "0x6EA",
+            "0x677",
+            "0x66A",
+            "0x66B",
+            "0x66C",
+            "0x668",
+            "0x684",
+            "0x686"
           ],
           "reverse_block_can_ids": [
-            "0x6BE"
+            "0x6BE",
+            "0x6B2",
+            "0x6B4",
+            "0x6B6",
+            "0x6C8",
+            "0x6A7",
+            "0x69A",
+            "0x69B",
+            "0x69C",
+            "0x698",
+            "0x685"
           ],
           "hold_ms": 5000,
           "requirement": "recommended"

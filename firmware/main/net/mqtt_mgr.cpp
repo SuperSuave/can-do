@@ -1407,6 +1407,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
             if (is_notify) {
                 std::string msg = (payload_cstr != nullptr && payload_len > 0) ? std::string(payload_cstr, payload_len) : std::string();
                 std::string level = "info";
+                std::string subtitle;
                 int32_t hold_ms = 0;
 
                 cJSON* root = (payload_cstr != nullptr && payload_len > 0) ? cJSON_ParseWithLength(payload_cstr, payload_len) : nullptr;
@@ -1417,6 +1418,9 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                         if (!cJSON_IsString(m)) m = cJSON_GetObjectItem(root, "text");
                         if (!cJSON_IsString(m)) m = cJSON_GetObjectItem(root, "popup_message");
                         if (cJSON_IsString(m) && m->valuestring) msg = m->valuestring;
+
+                        cJSON* s = cJSON_GetObjectItem(root, "subtitle");
+                        if (cJSON_IsString(s) && s->valuestring) subtitle = s->valuestring;
 
                         cJSON* l = cJSON_GetObjectItem(root, "level");
                         if (cJSON_IsString(l) && l->valuestring) level = l->valuestring;
@@ -1443,11 +1447,11 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                 }
 
                 if (level == "warning") {
-                    track_popup_show_warning_ex(msg.c_str(), hold_ms);
+                    track_popup_show_warning_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
                 } else if (level == "error" || level == "critical") {
-                    track_popup_show_error_ex(msg.c_str(), hold_ms);
+                    track_popup_show_error_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
                 } else {
-                    track_popup_show_info_ex(msg.c_str(), hold_ms);
+                    track_popup_show_info_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
                 }
             } else if (is_nav_set) {
                 cJSON* root = (payload_cstr != nullptr && payload_len > 0) ? cJSON_ParseWithLength(payload_cstr, payload_len) : nullptr;

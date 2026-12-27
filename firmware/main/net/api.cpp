@@ -4615,6 +4615,9 @@ static esp_err_t api_notify_handler(httpd_req_t *req) {
     if (!msg_item) msg_item = cJSON_GetObjectItem(root, "popup_message");
     std::string msg = (msg_item && cJSON_IsString(msg_item)) ? msg_item->valuestring : "";
 
+    cJSON *sub_item = cJSON_GetObjectItem(root, "subtitle");
+    std::string subtitle = (sub_item && cJSON_IsString(sub_item)) ? sub_item->valuestring : "";
+
     cJSON *lvl_item = cJSON_GetObjectItem(root, "level");
     std::string lvl = (lvl_item && cJSON_IsString(lvl_item)) ? lvl_item->valuestring : "info";
 
@@ -4642,11 +4645,11 @@ static esp_err_t api_notify_handler(httpd_req_t *req) {
 
     bool sent = false;
     if (lvl == "warning") {
-        sent = track_popup_show_warning_ex(msg.c_str(), hold_ms);
+        sent = track_popup_show_warning_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
     } else if (lvl == "error" || lvl == "critical") {
-        sent = track_popup_show_error_ex(msg.c_str(), hold_ms);
+        sent = track_popup_show_error_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
     } else {
-        sent = track_popup_show_info_ex(msg.c_str(), hold_ms);
+        sent = track_popup_show_info_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
     }
 
     httpd_resp_set_type(req, "application/json");

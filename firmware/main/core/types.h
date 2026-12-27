@@ -340,6 +340,7 @@ struct ActionStep {
     std::string popup_message;
     std::string popup_level = "info"; // "info", "warning", "error"
     std::string popup_text;
+    std::string popup_subtitle; // Optional HUD line 2 (artist/subtitle)
     uint32_t hold_ms = 5000;
 
     // For CLIMATE_TARGET

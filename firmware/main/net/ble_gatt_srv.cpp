@@ -2251,6 +2251,9 @@ static void handle_cmd_write(const GattRxItem& item) {
         if (!msg_item) msg_item = cJSON_GetObjectItem(root, "text");
         std::string msg = (msg_item && cJSON_IsString(msg_item)) ? msg_item->valuestring : "";
 
+        cJSON* sub_item = cJSON_GetObjectItem(root, "subtitle");
+        std::string subtitle = (sub_item && cJSON_IsString(sub_item)) ? sub_item->valuestring : "";
+
         cJSON* lvl_item = cJSON_GetObjectItem(root, "level");
         std::string lvl = (lvl_item && cJSON_IsString(lvl_item)) ? lvl_item->valuestring : "info";
 
@@ -2271,13 +2274,13 @@ static void handle_cmd_write(const GattRxItem& item) {
         bool ok = false;
         if (!msg.empty()) {
             if (lvl == "warning" || lvl == "warn") {
-                ok = track_popup_show_warning_ex(msg.c_str(), hold_ms);
+                ok = track_popup_show_warning_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
             } else if (lvl == "error" || lvl == "err") {
-                ok = track_popup_show_error_ex(msg.c_str(), hold_ms);
+                ok = track_popup_show_error_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
             } else if (lvl == "raw" || lvl == "plain") {
-                ok = track_popup_show_ex(msg.c_str(), hold_ms);
+                ok = track_popup_show_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
             } else {
-                ok = track_popup_show_info_ex(msg.c_str(), hold_ms);
+                ok = track_popup_show_info_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
             }
         }
         char ack[64];

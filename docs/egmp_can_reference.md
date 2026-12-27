@@ -220,6 +220,18 @@ The Head Unit MICOM pushes media metadata, navigation turn-by-turn prompts, inco
 
 ---
 
+### 3.4 HUD 2-Line Popups (`0x684`) & Media-Off Fallback
+
+When the HUD is enabled with AV Info on (`0x660` D3[1:0]≠0 mode via `0x661` D1[3:1] = 2 Standard / 3 AR; `0x660` D6[3:2] = 1), `track_popup` additionally sends, in OEM order:
+
+1. **`0x684`** (FC `0x685`) fixed 128-byte frame: `B0` = OpState (`0x4CE` D1 >> 1), `B1..63` Title UTF-16LE (31 chars), `B64..127` Subtitle UTF-16LE (32 chars).
+2. Cluster single-line on the active media channel (`0x6E0`/`0x6D4`/`0x6D6`/`0x6D2`/`0x6EA`).
+3. Mirrored HUD single-line (`0x677`/`0x66C`/`0x66A`/`0x66B`/`0x668`).
+
+The active media source is reused whenever media plays. When media is off (`0x14`/`0x16`) or has no channel, the popup pins `0x4CE` D1 = `0x02` (Apps, OpState `0x01`) instead of "Sounds of Nature" (`0x04`). Popup text without a subtitle is auto-split on `": "`/`" - "`/`" — "` or word-wrapped past 31 chars; an explicit `subtitle` (HA/API/MQTT/BLE/automation) fills line 2.
+
+---
+
 ## 4. High Voltage Battery, Preconditioning & Charging
 
 E-GMP's 800V high-voltage battery architecture integrates the Battery Management Unit (BMU), On-Board Charger (OBC), and Integrated Center Control Unit (ICCU) with the Infotainment EV subsystems.

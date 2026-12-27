@@ -181,10 +181,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         data = call.data.get("data") or {}
         level = data.get("level", call.data.get("level", "info"))
         hold_ms = data.get("hold_ms", call.data.get("hold_ms"))
+        subtitle = data.get("subtitle", call.data.get("subtitle"))
         full_msg = f"{title}: {message}" if title else message
         _LOGGER.info("Cluster notify service called: '%s' (level=%s)", full_msg, level)
         for coord in _get_target_coordinators(hass, call):
-            await coord.async_send_notification(full_msg, level=level, hold_ms=hold_ms)
+            await coord.async_send_notification(full_msg, level=level, hold_ms=hold_ms, subtitle=subtitle)
 
     hass.services.async_register(DOMAIN, "start_remote_climate", async_handle_start_remote_climate)
     hass.services.async_register(DOMAIN, "stop_remote_climate", async_handle_stop_remote_climate)

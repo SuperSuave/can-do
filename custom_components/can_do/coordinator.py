@@ -950,6 +950,7 @@ class CanDoDataCoordinator:
         message: str,
         level: str = "info",
         hold_ms: int | None = None,
+        subtitle: str | None = None,
     ) -> None:
         """Send cluster notification (OSD track popup) to ESP32 edge device over MQTT."""
         if not message or not str(message).strip():
@@ -958,6 +959,8 @@ class CanDoDataCoordinator:
             "message": message,
             "level": level,
         }
+        if subtitle and str(subtitle).strip():
+            payload_obj["subtitle"] = str(subtitle).strip()
         if hold_ms is not None:
             payload_obj["hold_ms"] = hold_ms
         json_payload = json.dumps(payload_obj)

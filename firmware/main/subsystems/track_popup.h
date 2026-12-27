@@ -27,28 +27,41 @@
 #define TRACK_POPUP_MAX_TEXT_UTF8_BYTES \
     (TRACK_POPUP_MAX_TEXT_CODE_UNITS * 3U)
 
+// Dedicated 2-line HUD ISO-TP channel (0x684, FC 0x685, fixed 128-byte payload):
+//   Byte 0:       OpState (0x4CE D1 >> 1)
+//   Bytes 1..63:  Title in UTF-16LE (up to 31 code units, zero-padded)
+//   Bytes 64..127: Subtitle / Artist in UTF-16LE (up to 32 code units, zero-padded)
+#define TRACK_POPUP_HUD_TITLE_MAX_CODE_UNITS    31U
+#define TRACK_POPUP_HUD_SUBTITLE_MAX_CODE_UNITS 32U
+#define TRACK_POPUP_HUD_SUBTITLE_MAX_UTF8_BYTES \
+    (TRACK_POPUP_HUD_SUBTITLE_MAX_CODE_UNITS * 3U)
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-// Initialize the cluster track-selection popup service. Reuse a known active
-// media type and transport when possible, otherwise force the fallback type.
+// Initialize the cluster + HUD track-selection popup service. Reuse a known active
+// media type and transport when possible, otherwise fall back to Apps (0x02).
 void track_popup_init(void);
 
-// Pin this media type instead of "Sounds of Nature" when no media is playing, or
-// the playing type has no known channel.
+// Pin this media type instead of the default Apps (0x02) fallback when no media
+// is playing, or the playing type has no known channel.
 // It must use the fallback's Apps channel; anything else is refused. Popups
 // already under way keep the type they started with.
 bool track_popup_set_fallback_media_type(uint8_t media_type);
+
+// Returns true when live 0x660/0x661 M-CAN telemetry indicates an enabled HUD
+// (Standard or AR mode) with AV Info content selection turned on.
+bool track_popup_hud_is_available(void);
 
 // Drive the popup state machine from the precondition machine's global hooks.
 void track_popup_tick(void);
 void track_popup_rx(const twai_message_t *msg, can_bus_t rx_bus);
 fwd_result_t track_popup_fwd(twai_message_t *msg, can_bus_t fwd_bus);
 
-// Queue arbitrary UTF-8 text for the cluster's track-selection popup. The
-// text is converted to UTF-16LE and copied before this function returns.
-// When dequeued, request one head-unit beep (best effort).
+// Queue arbitrary UTF-8 text for the cluster's track-selection popup (and 2-line
+// HUD when available/enabled). The text is converted to UTF-16LE and copied before
+// this function returns. When dequeued, request one head-unit beep (best effort).
 // Returns false if uninitialized, for invalid/oversized text, or a full queue.
 bool track_popup_show(const char *utf8_text);
 bool track_popup_show_ex(const char *utf8_text, int32_t hold_ms);
@@ -65,6 +78,20 @@ bool track_popup_show_error(const char *utf8_text);
 bool track_popup_show_info_ex(const char *utf8_text, int32_t hold_ms);
 bool track_popup_show_warning_ex(const char *utf8_text, int32_t hold_ms);
 bool track_popup_show_error_ex(const char *utf8_text, int32_t hold_ms);
+
+// 2-line variants carrying an explicit title (HUD Line 1, up to 31 code units
+// including severity prefix) and optional subtitle (HUD Line 2, up to 32 code
+// units). On single-line cluster displays, title and subtitle are joined as
+// "title: subtitle" (truncated to 50 code units if needed). If subtitle is NULL
+// or empty, single-line smart split / word-wrap applies automatically.
+bool track_popup_show_2line(const char *title_utf8, const char *subtitle_utf8,
+                            int32_t hold_ms);
+bool track_popup_show_info_2line(const char *title_utf8, const char *subtitle_utf8,
+                                 int32_t hold_ms);
+bool track_popup_show_warning_2line(const char *title_utf8, const char *subtitle_utf8,
+                                    int32_t hold_ms);
+bool track_popup_show_error_2line(const char *title_utf8, const char *subtitle_utf8,
+                                  int32_t hold_ms);
 
 #ifdef __cplusplus
 }

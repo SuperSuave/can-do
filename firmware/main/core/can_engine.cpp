@@ -2791,12 +2791,13 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
             const std::string& txt = !step.popup_text.empty() ? step.popup_text : step.popup_message;
             if (!txt.empty()) {
                 int32_t hold_ms = static_cast<int32_t>(step.hold_ms);
+                const char* sub = step.popup_subtitle.empty() ? nullptr : step.popup_subtitle.c_str();
                 if (step.popup_level == "warning") {
-                    track_popup_show_warning_ex(txt.c_str(), hold_ms);
+                    track_popup_show_warning_2line(txt.c_str(), sub, hold_ms);
                 } else if (step.popup_level == "error" || step.popup_level == "critical") {
-                    track_popup_show_error_ex(txt.c_str(), hold_ms);
+                    track_popup_show_error_2line(txt.c_str(), sub, hold_ms);
                 } else {
-                    track_popup_show_info_ex(txt.c_str(), hold_ms);
+                    track_popup_show_info_2line(txt.c_str(), sub, hold_ms);
                 }
             }
             continue;

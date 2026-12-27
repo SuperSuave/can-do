@@ -18,6 +18,7 @@
 #include "sdkconfig.h"
 #include "timezone_mgr.h"
 #include "track_popup.h"
+#include "relay_link.h"
 
 static const char* TAG = "CATALOG_PARSER";
 
@@ -1287,6 +1288,10 @@ bool parse_action_step(cJSON* a_item, ActionStep& step, int depth) {
             step.popup_text = txt->valuestring;
             step.popup_message = txt->valuestring;
         }
+
+        cJSON* sub = cJSON_GetObjectItem(a_item, "subtitle");
+        if (!cJSON_IsString(sub)) sub = cJSON_GetObjectItem(a_item, "popup_subtitle");
+        if (cJSON_IsString(sub) && sub->valuestring) step.popup_subtitle = sub->valuestring;
 
         cJSON* lvl = cJSON_GetObjectItem(a_item, "level");
         if (cJSON_IsString(lvl)) step.popup_level = lvl->valuestring;
@@ -2944,6 +2949,7 @@ bool load_catalog_from_fs(const char* filepath) {
             ESP_LOGW(TAG, "Low internal DRAM after catalog load (%lu B < 48 KB); Wi-Fi/MQTT/OTA allocations at risk",
                      (unsigned long)internal_after);
         }
+        relay_link_refresh_rx_filters();
     };
 
     // For large catalog files (> 16KB), parse item-by-item from PSRAM buffer (if available) or LittleFS stream
@@ -3281,6 +3287,7 @@ bool load_automations_from_fs(const char* filepath) {
     }
 
     ESP_LOGI(TAG, "Automations loaded: %zu active rules from %s", active_count, filepath);
+    relay_link_refresh_rx_filters();
     return true;
 }
 

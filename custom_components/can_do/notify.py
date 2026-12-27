@@ -57,6 +57,7 @@ class CanDoNotifyEntity(CanDoEntity, NotifyEntity):
         data = kwargs.get("data") or {}
         level = data.get("level", "info")
         hold_ms = data.get("hold_ms")
+        subtitle = data.get("subtitle")
 
         full_msg = f"{title}: {message}" if title else message
         _LOGGER.info(
@@ -65,7 +66,7 @@ class CanDoNotifyEntity(CanDoEntity, NotifyEntity):
             level,
             self.entity_id_str,
         )
-        await self.coordinator.async_send_notification(full_msg, level=level, hold_ms=hold_ms)
+        await self.coordinator.async_send_notification(full_msg, level=level, hold_ms=hold_ms, subtitle=subtitle)
 
 
 class CanDoClusterMasterNotifyEntity(NotifyEntity):
@@ -106,7 +107,8 @@ class CanDoClusterMasterNotifyEntity(NotifyEntity):
         data = kwargs.get("data") or {}
         level = data.get("level", "info")
         hold_ms = data.get("hold_ms")
+        subtitle = data.get("subtitle")
 
         full_msg = f"{title}: {message}" if title else message
         _LOGGER.info("Cluster Master Notify: %s (level=%s)", full_msg, level)
-        await self.coordinator.async_send_notification(full_msg, level=level, hold_ms=hold_ms)
+        await self.coordinator.async_send_notification(full_msg, level=level, hold_ms=hold_ms, subtitle=subtitle)

@@ -16,6 +16,13 @@ notify:
       required: false
       selector:
         text:
+    subtitle:
+      name: Subtitle (HUD line 2)
+      description: 'Optional second line shown on a 2-line Head-Up Display (artist/subtitle, up to 32 chars). Cluster shows "message: subtitle".'
+      example: "Front gate"
+      required: false
+      selector:
+        text:
     level:
       name: Severity Level
       description: Popup severity level (controls cluster icon / color).
