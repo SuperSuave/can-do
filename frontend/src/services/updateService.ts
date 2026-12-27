@@ -410,9 +410,10 @@ export async function checkForUpdates(
         const name = (asset.name || '').toLowerCase();
         const downloadUrl = asset.browser_download_url;
 
-        // Skip non-binary or auxiliary flash partitions (merged, storage, bootloader, partition table, littlefs)
+        // Skip non-binary, relay, or auxiliary flash partitions (merged, storage, bootloader, partition table, littlefs)
         const isBin = name.endsWith('.bin');
         const isAuxiliary =
+          name.includes('relay') ||
           name.includes('merged') ||
           name.includes('storage') ||
           name.includes('bootloader') ||
@@ -420,22 +421,35 @@ export async function checkForUpdates(
           name.includes('littlefs');
 
         if (isBin && !isAuxiliary) {
+          const tagLower = tag.toLowerCase();
           if (name.includes('devkit')) {
             let score = 10;
-            if (name.includes('esp32s3-devkit')) score += 30;
-            if (tag && name.includes(tag.toLowerCase())) score += 30;
-            if (tag && name === `can-do-esp32s3-devkit-${tag.toLowerCase()}.bin`) score += 50;
-            if (name === 'can-do-esp32s3-devkit.bin') score += 20;
+            if (name.includes('s3-devkit')) score += 30;
+            if (tag && name.includes(tagLower)) score += 30;
+            if (
+              tag &&
+              (name === `can-do-s3-devkit-${tagLower}.bin` ||
+                name === `can-do-esp32s3-devkit-${tagLower}.bin`)
+            ) {
+              score += 50;
+            }
+            if (name === 'can-do-s3-devkit.bin' || name === 'can-do-esp32s3-devkit.bin') score += 20;
             if (score > bestS3DevkitScore) {
               bestS3DevkitScore = score;
               s3DevkitFirmwareUrl = downloadUrl;
             }
           } else if (name.includes('esp32s3') || name.includes('s3')) {
             let score = 10;
-            if (name.includes('esp32s3')) score += 30;
-            if (tag && name.includes(tag.toLowerCase())) score += 30;
-            if (tag && name === `can-do-esp32s3-${tag.toLowerCase()}.bin`) score += 50;
-            if (name === 'can-do-esp32s3.bin') score += 20;
+            if (name.includes('can-do-s3') || name.includes('esp32s3')) score += 30;
+            if (tag && name.includes(tagLower)) score += 30;
+            if (
+              tag &&
+              (name === `can-do-s3-${tagLower}.bin` ||
+                name === `can-do-esp32s3-${tagLower}.bin`)
+            ) {
+              score += 50;
+            }
+            if (name === 'can-do-s3.bin' || name === 'can-do-esp32s3.bin') score += 20;
             if (score > bestS3Score) {
               bestS3Score = score;
               s3FirmwareUrl = downloadUrl;
@@ -457,6 +471,9 @@ export async function checkForUpdates(
     }
     if (!s3DevkitFirmwareUrl) {
       s3DevkitFirmwareUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/can-do-esp32s3-devkit.bin`;
+    }
+    if (!manifestUrl) {
+      manifestUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/firmware/data/www/frontend_manifest.json`;
     }
 
     // Select the firmware URL for the active ESP32-S3 target (WiCAN-EB-S3 vs S3-DevKit)
