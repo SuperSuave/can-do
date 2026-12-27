@@ -1,6 +1,8 @@
 import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { SecureStorage } from '@aparajita/capacitor-secure-storage';
+import type { AutomationRule, AutomationSettings } from '@frontend/types/automation';
+import { DEFAULT_AUTOMATION_SETTINGS } from '@frontend/data/defaultAutomations';
 import type { CatalogScope, CatalogSummaryEntity, DriverProfileId } from './protocol';
 import { sanitizeActivityLog, type ActivityEntry } from './activityLog';
 import { sanitizeDepartureSchedules, type DepartureSchedule } from './departureSchedules';
@@ -136,6 +138,33 @@ export interface CachedCatalogSummary {
   entities: CatalogSummaryEntity[];
 }
 
+export interface SavedAutomationWorkspace {
+  rules: AutomationRule[];
+  settings: AutomationSettings;
+  lastSyncedJson?: string;
+  updatedAtMs: number;
+}
+
+export function sanitizeAutomationWorkspace(raw: unknown): SavedAutomationWorkspace | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const src = raw as Partial<SavedAutomationWorkspace>;
+  if (!Array.isArray(src.rules)) return null;
+  const rules = src.rules.filter(
+    (r): r is AutomationRule => Boolean(r && typeof r === 'object' && typeof (r as AutomationRule).id === 'string')
+  );
+  const rawSettings = src.settings && typeof src.settings === 'object' ? src.settings : {};
+  const settings: AutomationSettings = {
+    ...DEFAULT_AUTOMATION_SETTINGS,
+    ...rawSettings,
+  };
+  return {
+    rules,
+    settings,
+    ...(typeof src.lastSyncedJson === 'string' ? { lastSyncedJson: src.lastSyncedJson } : {}),
+    updatedAtMs: typeof src.updatedAtMs === 'number' && Number.isFinite(src.updatedAtMs) ? src.updatedAtMs : Date.now(),
+  };
+}
+
 export interface AppStateStore {
   getSettings(): Promise<MobileSettings>;
   saveSettings(patch: Partial<MobileSettings>): Promise<MobileSettings>;
@@ -145,6 +174,8 @@ export interface AppStateStore {
   setActivityLog(deviceId: string, entries: ActivityEntry[]): Promise<void>;
   getLastSnapshot(deviceId: string): Promise<LastKnownSnapshot | null>;
   setLastSnapshot(deviceId: string, snapshot: LastKnownSnapshot): Promise<void>;
+  getAutomationWorkspace(deviceId: string): Promise<SavedAutomationWorkspace | null>;
+  setAutomationWorkspace(deviceId: string, workspace: SavedAutomationWorkspace): Promise<void>;
 }
 
 export const DEFAULT_MOBILE_SETTINGS: MobileSettings = {
@@ -169,6 +200,7 @@ const PREF_SETTINGS_KEY = 'cando_mobile_settings';
 const PREF_CATALOG_PREFIX = 'cando_catalog_cache_';
 const PREF_ACTIVITY_PREFIX = 'cando_activity_log_';
 const PREF_SNAPSHOT_PREFIX = 'cando_last_snapshot_';
+const PREF_AUTOMATIONS_PREFIX = 'cando_automations_workspace_';
 
 function sanitizeGarageVehicles(raw: unknown): Record<string, GarageVehicleSettings> {
   const out: Record<string, GarageVehicleSettings> = {};
@@ -475,6 +507,28 @@ export class CapacitorAppStateStore implements AppStateStore {
       // Ignore storage quota / private-browsing failures
     }
   }
+
+  async getAutomationWorkspace(deviceId: string): Promise<SavedAutomationWorkspace | null> {
+    if (!deviceId) return null;
+    try {
+      const raw = await this.readPref(`${PREF_AUTOMATIONS_PREFIX}${deviceId}`);
+      if (!raw) return null;
+      return sanitizeAutomationWorkspace(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  }
+
+  async setAutomationWorkspace(deviceId: string, workspace: SavedAutomationWorkspace): Promise<void> {
+    if (!deviceId) return;
+    try {
+      const clean = sanitizeAutomationWorkspace(workspace);
+      if (!clean) return;
+      await this.writePref(`${PREF_AUTOMATIONS_PREFIX}${deviceId}`, JSON.stringify(clean));
+    } catch {
+      // Ignore storage quota / private-browsing failures
+    }
+  }
 }
 
 /**
@@ -518,6 +572,7 @@ export class MemoryAppStateStore implements AppStateStore {
   private readonly catalogs = new Map<string, CachedCatalogSummary>();
   private readonly activityLogs = new Map<string, ActivityEntry[]>();
   private readonly snapshots = new Map<string, LastKnownSnapshot>();
+  private readonly automationWorkspaces = new Map<string, SavedAutomationWorkspace>();
 
   async getSettings(): Promise<MobileSettings> {
     return {
@@ -590,5 +645,18 @@ export class MemoryAppStateStore implements AppStateStore {
   async setLastSnapshot(deviceId: string, snapshot: LastKnownSnapshot): Promise<void> {
     const clean = sanitizeLastKnownSnapshot(snapshot);
     if (clean) this.snapshots.set(deviceId, clean);
+  }
+
+  async getAutomationWorkspace(deviceId: string): Promise<SavedAutomationWorkspace | null> {
+    const ws = this.automationWorkspaces.get(deviceId);
+    if (!ws) return null;
+    return sanitizeAutomationWorkspace(JSON.parse(JSON.stringify(ws)));
+  }
+
+  async setAutomationWorkspace(deviceId: string, workspace: SavedAutomationWorkspace): Promise<void> {
+    const clean = sanitizeAutomationWorkspace(workspace);
+    if (clean) {
+      this.automationWorkspaces.set(deviceId, JSON.parse(JSON.stringify(clean)));
+    }
   }
 }

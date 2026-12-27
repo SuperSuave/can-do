@@ -12,6 +12,7 @@ import {
 } from '@heroui/react';
 import { X, Radio, Check, Keyboard, Sparkles } from 'lucide-react';
 import { deviceWs } from '../services/deviceWs';
+import { useAutomationLanEnabled } from './automation/AutomationLanContext';
 
 interface BleButtonComboPickerProps {
   value: string;
@@ -100,6 +101,7 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
   onChange,
   label = 'Button or button combo',
 }) => {
+  const lanEnabled = useAutomationLanEnabled();
   const [showPicker, setShowPicker] = useState(false);
   const [draftValue, setDraftValue] = useState<string>(value || 'any');
   const [isListening, setIsListening] = useState(false);
@@ -117,7 +119,13 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
   }, [showPicker, value]);
 
   useEffect(() => {
-    if (!isListening) return;
+    if (!lanEnabled && isListening) {
+      setIsListening(false);
+    }
+  }, [lanEnabled, isListening]);
+
+  useEffect(() => {
+    if (!isListening || !lanEnabled) return;
 
     const unsubscribe = deviceWs.subscribe((msg) => {
       if (msg.type === 'ble_event' && msg.action !== 'release') {
@@ -146,7 +154,7 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
       unsubscribe();
       deviceWs.send(JSON.stringify({ type: 'ble_learn', active: false }));
     };
-  }, [isListening]);
+  }, [isListening, lanEnabled]);
 
   const currentTokens = parseBleButtonTokens(value);
   const activeTokens = currentTokens.filter((t) => t !== 'any');
@@ -189,13 +197,16 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={() => setIsListening((prev) => !prev)}
+            disabled={!lanEnabled}
+            onClick={() => lanEnabled && setIsListening((prev) => !prev)}
             title={
-              isListening
-                ? 'Cancel learning (Bluetooth button rules pause while learning)'
-                : 'Press a button on your remote to learn it'
+              !lanEnabled
+                ? 'Live button learn requires Local Wi-Fi'
+                : isListening
+                  ? 'Cancel learning (Bluetooth button rules pause while learning)'
+                  : 'Press a button on your remote to learn it'
             }
-            className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded transition font-medium border ${
+            className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded transition font-medium border disabled:opacity-45 disabled:cursor-not-allowed ${
               isListening
                 ? 'bg-warning text-warning-foreground border-warning animate-pulse'
                 : 'bg-surface-tertiary text-foreground border-border hover:bg-default-hover'
@@ -300,13 +311,16 @@ export const BleButtonComboPicker: React.FC<BleButtonComboPickerProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setIsListening((prev) => !prev)}
+                          disabled={!lanEnabled}
+                          onClick={() => lanEnabled && setIsListening((prev) => !prev)}
                           title={
-                            isListening
-                              ? 'Cancel learning (Bluetooth button rules pause while learning)'
-                              : 'Press a button on your remote to learn it'
+                            !lanEnabled
+                              ? 'Live button learn requires Local Wi-Fi'
+                              : isListening
+                                ? 'Cancel learning (Bluetooth button rules pause while learning)'
+                                : 'Press a button on your remote to learn it'
                           }
-                          className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-lg border font-medium transition ${
+                          className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-lg border font-medium transition disabled:opacity-45 disabled:cursor-not-allowed ${
                             isListening
                               ? 'bg-warning text-warning-foreground border-warning animate-pulse'
                               : 'bg-surface border-border text-foreground hover:bg-surface-tertiary'

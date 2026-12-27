@@ -2207,6 +2207,7 @@ export function App() {
       <>
         <Dashboard
           client={clientRef.current}
+          appStore={appStoreRef.current}
           mockTransport={mockTransportRef.current}
           deviceInfo={deviceInfo}
           settingsOpen={settingsOpen}
@@ -2275,6 +2276,7 @@ export function App() {
           onSwitchToRemote={() => void connectRemote()}
           onSwitchToBle={() => void handleReconnect()}
           onOpenRemoteSettings={() => setRemoteModalOpen(true)}
+          onGetRemoteMqttPassword={() => credStoreRef.current.getSecret(REMOTE_MQTT_PASSWORD_SECRET_KEY)}
           onOpenWizard={(step) => {
             setWizardSkipSetup(false);
             setWizardStartStep(step ?? 'wifi');

@@ -12,9 +12,16 @@ export function useRelays(): RelaysSnapshot | null {
   return useSyncExternalStore(subscribeRelays, getRelaySnapshot, () => null);
 }
 
+const noopSubscribe = () => () => {};
+const nullSnapshot = () => null;
+
 /** Referentially stable relay_id -> READY map; only triggers re-render when a relay's ready state changes. */
-export function useRelayReadyMap(): Record<string, boolean> | null {
-  return useSyncExternalStore(subscribeRelays, getRelayReadyMap, () => null);
+export function useRelayReadyMap(enabled = true): Record<string, boolean> | null {
+  return useSyncExternalStore(
+    enabled ? subscribeRelays : noopSubscribe,
+    enabled ? getRelayReadyMap : nullSnapshot,
+    nullSnapshot
+  );
 }
 
 /** Increments whenever the user requests "Show ignored relays again" (`action: 'scan'`). */

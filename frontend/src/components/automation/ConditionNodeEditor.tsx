@@ -1457,7 +1457,7 @@ export function ConditionNodeEditor({
                               } else {
                                 nextLabels = [...selectedList, opt.label];
                               }
-                              const nextOpts = catalogCmd.options.filter(o => nextLabels.some(l => l.toLowerCase() === o.label.toLowerCase()));
+                              const nextOpts = (catalogCmd.options || []).filter(o => nextLabels.some(l => l.toLowerCase() === o.label.toLowerCase()));
                               const updated = applyOptionsToCondition(cond, catalogCmd, nextOpts);
                               onUpdate(updated);
                             } else {

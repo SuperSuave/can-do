@@ -22,6 +22,7 @@ import {
   Thermometer,
   Wifi,
   WifiOff,
+  Zap,
 } from 'lucide-react';
 import { vehicles as catalogVehicles } from 'virtual:can-do-vehicles';
 import { formatAgeShort } from '@frontend/utils/freshness';
@@ -42,6 +43,7 @@ import type { PaakBackgroundStatus } from '../ble/paakBackground';
 import type { QuickAccessCapabilities, QuickTileId } from '../ble/quickAccess';
 import type { CatalogSummaryEntity, DeviceInfo, Vehicle } from '../ble/protocol';
 import type {
+  AppStateStore,
   ChargingStatusSettings,
   DrivingExtrasSettings,
   PaakSettings,
@@ -64,6 +66,7 @@ import { FindMyCarModal } from './FindMyCarModal';
 import { FirmwareUpdateModal } from './FirmwareUpdateModal';
 import { GarageModal, type GarageEntry } from './GarageModal';
 import { HealthCheckModal, type HealthTestResult } from './HealthCheckModal';
+import { MobileAutomationsView } from './MobileAutomationsView';
 import { ModalDialog } from './ModalDialog';
 import { PaakCalibrationWizard } from './PaakCalibrationWizard';
 import { PaakSettingsModal } from './PaakSettingsModal';
@@ -71,6 +74,7 @@ import { QuickAccessModal } from './QuickAccessModal';
 
 interface DashboardProps {
   client: CanDoBleClient;
+  appStore: AppStateStore;
   mockTransport?: MockBleTransport | null;
   deviceInfo: DeviceInfo;
   settingsOpen: boolean;
@@ -127,6 +131,7 @@ interface DashboardProps {
   onSwitchToRemote: () => void;
   onSwitchToBle: () => void;
   onOpenRemoteSettings: () => void;
+  onGetRemoteMqttPassword: () => Promise<string | null>;
   onOpenWizard: (startStep?: 'wifi' | 'vehicle') => void;
   onDisconnect: () => void;
   onToggleUnitSystem: () => void;
@@ -191,6 +196,7 @@ function SettingsRow({
 
 export function Dashboard({
   client,
+  appStore,
   mockTransport,
   deviceInfo,
   settingsOpen,
@@ -242,6 +248,7 @@ export function Dashboard({
   onSwitchToRemote,
   onSwitchToBle,
   onOpenRemoteSettings,
+  onGetRemoteMqttPassword,
   onOpenWizard,
   onDisconnect,
   onToggleUnitSystem,
@@ -256,6 +263,7 @@ export function Dashboard({
   onTestClusterPopup,
   onSendAbrpNow,
 }: DashboardProps) {
+  const [activeView, setActiveView] = useState<'vehicle' | 'automations'>('vehicle');
   const [paakModalOpen, setPaakModalOpen] = useState(false);
   const [calibrationOpen, setCalibrationOpen] = useState(false);
   const [quickAccessOpen, setQuickAccessOpen] = useState(false);
@@ -457,7 +465,11 @@ export function Dashboard({
   );
 
   return (
-    <div className="min-h-dvh flex flex-col px-4 safe-top safe-bottom max-w-3xl mx-auto pb-8">
+    <div
+      className={`min-h-dvh flex flex-col px-3 sm:px-4 safe-top safe-bottom mx-auto pb-8 ${
+        activeView === 'automations' ? 'max-w-6xl' : 'max-w-3xl'
+      }`}
+    >
       {/* Compact Companion Top Bar */}
       <header className="flex items-start justify-between gap-3 pt-2 pb-1 mb-3">
         <div className="min-w-0 flex-1">
@@ -519,6 +531,39 @@ export function Dashboard({
           </button>
         </div>
       </header>
+
+      {/* Primary View Navigation (Vehicle Cockpit vs Automation Builder) */}
+      <nav
+        aria-label="Primary views"
+        className="mb-3 dash-tactile-well grid grid-cols-2 gap-1 rounded-2xl p-1"
+      >
+        <button
+          type="button"
+          aria-current={activeView === 'vehicle' ? 'page' : undefined}
+          onClick={() => setActiveView('vehicle')}
+          className={`flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+            activeView === 'vehicle'
+              ? 'mobile-primary-btn border border-accent/40 shadow-sm'
+              : 'text-muted hover:text-foreground'
+          }`}
+        >
+          <Car className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Vehicle</span>
+        </button>
+        <button
+          type="button"
+          aria-current={activeView === 'automations' ? 'page' : undefined}
+          onClick={() => setActiveView('automations')}
+          className={`flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+            activeView === 'automations'
+              ? 'mobile-primary-btn border border-accent/40 shadow-sm'
+              : 'text-muted hover:text-foreground'
+          }`}
+        >
+          <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Automations</span>
+        </button>
+      </nav>
 
       {/* Remote Mode Active Banner */}
       {isRemoteMode && (
@@ -643,21 +688,40 @@ export function Dashboard({
         </div>
       )}
 
-      {/* Shared Mobile-First Vehicle Cockpit from frontend/src/components/VehicleDashboard.tsx */}
-      <main className="flex-1">
-        <VehicleDashboard
-          catalog={adaptedCatalog}
-          activeVehicle={vehicle}
-          unitSystem={unitSystem}
-          systemStatus={systemStatus}
-          canTopology={canTopology}
-          externalTransport={activeTransport}
-          lastUpdatedAtMs={lastStateUpdateMs}
-          onNavigateToSettings={() => onOpenWizard('wifi')}
-          onHoldFeedback={(phase) => {
-            void triggerHoldHaptic(phase, paakSettings.hapticFeedback);
-          }}
-        />
+      {/* Primary Content: Shared Vehicle Cockpit or Automation Builder */}
+      <main className="flex-1 min-w-0">
+        {activeView === 'automations' ? (
+          <MobileAutomationsView
+            appStore={appStore}
+            deviceInfo={deviceInfo}
+            vehicle={vehicle}
+            unitSystem={unitSystem}
+            transportMode={transportMode}
+            remoteSettings={remoteSettings}
+            onGetRemoteMqttPassword={onGetRemoteMqttPassword}
+            entityStates={entityStates}
+            sendCommand={sendCommand}
+            subscribeStates={subscribeStates}
+            canTopology={canTopology}
+            onOpenRemoteSettings={onOpenRemoteSettings}
+            onOpenWizard={onOpenWizard}
+          />
+        ) : (
+          <VehicleDashboard
+            catalog={adaptedCatalog}
+            activeVehicle={vehicle}
+            unitSystem={unitSystem}
+            systemStatus={systemStatus}
+            canTopology={canTopology}
+            externalTransport={activeTransport}
+            lastUpdatedAtMs={lastStateUpdateMs}
+            onNavigateToAutomations={() => setActiveView('automations')}
+            onNavigateToSettings={() => onOpenWizard('wifi')}
+            onHoldFeedback={(phase) => {
+              void triggerHoldHaptic(phase, paakSettings.hapticFeedback);
+            }}
+          />
+        )}
       </main>
 
       {/* Companion Settings Modal Dialog */}

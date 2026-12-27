@@ -8,15 +8,17 @@ import {
   resolveDeviceBaseUrl,
 } from './hostUtils.js';
 
-function setMockWindow(hostname: string, port = '', origin?: string, host?: string) {
+function setMockWindow(hostname: string, port = '', origin?: string, host?: string, protocol?: string) {
   const computedHost = host ?? (port ? `${hostname}:${port}` : hostname);
-  const computedOrigin = origin ?? `http://${computedHost}`;
+  const computedProtocol = protocol ?? (origin?.startsWith('https:') ? 'https:' : origin?.startsWith('capacitor:') ? 'capacitor:' : 'http:');
+  const computedOrigin = origin ?? `${computedProtocol}//${computedHost}`;
   (globalThis as any).window = {
     location: {
       hostname,
       port,
       host: computedHost,
       origin: computedOrigin,
+      protocol: computedProtocol,
     },
   };
 }
@@ -97,4 +99,23 @@ test('resolveDeviceBaseUrl properly formats custom IP targets and strips trailin
 
   // HTTPS target with trailing slashes
   assert.strictEqual(resolveDeviceBaseUrl('https://my-car.internal///'), 'https://my-car.internal');
+});
+
+test('isExternalHost detects Capacitor WebView origins and mobile dev server', () => {
+  // Capacitor Android WebView (http://localhost)
+  setMockWindow('localhost', '', 'http://localhost', 'localhost', 'http:');
+  assert.strictEqual(isExternalHost(), true);
+  assert.strictEqual(isRunningOnDevice(), false);
+  assert.strictEqual(resolveDeviceBaseUrl('auto'), 'http://192.168.4.1');
+
+  // Capacitor iOS WebView (capacitor://localhost)
+  setMockWindow('localhost', '', 'capacitor://localhost', 'localhost', 'capacitor:');
+  assert.strictEqual(isExternalHost(), true);
+  assert.strictEqual(isRunningOnDevice(), false);
+  assert.strictEqual(resolveDeviceBaseUrl('auto'), 'http://192.168.4.1');
+
+  // Mobile Vite dev server (port 3001)
+  setMockWindow('localhost', '3001');
+  assert.strictEqual(isExternalHost(), true);
+  assert.strictEqual(isRunningOnDevice(), false);
 });

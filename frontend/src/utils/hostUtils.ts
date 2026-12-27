@@ -6,14 +6,19 @@ export function isExternalHost(): boolean {
   if (typeof window === 'undefined') return true;
   const host = window.location.hostname;
   const port = window.location.port;
+  const protocol = window.location.protocol;
 
   return (
+    protocol === 'capacitor:' ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
     host.includes('github.io') ||
     host.includes('googleusercontent.com') ||
     host.includes('aistudio') ||
     host.includes('webcontainer') ||
     host.includes('stackblitz') ||
     port === '3000' ||
+    port === '3001' ||
     port === '5173' ||
     port === '4173' ||
     port === '8080'

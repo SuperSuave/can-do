@@ -5,10 +5,7 @@ on:
     branches: ["main", "master"]
     paths:
       - "mobile/**"
-      - "frontend/src/components/VehicleDashboard.tsx"
-      - "frontend/src/components/VehicleOutlines.tsx"
-      - "frontend/src/components/AirflowIcons.tsx"
-      - "frontend/src/utils/**"
+      - "frontend/src/**"
       - "catalog/can_do_catalog.json"
       - ".github/workflows/mobile-android.yml"
   workflow_dispatch:

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useId } from 'react';
 import { Bluetooth, Radio, Smartphone, ChevronDown, Check, Edit3 } from 'lucide-react';
 import { BleStatus, BleDeviceInfo, BeaconTarget, DiscoveredBeacon } from '../types/ble';
 import { resolveDeviceBaseUrl } from '../utils/hostUtils';
+import { useAutomationLanEnabled } from './automation/AutomationLanContext';
 
 // Global cache to avoid redundant API polling across multiple cards
 let cachedBleStatus: BleStatus | null = null;
@@ -9,10 +10,12 @@ let lastFetchTime = 0;
 const statusListeners: Array<(s: BleStatus) => void> = [];
 
 export function useBleStatus() {
+  const lanEnabled = useAutomationLanEnabled();
   const [status, setStatus] = useState<BleStatus | null>(cachedBleStatus);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    if (!lanEnabled) return;
     let mounted = true;
 
     const listener = (s: BleStatus) => {
@@ -56,7 +59,7 @@ export function useBleStatus() {
       if (idx !== -1) statusListeners.splice(idx, 1);
       clearInterval(interval);
     };
-  }, []);
+  }, [lanEnabled]);
 
   return { status, loading };
 }

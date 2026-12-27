@@ -17,6 +17,7 @@ import {
   getConnectedBuses,
 } from '../utils/busTopology';
 import { useRelayReadyMap } from './relays/useRelays';
+import { useAutomationLanEnabled } from './automation/AutomationLanContext';
 import {
   commandToTrigger,
   commandToCondition,
@@ -85,7 +86,8 @@ export const AddElementModal: React.FC<AddElementModalProps> = ({
   const [activeTab, setActiveTab] = useState<'all' | 'blocks' | 'catalog'>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [isOpen, setIsOpen] = useState(false);
-  const relayReady = useRelayReadyMap();
+  const lanEnabled = useAutomationLanEnabled();
+  const relayReady = useRelayReadyMap(lanEnabled);
 
   useEffect(() => {
     // Trigger entrance animation immediately after mount

@@ -74,8 +74,11 @@ import {
   Ban,
   CheckCircle2,
   AlertTriangle,
-  Radio
+  Radio,
+  Wifi,
+  WifiOff
 } from 'lucide-react';
+import { AutomationLanContext } from './automation/AutomationLanContext';
 import { AddElementModal, AddElementTarget } from './AddElementModal';
 import { CommunityAutomationsModal } from './CommunityAutomationsModal';
 import { AutomationImportModal } from './AutomationImportModal';
@@ -130,6 +133,39 @@ import {
   resolveEffectiveLastRunAgeMs
 } from '../utils/ruleDiagnostics';
 
+export type AutomationSyncMode = 'lan' | 'mqtt' | 'offline';
+
+export interface AutomationExternalTransport {
+  /** Effective sync path available right now (strictly never BLE). */
+  mode: AutomationSyncMode;
+  /** Human-readable status badge label (e.g. "Local Wi-Fi · 192.168.1.42"). */
+  label: string;
+  /** Secondary hint explaining the active link or how to enable sync when offline. */
+  hint?: string;
+  /** Base HTTP URL when LAN mode is active (e.g. "http://192.168.1.42"). */
+  lanBaseUrl?: string;
+  /** MQTT broker details when MQTT mode is active. */
+  mqttConfig?: {
+    wsUrl: string;
+    deviceId: string;
+    username?: string;
+    password?: string;
+    topicPrefix?: string;
+  };
+  /** Live entity states snapshot from the host transport (BLE, LAN, or MQTT). */
+  initialStates?: Record<string, string>;
+  /** Subscribe to live entity state updates from the host transport. */
+  subscribeStates?: (cb: (entity: string, state: string) => void) => () => void;
+  /** Optional entity command dispatcher for action tests when not on LAN HTTP. */
+  sendEntityCommand?: (entity: string, command: string) => Promise<boolean>;
+  /** Optional callback to open Remote Access / Wi-Fi settings from the sync card. */
+  onConfigureSync?: () => void;
+  /** Button label for `onConfigureSync`. */
+  configureSyncLabel?: string;
+  /** Optional compact switcher pills rendered inside the managed sync card. */
+  modeOptions?: Array<{ id: string; label: string; active: boolean; onSelect: () => void }>;
+}
+
 interface AutomationBuilderProps {
   catalog: Catalog;
   rules: AutomationRule[];
@@ -141,6 +177,16 @@ interface AutomationBuilderProps {
   mitmBridgeEnabled?: boolean;
   equippedFeatures?: Set<string>;
   onNavigateToSettings?: () => void;
+  /** Optional managed transport adapter (used by the Capacitor mobile app). */
+  externalTransport?: AutomationExternalTransport;
+  /** Initial synced rules snapshot JSON to preserve dirty state across tab switches. */
+  initialSyncedRulesJson?: string;
+  /** Fires whenever rules are successfully loaded from or saved to the device. */
+  onSyncedRulesJsonChange?: (snapshotJson: string) => void;
+  /** Automatically pull rules once on mount if the workspace starts empty and sync is available. */
+  autoPullOnEmpty?: boolean;
+  /** Removes outer page padding when hosted inside a mobile container. */
+  compactLayout?: boolean;
 }
 
 interface MqttRemoteConfig {
@@ -148,11 +194,13 @@ interface MqttRemoteConfig {
   deviceId: string;
   user: string;
   pass: string;
+  topicPrefix?: string;
 }
 
 interface MqttSessionContext {
   client: mqtt.MqttClient;
   deviceId: string;
+  topicPrefix: string;
   isSettled: () => boolean;
   finish: (statusMsg?: string, clearAfterMs?: number, onSettled?: () => void) => void;
 }
@@ -330,7 +378,12 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   canTopology,
   mitmBridgeEnabled = false,
   equippedFeatures,
-  onNavigateToSettings
+  onNavigateToSettings,
+  externalTransport,
+  initialSyncedRulesJson,
+  onSyncedRulesJsonChange,
+  autoPullOnEmpty = false,
+  compactLayout = false
 }) => {
   const [selectedRuleId, setSelectedRuleId] = useState<string>(
     rules.length > 0 ? rules[0].id : ''
@@ -385,8 +438,16 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   const latestRulesRef = useRef<AutomationRule[]>(rules);
   latestRulesRef.current = rules;
 
+  const externalTransportRef = useRef<AutomationExternalTransport | undefined>(externalTransport);
+  externalTransportRef.current = externalTransport;
+  const onSyncedRulesJsonChangeRef = useRef(onSyncedRulesJsonChange);
+  onSyncedRulesJsonChangeRef.current = onSyncedRulesJsonChange;
+  const didAutoPullRef = useRef(false);
+
   const rulesJson = useMemo(() => serializeRulesForDirtyCheck(rules), [rules]);
-  const [lastPushedJson, setLastPushedJson] = useState<string>(() => rulesJson);
+  const [lastPushedJson, setLastPushedJson] = useState<string>(() =>
+    initialSyncedRulesJson !== undefined ? initialSyncedRulesJson : rulesJson
+  );
   const lastPushedJsonRef = useRef<string>(lastPushedJson);
   lastPushedJsonRef.current = lastPushedJson;
   const hasUnpushedChanges = useMemo(
@@ -399,6 +460,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     if (isMountedRef.current) {
       setLastPushedJson(snapshotJson);
     }
+    onSyncedRulesJsonChangeRef.current?.(snapshotJson);
   }, []);
 
   const commitEspIp = useCallback((rawValue?: string): string => {
@@ -765,7 +827,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   }, [clipboard, persistClipboardStorage, showClipboardToast]);
 
   const [useMqttSync, setUseMqttSync] = useState(false);
-  const [mqttRemoteConfig, setMqttRemoteConfig] = useState(() => {
+  const [mqttRemoteConfig, setMqttRemoteConfig] = useState<MqttRemoteConfig>(() => {
     const saved = loadRemoteMqttConfig();
     return {
       wsUrl: saved.wsUrl || 'wss://broker:port',
@@ -774,6 +836,36 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       pass: saved.pass || ''
     };
   });
+
+  const activeSyncMode: AutomationSyncMode = externalTransport
+    ? externalTransport.mode
+    : useMqttSync
+      ? 'mqtt'
+      : 'lan';
+  const canUseLan = externalTransport
+    ? externalTransport.mode === 'lan' && Boolean(externalTransport.lanBaseUrl)
+    : true;
+  const getLanBaseUrl = useCallback((): string | null => {
+    const ext = externalTransportRef.current;
+    if (ext) {
+      if (ext.mode !== 'lan' || !ext.lanBaseUrl) return null;
+      return ext.lanBaseUrl.replace(/\/+$/, '');
+    }
+    return resolveDeviceBaseUrl(espIpRef.current);
+  }, []);
+  const getEffectiveMqttConfig = useCallback((): MqttRemoteConfig => {
+    const extMqtt = externalTransportRef.current?.mqttConfig;
+    if (extMqtt) {
+      return {
+        wsUrl: extMqtt.wsUrl,
+        deviceId: extMqtt.deviceId,
+        user: extMqtt.username || '',
+        pass: extMqtt.password || '',
+        topicPrefix: extMqtt.topicPrefix || 'cando'
+      };
+    }
+    return mqttRemoteConfig;
+  }, [mqttRemoteConfig]);
   const updateMqttConfig = (patch: any) => {
     setMqttRemoteConfig(prev => {
       const next = { ...prev, ...patch };
@@ -884,8 +976,9 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
   // Lazy fetch & gentle polling of /api/automations/diagnostics for inline rule card diagnostics
   const fetchAutomationDiagnostics = useCallback(async (signal?: AbortSignal) => {
+    const baseUrl = getLanBaseUrl();
+    if (!baseUrl) return;
     try {
-      const baseUrl = resolveDeviceBaseUrl(espIpRef.current);
       const res = await fetch(`${baseUrl}/api/automations/diagnostics`, {
         cache: 'no-store',
         signal,
@@ -901,12 +994,13 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     } catch {
       // Offline / simulator mode — silently fall back to client-side live evaluation
     }
-  }, []);
+  }, [getLanBaseUrl]);
 
   useEffect(() => {
+    setRuleDiagnosticsMap({});
+    if (!canUseLan) return;
     let cancelled = false;
     const controller = new AbortController();
-    setRuleDiagnosticsMap({});
 
     const runFetch = () => {
       if (cancelled) return;
@@ -925,7 +1019,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       controller.abort();
       clearInterval(diagInterval);
     };
-  }, [espIp, fetchAutomationDiagnostics]);
+  }, [canUseLan, externalTransport?.lanBaseUrl, espIp, fetchAutomationDiagnostics]);
 
   // 10-second Live Trigger Learn mode (/ws CAN entity transitions + BLE button events)
   const toggleTriggerLearn = useCallback(
@@ -935,6 +1029,10 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       triggerIndex: number | null;
       mode: TriggerLearnMode;
     }) => {
+      if (!getLanBaseUrl()) {
+        showToast('Live Trigger Learn needs a Local Wi-Fi connection to the device.', 'info', 4000);
+        return;
+      }
       setTriggerLearnSession(prev => {
         if (
           prev &&
@@ -952,7 +1050,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       });
       deviceWs.connect();
     },
-    []
+    [getLanBaseUrl, showToast]
   );
 
   const activeLearnKey = triggerLearnSession
@@ -1061,16 +1159,21 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     let pollInFlight = false;
     let hadWsConnection = false;
     const effectAbortController = new AbortController();
+    const ext = externalTransportRef.current;
 
-    // Clear previous device telemetry whenever the committed host changes
+    // Clear previous device telemetry whenever the committed host or transport changes
     entityStatesRef.current.clear();
     bleMapRef.current.clear();
-    setEntityStates(new Map());
+    if (ext?.initialStates) {
+      for (const [k, v] of Object.entries(ext.initialStates)) {
+        if (k && v !== undefined) {
+          entityStatesRef.current.set(k.toLowerCase(), String(v));
+        }
+      }
+    }
+    setEntityStates(new Map(entityStatesRef.current));
     setLiveBleMap(new Map());
     setLiveWifiStatus(null);
-
-    // Ensure deviceWs and localStorage.cando_device_host target the same ESP32 as REST fetches
-    deviceWs.setHost(espIp);
 
     let statesDirty = false;
     let bleDirty = false;
@@ -1103,12 +1206,33 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       wsFlushTimer = setTimeout(flushWsUpdates, 150);
     };
 
+    const unsubscribeExternalStates = ext?.subscribeStates
+      ? ext.subscribeStates((entity, state) => {
+          if (isCancelled || !entity) return;
+          entityStatesRef.current.set(entity.toLowerCase(), String(state ?? ''));
+          statesDirty = true;
+          scheduleWsFlush();
+        })
+      : null;
+
+    const lanBase = getLanBaseUrl();
+    if (!canUseLan || !lanBase) {
+      return () => {
+        isCancelled = true;
+        effectAbortController.abort();
+        clearPendingWsFlush();
+        unsubscribeExternalStates?.();
+      };
+    }
+
+    // Ensure deviceWs and localStorage.cando_device_host target the same ESP32 as REST fetches
+    deviceWs.setHost(ext ? lanBase : espIp);
+
     // Fetch initial entity states via REST
     const fetchInitialStates = async () => {
       const { signal, cleanup } = createTimedAbortSignal(effectAbortController.signal, 3000);
       try {
-        const base = resolveDeviceBaseUrl(espIp);
-        const res = await fetch(`${base}/api/states`, { signal });
+        const res = await fetch(`${lanBase}/api/states`, { signal });
         if (isCancelled || !res.ok) return;
         const data = await res.json();
         if (isCancelled || !Array.isArray(data)) return;
@@ -1129,13 +1253,12 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     const fetchLiveNetworkAndBle = async () => {
       if (pollInFlight || isCancelled) return;
       pollInFlight = true;
-      const base = resolveDeviceBaseUrl(espIp);
 
       try {
         // Wi-Fi Status
         const wifiSignal = createTimedAbortSignal(effectAbortController.signal, 3000);
         try {
-          const wifiRes = await fetch(`${base}/api/wifi/status`, { signal: wifiSignal.signal });
+          const wifiRes = await fetch(`${lanBase}/api/wifi/status`, { signal: wifiSignal.signal });
           if (!isCancelled && wifiRes.ok) {
             const wData = await wifiRes.json();
             if (!isCancelled && wData && typeof wData === 'object') {
@@ -1153,7 +1276,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         // BLE Status
         const bleSignal = createTimedAbortSignal(effectAbortController.signal, 3000);
         try {
-          const bleRes = await fetch(`${base}/api/ble/status`, { signal: bleSignal.signal });
+          const bleRes = await fetch(`${lanBase}/api/ble/status`, { signal: bleSignal.signal });
           if (!isCancelled && bleRes.ok) {
             const bData = await bleRes.json();
             if (!isCancelled && bData && typeof bData === 'object') {
@@ -1253,11 +1376,13 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       if (connected) {
         hadWsConnection = true;
       } else if (hadWsConnection) {
-        // WebSocket dropped: mark live telemetry unknown/stale so condition gates don't show stale data
+        // WebSocket dropped: mark LAN telemetry unknown/stale, but preserve external BLE/MQTT states
         clearPendingWsFlush();
-        entityStatesRef.current.clear();
+        if (!ext?.subscribeStates) {
+          entityStatesRef.current.clear();
+          setEntityStates(new Map());
+        }
         bleMapRef.current.clear();
-        setEntityStates(new Map());
         setLiveBleMap(new Map());
         setLiveWifiStatus(null);
       }
@@ -1307,8 +1432,28 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       clearInterval(pollInterval);
       unsubscribeConn();
       unsubscribeMsgs();
+      unsubscribeExternalStates?.();
     };
-  }, [espIp, recordRuleFired, fetchAutomationDiagnostics]);
+  }, [canUseLan, externalTransport?.lanBaseUrl, externalTransport?.subscribeStates, espIp, getLanBaseUrl, recordRuleFired, fetchAutomationDiagnostics]);
+
+  // Merge updated initialStates snapshot from external transport (e.g. BLE/MQTT hydration after mount)
+  useEffect(() => {
+    const extStates = externalTransport?.initialStates;
+    if (!extStates) return;
+    let changed = false;
+    for (const [k, v] of Object.entries(extStates)) {
+      if (!k || v === undefined) continue;
+      const lower = k.toLowerCase();
+      const strVal = String(v);
+      if (entityStatesRef.current.get(lower) !== strVal) {
+        entityStatesRef.current.set(lower, strVal);
+        changed = true;
+      }
+    }
+    if (changed) {
+      setEntityStates(new Map(entityStatesRef.current));
+    }
+  }, [externalTransport?.initialStates]);
 
   // Formats any raw payload or ByteMap into clean 8-byte space-separated hex.
   // Returns null when payload is undefined, empty, or unresolved so callers never emit an all-zero CAN frame.
@@ -1333,7 +1478,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   // Handler for testing an individual action manually across all command types and structures
   const handleTestSingleAction = async (act: AutomationAction): Promise<{ ok: boolean; error?: string }> => {
     try {
-      const base = resolveDeviceBaseUrl(espIpRef.current);
+      const lanBase = getLanBaseUrl();
+      const base = lanBase || '';
 
       // Runs a compound action (IF-THEN / CHOOSE / REPEAT_UNTIL) atomically on the device.
       // Returns null when the device is unreachable or does not support the endpoint (offline fallback).
@@ -1341,6 +1487,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         targetAct: AutomationAction,
         blockLabel: string
       ): Promise<{ ok: boolean; error?: string } | null> => {
+        if (!lanBase) return null;
         try {
           const compiledSingle = compileActionList([targetAct], catalog);
           // Never send an empty or incomplete payload: the device drops steps it cannot
@@ -1529,6 +1676,10 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       // Flow 6: Cluster Notification Popup
       if (act.type === 'track_popup' || act.type === 'popup') {
         const msg = act.text || act.popup_message || 'Test cluster notification';
+        if (!lanBase) {
+          showToast('Testing cluster popups from the builder requires Local Wi-Fi.', 'info', 4000);
+          return { ok: true };
+        }
         let res: Response;
         try {
           res = await fetch(`${base}/api/notify`, {
@@ -1556,6 +1707,10 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
       // Flow 6b: HUD / Cluster Turn-by-Turn Navigation Guidance
       if (act.type === 'hud_nav' || act.type === 'nav') {
+        if (!lanBase) {
+          showToast('Testing HUD navigation from the builder requires Local Wi-Fi.', 'info', 4000);
+          return { ok: true };
+        }
         const navMode = (act.nav_action || act.action || 'update') === 'clear' ? 'clear' : 'update';
         const distMeters = act.distance_meters ?? act.distance ?? 200;
         const navPayload =
@@ -1762,6 +1917,25 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       if (act.type === 'precondition' || targetEntityId === 'battery_preconditioning' || targetEntityId === 'precondition') {
         const preconMode = act.precon_mode || (matchedOption as any)?.precon_mode || 'persistent';
         const preconAction = act.precon_action || (preconMode === 'cancel' || preconMode === 'off' ? 'stop' : 'start');
+
+        if (!lanBase) {
+          const sendEntity = externalTransportRef.current?.sendEntityCommand;
+          if (!sendEntity) {
+            showToast('Connect to the device to test Battery Preconditioning.', 'info', 4000);
+            return { ok: true };
+          }
+          const ok = await sendEntity(
+            'battery_preconditioning',
+            JSON.stringify({ mode: preconMode, action: preconAction })
+          );
+          if (!ok) throw new Error('Battery Preconditioning command was rejected.');
+          showToast(
+            `Action tested: Triggered Battery Preconditioning (${preconMode} - ${preconAction})`,
+            'success',
+            4000
+          );
+          return { ok: true };
+        }
         
         const preconSteps = targetSteps || (preconAction === 'stop' ? [{ payload: '00 00 00 00 00 00 00 00', repeat: 3 }] : [
           { payload: { D4: '0x40', D5: '0x03' }, repeat: 3 },
@@ -1826,17 +2000,33 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       if (act.type === 'climate_target' || targetEntityId === 'remote_climate') {
         const targetTemp = act.target_temp_c ?? act.target_c ?? 22.0;
         const durationMin = act.duration_minutes ?? 15;
+        const climatePayload = JSON.stringify({
+          action: 'start',
+          temp: targetTemp,
+          defrost: !!act.defrost,
+          duration: durationMin * 60
+        });
+        if (!lanBase) {
+          const sendEntity = externalTransportRef.current?.sendEntityCommand;
+          if (!sendEntity) {
+            showToast('Connect to the device to test Remote Climate.', 'info', 4000);
+            return { ok: true };
+          }
+          const ok = await sendEntity('remote_climate', climatePayload);
+          if (!ok) throw new Error('Remote Climate command was rejected.');
+          showToast(
+            `Action tested: Remote Climate ${targetTemp}°C · ${durationMin}m${act.defrost ? ' · Defrost' : ''}`,
+            'success',
+            4000
+          );
+          return { ok: true };
+        }
         const res = await fetch(`${base}/api/command`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             entity: 'remote_climate',
-            command: JSON.stringify({
-              action: 'start',
-              temp: targetTemp,
-              defrost: !!act.defrost,
-              duration: durationMin * 60
-            }),
+            command: climatePayload,
             can_id: targetCanId || '0x4A0',
             ...(cleanPayloadStr ? { payload: cleanPayloadStr } : {}),
             repeat: targetRepeat,
@@ -1858,6 +2048,21 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
       // Special Flow 9.5: Ambient Mood Lighting (executes hardware-timed 2-stage burst on 0x4AD)
       if (targetEntityId === 'ambient_light_colors' || targetEntityId === 'ambient_mood_lighting' || (targetCanId && targetCanId.toUpperCase() === '0X4AD')) {
+        if (!lanBase) {
+          const sendEntity = externalTransportRef.current?.sendEntityCommand;
+          if (sendEntity && targetCommand) {
+            const ok = await sendEntity(targetEntityId || 'ambient_light_colors', targetCommand);
+            if (!ok) throw new Error('Ambient lighting command was rejected.');
+            showToast(
+              `Action tested: Ambient Mood Lighting ➔ ${targetCommand} (0x4AD)`,
+              'success',
+              4000
+            );
+            return { ok: true };
+          }
+          showToast('Testing raw ambient CAN frames requires Local Wi-Fi.', 'info', 4000);
+          return { ok: true };
+        }
         let dispatchedViaEntity = false;
         if (targetCommand) {
           try {
@@ -1887,6 +2092,24 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
       // Flow 10 (prioritized): Entity Command Dispatch — try before raw-frame TX whenever an entity command is available
       if (targetEntityId && targetCommand) {
+        if (!lanBase) {
+          const sendEntity = externalTransportRef.current?.sendEntityCommand;
+          if (!sendEntity) {
+            showToast(`Connect to the device to test ${targetEntityId}.`, 'info', 4000);
+            return { ok: true };
+          }
+          const ok = await sendEntity(targetEntityId, targetCommand);
+          if (!ok) {
+            throw new Error(`Command "${targetCommand}" for ${targetEntityId} was rejected.`);
+          }
+          showToast(
+            `Dispatched command to ${targetEntityId}: ${targetCommand}`,
+            'success',
+            4000
+          );
+          return { ok: true };
+        }
+
         const res = await fetch(`${base}/api/command`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1916,6 +2139,10 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
       // Flow 11: Multi-Step Action Execution (e.g. ambient lighting burst + latch commit, seat comfort 2-stage)
       if (targetSteps && targetSteps.length > 1) {
+        if (!lanBase) {
+          showToast('Testing raw CAN sequences requires a Local Wi-Fi connection to the device.', 'info', 4000);
+          return { ok: true };
+        }
         for (let sIdx = 0; sIdx < targetSteps.length; sIdx++) {
           const stepItem = targetSteps[sIdx];
           if ((stepItem as any).type === 'delay') {
@@ -1967,6 +2194,10 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
       // Flow 12: Direct CAN Frame Dispatch (for commands with explicit TX CAN ID & non-empty payload)
       if (targetCanId && cleanPayloadStr) {
+        if (!lanBase) {
+          showToast('Testing raw CAN frames requires a Local Wi-Fi connection to the device.', 'info', 4000);
+          return { ok: true };
+        }
         const res = await fetch(`${base}/api/command`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2062,27 +2293,29 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     showToast(`Executing ${acts.length} action(s) for "${targetRule.name}"...`, 'info');
     try {
       const compiledActions = compileActionList(acts, catalog);
-      const base = resolveDeviceBaseUrl(espIpRef.current);
+      const base = getLanBaseUrl();
       let handledByDevice = false;
       let deviceError: string | null = null;
-      try {
-        const res = await fetch(`${base}/api/automations/test`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: targetRule.id,
-            mode: 'live_fire',
-            actions: compiledActions
-          })
-        });
-        if (res.ok) {
-          handledByDevice = true;
-        } else if (res.status !== 404) {
-          const errBody = (await res.text().catch(() => '')).trim();
-          deviceError = `HTTP ${res.status}: ${errBody || res.statusText}`;
+      if (base) {
+        try {
+          const res = await fetch(`${base}/api/automations/test`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: targetRule.id,
+              mode: 'live_fire',
+              actions: compiledActions
+            })
+          });
+          if (res.ok) {
+            handledByDevice = true;
+          } else if (res.status !== 404) {
+            const errBody = (await res.text().catch(() => '')).trim();
+            deviceError = `HTTP ${res.status}: ${errBody || res.statusText}`;
+          }
+        } catch {
+          // Offline / preview sandbox fallback
         }
-      } catch {
-        // Offline / preview sandbox fallback
       }
 
       if (deviceError) {
@@ -2122,8 +2355,9 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   };
 
   const queryHardwareDryRun = async (targetRule: AutomationRule): Promise<{ passed: boolean; message: string } | null> => {
+    const base = getLanBaseUrl();
+    if (!base) return null;
     try {
-      const base = resolveDeviceBaseUrl(espIpRef.current);
       const res = await fetch(`${base}/api/automations/test`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2356,8 +2590,9 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   ) => {
     showSyncStatus(options.connectingMessage);
     try {
-      const { wsUrl, deviceId, user, pass } = cfg;
+      const { wsUrl, deviceId, user, pass, topicPrefix } = cfg;
       if (!wsUrl || !deviceId) throw new Error('Enter the broker address and device ID.');
+      const normalizedPrefix = (topicPrefix || 'cando').trim().replace(/^\/+|\/+$/g, '') || 'cando';
 
       const client = mqtt.connect(wsUrl, {
         username: user || undefined,
@@ -2397,6 +2632,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       fn({
         client,
         deviceId,
+        topicPrefix: normalizedPrefix,
         isSettled: () => settled || !isMountedRef.current,
         finish
       });
@@ -2407,6 +2643,10 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   };
 
   const executePushToEsp = async () => {
+    if (activeSyncMode === 'offline') {
+      showSyncStatus('Connect to Local Wi-Fi or Remote MQTT to save automations.', 5000);
+      return;
+    }
     const built = buildAndCheckPushPayload();
     if (!built) return;
     const { payload } = built;
@@ -2414,16 +2654,16 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
     setSyncing(true);
 
-    if (useMqttSync) {
+    if (activeSyncMode === 'mqtt') {
       withMqttClient(
-        mqttRemoteConfig,
+        getEffectiveMqttConfig(),
         {
           connectingMessage: 'Connecting to remote access...',
           timeoutMessage: 'Remote save timed out waiting for the device to reply.'
         },
-        ({ client, deviceId, isSettled, finish }) => {
-          const statusTopic = `cando/${deviceId}/config/automations/status`;
-          const setTopic = `cando/${deviceId}/config/automations/set`;
+        ({ client, deviceId, topicPrefix, isSettled, finish }) => {
+          const statusTopic = `${topicPrefix}/${deviceId}/config/automations/status`;
+          const setTopic = `${topicPrefix}/${deviceId}/config/automations/set`;
 
           client.once('connect', () => {
             if (isSettled()) return;
@@ -2472,11 +2712,17 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       return;
     }
 
-    const activeHost = commitEspIp();
+    const base = externalTransportRef.current
+      ? getLanBaseUrl()
+      : resolveDeviceBaseUrl(commitEspIp());
+    if (!base) {
+      showSyncStatus('Local Wi-Fi address is not available.', 5000);
+      if (isMountedRef.current) setSyncing(false);
+      return;
+    }
     showSyncStatus('Sending automations to the device...');
 
     try {
-      const base = resolveDeviceBaseUrl(activeHost);
       const url = `${base}/api/automations`;
       const res = await fetch(url, {
         method: 'POST',
@@ -2509,6 +2755,10 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   };
 
   const handlePushToEsp = () => {
+    if (activeSyncMode === 'offline') {
+      showSyncStatus('Connect to Local Wi-Fi or Remote MQTT to save automations.', 5000);
+      return;
+    }
     if (!buildAndCheckPushPayload()) {
       return;
     }
@@ -2521,18 +2771,22 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   };
 
   const handlePullFromEsp = async () => {
+    if (activeSyncMode === 'offline') {
+      showSyncStatus('Connect to Local Wi-Fi or Remote MQTT to load automations.', 5000);
+      return;
+    }
     setSyncing(true);
 
-    if (useMqttSync) {
+    if (activeSyncMode === 'mqtt') {
       withMqttClient(
-        mqttRemoteConfig,
+        getEffectiveMqttConfig(),
         {
           connectingMessage: 'Connecting to remote access...',
           timeoutMessage: 'Load timed out. The device did not reply.'
         },
-        ({ client, deviceId, isSettled, finish }) => {
-          const stateTopic = `cando/${deviceId}/config/automations/state`;
-          const getTopic = `cando/${deviceId}/config/automations/get`;
+        ({ client, deviceId, topicPrefix, isSettled, finish }) => {
+          const stateTopic = `${topicPrefix}/${deviceId}/config/automations/state`;
+          const getTopic = `${topicPrefix}/${deviceId}/config/automations/get`;
 
           client.once('connect', () => {
             if (isSettled()) return;
@@ -2565,11 +2819,17 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       return;
     }
 
-    const activeHost = commitEspIp();
+    const base = externalTransportRef.current
+      ? getLanBaseUrl()
+      : resolveDeviceBaseUrl(commitEspIp());
+    if (!base) {
+      showSyncStatus('Local Wi-Fi address is not available.', 5000);
+      if (isMountedRef.current) setSyncing(false);
+      return;
+    }
     showSyncStatus('Reading automations from the device...');
 
     try {
-      const base = resolveDeviceBaseUrl(activeHost);
       const url = `${base}/api/automations`;
       const res = await fetch(url, {
         signal: AbortSignal.timeout(10000)
@@ -2592,6 +2852,14 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       if (isMountedRef.current) setSyncing(false);
     }
   };
+
+  useEffect(() => {
+    if (!autoPullOnEmpty || didAutoPullRef.current) return;
+    if (rules.length > 0 || activeSyncMode === 'offline') return;
+    didAutoPullRef.current = true;
+    void handlePullFromEsp();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPullOnEmpty, activeSyncMode, rules.length]);
 
   const handleApplyImport = (
     importedRules: AutomationRule[],
@@ -2635,8 +2903,9 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   };
 
   return (
+    <AutomationLanContext.Provider value={canUseLan}>
     <AutomationClipboardContext.Provider value={{ clipboard, copyToClipboard, clearClipboard, pastePayload, pasteFromClipboard }}>
-      <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6 min-w-0">
+      <div className={compactLayout ? 'w-full px-0 py-1 space-y-4 min-w-0' : 'max-w-7xl mx-auto px-2 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6 min-w-0'}>
       {/* Main Builder Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 min-w-0">
         {/* Left Column: Active Rule Editor (8 cols = ~2/3 of area on desktop) */}
@@ -3454,6 +3723,107 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
             )}
 
             {/* Device Sync Toolbar */}
+            {externalTransport ? (
+              <div className="p-2.5 rounded-xl dash-tactile-well space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <span
+                      className={`mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
+                        externalTransport.mode === 'offline'
+                          ? 'bg-warning-soft text-warning'
+                          : 'bg-accent-soft text-accent'
+                      }`}
+                    >
+                      {externalTransport.mode === 'lan' ? (
+                        <Wifi className="w-3.5 h-3.5" />
+                      ) : externalTransport.mode === 'mqtt' ? (
+                        <Radio className="w-3.5 h-3.5" />
+                      ) : (
+                        <WifiOff className="w-3.5 h-3.5" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-foreground leading-snug">
+                        {externalTransport.label}
+                      </div>
+                      {externalTransport.hint && (
+                        <p className="text-[11px] text-muted leading-snug mt-0.5">
+                          {externalTransport.hint}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {externalTransport.modeOptions && externalTransport.modeOptions.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {externalTransport.modeOptions.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={opt.onSelect}
+                        aria-pressed={opt.active}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                          opt.active
+                            ? 'dash-tactile-raised-accent bg-accent-soft text-accent border border-accent/55'
+                            : 'dash-tactile-btn text-muted hover:text-foreground'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1.5">
+                  <ButtonGroup size="sm" className="w-full">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      isDisabled={syncing || activeSyncMode === 'offline'}
+                      onPress={handlePullFromEsp}
+                      aria-label="Load automations from the device"
+                      className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-foreground disabled:opacity-50"
+                    >
+                      <ArrowDown className="w-3 h-3 text-accent" />
+                      <span>Load</span>
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      isDisabled={syncing || activeSyncMode === 'offline'}
+                      onPress={handlePushToEsp}
+                      aria-label={hasUnpushedChanges ? "Unsaved changes. Click to save to the device." : "Automations match the device"}
+                      className={`flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 text-[11px] font-bold disabled:opacity-50 ${
+                        hasUnpushedChanges && activeSyncMode !== 'offline'
+                          ? 'bg-warning hover:bg-warning-hover text-warning-foreground ring-2 ring-warning/40'
+                          : ''
+                      }`}
+                    >
+                      <ArrowUp className="w-3 h-3" />
+                      <span>{hasUnpushedChanges ? 'Save *' : 'Save'}</span>
+                    </Button>
+                  </ButtonGroup>
+                </div>
+
+                {externalTransport.onConfigureSync && externalTransport.configureSyncLabel && (
+                  <button
+                    type="button"
+                    onClick={externalTransport.onConfigureSync}
+                    className="w-full dash-tactile-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-accent text-center cursor-pointer"
+                  >
+                    {externalTransport.configureSyncLabel}
+                  </button>
+                )}
+
+                {syncStatus && (
+                  <div className="text-[11px] font-mono text-accent-soft-foreground bg-accent-soft border border-accent/30 rounded-md px-2 py-0.5 flex items-center justify-between">
+                    <span className="truncate">{syncStatus}</span>
+                    {syncing && <RefreshCw className="w-3 h-3 text-accent animate-spin flex-shrink-0 ml-1" />}
+                  </div>
+                )}
+              </div>
+            ) : (
             <div className="p-2.5 rounded-xl dash-tactile-well space-y-2">
               <div className="flex items-center gap-1.5 min-w-0">
                 <select
@@ -3567,6 +3937,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                 </div>
               )}
             </div>
+            )}
 
             {/* Compact Rule Search Bar (Option B) */}
             <div className="relative">
@@ -3876,7 +4247,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       )}
 
       {/* Floating Action Button (FAB) for Unpushed Automation Edits */}
-      {hasUnpushedChanges && !isPushFabDismissed && (
+      {hasUnpushedChanges && !isPushFabDismissed && activeSyncMode !== 'offline' && (
         portalTarget ? (
           createPortal(
             <PushFab
@@ -3900,5 +4271,6 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       )}
     </div>
     </AutomationClipboardContext.Provider>
+    </AutomationLanContext.Provider>
   );
 };
