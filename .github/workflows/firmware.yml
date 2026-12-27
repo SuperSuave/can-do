@@ -381,7 +381,9 @@ jobs:
           cp catalog/can_do_catalog.json "release_assets/can_do_catalog-${TAG}.json"
           cp catalog/can_do_catalog.json "release_assets/can_do_catalog.json"
           cp firmware/data/www/frontend_manifest.json "release_assets/frontend_manifest.json" 2>/dev/null || true
-          (cd firmware/data/www && zip -r "../../../release_assets/can-do-web-${TAG}.zip" .)
+          # Package web assets as .tar.gz (not .zip) so Home Assistant Marketplace / HACS
+          # does not mistake the ESP32 web bundle for a HACS integration zip_release asset.
+          (cd firmware/data/www && tar -czf "../../../release_assets/can-do-web-${TAG}.tar.gz" .)
 
           MOBILE_APK=$(find "${{ runner.temp }}/mobile-artifacts" -name "*.apk" | head -n 1)
           if [ -n "$MOBILE_APK" ] && [ -f "$MOBILE_APK" ]; then
