@@ -8,7 +8,7 @@ describe('relayStore Milestone 5 OTA normalization', () => {
       pairing_active: false,
       pairing_target_id: '',
       pairing_remaining_s: 0,
-      primary_version: '2026.12.27-r001',
+      primary_version: '2026.12.27-r002',
       latest_relay_version: '2026.12.27-r002',
       ota: {
         in_progress: true,
@@ -43,7 +43,7 @@ describe('relayStore Milestone 5 OTA normalization', () => {
     });
 
     assert.ok(snap);
-    assert.equal(snap.primary_version, '2026.12.27-r001');
+    assert.equal(snap.primary_version, '2026.12.27-r002');
     assert.equal(snap.latest_relay_version, '2026.12.27-r002');
     assert.equal(snap.ota?.in_progress, true);
     assert.equal(snap.ota?.progress, 100);

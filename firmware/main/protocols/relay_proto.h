@@ -410,7 +410,7 @@ struct RelayHelloPayload {
     uint8_t     fw_minor         = 0;
     uint8_t     fw_patch         = 0;
     uint8_t     mac_suffix[2]    = {0, 0};
-    char        fw_version[32]   = {0}; // Optional PROJECT_VER string (e.g. "2026.12.27-r001")
+    char        fw_version[32]   = {0}; // Optional PROJECT_VER string (e.g. "2026.12.27-r002")
 };
 
 inline constexpr size_t relay_encode_hello(const RelayHelloPayload& h, uint8_t* out, size_t cap) {
