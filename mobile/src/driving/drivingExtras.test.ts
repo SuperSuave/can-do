@@ -11,7 +11,9 @@ import {
   ABRP_TELEMETRY_ENTITIES,
   AbrpTelemetryRelay,
   buildAbrpTelemetryPayload,
+  isVehicleActiveForAbrp,
   parseNumericValue,
+  resolveEffectiveAbrpApiKey,
 } from './abrpRelay';
 
 test('CanDoBleClient.sendNav and sendNotify roundtrip cleanly over BLE GATT CMD characteristic', async () => {
@@ -159,6 +161,85 @@ test('AbrpTelemetryRelay throttles pushes, encodes token/api_key/tlm, and handle
   const fail = await relay.updateTelemetry({ bms_display_soc: '78%' });
   assert.equal(fail, false);
   assert.equal(relay.getStats().lastError, 'ABRP HTTP 429');
+});
+
+test('AbrpTelemetryRelay falls back to bundled default API key, blocks missing key, parses errortext, and supports sendNow overrides', async () => {
+  const calls: string[] = [];
+  let nextStatus = 200;
+  let nextBody = '{"status":"ok"}';
+
+  const relayWithBundledKey = new AbrpTelemetryRelay({
+    defaultApiKey: 'bundled-cando-key',
+    fetchImpl: (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Response(nextBody, { status: nextStatus });
+    }) as typeof fetch,
+  });
+
+  assert.equal(resolveEffectiveAbrpApiKey('', 'bundled-cando-key'), 'bundled-cando-key');
+  assert.equal(resolveEffectiveAbrpApiKey('custom-override', 'bundled-cando-key'), 'custom-override');
+
+  // Draft sendNow before saving works with bundled key fallback
+  const draftRes = await relayWithBundledKey.sendNow(
+    { bms_display_soc: '65%' },
+    { lat: 33.1, lon: -117.2 },
+    { userToken: 'draft-user-token', includeGps: true }
+  );
+  assert.equal(draftRes.ok, true);
+  assert.equal(calls.length, 1);
+  const url = new URL(calls[0]);
+  assert.equal(url.searchParams.get('token'), 'draft-user-token');
+  assert.equal(url.searchParams.get('api_key'), 'bundled-cando-key');
+  const tlm = JSON.parse(url.searchParams.get('tlm')!);
+  assert.equal(tlm.lat, 33.1);
+
+  // Error JSON errortext surfaces cleanly
+  nextStatus = 401;
+  nextBody = '{"status":"error","errortext":"Unauthorized Key"}';
+  const errRes = await relayWithBundledKey.sendNow(
+    { bms_display_soc: '65%' },
+    null,
+    { userToken: 'draft-user-token' }
+  );
+  assert.equal(errRes.ok, false);
+  assert.equal(errRes.error, 'ABRP HTTP 401: Unauthorized Key');
+
+  // Relay without bundled key or custom key fails cleanly before hitting network
+  let noKeyFetchCalled = false;
+  const relayNoKey = new AbrpTelemetryRelay({
+    defaultApiKey: '',
+    fetchImpl: (async () => {
+      noKeyFetchCalled = true;
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch,
+  });
+  relayNoKey.configure({
+    enabled: true,
+    userToken: 'tok-only',
+    apiKey: '',
+    intervalSec: 5,
+    includeGps: false,
+  });
+  assert.equal(relayNoKey.getStats().active, false);
+  const noKeyUpdate = await relayNoKey.updateTelemetry({ bms_display_soc: '60%' });
+  assert.equal(noKeyUpdate, false);
+  assert.equal(noKeyFetchCalled, false);
+  const noKeyNow = await relayNoKey.sendNow({ bms_display_soc: '60%' });
+  assert.equal(noKeyNow.ok, false);
+  assert.match(noKeyNow.error ?? '', /API key/i);
+
+  // Activity detection helper
+  assert.equal(isVehicleActiveForAbrp({ vehicle_gear_state: 'D' }), true);
+  assert.equal(isVehicleActiveForAbrp({ vehicle_gear_state: 'P', cond_charging: 'Charging In Progress' }), true);
+  assert.equal(
+    isVehicleActiveForAbrp({
+      vehicle_gear_state: 'P',
+      cluster_vehicle_speed: '0 km/h',
+      cond_charging: 'Not Charging / Disconnected',
+      bms_hv_power_kw: '0.1 kW',
+    }),
+    false
+  );
 });
 
 test('All ABRP and Android Auto entity IDs exist in canonical catalog/can_do_catalog.json', () => {

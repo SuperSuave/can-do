@@ -89,8 +89,10 @@ import {
   ABRP_TELEMETRY_ENTITY_SET,
   AbrpTelemetryRelay,
   BMS_AUTO_ENTITY_SET,
+  isVehicleActiveForAbrp,
   type AbrpGpsFix,
   type AbrpRelayStats,
+  type AbrpSendNowOverrides,
 } from './driving/abrpRelay';
 import { LanWsRemoteClient } from './remote/lanWsRemoteClient';
 import { MqttRemoteClient } from './remote/mqttRemoteClient';
@@ -920,51 +922,6 @@ export function App() {
     };
   }, []);
 
-  const handleSaveDrivingExtras = useCallback(
-    async (nextDriving: DrivingExtrasSettings, newToken: string | null, newApiKey: string | null) => {
-      if (newToken !== null) {
-        if (newToken.length === 0) {
-          await credStoreRef.current.removeSecret(ABRP_TOKEN_SECRET_KEY);
-          setHasSavedAbrpToken(false);
-        } else {
-          await credStoreRef.current.setSecret(ABRP_TOKEN_SECRET_KEY, newToken);
-          setHasSavedAbrpToken(true);
-        }
-      }
-      if (newApiKey !== null) {
-        await credStoreRef.current.setSecret(ABRP_API_KEY_SECRET_KEY, newApiKey);
-        setHasSavedAbrpApiKey(true);
-      }
-      const saved = await appStoreRef.current.saveSettings({ driving: nextDriving });
-      setSettings(saved);
-      settingsRef.current = saved;
-
-      const [tok, key] = await Promise.all([
-        credStoreRef.current.getSecret(ABRP_TOKEN_SECRET_KEY),
-        credStoreRef.current.getSecret(ABRP_API_KEY_SECRET_KEY),
-      ]);
-      await DrivingExtrasBridge.configure({
-        navForwardingEnabled: nextDriving.navForwardingEnabled,
-        mediaPopupEnabled: nextDriving.mediaPopupEnabled,
-        alertPopupEnabled: nextDriving.alertPopupEnabled,
-        abrpEnabled: nextDriving.abrpEnabled,
-        abrpIntervalSec: nextDriving.abrpIntervalSec,
-        abrpUserToken: tok ?? '',
-        abrpApiKey: key ?? '',
-      });
-      setDrivingNativeStatus(await DrivingExtrasBridge.getStatus());
-
-      abrpRelayRef.current.configure({
-        enabled: nextDriving.abrpEnabled,
-        userToken: tok ?? '',
-        apiKey: key ?? '',
-        intervalSec: nextDriving.abrpIntervalSec,
-        includeGps: nextDriving.abrpIncludeGps,
-      });
-    },
-    []
-  );
-
   // Optional foreground GPS watcher while ABRP live telemetry relay is enabled
   useEffect(() => {
     if (!settings.driving.abrpEnabled || !settings.driving.abrpIncludeGps) {
@@ -991,6 +948,22 @@ export function App() {
       navigator.geolocation.clearWatch(watchId);
     };
   }, [settings.driving.abrpEnabled, settings.driving.abrpIncludeGps]);
+
+  // Foreground periodic ABRP heartbeat while active (driving/charging) so steady
+  // states (e.g. constant AC charging or GPS-only motion) still refresh ABRP on cadence.
+  useEffect(() => {
+    if (!settings.driving.abrpEnabled || disconnected) return;
+    const intervalMs = Math.max(5, Math.min(60, settings.driving.abrpIntervalSec || 5)) * 1_000;
+    const timer = window.setInterval(() => {
+      if (!appActiveRef.current) return;
+      const states = entityStatesRef.current;
+      if (!isVehicleActiveForAbrp(states)) return;
+      void abrpRelayRef.current.updateTelemetry(states, latestGpsRef.current);
+    }, intervalMs);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [settings.driving.abrpEnabled, settings.driving.abrpIntervalSec, disconnected]);
 
   const handleSaveRemoteSettings = useCallback(
     async (nextRemote: RemoteAccessSettings, newPassword: string | null) => {
@@ -1107,6 +1080,86 @@ export function App() {
       setBgStatus(await PaakBackgroundBridge.getStatus());
     },
     [resolveBleTarget]
+  );
+
+  const handleSaveDrivingExtras = useCallback(
+    async (nextDriving: DrivingExtrasSettings, newToken: string | null, newApiKey: string | null) => {
+      if (newToken !== null) {
+        if (newToken.length === 0) {
+          await credStoreRef.current.removeSecret(ABRP_TOKEN_SECRET_KEY);
+          setHasSavedAbrpToken(false);
+        } else {
+          await credStoreRef.current.setSecret(ABRP_TOKEN_SECRET_KEY, newToken);
+          setHasSavedAbrpToken(true);
+        }
+      }
+      if (newApiKey !== null) {
+        if (newApiKey.length === 0) {
+          await credStoreRef.current.removeSecret(ABRP_API_KEY_SECRET_KEY);
+          setHasSavedAbrpApiKey(false);
+        } else {
+          await credStoreRef.current.setSecret(ABRP_API_KEY_SECRET_KEY, newApiKey);
+          setHasSavedAbrpApiKey(true);
+        }
+      }
+      const saved = await appStoreRef.current.saveSettings({ driving: nextDriving });
+      setSettings(saved);
+      settingsRef.current = saved;
+
+      const [tok, key] = await Promise.all([
+        credStoreRef.current.getSecret(ABRP_TOKEN_SECRET_KEY),
+        credStoreRef.current.getSecret(ABRP_API_KEY_SECRET_KEY),
+      ]);
+      await DrivingExtrasBridge.configure({
+        navForwardingEnabled: nextDriving.navForwardingEnabled,
+        mediaPopupEnabled: nextDriving.mediaPopupEnabled,
+        alertPopupEnabled: nextDriving.alertPopupEnabled,
+        abrpEnabled: nextDriving.abrpEnabled,
+        abrpIntervalSec: nextDriving.abrpIntervalSec,
+        abrpIncludeGps: nextDriving.abrpIncludeGps,
+        abrpUserToken: tok ?? '',
+        abrpApiKey: key ?? '',
+      });
+      setDrivingNativeStatus(await DrivingExtrasBridge.getStatus());
+
+      abrpRelayRef.current.configure({
+        enabled: nextDriving.abrpEnabled,
+        userToken: tok ?? '',
+        apiKey: key ?? '',
+        intervalSec: nextDriving.abrpIntervalSec,
+        includeGps: nextDriving.abrpIncludeGps,
+      });
+
+      const info = deviceInfoRef.current;
+      const targetId = info?.id || saved.remote.deviceId || saved.lastDeviceId || '';
+      if (targetId && PaakBackgroundBridge.isNativeSupported()) {
+        const remoteCfg = saved.remote;
+        const needsBgRemote =
+          saved.findMyCarEnabled ||
+          saved.chargingStatus.enabled ||
+          saved.chargingStatus.notifyComplete ||
+          saved.driving.abrpEnabled;
+        const bgMode: 'ble' | 'lan' | 'mqtt' =
+          needsBgRemote && remoteCfg.enabled && isRemoteConfigReady(remoteCfg)
+            ? remoteCfg.mode
+            : 'ble';
+        await syncNativePaakConfig(targetId, activeBleIdRef.current ?? '', saved.paak, bgMode, remoteCfg);
+        if (
+          !saved.paak.enabled &&
+          saved.paak.driverProfile === 'none' &&
+          !saved.driving.navForwardingEnabled &&
+          !saved.driving.mediaPopupEnabled &&
+          !saved.driving.abrpEnabled &&
+          !saved.findMyCarEnabled &&
+          !saved.chargingStatus.enabled &&
+          !saved.chargingStatus.notifyComplete
+        ) {
+          await PaakBackgroundBridge.stop();
+          setBgStatus(await PaakBackgroundBridge.getStatus());
+        }
+      }
+    },
+    [syncNativePaakConfig]
   );
 
   const hydrateDashboard = useCallback(async () => {
@@ -1844,6 +1897,7 @@ export function App() {
         alertPopupEnabled: loadedSettings.driving.alertPopupEnabled,
         abrpEnabled: loadedSettings.driving.abrpEnabled,
         abrpIntervalSec: loadedSettings.driving.abrpIntervalSec,
+        abrpIncludeGps: loadedSettings.driving.abrpIncludeGps,
         abrpUserToken: abrpTok ?? '',
         abrpApiKey: abrpKey ?? '',
       });
@@ -1920,7 +1974,8 @@ export function App() {
             const needsBgMonitor =
               currentSettings.findMyCarEnabled ||
               currentSettings.chargingStatus.enabled ||
-              currentSettings.chargingStatus.notifyComplete;
+              currentSettings.chargingStatus.notifyComplete ||
+              drivingCfg.abrpEnabled;
             const needsBg = needsBgBleFeatures || needsBgMonitor;
 
             const bleTarget = await resolveBleTarget(info?.id);
@@ -1985,6 +2040,9 @@ export function App() {
             if (prevBgStatus.running) {
               await new Promise((r) => setTimeout(r, 250));
             }
+          }
+          if (DrivingExtrasBridge.isNativeSupported()) {
+            void DrivingExtrasBridge.getStatus().then(setDrivingNativeStatus);
           }
 
           if (transportModeRef.current !== 'ble') {
@@ -2293,7 +2351,8 @@ export function App() {
         const needsBgMonitor =
           next.findMyCarEnabled ||
           next.chargingStatus.enabled ||
-          next.chargingStatus.notifyComplete;
+          next.chargingStatus.notifyComplete ||
+          next.driving.abrpEnabled;
         const bgMode: 'ble' | 'lan' | 'mqtt' =
           needsBgMonitor && remoteCfg.enabled && isRemoteConfigReady(remoteCfg)
             ? remoteCfg.mode
@@ -2544,7 +2603,9 @@ export function App() {
             if (!clientRef.current.isAuthenticated) return false;
             return clientRef.current.sendNotify('♪ CAN Do Cluster Popup', 'info', 4000);
           }}
-          onSendAbrpNow={() => abrpRelayRef.current.sendNow(entityStatesRef.current, latestGpsRef.current)}
+          onSendAbrpNow={(overrides?: AbrpSendNowOverrides) =>
+            abrpRelayRef.current.sendNow(entityStatesRef.current, latestGpsRef.current, overrides)
+          }
         />
         {remoteModal}
       </>

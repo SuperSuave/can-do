@@ -237,12 +237,30 @@ public class DrivingExtrasUnitTest {
         driving.put("vehicle_gear_state", "D");
 
         assertTrue(AbrpNativeUploader.isVehicleActiveForAbrp(driving));
-        String tlm = AbrpNativeUploader.buildAbrpTlmJson(driving, 1700000100L);
+        AbrpNativeUploader.GpsFix gps = new AbrpNativeUploader.GpsFix(33.749123, -117.023456, 482.4, 91.2, 95.0);
+        String tlm = AbrpNativeUploader.buildAbrpTlmJson(driving, 1700000100L, gps);
         assertNotNull(tlm);
         assertTrue(tlm.contains("\"soc\":74.5"));
         assertTrue(tlm.contains("\"power\":19.25"));
         assertTrue(tlm.contains("\"batt_temp\":24.0"));
         assertTrue(tlm.contains("\"is_parked\":0"));
+        assertTrue(tlm.contains("\"lat\":33.749123"));
+        assertTrue(tlm.contains("\"lon\":-117.023456"));
+        assertTrue(tlm.contains("\"elevation\":482"));
+        assertTrue(tlm.contains("\"heading\":91"));
+
+        // GPS speed fallback when CAN speed is absent
+        java.util.Map<String, String> noSpeed = new java.util.HashMap<>();
+        noSpeed.put("bms_display_soc", "55%");
+        String gpsSpeedTlm = AbrpNativeUploader.buildAbrpTlmJson(noSpeed, 1700000150L, gps);
+        assertNotNull(gpsSpeedTlm);
+        assertTrue(gpsSpeedTlm.contains("\"speed\":95.0"));
+
+        // Error body parser extracts Iternio errortext
+        assertEquals(
+            "Unauthorized Key",
+            AbrpNativeUploader.extractErrorText("{\"status\": \"error\", \"errortext\": \"Unauthorized Key\"}")
+        );
 
         java.util.Map<String, String> parked = new java.util.HashMap<>();
         parked.put("bms_display_soc", "80%");

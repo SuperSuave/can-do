@@ -22,8 +22,10 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.location.Location;
+import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -176,6 +178,29 @@ public class PaakBackgroundService extends Service {
     private boolean stateCharUnsubscribing = false;
     private final Runnable quickIdleUnsubRunnable = this::unsubscribeQuickStateNow;
     private int abrpParkedIdleCount = 0;
+    private long abrpNextAllowedAtMs = 0L;
+    private long abrpBackoffMs = 0L;
+    private volatile boolean abrpUploadInFlight = false;
+    private volatile Location abrpLatestLocation = null;
+    private boolean abrpLocationUpdatesActive = false;
+    private final LocationListener abrpLocationListener = new LocationListener() {
+        @Override
+        public void onLocationChanged(@NonNull Location location) {
+            abrpLatestLocation = location;
+        }
+
+        @Override
+        public void onStatusChanged(String provider, int status, Bundle extras) {
+        }
+
+        @Override
+        public void onProviderEnabled(@NonNull String provider) {
+        }
+
+        @Override
+        public void onProviderDisabled(@NonNull String provider) {
+        }
+    };
     private final Runnable bgPollRunnable = this::runBackgroundPollTick;
     private final Runnable bleReconnectRunnable = this::runBleReconnect;
     private Map<String, String> lastMonitorStates = null;
@@ -262,8 +287,19 @@ public class PaakBackgroundService extends Service {
 
     public static void notifyBackgroundConfigChanged() {
         PaakBackgroundService svc = sInstance;
-        if (svc != null && sRunning && sAuthenticated) {
-            svc.mainHandler.post(svc::scheduleNextBackgroundPoll);
+        if (svc != null && sRunning) {
+            svc.mainHandler.post(() -> {
+                svc.abrpBackoffMs = 0L;
+                svc.abrpNextAllowedAtMs = 0L;
+                if (!DrivingExtrasStore.isAbrpReady(svc) || !DrivingExtrasStore.isAbrpIncludeGps(svc)) {
+                    svc.stopAbrpLocationUpdates();
+                }
+                if (sAuthenticated) {
+                    svc.scheduleNextBackgroundPoll();
+                } else if (svc.remoteRunning && "lan".equals(svc.transportMode)) {
+                    svc.scheduleNextLanPoll();
+                }
+            });
         }
     }
 
@@ -368,6 +404,7 @@ public class PaakBackgroundService extends Service {
         remoteMonitorEnabled = false;
         failActiveQuickOp("Service stopped");
         stopRemoteTransport();
+        stopAbrpLocationUpdates();
         cancelParkLocationRequest();
         closeGatt();
         mainHandler.removeCallbacksAndMessages(null);
@@ -772,24 +809,135 @@ public class PaakBackgroundService extends Service {
                 QuickAccessStore.applyEntityStates(getApplicationContext(), syncedStates);
                 Map<String, String> stateMap = jsonToStringMap(syncedStates);
                 lastMonitorStates = stateMap;
-                if (DrivingExtrasStore.isAbrpReady(this)) {
-                    boolean active = AbrpNativeUploader.isVehicleActiveForAbrp(stateMap);
-                    if (active) {
-                        abrpParkedIdleCount = 0;
-                        String tlm = AbrpNativeUploader.buildAbrpTlmJson(stateMap, System.currentTimeMillis() / 1000L);
-                        AbrpNativeUploader.uploadAsync(
-                            DrivingExtrasStore.getAbrpToken(this),
-                            DrivingExtrasStore.getAbrpApiKey(this),
-                            tlm
-                        );
-                    } else {
-                        abrpParkedIdleCount = Math.min(10, abrpParkedIdleCount + 1);
-                    }
-                }
+                maybeUploadAbrp(stateMap);
                 handleBackgroundStates(stateMap);
             }
             scheduleNextBackgroundPoll();
         });
+    }
+
+    private void maybeUploadAbrp(Map<String, String> stateMap) {
+        if (!DrivingExtrasStore.isAbrpReady(this)) {
+            stopAbrpLocationUpdates();
+            return;
+        }
+        boolean active = AbrpNativeUploader.isVehicleActiveForAbrp(stateMap);
+        if (!active) {
+            abrpParkedIdleCount = Math.min(10, abrpParkedIdleCount + 1);
+            if (abrpParkedIdleCount >= 2) {
+                stopAbrpLocationUpdates();
+            }
+            return;
+        }
+        abrpParkedIdleCount = 0;
+        if (DrivingExtrasStore.isAbrpIncludeGps(this)) {
+            ensureAbrpLocationUpdates();
+        } else {
+            stopAbrpLocationUpdates();
+        }
+        if (abrpUploadInFlight) {
+            return;
+        }
+        long nowMs = System.currentTimeMillis();
+        if (nowMs < abrpNextAllowedAtMs) {
+            return;
+        }
+        AbrpNativeUploader.GpsFix gps = DrivingExtrasStore.isAbrpIncludeGps(this)
+            ? getCurrentAbrpGpsFix()
+            : null;
+        String tlm = AbrpNativeUploader.buildAbrpTlmJson(stateMap, nowMs / 1000L, gps);
+        if (tlm == null) {
+            return;
+        }
+        abrpUploadInFlight = true;
+        final long intervalMs = DrivingExtrasStore.getAbrpIntervalMs(this);
+        AbrpNativeUploader.uploadAsync(
+            DrivingExtrasStore.getAbrpToken(this),
+            DrivingExtrasStore.getEffectiveAbrpApiKey(this),
+            tlm,
+            (uploadOk, httpCode, errorMsg) -> mainHandler.post(() -> {
+                abrpUploadInFlight = false;
+                long doneMs = System.currentTimeMillis();
+                if (uploadOk) {
+                    abrpBackoffMs = 0L;
+                    abrpNextAllowedAtMs = doneMs + intervalMs;
+                    DrivingExtrasStore.recordAbrpSuccess(getApplicationContext(), doneMs);
+                } else {
+                    abrpBackoffMs = abrpBackoffMs == 0L
+                        ? 15_000L
+                        : Math.min(60_000L, abrpBackoffMs * 2L);
+                    abrpNextAllowedAtMs = doneMs + abrpBackoffMs;
+                    DrivingExtrasStore.recordAbrpError(getApplicationContext(), errorMsg);
+                    Log.w(TAG, "Background ABRP upload failed: " + errorMsg);
+                }
+            })
+        );
+    }
+
+    @SuppressLint("MissingPermission")
+    private void ensureAbrpLocationUpdates() {
+        if (abrpLocationUpdatesActive || !hasLocationPermission()) {
+            return;
+        }
+        LocationManager locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (locationManager == null) {
+            return;
+        }
+        String provider = pickLocationProvider(locationManager);
+        if (provider == null) {
+            return;
+        }
+        try {
+            long minTimeMs = Math.max(5_000L, DrivingExtrasStore.getAbrpIntervalMs(this));
+            locationManager.requestLocationUpdates(provider, minTimeMs, 10f, abrpLocationListener, Looper.getMainLooper());
+            abrpLocationUpdatesActive = true;
+        } catch (Exception e) {
+            Log.w(TAG, "Unable to start background ABRP GPS updates", e);
+        }
+    }
+
+    private void stopAbrpLocationUpdates() {
+        if (!abrpLocationUpdatesActive) {
+            return;
+        }
+        abrpLocationUpdatesActive = false;
+        try {
+            LocationManager locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+            if (locationManager != null) {
+                locationManager.removeUpdates(abrpLocationListener);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private AbrpNativeUploader.GpsFix getCurrentAbrpGpsFix() {
+        if (!hasLocationPermission()) {
+            return null;
+        }
+        long now = System.currentTimeMillis();
+        Location loc = abrpLatestLocation;
+        if (loc != null) {
+            long age = now - loc.getTime();
+            if (age < -60_000L || age > BG_LOCATION_MAX_AGE_MS) {
+                loc = null;
+            }
+        }
+        if (loc == null) {
+            LocationManager locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+            if (locationManager != null) {
+                loc = getRecentLastKnownLocation(locationManager);
+            }
+        }
+        if (loc == null) {
+            return null;
+        }
+        return new AbrpNativeUploader.GpsFix(
+            loc.getLatitude(),
+            loc.getLongitude(),
+            loc.hasAltitude() ? loc.getAltitude() : null,
+            loc.hasBearing() ? (double) loc.getBearing() : null,
+            loc.hasSpeed() && loc.getSpeed() >= 0f ? loc.getSpeed() * 3.6 : null
+        );
     }
 
     private void handleBackgroundStates(Map<String, String> stateMap) {
@@ -1100,6 +1248,7 @@ public class PaakBackgroundService extends Service {
     private void handleRemoteStates(Map<String, String> states) {
         if (states == null || (sConnected && sAuthenticated)) return;
         lastMonitorStates = states;
+        maybeUploadAbrp(states);
         handleBackgroundCharging(states);
         handleBackgroundParkLocation(states);
     }
@@ -1153,6 +1302,9 @@ public class PaakBackgroundService extends Service {
             delayMs = BG_ACTIVE_POLL_MS;
         } else if (lastMonitorStates == null || BackgroundMonitor.isActiveForPolling(lastMonitorStates)) {
             delayMs = BG_ACTIVE_POLL_MS;
+            if (DrivingExtrasStore.isAbrpReady(this) && abrpParkedIdleCount < 2) {
+                delayMs = Math.min(delayMs, DrivingExtrasStore.getAbrpIntervalMs(this));
+            }
         } else {
             delayMs = BG_IDLE_POLL_MS;
         }

@@ -6,6 +6,7 @@ export interface DrivingExtrasNativeConfig {
   alertPopupEnabled: boolean;
   abrpEnabled?: boolean;
   abrpIntervalSec?: number;
+  abrpIncludeGps?: boolean;
   abrpUserToken?: string;
   abrpApiKey?: string;
 }
@@ -18,6 +19,10 @@ export interface DrivingExtrasNativeStatus {
   navForwardedCount: number;
   mediaForwardedCount: number;
   navDebugLogCount?: number;
+  abrpBgSentCount?: number;
+  abrpBgLastSentAtMs?: number;
+  abrpBgLastError?: string;
+  abrpHasBundledApiKey?: boolean;
 }
 
 export interface BleForwardRawEvent {

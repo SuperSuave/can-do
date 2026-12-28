@@ -7,16 +7,22 @@ def ciKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 def ciKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
 def ciKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
 def hasPersistentSigning = ciKeystoreFile && new File(ciKeystoreFile).exists() && ciKeystorePassword && ciKeyAlias && ciKeyPassword
+def defaultAbrpApiKey = (System.getenv("ABRP_API_KEY") ?: System.getenv("VITE_ABRP_API_KEY") ?: project.findProperty("ABRP_API_KEY") ?: "").toString().trim()
+def escapedAbrpApiKey = defaultAbrpApiKey.replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
     namespace = "io.cando.companion"
     compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures {
+        buildConfig true
+    }
     defaultConfig {
         applicationId "io.cando.companion"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode ciVersionCode ? Integer.parseInt(ciVersionCode) : 2
         versionName ciVersionName ?: "2026.12.15-r002"
+        buildConfigField "String", "DEFAULT_ABRP_API_KEY", "\"${escapedAbrpApiKey}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

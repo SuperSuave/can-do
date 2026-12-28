@@ -33,6 +33,12 @@ export interface AbrpRelayConfig {
   includeGps: boolean;
 }
 
+export interface AbrpSendNowOverrides {
+  userToken?: string;
+  apiKey?: string;
+  includeGps?: boolean;
+}
+
 export interface AbrpRelayStats {
   enabled: boolean;
   active: boolean;
@@ -66,6 +72,39 @@ export const BMS_AUTO_ENTITY_SET = new Set<string>([
 ]);
 
 export const DEFAULT_ABRP_ENDPOINT = 'https://api.iternio.com/1/tlm/send';
+export const DEFAULT_ABRP_API_KEY =
+  typeof __DEFAULT_ABRP_API_KEY__ === 'string' ? __DEFAULT_ABRP_API_KEY__.trim() : '';
+
+export function resolveEffectiveAbrpApiKey(
+  customKey?: string | null,
+  defaultKey: string = DEFAULT_ABRP_API_KEY
+): string {
+  const custom = (customKey ?? '').trim();
+  if (custom.length > 0) return custom;
+  return (defaultKey ?? '').trim();
+}
+
+export function isVehicleActiveForAbrp(entityStates: Record<string, string>): boolean {
+  const gear = (entityStates.vehicle_gear_state ?? '').trim().toUpperCase();
+  if (gear === 'D' || gear === 'R' || gear === 'N') {
+    return true;
+  }
+  const speed = parseNumericValue(entityStates.cluster_vehicle_speed);
+  if (speed !== null && speed > 0.5) {
+    return true;
+  }
+  const chargeRaw = (entityStates.cond_charging ?? '').trim().toLowerCase();
+  const chargeType = (entityStates.ev_charge_type_active ?? '').trim().toLowerCase();
+  if (
+    (chargeRaw.includes('charging') && !chargeRaw.includes('not charging')) ||
+    ((chargeType.includes('dc') || chargeType.includes('ac') || chargeType.includes('ccs') || chargeType.includes('800v')) &&
+      !chargeType.includes('not charging'))
+  ) {
+    return true;
+  }
+  const power = parseNumericValue(entityStates.bms_hv_power_kw);
+  return power !== null && Math.abs(power) >= 0.8;
+}
 
 export function parseNumericValue(raw?: string | null): number | null {
   if (!raw) return null;
@@ -174,6 +213,7 @@ export class AbrpTelemetryRelay {
   private readonly fetchImpl: typeof fetch;
   private readonly nowMsFn: () => number;
   private readonly endpointUrl: string;
+  private readonly defaultApiKey: string;
 
   private config: AbrpRelayConfig = {
     enabled: false,
@@ -199,10 +239,17 @@ export class AbrpTelemetryRelay {
     fetchImpl?: typeof fetch;
     nowMsFn?: () => number;
     endpointUrl?: string;
+    defaultApiKey?: string;
   }) {
     this.fetchImpl = opts?.fetchImpl ?? globalThis.fetch.bind(globalThis);
     this.nowMsFn = opts?.nowMsFn ?? (() => Date.now());
     this.endpointUrl = opts?.endpointUrl ?? DEFAULT_ABRP_ENDPOINT;
+    this.defaultApiKey = (opts?.defaultApiKey ?? DEFAULT_ABRP_API_KEY).trim();
+  }
+
+  private effectiveApiKey(overrideKey?: string): string {
+    const custom = overrideKey !== undefined ? overrideKey : this.config.apiKey;
+    return resolveEffectiveAbrpApiKey(custom, this.defaultApiKey);
   }
 
   configure(cfg: AbrpRelayConfig): void {
@@ -214,11 +261,16 @@ export class AbrpTelemetryRelay {
     };
     this.backoffMs = 0;
     this.nextAllowedAtMs = 0;
+    const hasApiKey = this.effectiveApiKey().length > 0;
     this.stats = {
       ...this.stats,
       enabled: this.config.enabled,
-      active: this.config.enabled && this.config.userToken.length > 0,
-      lastError: this.config.enabled ? this.stats.lastError : null,
+      active: this.config.enabled && this.config.userToken.length > 0 && hasApiKey,
+      lastError: !this.config.enabled
+        ? null
+        : this.config.userToken.length > 0 && !hasApiKey
+          ? 'ABRP API key required (no default key bundled in this build).'
+          : this.stats.lastError,
     };
     this.emit();
   }
@@ -252,27 +304,54 @@ export class AbrpTelemetryRelay {
     if (!this.config.enabled || !this.config.userToken || this.inFlight) {
       return false;
     }
+    const apiKey = this.effectiveApiKey();
+    if (!apiKey) {
+      const msg = 'ABRP API key required (no default key bundled in this build).';
+      if (this.stats.lastError !== msg) {
+        this.stats = { ...this.stats, active: false, lastError: msg };
+        this.emit();
+      }
+      return false;
+    }
     const now = this.nowMsFn();
     if (now < this.nextAllowedAtMs) {
       return false;
     }
-    return this.pushPayload(entityStates, this.config.includeGps ? gps : null);
+    return this.pushPayload(
+      entityStates,
+      this.config.includeGps ? gps : null,
+      this.config.userToken,
+      apiKey
+    );
   }
 
   async sendNow(
     entityStates: Record<string, string>,
-    gps?: AbrpGpsFix | null
+    gps?: AbrpGpsFix | null,
+    overrides?: AbrpSendNowOverrides
   ): Promise<{ ok: boolean; error?: string }> {
-    if (!this.config.userToken) {
+    const userToken =
+      overrides?.userToken !== undefined ? overrides.userToken.trim() : this.config.userToken;
+    if (!userToken) {
       return { ok: false, error: 'Enter your ABRP User Token first.' };
     }
-    const ok = await this.pushPayload(entityStates, this.config.includeGps ? gps : null);
+    const apiKey = this.effectiveApiKey(overrides?.apiKey);
+    if (!apiKey) {
+      return {
+        ok: false,
+        error: 'Enter an ABRP API key (no default CAN Do key is bundled in this build).',
+      };
+    }
+    const includeGps = overrides?.includeGps ?? this.config.includeGps;
+    const ok = await this.pushPayload(entityStates, includeGps ? gps : null, userToken, apiKey);
     return ok ? { ok: true } : { ok: false, error: this.stats.lastError ?? 'Upload failed' };
   }
 
   private async pushPayload(
     entityStates: Record<string, string>,
-    gps?: AbrpGpsFix | null
+    gps: AbrpGpsFix | null | undefined,
+    userToken: string,
+    apiKey: string
   ): Promise<boolean> {
     const nowMs = this.nowMsFn();
     const payload = buildAbrpTelemetryPayload(entityStates, gps, Math.floor(nowMs / 1000));
@@ -287,10 +366,8 @@ export class AbrpTelemetryRelay {
 
     this.inFlight = true;
     const params = new URLSearchParams();
-    params.set('token', this.config.userToken);
-    if (this.config.apiKey) {
-      params.set('api_key', this.config.apiKey);
-    }
+    params.set('token', userToken);
+    params.set('api_key', apiKey);
     params.set('tlm', JSON.stringify(payload));
 
     const url = `${this.endpointUrl}?${params.toString()}`;
@@ -302,14 +379,22 @@ export class AbrpTelemetryRelay {
         signal: controller.signal,
       });
       if (!res.ok) {
-        throw new Error(`ABRP HTTP ${res.status}`);
+        let detail = '';
+        try {
+          const text = await res.text();
+          const parsed = JSON.parse(text) as { errortext?: string; error?: string };
+          detail = (parsed.errortext || parsed.error || '').trim();
+        } catch {
+          // Ignore non-JSON error body
+        }
+        throw new Error(detail ? `ABRP HTTP ${res.status}: ${detail}` : `ABRP HTTP ${res.status}`);
       }
       this.backoffMs = 0;
       this.nextAllowedAtMs = nowMs + this.config.intervalSec * 1_000;
       this.stats = {
         ...this.stats,
         enabled: this.config.enabled,
-        active: this.config.enabled && this.config.userToken.length > 0,
+        active: this.config.enabled && this.config.userToken.length > 0 && this.effectiveApiKey().length > 0,
         sentCount: this.stats.sentCount + 1,
         lastSentAtMs: nowMs,
         lastError: null,

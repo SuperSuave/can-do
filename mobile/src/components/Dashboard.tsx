@@ -49,7 +49,7 @@ import type {
   PaakSettings,
   RemoteAccessSettings,
 } from '../ble/storage';
-import type { AbrpRelayStats } from '../driving/abrpRelay';
+import type { AbrpRelayStats, AbrpSendNowOverrides } from '../driving/abrpRelay';
 import type { RemoteConnectionStatus } from '../remote/types';
 import {
   buildCanTopologyFromDeviceInfo,
@@ -149,7 +149,7 @@ interface DashboardProps {
   onTestHudNav: () => Promise<boolean>;
   onClearHudNav: () => Promise<boolean>;
   onTestClusterPopup: () => Promise<boolean>;
-  onSendAbrpNow: () => Promise<{ ok: boolean; error?: string }>;
+  onSendAbrpNow: (overrides?: AbrpSendNowOverrides) => Promise<{ ok: boolean; error?: string }>;
 }
 
 function SettingsRow({
@@ -383,10 +383,12 @@ export function Dashboard({
       ? `MQTT · ${remoteSettings.deviceId || 'configured'}`
       : 'Local Wi-Fi ready'
     : 'Not set up · MQTT or Local Wi-Fi';
-  const drivingActive = drivingSettings.navForwardingEnabled || abrpStats.active;
+  const totalAbrpSent = abrpStats.sentCount + (drivingNativeStatus.abrpBgSentCount ?? 0);
+  const drivingActive =
+    drivingSettings.navForwardingEnabled || abrpStats.active || totalAbrpSent > 0;
   const drivingSubtitle = drivingActive
-    ? abrpStats.sentCount > 0
-      ? `ABRP · ${abrpStats.sentCount} sent`
+    ? totalAbrpSent > 0
+      ? `ABRP · ${totalAbrpSent} sent`
       : 'HUD, popups & ABRP active'
     : 'HUD, ABRP & Android Auto';
 

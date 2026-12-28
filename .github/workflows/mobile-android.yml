@@ -43,6 +43,8 @@ jobs:
         run: npm ci || npm install
 
       - name: Lint, test, and build mobile bundle
+        env:
+          ABRP_API_KEY: ${{ secrets.ABRP_API_KEY }}
         run: |
           npm run mobile:lint
           npm run mobile:test
@@ -76,6 +78,8 @@ jobs:
 
       - name: Build Android Debug APK
         working-directory: mobile/android
+        env:
+          ABRP_API_KEY: ${{ secrets.ABRP_API_KEY }}
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleDebug

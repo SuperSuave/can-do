@@ -1,5 +1,7 @@
 package io.cando.companion;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
@@ -18,20 +20,30 @@ import java.util.regex.Pattern;
 public final class AbrpNativeUploader {
     private static final String ABRP_ENDPOINT = "https://api.iternio.com/1/tlm/send";
     private static final Pattern NUM_PATTERN = Pattern.compile("-?\\d+(?:\\.\\d+)?");
+    private static final Pattern ERRORTEXT_PATTERN = Pattern.compile("\"errortext\"\\s*:\\s*\"([^\"]+)\"");
     private static final ExecutorService sExecutor = Executors.newSingleThreadExecutor();
 
-    private AbrpNativeUploader() {
+    public static final class GpsFix {
+        public final double lat;
+        public final double lon;
+        public final Double elevation;
+        public final Double heading;
+        public final Double speedKph;
+
+        public GpsFix(double lat, double lon, Double elevation, Double heading, Double speedKph) {
+            this.lat = lat;
+            this.lon = lon;
+            this.elevation = elevation;
+            this.heading = heading;
+            this.speedKph = speedKph;
+        }
     }
 
-    public static String buildAbrpStateSyncJson(int reqId) {
-        return "{\"op\":\"state_sync\",\"id\":" + reqId
-            + ",\"entities\":["
-            + "\"bms_display_soc\",\"cond_hv_battery_soc\",\"bms_hv_power_kw\","
-            + "\"bms_hv_voltage\",\"bms_hv_current\",\"bms_temp_min_c\",\"bms_temp_max_c\","
-            + "\"cluster_vehicle_speed\",\"cond_charging\",\"ev_charge_type_active\","
-            + "\"vehicle_gear_state\",\"outdoor_temperature\",\"vehicle_odometer\","
-            + "\"door_locks\",\"remote_climate_state\",\"battery_preconditioning_state\""
-            + "]}";
+    public interface UploadCallback {
+        void onResult(boolean ok, int httpCode, String errorMessage);
+    }
+
+    private AbrpNativeUploader() {
     }
 
     public static Double parseNumber(String raw) {
@@ -65,7 +77,8 @@ public final class AbrpNativeUploader {
         String chargeRaw = safeLower(states.get("cond_charging"));
         String chargeType = safeLower(states.get("ev_charge_type_active"));
         if ((chargeRaw.contains("charging") && !chargeRaw.contains("not charging"))
-            || ((chargeType.contains("dc") || chargeType.contains("ac") || chargeType.contains("ccs"))
+            || ((chargeType.contains("dc") || chargeType.contains("ac") || chargeType.contains("ccs")
+                || chargeType.contains("800v"))
                 && !chargeType.contains("not charging"))) {
             return true;
         }
@@ -74,6 +87,10 @@ public final class AbrpNativeUploader {
     }
 
     public static String buildAbrpTlmJson(Map<String, String> states, long utcSec) {
+        return buildAbrpTlmJson(states, utcSec, null);
+    }
+
+    public static String buildAbrpTlmJson(Map<String, String> states, long utcSec, GpsFix gps) {
         if (states == null) {
             return null;
         }
@@ -85,7 +102,7 @@ public final class AbrpNativeUploader {
             return null;
         }
 
-        StringBuilder sb = new StringBuilder(220);
+        StringBuilder sb = new StringBuilder(280);
         sb.append("{\"utc\":").append(utcSec);
         sb.append(",\"soc\":").append(fmt1(soc));
 
@@ -115,6 +132,8 @@ public final class AbrpNativeUploader {
         Double speed = parseNumber(states.get("cluster_vehicle_speed"));
         if (speed != null && speed >= 0.0) {
             sb.append(",\"speed\":").append(fmt1(speed));
+        } else if (gps != null && gps.speedKph != null && Double.isFinite(gps.speedKph) && gps.speedKph >= 0.0) {
+            sb.append(",\"speed\":").append(fmt1(gps.speedKph));
         }
 
         String gear = safeUpper(states.get("vehicle_gear_state"));
@@ -144,22 +163,51 @@ public final class AbrpNativeUploader {
             sb.append(",\"odometer\":").append(fmt1(odo));
         }
 
+        if (gps != null && Double.isFinite(gps.lat) && Double.isFinite(gps.lon)) {
+            sb.append(",\"lat\":").append(fmt6(gps.lat));
+            sb.append(",\"lon\":").append(fmt6(gps.lon));
+            if (gps.elevation != null && Double.isFinite(gps.elevation)) {
+                sb.append(",\"elevation\":").append(Math.round(gps.elevation));
+            }
+            if (gps.heading != null && Double.isFinite(gps.heading)) {
+                sb.append(",\"heading\":").append(Math.round(gps.heading));
+            }
+        }
+
         sb.append('}');
         return sb.toString();
     }
 
     public static void uploadAsync(String userToken, String apiKey, String tlmJson) {
-        if (userToken == null || userToken.trim().isEmpty() || tlmJson == null || tlmJson.isEmpty()) {
+        uploadAsync(userToken, apiKey, tlmJson, null);
+    }
+
+    public static void uploadAsync(
+        String userToken,
+        String apiKey,
+        String tlmJson,
+        UploadCallback callback
+    ) {
+        String cleanToken = userToken != null ? userToken.trim() : "";
+        String cleanKey = apiKey != null ? apiKey.trim() : "";
+        if (cleanToken.isEmpty() || tlmJson == null || tlmJson.isEmpty()) {
+            if (callback != null) {
+                callback.onResult(false, 0, "Missing ABRP user token or telemetry");
+            }
+            return;
+        }
+        if (cleanKey.isEmpty()) {
+            if (callback != null) {
+                callback.onResult(false, 0, "ABRP API key required (no default key bundled)");
+            }
             return;
         }
         sExecutor.execute(() -> {
             HttpURLConnection conn = null;
             try {
                 StringBuilder urlStr = new StringBuilder(ABRP_ENDPOINT);
-                urlStr.append("?token=").append(URLEncoder.encode(userToken.trim(), StandardCharsets.UTF_8.name()));
-                if (apiKey != null && !apiKey.trim().isEmpty()) {
-                    urlStr.append("&api_key=").append(URLEncoder.encode(apiKey.trim(), StandardCharsets.UTF_8.name()));
-                }
+                urlStr.append("?token=").append(URLEncoder.encode(cleanToken, StandardCharsets.UTF_8.name()));
+                urlStr.append("&api_key=").append(URLEncoder.encode(cleanKey, StandardCharsets.UTF_8.name()));
                 urlStr.append("&tlm=").append(URLEncoder.encode(tlmJson, StandardCharsets.UTF_8.name()));
 
                 URL url = new URL(urlStr.toString());
@@ -167,15 +215,57 @@ public final class AbrpNativeUploader {
                 conn.setRequestMethod("POST");
                 conn.setConnectTimeout(8_000);
                 conn.setReadTimeout(8_000);
-                conn.getResponseCode();
-            } catch (Exception ignored) {
-                // Best-effort cellular telemetry push
+                int code = conn.getResponseCode();
+                if (code >= 200 && code < 300) {
+                    if (callback != null) {
+                        callback.onResult(true, code, null);
+                    }
+                } else {
+                    String errBody = readSmallStream(conn.getErrorStream());
+                    String detail = extractErrorText(errBody);
+                    String msg = detail != null
+                        ? ("ABRP HTTP " + code + ": " + detail)
+                        : ("ABRP HTTP " + code);
+                    if (callback != null) {
+                        callback.onResult(false, code, msg);
+                    }
+                }
+            } catch (Exception e) {
+                if (callback != null) {
+                    String msg = e.getMessage();
+                    callback.onResult(false, 0, msg != null && !msg.isEmpty() ? msg : "ABRP upload failed");
+                }
             } finally {
                 if (conn != null) {
                     conn.disconnect();
                 }
             }
         });
+    }
+
+    static String extractErrorText(String body) {
+        if (body == null || body.isEmpty()) {
+            return null;
+        }
+        Matcher m = ERRORTEXT_PATTERN.matcher(body);
+        return m.find() ? m.group(1).trim() : null;
+    }
+
+    private static String readSmallStream(InputStream in) {
+        if (in == null) return "";
+        try (InputStream stream = in; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[256];
+            int total = 0;
+            int n;
+            while ((n = stream.read(buf)) != -1 && total < 1024) {
+                int take = Math.min(n, 1024 - total);
+                out.write(buf, 0, take);
+                total += take;
+            }
+            return out.toString(StandardCharsets.UTF_8.name());
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     private static String safeLower(String s) {
@@ -192,5 +282,9 @@ public final class AbrpNativeUploader {
 
     private static String fmt2(double v) {
         return String.format(Locale.US, "%.2f", v);
+    }
+
+    private static String fmt6(double v) {
+        return String.format(Locale.US, "%.6f", v);
     }
 }

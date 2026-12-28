@@ -12,8 +12,12 @@ public final class DrivingExtrasStore {
     private static final String KEY_MEDIA_COUNT = "media_count";
     private static final String KEY_ABRP_ENABLED = "abrp_enabled";
     private static final String KEY_ABRP_INTERVAL_SEC = "abrp_interval_sec";
+    private static final String KEY_ABRP_INCLUDE_GPS = "abrp_include_gps";
     private static final String KEY_ABRP_TOKEN = "abrp_token";
     private static final String KEY_ABRP_API_KEY = "abrp_api_key";
+    private static final String KEY_ABRP_SENT_COUNT = "abrp_sent_count";
+    private static final String KEY_ABRP_LAST_SENT_MS = "abrp_last_sent_ms";
+    private static final String KEY_ABRP_LAST_ERROR = "abrp_last_error";
 
     private DrivingExtrasStore() {
     }
@@ -25,6 +29,7 @@ public final class DrivingExtrasStore {
         boolean alertEnabled,
         boolean abrpEnabled,
         int abrpIntervalSec,
+        boolean abrpIncludeGps,
         String abrpToken,
         String abrpApiKey
     ) {
@@ -35,7 +40,9 @@ public final class DrivingExtrasStore {
             .putBoolean(KEY_MEDIA_ENABLED, mediaEnabled)
             .putBoolean(KEY_ALERT_ENABLED, alertEnabled)
             .putBoolean(KEY_ABRP_ENABLED, abrpEnabled)
-            .putInt(KEY_ABRP_INTERVAL_SEC, clampedInterval);
+            .putInt(KEY_ABRP_INTERVAL_SEC, clampedInterval)
+            .putBoolean(KEY_ABRP_INCLUDE_GPS, abrpIncludeGps)
+            .putString(KEY_ABRP_LAST_ERROR, "");
         if (abrpToken != null) {
             ed.putString(KEY_ABRP_TOKEN, abrpToken.trim());
         }
@@ -78,13 +85,35 @@ public final class DrivingExtrasStore {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_MEDIA_COUNT, 0);
     }
 
+    public static boolean hasBundledAbrpApiKey() {
+        String bundled = BuildConfig.DEFAULT_ABRP_API_KEY;
+        return bundled != null && !bundled.trim().isEmpty();
+    }
+
+    public static String getEffectiveAbrpApiKey(Context context) {
+        String custom = getAbrpApiKey(context);
+        if (custom != null && !custom.trim().isEmpty()) {
+            return custom.trim();
+        }
+        String bundled = BuildConfig.DEFAULT_ABRP_API_KEY;
+        return bundled != null ? bundled.trim() : "";
+    }
+
     public static boolean isAbrpReady(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         if (!prefs.getBoolean(KEY_ABRP_ENABLED, false)) {
             return false;
         }
         String tok = prefs.getString(KEY_ABRP_TOKEN, "");
-        return tok != null && !tok.trim().isEmpty();
+        if (tok == null || tok.trim().isEmpty()) {
+            return false;
+        }
+        return !getEffectiveAbrpApiKey(context).isEmpty();
+    }
+
+    public static boolean isAbrpIncludeGps(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_ABRP_INCLUDE_GPS, true);
     }
 
     public static long getAbrpIntervalMs(Context context) {
@@ -99,5 +128,33 @@ public final class DrivingExtrasStore {
 
     public static String getAbrpApiKey(Context context) {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_ABRP_API_KEY, "");
+    }
+
+    public static void recordAbrpSuccess(Context context, long sentAtMs) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit()
+            .putInt(KEY_ABRP_SENT_COUNT, prefs.getInt(KEY_ABRP_SENT_COUNT, 0) + 1)
+            .putLong(KEY_ABRP_LAST_SENT_MS, sentAtMs)
+            .putString(KEY_ABRP_LAST_ERROR, "")
+            .apply();
+    }
+
+    public static void recordAbrpError(Context context, String error) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit()
+            .putString(KEY_ABRP_LAST_ERROR, error != null ? error : "ABRP upload failed")
+            .apply();
+    }
+
+    public static int getAbrpSentCount(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_ABRP_SENT_COUNT, 0);
+    }
+
+    public static long getAbrpLastSentMs(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong(KEY_ABRP_LAST_SENT_MS, 0L);
+    }
+
+    public static String getAbrpLastError(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_ABRP_LAST_ERROR, "");
     }
 }

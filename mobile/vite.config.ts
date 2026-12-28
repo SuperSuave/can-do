@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 
 const VIRTUAL_VEHICLES_ID = 'virtual:can-do-vehicles';
 const RESOLVED_VIRTUAL_VEHICLES_ID = '\0' + VIRTUAL_VEHICLES_ID;
@@ -45,26 +45,38 @@ function canDoVehiclesPlugin(): Plugin {
   };
 }
 
-export default defineConfig({
-  base: './',
-  define: {
-    __APP_VERSION__: JSON.stringify(appVersion),
-    __CAN_DO_VERSION__: JSON.stringify(appVersion),
-  },
-  build: {
-    outDir: 'dist',
-    emptyOutDir: true,
-  },
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, 'src'),
-      '@frontend': path.resolve(__dirname, '../frontend/src'),
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, __dirname, '');
+  const defaultAbrpApiKey = (
+    process.env.ABRP_API_KEY ||
+    process.env.VITE_ABRP_API_KEY ||
+    env.ABRP_API_KEY ||
+    env.VITE_ABRP_API_KEY ||
+    ''
+  ).trim();
+
+  return {
+    base: './',
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+      __CAN_DO_VERSION__: JSON.stringify(appVersion),
+      __DEFAULT_ABRP_API_KEY__: JSON.stringify(defaultAbrpApiKey),
     },
-  },
-  server: {
-    fs: {
-      allow: ['..'],
+    build: {
+      outDir: 'dist',
+      emptyOutDir: true,
     },
-  },
-  plugins: [react(), tailwindcss(), canDoVehiclesPlugin()],
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, 'src'),
+        '@frontend': path.resolve(__dirname, '../frontend/src'),
+      },
+    },
+    server: {
+      fs: {
+        allow: ['..'],
+      },
+    },
+    plugins: [react(), tailwindcss(), canDoVehiclesPlugin()],
+  };
 });

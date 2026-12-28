@@ -48,6 +48,7 @@ public class DrivingExtrasPlugin extends Plugin {
         boolean alertEnabled = Boolean.TRUE.equals(call.getBoolean("alertPopupEnabled", false));
         boolean abrpEnabled = Boolean.TRUE.equals(call.getBoolean("abrpEnabled", false));
         Integer abrpIntervalSec = call.getInt("abrpIntervalSec", 5);
+        boolean abrpIncludeGps = Boolean.TRUE.equals(call.getBoolean("abrpIncludeGps", true));
         String abrpToken = call.getString("abrpUserToken", null);
         String abrpApiKey = call.getString("abrpApiKey", null);
         DrivingExtrasStore.saveConfig(
@@ -57,6 +58,7 @@ public class DrivingExtrasPlugin extends Plugin {
             alertEnabled,
             abrpEnabled,
             abrpIntervalSec != null ? abrpIntervalSec : 5,
+            abrpIncludeGps,
             abrpToken,
             abrpApiKey
         );
@@ -78,6 +80,10 @@ public class DrivingExtrasPlugin extends Plugin {
         ret.put("navForwardedCount", DrivingExtrasStore.getNavCount(ctx));
         ret.put("mediaForwardedCount", DrivingExtrasStore.getMediaCount(ctx));
         ret.put("navDebugLogCount", NavDebugLogger.getEntryCount(ctx));
+        ret.put("abrpBgSentCount", DrivingExtrasStore.getAbrpSentCount(ctx));
+        ret.put("abrpBgLastSentAtMs", DrivingExtrasStore.getAbrpLastSentMs(ctx));
+        ret.put("abrpBgLastError", DrivingExtrasStore.getAbrpLastError(ctx));
+        ret.put("abrpHasBundledApiKey", DrivingExtrasStore.hasBundledAbrpApiKey());
         call.resolve(ret);
     }
 

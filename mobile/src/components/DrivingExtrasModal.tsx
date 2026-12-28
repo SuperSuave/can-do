@@ -13,7 +13,11 @@ import {
 } from 'lucide-react';
 import { DrivingExtrasBridge, type DrivingExtrasNativeStatus } from '../ble/drivingExtras';
 import type { DrivingExtrasSettings } from '../ble/storage';
-import type { AbrpRelayStats } from '../driving/abrpRelay';
+import {
+  DEFAULT_ABRP_API_KEY,
+  type AbrpRelayStats,
+  type AbrpSendNowOverrides,
+} from '../driving/abrpRelay';
 import { ModalDialog } from './ModalDialog';
 
 interface DrivingExtrasModalProps {
@@ -33,7 +37,7 @@ interface DrivingExtrasModalProps {
   onTestHudNav: () => Promise<boolean>;
   onClearHudNav: () => Promise<boolean>;
   onTestClusterPopup: () => Promise<boolean>;
-  onSendAbrpNow: () => Promise<{ ok: boolean; error?: string }>;
+  onSendAbrpNow: (overrides?: AbrpSendNowOverrides) => Promise<{ ok: boolean; error?: string }>;
   onClose: () => void;
 }
 
@@ -57,8 +61,10 @@ export function DrivingExtrasModal({
   const [tokenInput, setTokenInput] = useState('');
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [clearToken, setClearToken] = useState(false);
+  const [clearApiKey, setClearApiKey] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [liveStatus, setLiveStatus] = useState<DrivingExtrasNativeStatus>(nativeStatus);
   const [debugLogCount, setDebugLogCount] = useState<number>(nativeStatus.navDebugLogCount ?? 0);
 
   useEffect(() => {
@@ -67,26 +73,34 @@ export function DrivingExtrasModal({
     setTokenInput('');
     setApiKeyInput('');
     setClearToken(false);
+    setClearApiKey(false);
     setFeedback(null);
+    setLiveStatus(nativeStatus);
     setDebugLogCount(nativeStatus.navDebugLogCount ?? 0);
     if (nativeStatus.platform === 'android') {
       void DrivingExtrasBridge.getStatus().then((st) => {
+        setLiveStatus(st);
         setDebugLogCount(st.navDebugLogCount ?? 0);
       });
     }
-  }, [open, settings, nativeStatus.navDebugLogCount, nativeStatus.platform]);
+  }, [open, settings, nativeStatus]);
 
   const handleSave = async () => {
     setSaving(true);
     try {
       const tokenUpdate = clearToken ? '' : tokenInput.trim().length > 0 ? tokenInput.trim() : null;
-      const apiUpdate = apiKeyInput.trim().length > 0 ? apiKeyInput.trim() : null;
+      const apiUpdate = clearApiKey ? '' : apiKeyInput.trim().length > 0 ? apiKeyInput.trim() : null;
       await onSave(draft, tokenUpdate, apiUpdate);
       onClose();
     } finally {
       setSaving(false);
     }
   };
+
+  const hasBundledApiKey =
+    DEFAULT_ABRP_API_KEY.length > 0 || Boolean(liveStatus.abrpHasBundledApiKey);
+  const totalAbrpSent = abrpStats.sentCount + (liveStatus.abrpBgSentCount ?? 0);
+  const latestAbrpError = abrpStats.lastError || liveStatus.abrpBgLastError || null;
 
   const renderToggle = (checked: boolean, onToggle: () => void) => (
     <button
@@ -103,7 +117,7 @@ export function DrivingExtrasModal({
   return (
     <ModalDialog
       open={open}
-      title="Android Driving Extras"
+      title={liveStatus.platform === 'android' ? 'Android Driving Extras' : 'Driving Extras'}
       subtitle="Head-up display directions, dashboard popups, A Better Routeplanner data, and Android Auto"
       onClose={onClose}
     >
@@ -300,15 +314,36 @@ export function DrivingExtrasModal({
 
           <div>
             <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--muted)' }}>
-              ABRP API key (optional)
+              {hasBundledApiKey ? 'ABRP API key (optional override)' : 'ABRP API key (required for this build)'}
             </label>
             <input
               type="password"
               value={apiKeyInput}
-              onChange={(e) => setApiKeyInput(e.target.value)}
-              placeholder={hasSavedAbrpApiKey ? '•••••••• (saved)' : 'Optional'}
+              onChange={(e) => {
+                setApiKeyInput(e.target.value);
+                setClearApiKey(false);
+              }}
+              placeholder={
+                hasSavedAbrpApiKey && !clearApiKey
+                  ? '•••••••• (saved securely)'
+                  : hasBundledApiKey
+                    ? 'Leave blank to use built-in CAN Do key'
+                    : 'Paste telemetry API key from abetterrouteplanner.com/resources/api'
+              }
               className="w-full px-3 py-2 rounded-xl text-xs font-mono border outline-none"
             />
+            <div className="flex items-center justify-between mt-1 text-[10px]" style={{ color: 'var(--muted)' }}>
+              <span>
+                {hasBundledApiKey
+                  ? 'CAN Do telemetry key built in'
+                  : 'Required by ABRP (free telemetry key on ABRP site)'}
+              </span>
+              {hasSavedAbrpApiKey && !clearApiKey && (
+                <button type="button" onClick={() => setClearApiKey(true)} className="underline">
+                  Clear key
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-2">
@@ -341,13 +376,26 @@ export function DrivingExtrasModal({
 
           <div className="flex items-center justify-between gap-2 pt-1 text-[11px]" style={{ color: 'var(--muted)' }}>
             <span>
-              Sent: <strong className="font-mono">{abrpStats.sentCount}</strong>
-              {abrpStats.lastError ? ` · ${abrpStats.lastError}` : ''}
+              Sent: <strong className="font-mono">{totalAbrpSent}</strong>
+              {latestAbrpError ? ` · ${latestAbrpError}` : ''}
             </span>
             <button
               type="button"
               onClick={() => {
-                void onSendAbrpNow().then((res) =>
+                const overrides: AbrpSendNowOverrides = {
+                  includeGps: draft.abrpIncludeGps,
+                  ...(clearToken
+                    ? { userToken: '' }
+                    : tokenInput.trim().length > 0
+                      ? { userToken: tokenInput.trim() }
+                      : {}),
+                  ...(clearApiKey
+                    ? { apiKey: '' }
+                    : apiKeyInput.trim().length > 0
+                      ? { apiKey: apiKeyInput.trim() }
+                      : {}),
+                };
+                void onSendAbrpNow(overrides).then((res) =>
                   setFeedback(res.ok ? 'Sent live data to ABRP.' : res.error || 'Could not send to ABRP.')
                 );
               }}
