@@ -1491,7 +1491,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   ) => {
     const activeHoldKey = holdKey || entity;
 
-    // Driving-safe mode: block commands that can unlock or open the car while moving.
+    // Driving-safe mode: block opening the tailgate or charge port while moving.
     const driveBlock = getDrivingBlockReason(entity, cmd, drivingContextRef.current);
     if (driveBlock) {
       optimisticHoldRef.current.clearHold(activeHoldKey);
@@ -2668,12 +2668,19 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       passengerTempFRef.current = targetF;
       syncHold('climate_passenger_temp', String(targetF));
     }
-    dispatchCommand('climate_driver_temp', `${targetF}°F`, `Cabin Target Temp: ${displayVal}°${tempUnit}`);
+    dispatchCommand(
+      'climate_driver_temp',
+      `${targetF}°F`,
+      driverOnlyRef.current === true
+        ? `Driver Target Temp: ${displayVal}°${tempUnit}`
+        : `Cabin Target Temp: ${displayVal}°${tempUnit}`
+    );
   };
 
   const isThermalBannerActive = hvacPower === true || climateStartAnim === 'starting';
   const isCoolingBanner = acActive === true && heatActive !== true;
   const isSyncedMode = climateSync !== false;
+  const isSingleTempLayout = isSyncedMode || driverOnly === true;
   const displayTargetTemp =
     driverTemp !== null
       ? `${driverTemp}°${tempUnit}`
@@ -3703,7 +3710,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 <div>
                   <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums tracking-tight text-foreground leading-none">
                     {driverTemp !== null
-                      ? isSyncedMode || passengerTemp === null || passengerTemp === driverTemp
+                      ? isSingleTempLayout || passengerTemp === null || passengerTemp === driverTemp
                         ? `${driverTemp}°${tempUnit}`
                         : `${driverTemp}° / ${passengerTemp}°`
                       : ''}
@@ -4681,21 +4688,23 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
                     <div className="p-5 space-y-4">
                       {/* Unified or Split Temperature Dial + Quick Presets */}
-                      {isSyncedMode ? (
+                      {isSingleTempLayout ? (
                         <div className="p-3.5 rounded-2xl dash-tactile-well space-y-3">
                           <div className="flex items-center justify-center gap-4">
                             <button
                               type="button"
                               id="driver-temp-down"
                               onClick={() => adjustTemp(true, -1)}
-                              aria-label="Decrease cabin temperature"
+                              aria-label={driverOnly === true ? 'Decrease driver temperature' : 'Decrease cabin temperature'}
                               className="w-10 h-10 rounded-full dash-tactile-icon-btn text-foreground flex items-center justify-center cursor-pointer shrink-0"
                             >
                               <Minus className="w-4 h-4" />
                             </button>
 
                             <div className="text-center min-w-[116px]">
-                              <span className="text-[11px] font-medium text-muted block">Cabin Target (Synced)</span>
+                              <span className="text-[11px] font-medium text-muted block">
+                                {driverOnly === true ? 'Driver Target (Driver Only)' : 'Cabin Target (Synced)'}
+                              </span>
                               <span className="text-3xl font-bold font-mono tabular-nums text-foreground tracking-tight leading-tight">
                                 {driverTemp !== null ? `${driverTemp}°${tempUnit}` : '--'}
                               </span>
@@ -4705,7 +4714,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               type="button"
                               id="driver-temp-up"
                               onClick={() => adjustTemp(true, 1)}
-                              aria-label="Increase cabin temperature"
+                              aria-label={driverOnly === true ? 'Increase driver temperature' : 'Increase cabin temperature'}
                               className="w-10 h-10 rounded-full dash-tactile-icon-btn text-foreground flex items-center justify-center cursor-pointer shrink-0"
                             >
                               <Plus className="w-4 h-4" />
