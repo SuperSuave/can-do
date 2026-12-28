@@ -5203,7 +5203,10 @@ void can_rx_task(void* arg) {
                 twai_message_t fwd_msg = rx_msg;
                 fwd_result_t pre_res = precondition_fwd_hook(&fwd_msg, dst_bus);
                 fwd_result_t hud_res = (pre_res != FWD_BLOCK) ? hud_nav_fwd(&fwd_msg, dst_bus) : FWD_BLOCK;
-                bool blocked_by_hsm = (pre_res == FWD_BLOCK || hud_res == FWD_BLOCK);
+                fwd_result_t rc_res = (pre_res != FWD_BLOCK && hud_res != FWD_BLOCK)
+                                          ? remote_climate_fwd_hook(&fwd_msg, dst_bus)
+                                          : FWD_BLOCK;
+                bool blocked_by_hsm = (pre_res == FWD_BLOCK || hud_res == FWD_BLOCK || rc_res == FWD_BLOCK);
                 bool blocked_by_catalog = !blocked_by_hsm &&
                     g_has_mitm_rules.load(std::memory_order_acquire) &&
                     mitm_should_block_bridged_frame(rx_msg.identifier, static_cast<uint8_t>(frame_bus),
@@ -5212,7 +5215,7 @@ void can_rx_task(void* arg) {
                 if (!blocked_by_hsm && !blocked_by_catalog) {
                     can_fd_frame_t fwd_fd = rx_fd_msg;
                     fwd_fd.bus = static_cast<uint8_t>(dst_bus);
-                    if (pre_res == FWD_MODIFIED || hud_res == FWD_MODIFIED) {
+                    if (pre_res == FWD_MODIFIED || hud_res == FWD_MODIFIED || rc_res == FWD_MODIFIED) {
                         uint8_t copy_len = fwd_msg.data_length_code > 8 ? 8 : fwd_msg.data_length_code;
                         if (copy_len > 0) {
                             memcpy(fwd_fd.data, fwd_msg.data, copy_len);

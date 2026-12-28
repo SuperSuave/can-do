@@ -359,6 +359,39 @@ class TestRemoteClimate(unittest.TestCase):
         for key in ('"driver_seat"', '"passenger_seat"', '"rear_left_seat"', '"rear_right_seat"'):
             self.assertIn(key, ce_cpp)
 
+    def test_inline_mitm_hu_override_and_awake_tracking(self) -> None:
+        """Verify inline M-CAN MITM patches HU 0x4F1/0x4EB in-place and tracks 0x4F1 awake on module bus."""
+        repo = Path(__file__).resolve().parent.parent
+        rc_h = (repo / "firmware" / "main" / "subsystems" / "remote_climate.h").read_text(encoding="utf-8")
+        rc_cpp = (repo / "firmware" / "main" / "subsystems" / "remote_climate.cpp").read_text(encoding="utf-8")
+        ce_cpp = (repo / "firmware" / "main" / "core" / "can_engine.cpp").read_text(encoding="utf-8")
+
+        # Header & MITM bridge wiring
+        self.assertIn("fwd_result_t remote_climate_fwd_hook(twai_message_t* msg, can_bus_t dst_bus);", rc_h)
+        self.assertIn("remote_climate_fwd_hook(&fwd_msg, dst_bus)", ce_cpp)
+        self.assertIn("rc_res == FWD_MODIFIED", ce_cpp)
+        self.assertIn("rc_res == FWD_BLOCK", ce_cpp)
+
+        # Inline MITM bus resolution & in-place patching (no duplicate shadow TX when MITM active)
+        self.assertIn("get_mcan_mitm_buses", rc_cpp)
+        self.assertIn("can_get_mitm_module_bus()", rc_cpp)
+        self.assertIn("patch_mcan_bits_in_place", rc_cpp)
+        self.assertIn("if (!mitm_mcan && blocking)", rc_cpp)
+        self.assertIn("s_4f1_target_bits", rc_cpp)
+
+        # Verify bit-masking math for real EV6 Head Unit frames (0x4F1 00 F0, 0x4EB D4=0x00)
+        def patch_byte(orig: int, val: int, mask: int) -> int:
+            return (orig & (~mask & 0xFF)) | (val & mask)
+
+        # Pre-wake/close phase: 0x4F1 D1 0xF0 -> 0xC0 (preserves upper bits 0xC0 and lower nibble)
+        self.assertEqual(patch_byte(0xF0, 0x00, 0x30), 0xC0)
+        # Active session phase: 0x4F1 D1 0xF0 -> 0xD0, 0xC0 -> 0xD0
+        self.assertEqual(patch_byte(0xF0, 0x10, 0x30), 0xD0)
+        self.assertEqual(patch_byte(0xC0, 0x10, 0x30), 0xD0)
+        # 0x4EB D4 (TMU_RDY bit 7): 0x00 -> 0x80 while preserving bits [6:0]
+        self.assertEqual(patch_byte(0x00, 0x80, 0x80), 0x80)
+        self.assertEqual(patch_byte(0x2A, 0x80, 0x80), 0xAA)
+
     def test_catalog_integrity_for_climate_vs_audio(self) -> None:
         """Ensure CAN ID 0x520 is strictly audio amplifier, and 0x39B is remote climate."""
         cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"

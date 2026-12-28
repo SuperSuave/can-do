@@ -62,6 +62,7 @@ static std::atomic<uint8_t>  s_car_climate{0};         // 0=unknown, 1=ON (0x2AD
 static std::atomic<uint32_t> s_last_4f1_ms{0};         // last M-CAN HU 0x4F1 seen (0 = never)
 static std::atomic<bool>     s_car_awake{false};       // HU was seen on 0x4F1 within 2 s at attempt start
 static std::atomic<bool>     s_do_prewake{false};      // sleeping-car preamble for this START
+static std::atomic<uint8_t>  s_4f1_target_bits{0x10U}; // desired 0x4F1 D1[5:4]: 0x00 (C0 prewake/close) or 0x10 (D0 active)
 static std::atomic<uint16_t> s_next_plan_id{1};
 
 // Protected by s_climate_mutex
@@ -118,6 +119,21 @@ static bool get_mcan_bus(can_bus_t* out_bus) {
         return false;
     }
     if (out_bus) *out_bus = bus;
+    return true;
+}
+
+static bool get_mcan_mitm_buses(can_bus_t* out_vehicle_bus, can_bus_t* out_module_bus) {
+    if (!can_is_mitm_bridge_active()) {
+        return false;
+    }
+    const CanTopology topo = parser_get_can_topology();
+    if (topo.can0 != LogicalBus::M_CAN || topo.can1 != LogicalBus::M_CAN) {
+        return false;
+    }
+    const can_bus_t veh = can_get_mitm_vehicle_bus();
+    const can_bus_t mod = can_get_mitm_module_bus();
+    if (out_vehicle_bus) *out_vehicle_bus = veh;
+    if (out_module_bus) *out_module_bus = mod;
     return true;
 }
 
@@ -199,6 +215,23 @@ static void local_ican_sink_emit(uint32_t offset_ms, uint32_t can_id, const uint
     (void)offset_ms;
     const can_bus_t bus = *static_cast<const can_bus_t*>(ctx);
     send_frame_on(bus, can_id, data);
+}
+
+// Inline MITM in-place patch: overwrite only the masked bits in `byte_idx` before
+// forwarding Head Unit -> Vehicle, eliminating duplicate frames and bus contention.
+static fwd_result_t patch_mcan_bits_in_place(twai_message_t* msg,
+                                             uint8_t byte_idx, uint8_t value, uint8_t mask,
+                                             std::atomic<uint32_t>& counter) {
+    if (!msg || msg->data_length_code <= byte_idx || msg->data_length_code > 8U) {
+        return FWD_PASSTHROUGH;
+    }
+    const uint8_t next = static_cast<uint8_t>((msg->data[byte_idx] & ~mask) | (value & mask));
+    if (msg->data[byte_idx] == next) {
+        return FWD_PASSTHROUGH;
+    }
+    msg->data[byte_idx] = next;
+    counter.fetch_add(1U, std::memory_order_relaxed);
+    return FWD_MODIFIED;
 }
 
 // Non-blocking parallel-tap shadow TX: copy the head unit's frame, overwrite only the
@@ -303,6 +336,7 @@ static void emit_mcan_frames_for_tick(ClimateCmd cmd, uint32_t raw_tick, bool do
     // 3.0 s of 0x4F1 00 C0, then F3 43 / F3 C3 envelope
     if (cmd == ClimateCmd::START && do_prewake) {
         if (raw_tick < CLIMATE_PREWAKE_TICKS) {
+            s_4f1_target_bits.store(0x00U, std::memory_order_relaxed);
             if (raw_tick < CLIMATE_BURST_TICKS || (raw_tick % CLIMATE_KEEPALIVE_TICKS) == 0U) {
                 send_mcan_frame(CLIMATE_WAKE_FRAME_ID, IDLE_DATA);
             }
@@ -310,10 +344,12 @@ static void emit_mcan_frames_for_tick(ClimateCmd cmd, uint32_t raw_tick, bool do
         }
         const uint32_t since = raw_tick - CLIMATE_PREWAKE_TICKS;
         if (since < CLIMATE_BURST_TICKS) {
+            s_4f1_target_bits.store(0x00U, std::memory_order_relaxed);
             send_mcan_frame(CLIMATE_REQUEST_FRAME_ID, SESSION_OPEN_DATA);
             return;
         }
         if (since < 2U * CLIMATE_BURST_TICKS) {
+            s_4f1_target_bits.store(0x10U, std::memory_order_relaxed);
             send_mcan_frame(CLIMATE_WAKE_FRAME_ID, WAKE_DATA);
             send_mcan_frame(CLIMATE_REQUEST_FRAME_ID, SESSION_COMMIT_DATA);
             return;
@@ -330,11 +366,13 @@ static void emit_mcan_frames_for_tick(ClimateCmd cmd, uint32_t raw_tick, bool do
     const uint32_t tra0 = app0 + CLIMATE_BURST_TICKS;       // 32
 
     if (t < CLIMATE_BURST_TICKS) {
+        s_4f1_target_bits.store(0x10U, std::memory_order_relaxed);
         send_mcan_frame(CLIMATE_WAKE_FRAME_ID, WAKE_DATA);
         return;
     }
 
     if (t < CLIMATE_SEQUENCE_TICKS) {
+        s_4f1_target_bits.store(0x10U, std::memory_order_relaxed);
         if (t >= req0 && t < app0) {
             if (cmd == ClimateCmd::START) {
                 uint8_t payload[8];
@@ -364,6 +402,7 @@ static void emit_mcan_frames_for_tick(ClimateCmd cmd, uint32_t raw_tick, bool do
         }
     } else if (t < CLIMATE_CLEAR_TICKS) {
         // Close the M-CAN session window (0x4F1 00 C0)
+        s_4f1_target_bits.store(0x00U, std::memory_order_relaxed);
         send_mcan_frame(CLIMATE_WAKE_FRAME_ID, IDLE_DATA);
     }
 }
@@ -373,24 +412,36 @@ void remote_climate_rx_hook(const twai_message_t* msg, can_bus_t rx_bus) {
         return;
     }
 
+    can_bus_t mcan_veh_bus = CAN_BUS_0;
+    can_bus_t mcan_mod_bus = CAN_BUS_1;
+    const bool mitm_mcan = get_mcan_mitm_buses(&mcan_veh_bus, &mcan_mod_bus);
+
     can_bus_t mcan_bus = CAN_BUS_0;
-    const bool on_mcan = get_mcan_bus(&mcan_bus) && (rx_bus == mcan_bus);
+    const bool on_mcan = mitm_mcan ? (rx_bus == mcan_veh_bus)
+                                   : (get_mcan_bus(&mcan_bus) && (rx_bus == mcan_bus));
+    // In inline MITM mode, Head Unit frames (0x4F1/0x4EB) originate on the module bus;
+    // in parallel-tap mode, they arrive on the single shared M-CAN bus.
+    const bool on_hu_mcan = mitm_mcan ? (rx_bus == mcan_mod_bus) : on_mcan;
 
-    if (on_mcan && !msg->extd && !msg->rtr) {
+    if (on_hu_mcan && !msg->extd && !msg->rtr) {
         const bool blocking = is_sequence_active();
+        const uint8_t target_4f1 = s_4f1_target_bits.load(std::memory_order_relaxed);
 
-        // Track M-CAN head-unit keepalive traffic (0x4F1 runs at 1 Hz while awake)
+        // Track M-CAN head-unit keepalive traffic (0x4F1 runs at 1 Hz while awake).
+        // In inline MITM mode, frames on the module bus always come from the real HU;
+        // in parallel-tap mode, ignore our own echoed override bits while blocking.
         if (msg->identifier == CLIMATE_WAKE_FRAME_ID &&
             (msg->data[1] & 0xC0U) != 0U &&
-            !(blocking && (msg->data[1] & 0x30U) == 0x10U)) {
+            (mitm_mcan || !(blocking && (msg->data[1] & 0x30U) == target_4f1))) {
             uint32_t now = now_ms_u32();
             s_last_4f1_ms.store(now ? now : 1U, std::memory_order_relaxed);
         }
 
-        // Shadow conflicting head-unit frames immediately on M-CAN while active
-        if (blocking) {
+        // Parallel-tap fallback: shadow conflicting head-unit frames immediately on M-CAN.
+        // In inline MITM mode, remote_climate_fwd_hook() patches them in-place instead.
+        if (!mitm_mcan && blocking) {
             if (msg->identifier == CLIMATE_WAKE_FRAME_ID) {
-                override_mcan_bits(mcan_bus, msg, 1U, 0x10U, 0x30U, s_ov_4f1);
+                override_mcan_bits(mcan_bus, msg, 1U, target_4f1, 0x30U, s_ov_4f1);
             } else if (msg->identifier == CLIMATE_HU_STATUS_FRAME_ID) {
                 override_mcan_bits(mcan_bus, msg, 4U, 0x80U, 0x80U, s_ov_4eb);
             }
@@ -415,6 +466,26 @@ void remote_climate_rx_hook(const twai_message_t* msg, can_bus_t rx_bus) {
             }
         }
     }
+}
+
+fwd_result_t remote_climate_fwd_hook(twai_message_t* msg, can_bus_t dst_bus) {
+    if (!msg || msg->extd || msg->rtr || !is_sequence_active()) {
+        return FWD_PASSTHROUGH;
+    }
+
+    can_bus_t mcan_veh_bus = CAN_BUS_0;
+    if (!get_mcan_mitm_buses(&mcan_veh_bus, nullptr) || dst_bus != mcan_veh_bus) {
+        return FWD_PASSTHROUGH;
+    }
+
+    if (msg->identifier == CLIMATE_WAKE_FRAME_ID) {
+        const uint8_t target_4f1 = s_4f1_target_bits.load(std::memory_order_relaxed);
+        return patch_mcan_bits_in_place(msg, 1U, target_4f1, 0x30U, s_ov_4f1);
+    }
+    if (msg->identifier == CLIMATE_HU_STATUS_FRAME_ID) {
+        return patch_mcan_bits_in_place(msg, 4U, 0x80U, 0x80U, s_ov_4eb);
+    }
+    return FWD_PASSTHROUGH;
 }
 
 void remote_climate_on_relay_ready(const char* relay_id) {
@@ -489,6 +560,7 @@ static void run_climate_sequence(ClimateCmd cmd) {
 
         s_car_awake.store(awake, std::memory_order_relaxed);
         s_do_prewake.store(do_prewake, std::memory_order_relaxed);
+        s_4f1_target_bits.store(do_prewake ? 0x00U : 0x10U, std::memory_order_relaxed);
 
         // Keep S3 out of Standby and transceivers awake through the entire attempt + retry margin
         can_engine_wake_from_standby();
