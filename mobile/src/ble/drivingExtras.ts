@@ -17,6 +17,7 @@ export interface DrivingExtrasNativeStatus {
   androidAutoSupported: boolean;
   navForwardedCount: number;
   mediaForwardedCount: number;
+  navDebugLogCount?: number;
 }
 
 export interface BleForwardRawEvent {
@@ -32,6 +33,9 @@ interface DrivingExtrasPlugin {
     hvPowerText: string;
     battTempText: string;
   }): Promise<{ synced: boolean }>;
+  getNavDebugLog(): Promise<{ log: string; count: number }>;
+  copyNavDebugLog(): Promise<{ copied: boolean; count: number; chars: number }>;
+  clearNavDebugLog(): Promise<{ cleared: boolean }>;
   addListener(
     eventName: 'bleForwardRaw',
     listenerFunc: (event: BleForwardRawEvent) => void
@@ -47,6 +51,7 @@ const WEB_FALLBACK_STATUS: DrivingExtrasNativeStatus = {
   androidAutoSupported: false,
   navForwardedCount: 0,
   mediaForwardedCount: 0,
+  navDebugLogCount: 0,
 };
 
 export const DrivingExtrasBridge = {
@@ -89,6 +94,34 @@ export const DrivingExtrasBridge = {
       await NativeDrivingExtras.syncBmsTelemetry({ hvPowerText, battTempText });
     } catch {
       // Ignore
+    }
+  },
+
+  async getNavDebugLog(): Promise<{ log: string; count: number }> {
+    if (!this.isNativeSupported()) return { log: '', count: 0 };
+    try {
+      return await NativeDrivingExtras.getNavDebugLog();
+    } catch {
+      return { log: '', count: 0 };
+    }
+  },
+
+  async copyNavDebugLog(): Promise<{ copied: boolean; count: number; chars: number }> {
+    if (!this.isNativeSupported()) return { copied: false, count: 0, chars: 0 };
+    try {
+      return await NativeDrivingExtras.copyNavDebugLog();
+    } catch {
+      return { copied: false, count: 0, chars: 0 };
+    }
+  },
+
+  async clearNavDebugLog(): Promise<boolean> {
+    if (!this.isNativeSupported()) return false;
+    try {
+      const res = await NativeDrivingExtras.clearNavDebugLog();
+      return Boolean(res?.cleared);
+    } catch {
+      return false;
     }
   },
 

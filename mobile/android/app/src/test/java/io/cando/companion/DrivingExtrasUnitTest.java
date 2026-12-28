@@ -28,11 +28,119 @@ public class DrivingExtrasUnitTest {
         assertTrue(nav.barGraph >= 1 && nav.barGraph <= 8);
         assertFalse(nav.cameraAlert);
         assertEquals("Main St", nav.street);
+        assertTrue(nav.imperial);
 
         String json = NavNotificationParser.buildNavJson(42, nav);
         assertTrue(json.contains("\"op\":\"nav\""));
         assertTrue(json.contains("\"icon\":13"));
+        assertTrue(json.contains("\"unit\":\"imperial\""));
         assertTrue(json.contains("\"street\":\"Main St\""));
+    }
+
+    @Test
+    public void navParser_googleMapsCarNavExtenderEmpiricalCaptures() {
+        // Empirical DHU capture 1: "Arrive 11:31 AM" in subText MUST NOT trigger ICON_DESTINATION (0x03)
+        // and non-breaking space in "0\u00a0ft" MUST parse as 0m imperial.
+        NavNotificationParser.ParsedNav headToward = NavNotificationParser.parseRichNavigation(
+            "Head toward Calle Cataldo",
+            "",
+            "Arrive 11:31 AM",
+            "toward Calle Cataldo",
+            "0\u00a0ft",
+            "0\u00a0ft",
+            "toward Calle Cataldo",
+            NavNotificationParser.ArrowHint.STRAIGHT
+        );
+        assertNotNull(headToward);
+        assertEquals(NavNotificationParser.ICON_STRAIGHT, headToward.icon);
+        assertEquals(0, headToward.directionDeg);
+        assertEquals(0, headToward.distanceMeters);
+        assertTrue(headToward.imperial);
+        assertEquals("Calle Cataldo", headToward.street);
+
+        // Empirical DHU capture 2: Exit 31 Valley Pkwy with full spoken title + clean CarNavExtender street
+        NavNotificationParser.ParsedNav exitRight = NavNotificationParser.parseRichNavigation(
+            "27mi · Use the right lane to take exit 31 for Valley Pkwy",
+            "",
+            "Arrive 12:22 PM",
+            "Exit 31 Valley Pkwy",
+            "27\u00a0mi",
+            "27\u00a0mi",
+            "Exit 31 Valley Pkwy",
+            NavNotificationParser.ArrowHint.STRAIGHT
+        );
+        assertNotNull(exitRight);
+        assertEquals(NavNotificationParser.ICON_OFFRAMP_RIGHT, exitRight.icon);
+        assertEquals(45, exitRight.directionDeg);
+        assertEquals(43452, exitRight.distanceMeters);
+        assertTrue(exitRight.imperial);
+        assertEquals("Exit 31 Valley Pkwy", exitRight.street);
+
+        // Street name containing "right" ("Wright Ave") must NOT trigger a right turn
+        NavNotificationParser.ParsedNav wrightAve = NavNotificationParser.parseRichNavigation(
+            "0.4 mi · Continue onto Wright Ave",
+            "",
+            "Arrive 12:30 PM",
+            "Wright Ave",
+            "0.4\u00a0mi",
+            "",
+            "",
+            NavNotificationParser.ArrowHint.STRAIGHT
+        );
+        assertNotNull(wrightAve);
+        assertEquals(NavNotificationParser.ICON_STRAIGHT, wrightAve.icon);
+        assertEquals("Wright Ave", wrightAve.street);
+
+        // When text has no maneuver keyword, bitmap ArrowHint supplies the turn direction
+        NavNotificationParser.ParsedNav iconFallback = NavNotificationParser.parseRichNavigation(
+            "400 ft · Main St",
+            "",
+            "Arrive 12:31 PM",
+            "Main St",
+            "400\u00a0ft",
+            "",
+            "",
+            NavNotificationParser.ArrowHint.LEFT
+        );
+        assertNotNull(iconFallback);
+        assertEquals(NavNotificationParser.ICON_TURN_LEFT, iconFallback.icon);
+        assertEquals(270, iconFallback.directionDeg);
+        assertEquals("Main St", iconFallback.street);
+
+        assertTrue(NavNotificationParser.isIdlePlaceholderText("Driving with Google Maps", ""));
+        assertTrue(NavNotificationParser.isIdlePlaceholderText("Starting navigation…", ""));
+        assertFalse(NavNotificationParser.isIdlePlaceholderText("Head toward Calle Cataldo", ""));
+    }
+
+    @Test
+    public void navParser_arrowMaskClassifierGeometry() {
+        // Straight up-arrow (matching empirical Google Maps LargeIcon silhouette)
+        boolean[][] straight = new boolean[16][16];
+        for (int y = 3; y <= 13; y++) { straight[y][7] = true; straight[y][8] = true; }
+        for (int x = 5; x <= 10; x++) { straight[4][x] = true; straight[5][x] = true; }
+        straight[3][6] = true; straight[3][9] = true;
+        assertEquals(NavNotificationParser.ArrowHint.STRAIGHT, NavNotificationParser.classifyArrowMask16x16(straight));
+
+        // 90-degree right turn (stem on lower left/center, arrowhead extending far right)
+        boolean[][] right = new boolean[16][16];
+        for (int y = 6; y <= 14; y++) { right[y][4] = true; right[y][5] = true; }
+        for (int x = 4; x <= 13; x++) { right[5][x] = true; right[6][x] = true; }
+        for (int y = 3; y <= 8; y++) { right[y][11] = true; right[y][12] = true; }
+        assertEquals(NavNotificationParser.ArrowHint.RIGHT, NavNotificationParser.classifyArrowMask16x16(right));
+
+        // 90-degree left turn (mirror)
+        boolean[][] left = new boolean[16][16];
+        for (int y = 6; y <= 14; y++) { left[y][10] = true; left[y][11] = true; }
+        for (int x = 2; x <= 11; x++) { left[5][x] = true; left[6][x] = true; }
+        for (int y = 3; y <= 8; y++) { left[y][3] = true; left[y][4] = true; }
+        assertEquals(NavNotificationParser.ArrowHint.LEFT, NavNotificationParser.classifyArrowMask16x16(left));
+
+        // U-turn (top arch + two separated legs in lower half)
+        boolean[][] uturn = new boolean[16][16];
+        for (int x = 3; x <= 12; x++) { uturn[2][x] = true; uturn[3][x] = true; }
+        for (int y = 4; y <= 13; y++) { uturn[y][3] = true; uturn[y][4] = true; uturn[y][11] = true; uturn[y][12] = true; }
+        uturn[11][2] = true; uturn[11][5] = true;
+        assertEquals(NavNotificationParser.ArrowHint.UTURN_LEFT, NavNotificationParser.classifyArrowMask16x16(uturn));
     }
 
     @Test

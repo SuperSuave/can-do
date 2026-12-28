@@ -98,6 +98,7 @@ public class PaakBackgroundService extends Service {
     private static final UUID CHAR_STATE_UUID = UUID.fromString("ca11d000-0005-4e47-4d50-43414e444f00");
     private static final UUID CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
     private static final long QUICK_OP_TIMEOUT_MS = 5_000L;
+    private static final long QUICK_OP_IDLE_UNSUB_MS = 2_500L;
     private static final int MAX_QUEUED_QUICK_OPS = 6;
     private static final long ABRP_PARKED_BACKOFF_MS = 60_000L;
     private static final String CHARGING_ONGOING_CHANNEL_ID = "can_do_charging";
@@ -172,6 +173,8 @@ public class PaakBackgroundService extends Service {
     private BluetoothGatt bluetoothGatt;
     private volatile ActiveQuickOp activeQuickOp;
     private boolean stateCharSubscribed = false;
+    private boolean stateCharUnsubscribing = false;
+    private final Runnable quickIdleUnsubRunnable = this::unsubscribeQuickStateNow;
     private int abrpParkedIdleCount = 0;
     private final Runnable bgPollRunnable = this::runBackgroundPollTick;
     private final Runnable bleReconnectRunnable = this::runBleReconnect;
@@ -518,7 +521,9 @@ public class PaakBackgroundService extends Service {
                 sConnected = false;
                 sAuthenticated = false;
                 stateCharSubscribed = false;
+                stateCharUnsubscribing = false;
                 abrpParkedIdleCount = 0;
+                mainHandler.removeCallbacks(quickIdleUnsubRunnable);
                 mainHandler.removeCallbacks(bgPollRunnable);
                 failActiveQuickOp("BLE disconnected");
                 Log.i(TAG, "Background BLE disconnected (status=" + status + "); waiting for autoConnect");
@@ -589,10 +594,22 @@ public class PaakBackgroundService extends Service {
             }
             if (CCCD_UUID.equals(descriptor.getUuid())
                 && CHAR_STATE_UUID.equals(descriptor.getCharacteristic().getUuid())) {
-                ActiveQuickOp op = activeQuickOp;
-                if (op != null && !op.awaitingDisable) {
-                    writeQuickCmdNow(gatt, op);
-                }
+                mainHandler.post(() -> {
+                    if (stateCharUnsubscribing) {
+                        stateCharUnsubscribing = false;
+                        PendingQuickOp next = (sConnected && sAuthenticated && activeQuickOp == null)
+                            ? quickOpQueue.pollFirst()
+                            : null;
+                        if (next != null) {
+                            startQuickOpOnMain(next.cmdJson, next.reqId, next.expectSync, next.callback);
+                        }
+                        return;
+                    }
+                    ActiveQuickOp op = activeQuickOp;
+                    if (op != null && !op.awaitingDisable) {
+                        writeQuickCmdNow(gatt, op);
+                    }
+                });
             }
         }
 
@@ -1578,7 +1595,8 @@ public class PaakBackgroundService extends Service {
             }
             return;
         }
-        if (activeQuickOp != null) {
+        mainHandler.removeCallbacks(quickIdleUnsubRunnable);
+        if (activeQuickOp != null || stateCharUnsubscribing) {
             if (quickOpQueue.size() >= MAX_QUEUED_QUICK_OPS) {
                 PendingQuickOp dropped = quickOpQueue.pollFirst();
                 if (dropped != null && dropped.callback != null) {
@@ -1707,6 +1725,8 @@ public class PaakBackgroundService extends Service {
             // Fail any remaining queued ops if disconnected
             if (g == null || !sConnected) {
                 stateCharSubscribed = false;
+                stateCharUnsubscribing = false;
+                mainHandler.removeCallbacks(quickIdleUnsubRunnable);
                 while (!quickOpQueue.isEmpty()) {
                     PendingQuickOp q = quickOpQueue.pollFirst();
                     if (q != null && q.callback != null) {
@@ -1716,29 +1736,57 @@ public class PaakBackgroundService extends Service {
                 return;
             }
 
-            // Queue drained: immediately unsubscribe EVENT_STATE so ESP32 returns to low-power STANDBY_FAR
+            // Queue drained: for fire-and-forget streaming updates (e.g. 1 Hz HUD nav), hold
+            // EVENT_STATE open briefly so rapid updates don't thrash CCCD enable/disable, then
+            // unsubscribe so ESP32 returns to low-power STANDBY_FAR.
             if (stateCharSubscribed) {
-                stateCharSubscribed = false;
-                try {
-                    BluetoothGattService svc = g.getService(SERVICE_UUID);
-                    BluetoothGattCharacteristic stateChar = svc != null ? svc.getCharacteristic(CHAR_STATE_UUID) : null;
-                    if (stateChar != null) {
-                        g.setCharacteristicNotification(stateChar, false);
-                        BluetoothGattDescriptor cccd = stateChar.getDescriptor(CCCD_UUID);
-                        if (cccd != null) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                g.writeDescriptor(cccd, BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE);
-                            } else {
-                                cccd.setValue(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE);
-                                g.writeDescriptor(cccd);
-                            }
-                        }
-                    }
-                } catch (Exception e) {
-                    Log.w(TAG, "Failed to unsubscribe EVENT_STATE after quick op", e);
+                if (op.callback == null && !op.expectSync) {
+                    mainHandler.removeCallbacks(quickIdleUnsubRunnable);
+                    mainHandler.postDelayed(quickIdleUnsubRunnable, QUICK_OP_IDLE_UNSUB_MS);
+                } else {
+                    unsubscribeQuickStateNow();
                 }
             }
         });
+    }
+
+    @SuppressLint("MissingPermission")
+    private void unsubscribeQuickStateNow() {
+        mainHandler.removeCallbacks(quickIdleUnsubRunnable);
+        if (!stateCharSubscribed || activeQuickOp != null) {
+            return;
+        }
+        BluetoothGatt g = bluetoothGatt;
+        stateCharSubscribed = false;
+        if (g == null || !sConnected) {
+            stateCharUnsubscribing = false;
+            return;
+        }
+        try {
+            BluetoothGattService svc = g.getService(SERVICE_UUID);
+            BluetoothGattCharacteristic stateChar = svc != null ? svc.getCharacteristic(CHAR_STATE_UUID) : null;
+            if (stateChar != null) {
+                g.setCharacteristicNotification(stateChar, false);
+                BluetoothGattDescriptor cccd = stateChar.getDescriptor(CCCD_UUID);
+                if (cccd != null) {
+                    stateCharUnsubscribing = true;
+                    boolean started;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        started = g.writeDescriptor(cccd, BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)
+                            == android.bluetooth.BluetoothStatusCodes.SUCCESS;
+                    } else {
+                        cccd.setValue(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE);
+                        started = g.writeDescriptor(cccd);
+                    }
+                    if (!started) {
+                        stateCharUnsubscribing = false;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            stateCharUnsubscribing = false;
+            Log.w(TAG, "Failed to unsubscribe EVENT_STATE after quick op", e);
+        }
     }
 
     private void failActiveQuickOp(String reason) {

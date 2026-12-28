@@ -1095,6 +1095,7 @@ class TestMultiDeviceIsolationAndLifecycle(unittest.TestCase):
                 "lane_recommended": [0, 1],
                 "platform": "egmp",
                 "ar_horizon": "auto",
+                "unit": "imperial",
             }
             await hass._services_reg[("can_do", "set_hud_nav")](call_hud)
             coord1.async_send_hud_nav.assert_awaited_once_with(
@@ -1110,6 +1111,7 @@ class TestMultiDeviceIsolationAndLifecycle(unittest.TestCase):
                 lane_recommended=[0, 1],
                 platform="egmp",
                 ar_horizon="auto",
+                unit="imperial",
             )
             coord2.async_send_hud_nav.assert_not_awaited()
 

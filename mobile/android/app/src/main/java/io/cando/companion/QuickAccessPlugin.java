@@ -28,6 +28,7 @@ public class QuickAccessPlugin extends Plugin {
 
     private static volatile WeakReference<QuickAccessPlugin> sActivePlugin = new WeakReference<>(null);
     private static volatile boolean sForegroundConnected = false;
+    private static volatile boolean sForegroundBleConnected = false;
     private static final Map<String, ForegroundResultCallback> sPendingCallbacks = new ConcurrentHashMap<>();
     private static final Handler sMainHandler = new Handler(Looper.getMainLooper());
 
@@ -40,12 +41,17 @@ public class QuickAccessPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         sForegroundConnected = false;
+        sForegroundBleConnected = false;
         sPendingCallbacks.clear();
         super.handleOnDestroy();
     }
 
     public static boolean isForegroundConnected() {
         return sForegroundConnected && sActivePlugin.get() != null;
+    }
+
+    public static boolean isForegroundBleConnected() {
+        return sForegroundBleConnected && sActivePlugin.get() != null;
     }
 
     public static boolean dispatchForegroundAction(
@@ -125,10 +131,14 @@ public class QuickAccessPlugin extends Plugin {
     @PluginMethod
     public void setForegroundConnected(PluginCall call) {
         boolean connected = Boolean.TRUE.equals(call.getBoolean("connected", false));
+        Boolean bleOpt = call.getBoolean("ble");
+        boolean bleConnected = connected && (bleOpt == null || Boolean.TRUE.equals(bleOpt));
         sForegroundConnected = connected;
+        sForegroundBleConnected = bleConnected;
         sActivePlugin = new WeakReference<>(this);
         JSObject ret = new JSObject();
         ret.put("connected", connected);
+        ret.put("ble", bleConnected);
         call.resolve(ret);
     }
 

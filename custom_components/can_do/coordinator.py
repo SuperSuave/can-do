@@ -981,6 +981,7 @@ class CanDoDataCoordinator:
         lane_recommended: list[int | bool] | None = None,
         platform: str | None = None,
         ar_horizon: str | None = None,
+        unit: str | None = None,
     ) -> None:
         """Send HUD turn-by-turn navigation instruction to ESP32 edge device over MQTT."""
         payload_obj: dict[str, Any] = {
@@ -1006,6 +1007,8 @@ class CanDoDataCoordinator:
             payload_obj["platform"] = platform
         if ar_horizon:
             payload_obj["ar_horizon"] = ar_horizon
+        if unit:
+            payload_obj["unit"] = unit
 
         json_payload = json.dumps(payload_obj)
         nav_topic = self.nav_topic

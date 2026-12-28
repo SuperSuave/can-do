@@ -892,7 +892,7 @@ export function App() {
         setGarageRevision((r) => r + 1);
         setScreen('dashboard');
         handleLiveTelemetryUpdate(synthesizedInfo, null, initialStates);
-        void QuickAccessBridge.setForegroundConnected(true);
+        void QuickAccessBridge.setForegroundConnected(true, false);
       } catch (err) {
         setScanError(err instanceof Error ? err.message : 'Remote connection failed');
       } finally {
@@ -2007,7 +2007,7 @@ export function App() {
               return;
             }
             const activeRemote = remoteClientRef.current;
-            await QuickAccessBridge.setForegroundConnected(Boolean(activeRemote.connected));
+            await QuickAccessBridge.setForegroundConnected(Boolean(activeRemote.connected), false);
             if (activeRemote.connected) {
               const states = await activeRemote.refreshStates().catch(() => null);
               if (states) {

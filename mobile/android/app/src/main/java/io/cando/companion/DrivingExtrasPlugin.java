@@ -1,5 +1,7 @@
 package io.cando.companion;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -29,7 +31,7 @@ public class DrivingExtrasPlugin extends Plugin {
      */
     public static boolean forwardToActiveBle(String rawJson, int reqId) {
         DrivingExtrasPlugin plugin = sActivePlugin.get();
-        if (plugin != null && QuickAccessPlugin.isForegroundConnected()) {
+        if (plugin != null && QuickAccessPlugin.isForegroundBleConnected()) {
             JSObject payload = new JSObject();
             payload.put("rawJson", rawJson);
             payload.put("reqId", reqId);
@@ -75,6 +77,49 @@ public class DrivingExtrasPlugin extends Plugin {
         ret.put("androidAutoSupported", true);
         ret.put("navForwardedCount", DrivingExtrasStore.getNavCount(ctx));
         ret.put("mediaForwardedCount", DrivingExtrasStore.getMediaCount(ctx));
+        ret.put("navDebugLogCount", NavDebugLogger.getEntryCount(ctx));
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getNavDebugLog(PluginCall call) {
+        Context ctx = getContext();
+        String log = NavDebugLogger.getLogText(ctx);
+        JSObject ret = new JSObject();
+        ret.put("log", log);
+        ret.put("count", NavDebugLogger.getEntryCount(ctx));
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void copyNavDebugLog(PluginCall call) {
+        Context ctx = getContext();
+        String log = NavDebugLogger.getLogText(ctx);
+        int count = NavDebugLogger.getEntryCount(ctx);
+        boolean copied = false;
+        if (log != null && !log.isEmpty()) {
+            try {
+                ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("CAN Do Nav Debug Log", log));
+                    copied = true;
+                }
+            } catch (Exception ignored) {
+                copied = false;
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("copied", copied);
+        ret.put("count", count);
+        ret.put("chars", log != null ? log.length() : 0);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void clearNavDebugLog(PluginCall call) {
+        NavDebugLogger.clear(getContext());
+        JSObject ret = new JSObject();
+        ret.put("cleared", true);
         call.resolve(ret);
     }
 

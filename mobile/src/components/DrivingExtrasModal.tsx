@@ -3,14 +3,15 @@ import {
   Bell,
   Car,
   CheckCircle2,
+  ClipboardCopy,
   Compass,
   Lock,
   Music,
   Navigation,
   Send,
-  ShieldAlert,
+  Trash2,
 } from 'lucide-react';
-import type { DrivingExtrasNativeStatus } from '../ble/drivingExtras';
+import { DrivingExtrasBridge, type DrivingExtrasNativeStatus } from '../ble/drivingExtras';
 import type { DrivingExtrasSettings } from '../ble/storage';
 import type { AbrpRelayStats } from '../driving/abrpRelay';
 import { ModalDialog } from './ModalDialog';
@@ -58,6 +59,7 @@ export function DrivingExtrasModal({
   const [clearToken, setClearToken] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [debugLogCount, setDebugLogCount] = useState<number>(nativeStatus.navDebugLogCount ?? 0);
 
   useEffect(() => {
     if (!open) return;
@@ -66,7 +68,13 @@ export function DrivingExtrasModal({
     setApiKeyInput('');
     setClearToken(false);
     setFeedback(null);
-  }, [open, settings]);
+    setDebugLogCount(nativeStatus.navDebugLogCount ?? 0);
+    if (nativeStatus.platform === 'android') {
+      void DrivingExtrasBridge.getStatus().then((st) => {
+        setDebugLogCount(st.navDebugLogCount ?? 0);
+      });
+    }
+  }, [open, settings, nativeStatus.navDebugLogCount, nativeStatus.platform]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -149,7 +157,7 @@ export function DrivingExtrasModal({
             <div className="min-w-0">
               <p className="text-xs font-semibold">Turn-by-Turn HUD Navigation</p>
               <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                Send turns from Google Maps, Waze, and ABRP to the head-up display.
+                Send live turns from Google Maps (phone or Android Auto) to the head-up display.
               </p>
             </div>
             {renderToggle(draft.navForwardingEnabled, () =>
@@ -169,21 +177,6 @@ export function DrivingExtrasModal({
             </div>
             {renderToggle(draft.mediaPopupEnabled, () =>
               setDraft((p) => ({ ...p, mediaPopupEnabled: !p.mediaPopupEnabled }))
-            )}
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold flex items-center gap-1">
-                <ShieldAlert className="w-3 h-3" />
-                Speed Camera &amp; Hazard Popups
-              </p>
-              <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                Show speed camera and hazard alerts from Waze and Maps.
-              </p>
-            </div>
-            {renderToggle(draft.alertPopupEnabled, () =>
-              setDraft((p) => ({ ...p, alertPopupEnabled: !p.alertPopupEnabled }))
             )}
           </div>
 
@@ -225,6 +218,42 @@ export function DrivingExtrasModal({
               Test Cluster Popup
             </button>
           </div>
+
+          {nativeStatus.platform === 'android' && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  void DrivingExtrasBridge.copyNavDebugLog().then((res) => {
+                    setDebugLogCount(res.count);
+                    setFeedback(
+                      res.copied
+                        ? `Copied ${res.count} nav debug capture${res.count === 1 ? '' : 's'} (${res.chars.toLocaleString()} chars) to clipboard.`
+                        : 'No Maps/Waze/ABRP notifications captured yet. Make sure Notification Access is granted and start a route.'
+                    );
+                  });
+                }}
+                className="dash-tactile-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1"
+              >
+                <ClipboardCopy className="w-3 h-3" />
+                Copy Nav Debug Log{debugLogCount > 0 ? ` (${debugLogCount})` : ''}
+              </button>
+              <button
+                type="button"
+                disabled={debugLogCount === 0}
+                onClick={() => {
+                  void DrivingExtrasBridge.clearNavDebugLog().then(() => {
+                    setDebugLogCount(0);
+                    setFeedback('Cleared captured nav debug log.');
+                  });
+                }}
+                className="dash-tactile-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-50"
+              >
+                <Trash2 className="w-3 h-3" />
+                Clear Log
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Section 2: Live ABRP Telemetry Relay */}

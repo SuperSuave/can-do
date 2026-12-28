@@ -118,6 +118,7 @@ export interface HudNavPayload {
   icon?: number;
   direction?: number;
   distance?: number;
+  unit?: 'metric' | 'imperial' | 'm' | 'km' | 'mi' | 'ft';
   bars?: number;
   speed_limit?: number;
   camera_alert?: boolean;

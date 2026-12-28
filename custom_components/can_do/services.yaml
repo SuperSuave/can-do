@@ -136,6 +136,17 @@ set_hud_nav:
               value: egmp
             - label: Legacy Gen 2 C-CAN (0x562)
               value: gen2
+    unit:
+      name: Distance Unit System
+      description: Display unit system for E-GMP 0x4CC/0x4E8/0x63E/0x640 distance scaling (metric m/km or imperial ft/mi).
+      required: false
+      selector:
+        select:
+          options:
+            - label: Metric (m / km)
+              value: metric
+            - label: Imperial (ft / mi)
+              value: imperial
     ar_horizon:
       name: AR-HUD ADASIS v2.3 Horizon Policy
       description: Controls MITM handling of factory ADASIS v2.3 electronic horizon frames (0x4B4–0x4C1, 0x4DC, 0x4DE) on AR-HUD vehicles while third-party TBT is active. Auto suppresses ADASIS only if factory nav simultaneously has an active route.

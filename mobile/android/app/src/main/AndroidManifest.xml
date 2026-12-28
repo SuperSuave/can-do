@@ -131,6 +131,16 @@
         </provider>
     </application>
 
+    <!-- Allow inspecting navigation app RemoteViews on Android 11+ -->
+    <queries>
+        <package android:name="com.google.android.apps.maps" />
+        <package android:name="com.waze" />
+        <package android:name="com.iternio.abrpapp" />
+        <package android:name="net.osmand" />
+        <package android:name="net.osmand.plus" />
+        <package android:name="com.here.app.maps" />
+    </queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />

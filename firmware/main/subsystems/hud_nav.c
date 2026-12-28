@@ -110,11 +110,27 @@ static uint8_t s_pending_lane_mask = 0U;
 static SemaphoreHandle_t s_lock = NULL;
 static isotp_tx_t s_nav_isotp;
 
-static void scale_egmp_distance(uint16_t distance_meters, uint16_t *out_int, uint8_t *out_tenths, uint8_t *out_unit) {
+static void scale_egmp_distance(uint16_t distance_meters, bool use_imperial,
+                                uint16_t *out_int, uint8_t *out_tenths, uint8_t *out_unit) {
     if (distance_meters == 0xFFFFU) {
         *out_int = 0xFFFFU;
         *out_tenths = 0x0FU;
         *out_unit = HUD_UNIT_INVALID;
+        return;
+    }
+    if (use_imperial) {
+        // >= 0.1 mi (~161 m / 528 ft) -> miles with tenths (unit=0x02); below -> feet (unit=0x03)
+        if (distance_meters >= 161U) {
+            uint32_t miles_tenths = (uint32_t)(((double)distance_meters / 160.9344) + 0.5);
+            *out_int = (uint16_t)(miles_tenths / 10U);
+            *out_tenths = (uint8_t)(miles_tenths % 10U);
+            *out_unit = HUD_UNIT_MILES;
+        } else {
+            uint32_t feet = (uint32_t)(((double)distance_meters * 3.280839895) + 0.5);
+            *out_int = (uint16_t)(feet > 65534U ? 65534U : feet);
+            *out_tenths = 0U;
+            *out_unit = HUD_UNIT_FEET;
+        }
         return;
     }
     if (distance_meters >= 1000U) {
@@ -553,7 +569,9 @@ void hud_nav_tick_100ms(void) {
             uint16_t dist_int = 0xFFFFU;
             uint8_t dist_tenths = 0x0FU;
             uint8_t dist_unit = HUD_UNIT_INVALID;
-            scale_egmp_distance(s_current_instruction.distance_meters, &dist_int, &dist_tenths, &dist_unit);
+            scale_egmp_distance(s_current_instruction.distance_meters,
+                                s_current_instruction.use_imperial_units,
+                                &dist_int, &dist_tenths, &dist_unit);
 
             uint8_t dir_raw = (uint8_t)((s_current_instruction.direction_deg % 360U) / 7.5f);
 

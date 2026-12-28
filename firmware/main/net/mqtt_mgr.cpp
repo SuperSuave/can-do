@@ -1506,6 +1506,15 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                             instr.distance_meters = clamp_u16(dist_item, 65535, 0xFFFF);
                         }
 
+                        cJSON* unit_item = cJSON_GetObjectItem(root, "unit");
+                        if (unit_item && cJSON_IsString(unit_item)) {
+                            if (strcmp(unit_item->valuestring, "imperial") == 0 ||
+                                strcmp(unit_item->valuestring, "mi") == 0 ||
+                                strcmp(unit_item->valuestring, "ft") == 0) {
+                                instr.use_imperial_units = true;
+                            }
+                        }
+
                         cJSON* bars_item = cJSON_GetObjectItem(root, "bars");
                         if (bars_item && cJSON_IsNumber(bars_item) && std::isfinite(bars_item->valuedouble)) {
                             instr.bar_graph = static_cast<uint8_t>(clamp_u16(bars_item, 255, 0));

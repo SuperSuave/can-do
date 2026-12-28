@@ -7,10 +7,16 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-def scale_egmp_distance(distance_meters: int) -> tuple[int, int, int]:
+def scale_egmp_distance(distance_meters: int, use_imperial: bool = False) -> tuple[int, int, int]:
     """Scale meters into (distance_int, distance_tenths, scale_unit) for E-GMP 0x4CC/0x4E8/0x63E."""
     if distance_meters == 0xFFFF:
         return (0xFFFF, 0x0F, 0x0F)
+    if use_imperial:
+        if distance_meters >= 161:
+            miles_tenths = int((distance_meters / 160.9344) + 0.5)
+            return (miles_tenths // 10, miles_tenths % 10, 0x02)  # miles
+        feet = min(int((distance_meters * 3.280839895) + 0.5), 65534)
+        return (feet, 0, 0x03)  # feet
     if distance_meters >= 1000:
         return (distance_meters // 1000, (distance_meters % 1000) // 100, 0x01)  # km
     return (distance_meters, 0, 0x00)  # meters
@@ -22,11 +28,12 @@ def encode_egmp_tbt_0x4cc(
     distance_meters: int,
     active: bool = True,
     combi_side_street: int = 0,
+    use_imperial: bool = False,
 ) -> bytes:
     """Encode verified E-GMP M-CAN TBT_INFO frame (0x4CC, 8B classic CAN)."""
     data = bytearray(8)
     if active:
-        dist_int, tenths, unit = scale_egmp_distance(distance_meters)
+        dist_int, tenths, unit = scale_egmp_distance(distance_meters, use_imperial=use_imperial)
         data[0] = icon & 0xFF
         data[1] = 0x00  # Side street LE low
         data[2] = 0x00  # Side street LE high
@@ -162,6 +169,19 @@ class TestHudNavProtocol(unittest.TestCase):
         # Follow street (0x0B), 0 deg, 1900 m -> 1.9 km (LE 01 00, D6=0x01, D7=0x90)
         frame = encode_egmp_tbt_0x4cc(icon=0x0B, direction_deg=0, distance_meters=1900, active=True)
         self.assertEqual(frame, bytes([0x0B, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x90]))
+
+    def test_0x4cc_imperial_feet_and_miles(self) -> None:
+        """Imperial mode matches empirical EV6 captures for feet (unit=3) and miles (unit=2)."""
+        # Right turn in 150 ft (~46 m): 0D 00 00 0C 96 00 03 00 (verified live EV6)
+        frame_ft = encode_egmp_tbt_0x4cc(
+            icon=0x0D, direction_deg=90, distance_meters=46, active=True, use_imperial=True
+        )
+        self.assertEqual(frame_ft, bytes([0x0D, 0x00, 0x00, 0x0C, 0x97, 0x00, 0x03, 0x00]))
+        # 1.9 mi (~3058 m): D4-D7 = 01 00 02 90 (verified live EV6 `46 00 00 00 01 00 02 90`)
+        frame_mi = encode_egmp_tbt_0x4cc(
+            icon=0x0B, direction_deg=0, distance_meters=3058, active=True, use_imperial=True
+        )
+        self.assertEqual(frame_mi, bytes([0x0B, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x90]))
 
     def test_0x4cc_turn_angles(self) -> None:
         """Verify quantization of turn angles in 7.5-degree steps (0-47)."""

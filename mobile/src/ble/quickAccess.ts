@@ -283,7 +283,7 @@ interface QuickAccessPlugin {
     climateDurationMin: number;
     updatedAtMs: number;
   }): Promise<{ synced: boolean }>;
-  setForegroundConnected(options: { connected: boolean }): Promise<{ connected: boolean }>;
+  setForegroundConnected(options: { connected: boolean; ble?: boolean }): Promise<{ connected: boolean }>;
   getCapabilities(): Promise<QuickAccessCapabilities>;
   requestPinWidget(): Promise<{ requested: boolean; supported: boolean }>;
   requestAddQuickTile(options: { tile: QuickTileId }): Promise<{ requested: boolean; supported: boolean; status?: string }>;
@@ -340,10 +340,10 @@ export const QuickAccessBridge = {
     }
   },
 
-  async setForegroundConnected(connected: boolean): Promise<void> {
+  async setForegroundConnected(connected: boolean, ble: boolean = connected): Promise<void> {
     if (!this.isNativeSupported()) return;
     try {
-      await NativeQuickAccess.setForegroundConnected({ connected });
+      await NativeQuickAccess.setForegroundConnected({ connected, ble });
     } catch {
       // Ignore on unsupported platforms
     }

@@ -77,7 +77,8 @@ typedef struct {
 typedef struct {
     hud_maneuver_icon_t icon;
     uint16_t direction_deg;      // 0–359 degrees turn/heading angle (quantized in 7.5° steps)
-    uint16_t distance_meters;    // 0–65534 meters (auto-scaled to km >= 1000m on E-GMP), 0xFFFF = invalid
+    uint16_t distance_meters;    // 0–65534 meters (auto-scaled to km or mi/ft on E-GMP), 0xFFFF = invalid
+    bool use_imperial_units;     // true -> scale E-GMP 0x4CC/0x4E8/0x63E/0x640 into feet (0x03) / miles (0x02)
     uint8_t bar_graph;           // Proximity bar: 0/0x0F=hidden, 1–8 blocks (or 10–100% on E-GMP 0x640 D7)
     uint8_t speed_limit_kph;     // Reserved / SLIF integration
     bool speed_camera_alert;     // Reserved / TBT_TRAP_INFO integration

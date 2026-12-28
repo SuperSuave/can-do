@@ -91,6 +91,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         lane_recommended = call.data.get("lane_recommended")
         platform = call.data.get("platform")
         ar_horizon = call.data.get("ar_horizon")
+        unit = call.data.get("unit")
         for coord in _get_target_coordinators(hass, call):
             await coord.async_send_hud_nav(
                 icon=icon,
@@ -105,6 +106,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 lane_recommended=lane_recommended,
                 platform=platform,
                 ar_horizon=ar_horizon,
+                unit=unit,
             )
 
     async def async_handle_clear_hud_nav(call: Any) -> None:

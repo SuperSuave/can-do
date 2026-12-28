@@ -196,14 +196,14 @@ function buildNotificationItem(input: HealthReportInput): HealthCheckItem {
           label: 'Notifications & HUD access',
           value: 'Allowed',
           tone: 'ok',
-          detail: 'Calls, media, and navigation can be forwarded to the car.',
+          detail: 'Google Maps navigation and media popups can be forwarded to the car.',
         }
       : {
           id: 'notification-access',
           label: 'Notifications & HUD access',
           value: 'Notification access is off',
           tone: 'warn',
-          detail: 'Turn on Notification access in Driving extras to forward calls, media, and navigation.',
+          detail: 'Turn on Notification access in Driving extras to forward Google Maps navigation and media popups.',
         };
   }
   if (input.quickAccessPlatform === 'ios' || platform === 'ios') {
