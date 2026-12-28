@@ -83,5 +83,5 @@ Turn on **Charging status** in Companion settings to show an ongoing status card
 - **Departure schedules** are saved per car and run inside the app (timer + app foreground tick) while the Bluetooth or Remote link is connected. They are not stored on the dongle as automations, so keep the app open at the scheduled time. Schedules pause while the car is driving.
 - **Find my car** is opt-in. The phone location is saved when the car is parked, stored only on the phone, and can be deleted at any time. The map uses OpenStreetMap; the lights flash command is offered only when the catalog provides one.
 - **Firmware update** checks the latest GitHub release and compares it with the device firmware and catalog version. Phone-side install needs the device to be reachable on the local network.
-- **Driving-safe mode** blocks unlock and open commands while the car is in Drive or Reverse, or moving at 5 kph (3 mph) or more. Lock, close, and climate stop commands stay available.
+- **Driving-safe mode** blocks opening the tailgate or charge port while the car is in Drive or Reverse, or moving at 5 kph (3 mph) or more. Closing actions and all other controls (including sunroof, windows, and door locks) stay available.
 - **Offline state** shows the last known values with their age and turns off commands until the link is back.

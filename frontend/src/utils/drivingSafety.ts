@@ -2,8 +2,8 @@
  * Driving-safe command rules shared by the web dashboard and the mobile companion.
  *
  * While the car is in Drive or Reverse, or moving at or above walking speed,
- * commands that can unlock or open the car are blocked. Locking, closing, and
- * stopping actions stay allowed.
+ * opening the tailgate or charge port is blocked. Closing actions and all
+ * other controls (including sunroof, windows, and door locks) stay allowed.
  */
 
 export type DrivingGear = 'P' | 'R' | 'N' | 'D';
@@ -24,17 +24,12 @@ export function isDrivingUnsafe(ctx: DrivingContext | null | undefined): boolean
 }
 
 export function drivingSafetyLabel(ctx: DrivingContext | null | undefined): string | null {
-  return isDrivingUnsafe(ctx) ? 'Driving · unlock & open controls limited' : null;
+  return isDrivingUnsafe(ctx) ? 'Driving · tailgate & charge port opening disabled' : null;
 }
 
 function isClosingCommand(command: string): boolean {
   const c = command.trim().toLowerCase();
   return c.includes('clos') || c.includes('shut');
-}
-
-function isClimateStopCommand(command: string): boolean {
-  const c = command.trim().toLowerCase();
-  return c.includes('stop') || /\boff\b/.test(c);
 }
 
 /**
@@ -51,35 +46,11 @@ export function getDrivingBlockReason(
   const cmd = command || '';
 
   switch (ent) {
-    case 'door_locks':
-    case 'telematics_remote_door_locks':
-      return cmd.toLowerCase().includes('unlock') ? 'Unlock is disabled while driving' : null;
-
-    case 'front_windows':
-    case 'driver_window':
-    case 'passenger_window':
-      return isClosingCommand(cmd) ? null : 'Windows cannot open while driving';
-
-    case 'sunroof':
-      return isClosingCommand(cmd) ? null : 'Sunroof cannot open while driving';
-
-    case 'sunroof_blind':
-      return null;
-
     case 'trunk':
-      return 'Liftgate is disabled while driving';
-
-    case 'hood':
-      return isClosingCommand(cmd) ? null : 'Hood cannot open while driving';
+      return isClosingCommand(cmd) ? null : 'Tailgate cannot open while driving';
 
     case 'charge_port_door':
       return isClosingCommand(cmd) ? null : 'Charge port cannot open while driving';
-
-    case 'remote_climate_tmu':
-      return isClimateStopCommand(cmd) ? null : 'Remote climate cannot start while driving';
-
-    case 'remote_charging_tmu':
-      return isClimateStopCommand(cmd) ? null : 'Charging cannot start while driving';
 
     default:
       return null;
