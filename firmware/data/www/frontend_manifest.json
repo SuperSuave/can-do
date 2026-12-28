@@ -7,14 +7,19 @@
       "size": 70265
     },
     {
+      "name": "B1FxLhrS.js.gz",
+      "path": "/spiffs/www/B1FxLhrS.js.gz",
+      "size": 20319
+    },
+    {
       "name": "B3wb2fqc.js.gz",
       "path": "/spiffs/www/B3wb2fqc.js.gz",
       "size": 11299
     },
     {
-      "name": "BNejt3TR.js.gz",
-      "path": "/spiffs/www/BNejt3TR.js.gz",
-      "size": 57402
+      "name": "BKarsazF.js.gz",
+      "path": "/spiffs/www/BKarsazF.js.gz",
+      "size": 13806
     },
     {
       "name": "BdQSyst-.js.gz",
@@ -22,19 +27,19 @@
       "size": 3567
     },
     {
+      "name": "BeN65AH8.js.gz",
+      "path": "/spiffs/www/BeN65AH8.js.gz",
+      "size": 57404
+    },
+    {
       "name": "CT2m5d7d.js.gz",
       "path": "/spiffs/www/CT2m5d7d.js.gz",
       "size": 61190
     },
     {
-      "name": "Ci86FvIE.js.gz",
-      "path": "/spiffs/www/Ci86FvIE.js.gz",
-      "size": 1581
-    },
-    {
-      "name": "ClQbIUHS.js.gz",
-      "path": "/spiffs/www/ClQbIUHS.js.gz",
-      "size": 20318
+      "name": "CygU5109.js.gz",
+      "path": "/spiffs/www/CygU5109.js.gz",
+      "size": 63278
     },
     {
       "name": "D1pQzcr9.js.gz",
@@ -42,14 +47,14 @@
       "size": 8354
     },
     {
-      "name": "DCPV_2SS.js.gz",
-      "path": "/spiffs/www/DCPV_2SS.js.gz",
-      "size": 63279
+      "name": "D38AriK9.js.gz",
+      "path": "/spiffs/www/D38AriK9.js.gz",
+      "size": 1581
     },
     {
-      "name": "D_WcxKKv.js.gz",
-      "path": "/spiffs/www/D_WcxKKv.js.gz",
-      "size": 13805
+      "name": "T961B-Sv.js.gz",
+      "path": "/spiffs/www/T961B-Sv.js.gz",
+      "size": 106962
     },
     {
       "name": "TBjKbMpM.js.gz",
@@ -62,19 +67,14 @@
       "size": 873
     },
     {
-      "name": "YcFAuWNr.js.gz",
-      "path": "/spiffs/www/YcFAuWNr.js.gz",
-      "size": 106960
-    },
-    {
-      "name": "index-Bz-Bwp.js.gz",
-      "path": "/spiffs/www/index-Bz-Bwp.js.gz",
-      "size": 56198
-    },
-    {
       "name": "index-D-tuDK.css.gz",
       "path": "/spiffs/www/index-D-tuDK.css.gz",
       "size": 63778
+    },
+    {
+      "name": "index-QW1v5W.js.gz",
+      "path": "/spiffs/www/index-QW1v5W.js.gz",
+      "size": 56195
     },
     {
       "name": "index.html",
@@ -84,7 +84,7 @@
     {
       "name": "index.html.gz",
       "path": "/spiffs/www/index.html.gz",
-      "size": 2357
+      "size": 2359
     },
     {
       "name": "logo.svg",
