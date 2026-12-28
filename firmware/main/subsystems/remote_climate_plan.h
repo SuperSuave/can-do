@@ -101,12 +101,15 @@ inline void emit_ican_frames_for_tick(ClimateCmd cmd,
                                       bool do_prewake,
                                       uint8_t setpoint_raw,
                                       uint8_t& session_counter,
-                                      const IcanFrameSink& sink) {
+                                      const IcanFrameSink& sink,
+                                      bool front_defrost = false) {
     if (!sink.emit) return;
 
-    auto emit_tmu = [&](uint8_t b0, uint8_t sp, uint8_t tmu_class, uint8_t phase) {
+    auto emit_tmu = [&](uint8_t b0, uint8_t sp, uint8_t tmu_class, uint8_t phase, bool defrost_on = false) {
+        // D3[5:2] = 4-bit alive counter, D3[1:0] = TMU1_CF_TMU_DEFROSTCTR (1 = front defrost ON)
+        const uint8_t d3 = static_cast<uint8_t>(session_counter | (defrost_on ? 0x01U : 0x00U));
         const uint8_t data[8] = {
-            b0, sp, 0x00U, session_counter, 0x00U, tmu_class, phase, 0x00U
+            b0, sp, 0x00U, d3, 0x00U, tmu_class, phase, 0x00U
         };
         session_counter = static_cast<uint8_t>((session_counter + 4U) & 0x3FU);
         sink.emit(raw_tick * CLIMATE_TICK_MS, CLIMATE_TMU_FRAME_ID, data, sink.ctx);
@@ -148,14 +151,17 @@ inline void emit_ican_frames_for_tick(ClimateCmd cmd,
             emit_tmu(idle_shape ? 0x00U : 0x50U,
                      idle_shape ? 0x00U : setpoint_raw,
                      idle_shape ? 0x03U : 0x01U,
-                     0x10U);
+                     0x10U,
+                     !idle_shape && front_defrost);
         } else if (t < CLIMATE_TRAILER_TICK) {
             emit_tmu(idle_shape ? 0x00U : 0x50U,
                      idle_shape ? 0x00U : setpoint_raw,
                      0x03U,
-                     0x10U);
+                     0x10U,
+                     !idle_shape && front_defrost);
         } else {
-            emit_tmu(running ? 0x50U : 0x00U, setpoint_raw, 0x00U, 0x00U);
+            emit_tmu(running ? 0x50U : 0x00U, setpoint_raw, 0x00U, 0x00U,
+                     running && front_defrost);
         }
     } else if (cmd == ClimateCmd::STOP) {
         if (t < CLIMATE_STOP_STROBE_START) {
@@ -177,7 +183,8 @@ inline uint8_t build_remote_climate_ican_plan(ClimateCmd cmd,
                                               uint8_t setpoint_raw,
                                               uint8_t relay_port,
                                               RelayPlanEntry* out_entries,
-                                              uint8_t max_entries) {
+                                              uint8_t max_entries,
+                                              bool front_defrost = false) {
     if (!out_entries || max_entries == 0 || cmd == ClimateCmd::NONE) {
         return 0;
     }
@@ -213,7 +220,8 @@ inline uint8_t build_remote_climate_ican_plan(ClimateCmd cmd,
     uint8_t session_counter = 0U;
     const uint32_t total = remote_climate_total_ticks(cmd, do_prewake);
     for (uint32_t raw_tick = 0; raw_tick < total; ++raw_tick) {
-        emit_ican_frames_for_tick(cmd, raw_tick, car_awake, do_prewake, setpoint_raw, session_counter, sink);
+        emit_ican_frames_for_tick(cmd, raw_tick, car_awake, do_prewake, setpoint_raw,
+                                  session_counter, sink, front_defrost);
     }
 
     return ctx.overflow ? 0U : ctx.count;

@@ -10,12 +10,14 @@
 extern "C" {
 #endif
 
-// Option bitmask for remote_climate_start_ex() (matches 0x4A2 payload options)
+// Option bitmask for remote_climate_start_ex():
+//   FRONT_DEFROST -> I-CAN 0x39B byte 3 [1:0] (TMU1_CF_TMU_DEFROSTCTR)
+//   REAR_DEFROST / STEERING_HEAT -> M-CAN 0x4A2 byte 2 [7:6] / [5:4] (ALL_HU_GW_E_02)
 #define REMOTE_CLIMATE_OPT_FRONT_DEFROST  (1U << 0)
 #define REMOTE_CLIMATE_OPT_REAR_DEFROST   (1U << 1)
 #define REMOTE_CLIMATE_OPT_STEERING_HEAT  (1U << 2)
 
-// 4-bit seat comfort level nibbles for M-CAN 0x4A2 D5 (front) / D6 (rear)
+// 4-bit seat comfort level nibbles for M-CAN 0x4A2 byte 4 (1-based D5, front) / byte 5 (1-based D6, rear)
 #define REMOTE_CLIMATE_SEAT_NONE          0U  // Untouched / not requested
 #define REMOTE_CLIMATE_SEAT_OFF           2U  // Explicitly off
 #define REMOTE_CLIMATE_SEAT_COOL_LOW      3U  // Ventilation Level 1 (Low)
@@ -26,10 +28,10 @@ extern "C" {
 #define REMOTE_CLIMATE_SEAT_HEAT_HIGH     8U  // Heat Level 3 (High)
 
 typedef struct {
-    uint8_t driver;     // 0x4A2 D5[7:4] (REMOTE_CLIMATE_SEAT_*)
-    uint8_t passenger;  // 0x4A2 D5[3:0] (REMOTE_CLIMATE_SEAT_*)
-    uint8_t rear_left;  // 0x4A2 D6[7:4] (REMOTE_CLIMATE_SEAT_*)
-    uint8_t rear_right; // 0x4A2 D6[3:0] (REMOTE_CLIMATE_SEAT_*)
+    uint8_t driver;     // 0x4A2 byte 4 [7:4] / D5[7:4] (Front-Left on LHD; REMOTE_CLIMATE_SEAT_*)
+    uint8_t passenger;  // 0x4A2 byte 4 [3:0] / D5[3:0] (Front-Right on LHD; REMOTE_CLIMATE_SEAT_*)
+    uint8_t rear_left;  // 0x4A2 byte 5 [7:4] / D6[7:4] (REMOTE_CLIMATE_SEAT_*)
+    uint8_t rear_right; // 0x4A2 byte 5 [3:0] / D6[3:0] (REMOTE_CLIMATE_SEAT_*)
 } remote_climate_seats_t;
 
 /**
@@ -38,8 +40,8 @@ typedef struct {
 void remote_climate_init(void);
 
 /**
- * @brief Start E-GMP remote climate using dual-bus M-CAN (0x4F1/0x4A2/0x0C7/0x4DD)
- *        and I-CAN (0x39B TMU session announce & heartbeat).
+ * @brief Start E-GMP remote climate using dual-bus M-CAN (0x4F1/0x4A2/0x4DD)
+ *        and I-CAN (0x39B TMU session announce, front defrost & heartbeat).
  *
  * Requires I-CAN to be wired in the active bus topology (and M-CAN for the head-unit
  * command burst). Automatically adapts between awake and sleeping vehicle states

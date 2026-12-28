@@ -25,11 +25,11 @@ static const char* TAG = "REMOTE_CLIMATE";
 // ============================================================================
 // Empirically Verified E-GMP Dual-Bus Remote Climate Protocol (M-CAN + I-CAN)
 // ============================================================================
-// - M-CAN (car bus):  0x4F1 (session/wake), 0x4A2 (request/apply), 0x0C7 (opcode/trailer),
-//                     0x4DD (HU state), 0x4EB (HU active flag override)
-// - I-CAN (TMU bus):  0x39B (session open, 5 Hz running heartbeat, and stop telegram)
+// - M-CAN (car bus):  0x4F1 (IG3 session/wake), 0x4A2 (ALL_HU_GW_E_02 warmers/seats & pre-crank),
+//                     0x4DD (HU latch-hold state), 0x4EB (HU TMU_RDY flag override)
+// - I-CAN (TMU bus):  0x39B (session open, front defrost, 5 Hz running heartbeat, and stop telegram)
 //                     Supports both local TWAI/MCP2518FD and remote BLE Relay timed plans.
-// - Feedback (any):   0x2AD (or Ioniq 6 0x0A82AA03) bytes 0..1 (04 01 = climate on, 00 02 = climate off)
+// - Feedback (any):   0x2AD (or Ioniq 6 0x0A82AA03): D0[3:2]=0x04 ON, D0[3:2]=0x00 & D1[1:0]=0x02 OFF
 // - Setpoint code:    raw = 2 * T_c - 28  (14.0 C = 0x00, 17.0 C = 0x06, 22.0 C = 0x10, 25.0 C = 0x16)
 
 static constexpr uint8_t  CLIMATE_RETRIES             = 1U;
@@ -37,15 +37,12 @@ static constexpr int16_t  CLIMATE_SETPOINT_MIN_TENTHS = 140;  // 14.0 C -> 0x00
 static constexpr int16_t  CLIMATE_SETPOINT_MAX_TENTHS = 320;  // 32.0 C -> 0x24
 static constexpr uint32_t CLIMATE_AWAKE_WINDOW_MS     = 2000U;
 
-// Fixed M-CAN payloads
+// Fixed M-CAN payloads (0x0C7 intentionally omitted: D3[2:0]=1 is EV_HU_CHGINCURRSET_C = 100% AC limit)
 static const uint8_t WAKE_DATA[8]           = { 0x00U, 0xD0U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U };
 static const uint8_t IDLE_DATA[8]           = { 0x00U, 0xC0U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U };
 static const uint8_t SESSION_OPEN_DATA[8]   = { 0x00U, 0x00U, 0xF3U, 0x43U, 0x00U, 0x00U, 0x00U, 0x00U };
 static const uint8_t SESSION_COMMIT_DATA[8] = { 0x00U, 0x00U, 0xF3U, 0xC3U, 0x00U, 0x00U, 0x00U, 0x00U };
-static const uint8_t OPCODE_DATA[8]         = { 0x00U, 0x00U, 0x00U, 0x01U, 0x00U, 0x00U, 0x00U, 0x00U };
-static const uint8_t TRAILER_DATA[8]        = { 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U };
 static const uint8_t STATE_DATA[8]          = { 0x00U, 0x00U, 0x00U, 0x00U, 0x08U, 0x00U, 0x00U, 0x00U };
-static const uint8_t STATE_PENDING_DATA[8]  = { 0x00U, 0x00U, 0xFEU, 0x00U, 0x08U, 0x00U, 0x00U, 0x00U };
 
 static std::atomic<bool>     s_requested{false};
 static std::atomic<bool>     s_replaying{false};
@@ -132,7 +129,6 @@ static esp_err_t s_tx_first_err[CAN_BUS_COUNT] = {};
 static uint32_t  s_tx_first_id[CAN_BUS_COUNT]  = {};
 
 static std::atomic<uint32_t> s_ov_4f1{0};
-static std::atomic<uint32_t> s_ov_4dd{0};
 static std::atomic<uint32_t> s_ov_4eb{0};
 static std::atomic<uint32_t> s_ov_fail{0};
 
@@ -144,7 +140,6 @@ static void tx_stats_reset(void) {
         s_tx_first_id[i] = 0;
     }
     s_ov_4f1.store(0U, std::memory_order_relaxed);
-    s_ov_4dd.store(0U, std::memory_order_relaxed);
     s_ov_4eb.store(0U, std::memory_order_relaxed);
     s_ov_fail.store(0U, std::memory_order_relaxed);
 }
@@ -156,10 +151,9 @@ static void tx_stats_log(const char* phase) {
                  phase, i, (unsigned long)s_tx_ok[i], (unsigned long)s_tx_fail[i],
                  esp_err_to_name(s_tx_first_err[i]), (unsigned long)s_tx_first_id[i]);
     }
-    ESP_LOGI(TAG, "HU overrides (%s): 4F1=%lu 4DD=%lu 4EB=%lu fail=%lu",
+    ESP_LOGI(TAG, "HU overrides (%s): 4F1=%lu 4EB=%lu fail=%lu",
              phase,
              (unsigned long)s_ov_4f1.load(std::memory_order_relaxed),
-             (unsigned long)s_ov_4dd.load(std::memory_order_relaxed),
              (unsigned long)s_ov_4eb.load(std::memory_order_relaxed),
              (unsigned long)s_ov_fail.load(std::memory_order_relaxed));
 }
@@ -208,14 +202,16 @@ static void local_ican_sink_emit(uint32_t offset_ms, uint32_t can_id, const uint
 }
 
 // Non-blocking parallel-tap shadow TX: copy the head unit's frame, overwrite only the
-// session byte when it differs (preventing duplicate/loopback storms), and queue right behind it.
-static void override_mcan_byte(can_bus_t mcan, const twai_message_t* msg,
-                               uint8_t byte_idx, uint8_t value,
+// masked bits in `byte_idx` when they differ (preserving adjacent signals and preventing
+// duplicate/loopback storms), and queue right behind it.
+static void override_mcan_bits(can_bus_t mcan, const twai_message_t* msg,
+                               uint8_t byte_idx, uint8_t value, uint8_t mask,
                                std::atomic<uint32_t>& counter) {
     if (msg->data_length_code <= byte_idx || msg->data_length_code > 8U) {
         return;
     }
-    if (msg->data[byte_idx] == value) {
+    const uint8_t next = static_cast<uint8_t>((msg->data[byte_idx] & ~mask) | (value & mask));
+    if (msg->data[byte_idx] == next) {
         return;
     }
     twai_message_t tx_msg = {};
@@ -225,7 +221,7 @@ static void override_mcan_byte(can_bus_t mcan, const twai_message_t* msg,
     tx_msg.rtr = 0;
     tx_msg.ss = 0;
     memcpy(tx_msg.data, msg->data, msg->data_length_code);
-    tx_msg.data[byte_idx] = value;
+    tx_msg.data[byte_idx] = next;
     if (can_send(mcan, &tx_msg, 0) == ESP_OK) {
         counter.fetch_add(1U, std::memory_order_relaxed);
     } else {
@@ -244,7 +240,7 @@ static uint8_t encode_setpoint_raw(float temp_c) {
     } else if (tenths > CLIMATE_SETPOINT_MAX_TENTHS) {
         tenths = CLIMATE_SETPOINT_MAX_TENTHS;
     }
-    return static_cast<uint8_t>((tenths - CLIMATE_SETPOINT_MIN_TENTHS) / 5);
+    return static_cast<uint8_t>((tenths - CLIMATE_SETPOINT_MIN_TENTHS + 2) / 5);
 }
 
 static uint8_t sanitize_seat_level(uint8_t level) {
@@ -254,29 +250,24 @@ static uint8_t sanitize_seat_level(uint8_t level) {
     return REMOTE_CLIMATE_SEAT_NONE;
 }
 
-// Build 0x4A2 climate start payload from options (plain start, front defrost, rear/side defrost,
-// steering heat, and optional front/rear seat heating/ventilation nibbles in D5/D6).
+// Build 0x4A2 (ALL_HU_GW_E_02) payload for rear/side defrost, steering heat, and front/rear seats.
+// Front windshield defrost is sent on I-CAN 0x39B D3[1:0] (TMU1_CF_TMU_DEFROSTCTR).
+// MICOM layout (FUN_0006bfc4): D1[1:0]=C_TeleHeatingCmdIBOX (0=off, 3=idle),
+// D2[7:6]=defog (0=off, 1=on, 3=idle), D2[5:4]=strWhl (0=off, 1=on, 3=idle), D2[3:2]=profileId (3).
 static void build_climate_payload(uint8_t out[8], bool apply, uint16_t options,
                                   uint8_t front_seats, uint8_t rear_seats) {
-    uint8_t mask   = 0x0FU;
-    uint8_t commit = 0x03U;
-    uint8_t extra  = 0x00U;
+    const bool rear      = (options & REMOTE_CLIMATE_OPT_REAR_DEFROST) != 0U;
+    const bool steer     = (options & REMOTE_CLIMATE_OPT_STEERING_HEAT) != 0U;
+    const bool has_warm  = rear || steer;
     const bool has_seats = (front_seats != 0U) || (rear_seats != 0U);
-    if ((options & (REMOTE_CLIMATE_OPT_REAR_DEFROST | REMOTE_CLIMATE_OPT_STEERING_HEAT)) != 0U) {
-        mask |= 0x40U | 0x10U;
-    }
-    if ((options & REMOTE_CLIMATE_OPT_REAR_DEFROST) != 0U) {
-        mask |= 0x20U;
-    }
-    if ((options & REMOTE_CLIMATE_OPT_STEERING_HEAT) != 0U) {
-        mask |= 0x80U;
-    }
-    if (options != 0U || has_seats) {
-        commit = 0xC3U;
-        extra  = 0xF0U;
-    }
+    const uint8_t defog_bits = !has_warm ? 0x00U : (rear  ? 0x40U : 0xC0U);
+    const uint8_t steer_bits = !has_warm ? 0x00U : (steer ? 0x10U : 0x30U);
+    const uint8_t mask       = static_cast<uint8_t>(defog_bits | steer_bits | 0x0FU);
+    const uint8_t commit     = (has_warm || has_seats) ? 0xC3U : 0x03U;
+    const uint8_t extra      = (has_warm || has_seats) ? 0xF0U : 0x00U;
+
     out[0] = 0x00U;
-    out[1] = 0x00U;
+    out[1] = (apply || has_warm) ? 0x03U : 0x00U;
     out[2] = apply ? 0xFFU : mask;
     out[3] = commit;
     out[4] = apply ? 0xFFU : front_seats;
@@ -337,7 +328,6 @@ static void emit_mcan_frames_for_tick(ClimateCmd cmd, uint32_t raw_tick, bool do
     const uint32_t req0 = CLIMATE_WAKE_LEAD_TICKS;          // 26
     const uint32_t app0 = req0 + CLIMATE_BURST_TICKS;       // 29
     const uint32_t tra0 = app0 + CLIMATE_BURST_TICKS;       // 32
-    const uint32_t seq0 = tra0 + CLIMATE_BURST_TICKS;       // 35
 
     if (t < CLIMATE_BURST_TICKS) {
         send_mcan_frame(CLIMATE_WAKE_FRAME_ID, WAKE_DATA);
@@ -362,21 +352,12 @@ static void emit_mcan_frames_for_tick(ClimateCmd cmd, uint32_t raw_tick, bool do
                                       s_front_seats.load(std::memory_order_relaxed),
                                       s_rear_seats.load(std::memory_order_relaxed));
                 send_mcan_frame(CLIMATE_REQUEST_FRAME_ID, payload);
-                send_mcan_frame(CLIMATE_OPCODE_FRAME_ID, OPCODE_DATA);
-            }
-        } else if (t >= tra0 && t < seq0) {
-            if (cmd == ClimateCmd::START) {
-                send_mcan_frame(CLIMATE_OPCODE_FRAME_ID, TRAILER_DATA);
             }
         }
 
         const uint32_t phase = t % CLIMATE_SESSION_PERIOD_TICKS;
         if (phase == 4U) {
-            if (cmd == ClimateCmd::START && t < CLIMATE_TRAILER_TICK) {
-                send_mcan_frame(CLIMATE_STATE_FRAME_ID, STATE_PENDING_DATA);
-            } else {
-                send_mcan_frame(CLIMATE_STATE_FRAME_ID, STATE_DATA);
-            }
+            send_mcan_frame(CLIMATE_STATE_FRAME_ID, STATE_DATA);
         }
         if ((t % CLIMATE_KEEPALIVE_TICKS) == 11U) {
             send_mcan_frame(CLIMATE_WAKE_FRAME_ID, WAKE_DATA);
@@ -401,7 +382,7 @@ void remote_climate_rx_hook(const twai_message_t* msg, can_bus_t rx_bus) {
         // Track M-CAN head-unit keepalive traffic (0x4F1 runs at 1 Hz while awake)
         if (msg->identifier == CLIMATE_WAKE_FRAME_ID &&
             (msg->data[1] & 0xC0U) != 0U &&
-            !(blocking && msg->data[1] == 0xD0U)) {
+            !(blocking && (msg->data[1] & 0x30U) == 0x10U)) {
             uint32_t now = now_ms_u32();
             s_last_4f1_ms.store(now ? now : 1U, std::memory_order_relaxed);
         }
@@ -409,21 +390,22 @@ void remote_climate_rx_hook(const twai_message_t* msg, can_bus_t rx_bus) {
         // Shadow conflicting head-unit frames immediately on M-CAN while active
         if (blocking) {
             if (msg->identifier == CLIMATE_WAKE_FRAME_ID) {
-                override_mcan_byte(mcan_bus, msg, 1U, 0xD0U, s_ov_4f1);
-            } else if (msg->identifier == CLIMATE_STATE_FRAME_ID) {
-                override_mcan_byte(mcan_bus, msg, 2U, 0xFEU, s_ov_4dd);
+                override_mcan_bits(mcan_bus, msg, 1U, 0x10U, 0x30U, s_ov_4f1);
             } else if (msg->identifier == CLIMATE_HU_STATUS_FRAME_ID) {
-                override_mcan_byte(mcan_bus, msg, 4U, 0x80U, s_ov_4eb);
+                override_mcan_bits(mcan_bus, msg, 4U, 0x80U, 0x80U, s_ov_4eb);
             }
         }
     }
 
-    // Track 0x2AD (or Ioniq 6 0x0A82AA03) byte 0..1: 04 01 = climate ON, 00 02 = climate OFF
+    // Track 0x2AD (or Ioniq 6 0x0A82AA03):
+    //   D0[3:2] (0x0C) = CF_Vcu_Aircon_Ctr (0x04 = ON, 0x00 = OFF; other bits carry scheduled defrost / status e.g. 0x44)
+    //   D1[1:0] (0x03) = 0x02 confirms OFF (distinguishes steady OFF from 00 01 wake transient; D1[5:4] = BattCondIndSta)
     if (msg->identifier == 0x2ADU || msg->identifier == 0x0A82AA03U) {
         uint8_t state = 0U;
-        if (msg->data[0] == 0x04U && msg->data[1] == 0x01U) {
+        const uint8_t aircon_ctr = static_cast<uint8_t>(msg->data[0] & 0x0CU);
+        if (aircon_ctr == 0x04U) {
             state = 1U;
-        } else if (msg->data[0] == 0x00U && msg->data[1] == 0x02U) {
+        } else if (aircon_ctr == 0x00U && (msg->data[1] & 0x03U) == 0x02U) {
             state = 2U;
         }
         if (state != 0U) {
@@ -502,6 +484,7 @@ static void run_climate_sequence(ClimateCmd cmd) {
         const bool awake = is_mcan_awake();
         const bool do_prewake = (cmd == ClimateCmd::START && !awake);
         const uint8_t sp_raw = s_setpoint_raw.load(std::memory_order_relaxed);
+        const bool front_defrost = (s_options.load(std::memory_order_relaxed) & REMOTE_CLIMATE_OPT_FRONT_DEFROST) != 0U;
         const uint32_t total_ticks = remote_climate_total_ticks(cmd, do_prewake);
 
         s_car_awake.store(awake, std::memory_order_relaxed);
@@ -570,7 +553,7 @@ static void run_climate_sequence(ClimateCmd cmd) {
             }
 
             const uint8_t entry_count = build_remote_climate_ican_plan(
-                cmd, awake, do_prewake, sp_raw, ep.port, s_plan_entries, RELAY_MAX_PLAN_ENTRIES);
+                cmd, awake, do_prewake, sp_raw, ep.port, s_plan_entries, RELAY_MAX_PLAN_ENTRIES, front_defrost);
             if (entry_count == 0U) {
                 ESP_LOGE(TAG, "Failed to build remote I-CAN plan");
                 s_replaying.store(false, std::memory_order_release);
@@ -673,7 +656,7 @@ static void run_climate_sequence(ClimateCmd cmd) {
                 can_bus_t local_ican = static_cast<can_bus_t>(ep.port);
                 IcanFrameSink local_sink = { local_ican_sink_emit, &local_ican };
                 emit_ican_frames_for_tick(cmd, raw_tick, awake, do_prewake, sp_raw,
-                                          s_session_counter, local_sink);
+                                          s_session_counter, local_sink, front_defrost);
             }
 
             vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(CLIMATE_TICK_MS));

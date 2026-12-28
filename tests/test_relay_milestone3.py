@@ -262,6 +262,37 @@ int main() {
         }
     }
 
+    // 3b. Front Defrost (TMU1_CF_TMU_DEFROSTCTR = D3[1:0] = 0x01) preserves alive counter in D3[5:2]
+    {
+        RelayPlanEntry plan[RELAY_MAX_PLAN_ENTRIES] = {};
+        uint8_t n = build_remote_climate_ican_plan(ClimateCmd::START, true, false, sp_22c, 0U, plan, RELAY_MAX_PLAN_ENTRIES, true);
+        assert(n == 41U);
+        for (int i = 0; i < 41; ++i) {
+            const uint8_t ctr = static_cast<uint8_t>((i * 4) & 0x3F);
+            assert(plan[i].data[3] == static_cast<uint8_t>(ctr | 0x01U));
+        }
+
+        // Sleeping START with front defrost: opener + 6 idle frames keep D3[1:0]=0; 35 running frames set D3[1:0]=1
+        n = build_remote_climate_ican_plan(ClimateCmd::START, false, true, sp_22c, 0U, plan, RELAY_MAX_PLAN_ENTRIES, true);
+        assert(n == 42U);
+        for (int i = 0; i < 7; ++i) {
+            const uint8_t ctr = static_cast<uint8_t>((i * 4) & 0x3F);
+            assert(plan[i].data[3] == ctr);
+        }
+        for (int i = 7; i < 42; ++i) {
+            const uint8_t ctr = static_cast<uint8_t>((i * 4) & 0x3F);
+            assert(plan[i].data[3] == static_cast<uint8_t>(ctr | 0x01U));
+        }
+
+        // STOP clears front defrost bit even if front_defrost=true is passed
+        n = build_remote_climate_ican_plan(ClimateCmd::STOP, true, false, sp_22c, 0U, plan, RELAY_MAX_PLAN_ENTRIES, true);
+        assert(n == 41U);
+        for (int i = 0; i < 41; ++i) {
+            const uint8_t ctr = static_cast<uint8_t>((i * 4) & 0x3F);
+            assert(plan[i].data[3] == ctr);
+        }
+    }
+
     // 4. BLE fast-interval warmup, adaptive lead_ms, EWMA RTT, ACK timeout, and half-RTT t0 anchor
     assert(relay_conn_params_are_fast(12U, 0U) == true);   // 15 ms, latency 0
     assert(relay_conn_params_are_fast(24U, 0U) == true);   // 30 ms, latency 0

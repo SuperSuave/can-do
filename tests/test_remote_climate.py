@@ -32,7 +32,8 @@ def pack_tmu_01_oem(stage: str, temp_c: float, defrost: bool, alive_cnt: int) ->
     """Python reference implementation of empirically verified OEM E-GMP TMU_01_200ms (0x39B)."""
     data = [0] * 8
     temp_idx = get_temp_index(temp_c)
-    data[3] = (alive_cnt & 0x0F) << 2
+    defrost_bit = 0x01 if (defrost and stage in ('RUN', 'STEADY_RUN')) else 0x00
+    data[3] = ((alive_cnt & 0x0F) << 2) | defrost_bit
 
     if stage == 'ARM':
         data[0] = 0x00
@@ -135,11 +136,15 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(p_72f[1], 0x10)
 
     def test_alive_counter_in_byte_3(self) -> None:
-        """Verify alive counter in bits [5:2] of Byte 3 ((cnt & 0x0F) << 2)."""
+        """Verify alive counter in bits [5:2] and front defrost (TMU1_CF_TMU_DEFROSTCTR) in bits [1:0] of Byte 3."""
         for cnt in range(16):
             payload = pack_tmu_01(True, 22.0, False, cnt)
             expected = (cnt & 0x0F) << 2
             self.assertEqual(payload[3], expected)
+            payload_def = pack_tmu_01(True, 22.0, True, cnt)
+            self.assertEqual(payload_def[3], expected | 0x01)
+            payload_stop = pack_tmu_01_oem('STOP_STROBE', 22.0, True, cnt)
+            self.assertEqual(payload_stop[3], expected)
 
     def test_ig3_relay_encoding(self) -> None:
         """Verify command class/phase in Bytes 5-6 (0x03/0x10 during command, 0x00/0x00 in STEADY_RUN)."""
@@ -168,9 +173,7 @@ class TestRemoteClimate(unittest.TestCase):
         SESSION_OPEN = [0x00, 0x00, 0xF3, 0x43, 0x00, 0x00, 0x00, 0x00]
         SESSION_COMMIT = [0x00, 0x00, 0xF3, 0xC3, 0x00, 0x00, 0x00, 0x00]
         REQ_DATA = [0x00, 0x00, 0x0F, 0x03, 0x00, 0x00, 0x00, 0x00]
-        APP_DATA = [0x00, 0x00, 0xFF, 0x03, 0xFF, 0xFF, 0x00, 0x00]
-        OPCODE_DATA = [0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]
-        TRAILER_DATA = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        APP_DATA = [0x00, 0x03, 0xFF, 0x03, 0xFF, 0xFF, 0x00, 0x00]
         STATE_DATA = [0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00]
 
         BURST, LEAD, PREWAKE, PERIOD, KEEPALIVE, SESSION = 3, 26, 75, 5, 25, 170
@@ -236,11 +239,6 @@ class TestRemoteClimate(unittest.TestCase):
                 elif t < TRAILER:
                     if cmd == "START":
                         sent.append((raw_t, "m_can", 0x4A2, APP_DATA))
-                        sent.append((raw_t, "m_can", 0x0C7, OPCODE_DATA))
-                    send_session(raw_t, t)
-                elif t < SESSION_TICK:
-                    if cmd == "START":
-                        sent.append((raw_t, "m_can", 0x0C7, TRAILER_DATA))
                     send_session(raw_t, t)
                 elif t < SEQ_TICKS:
                     send_session(raw_t, t)
@@ -248,15 +246,14 @@ class TestRemoteClimate(unittest.TestCase):
                     sent.append((raw_t, "m_can", 0x4F1, IDLE_DATA))
             return sent
 
-        # 1. Awake START: matches upstream test_climate.c suite_start (108 frames)
+        # 1. Awake START: 102 frames (0x0C7 omitted — EV_HU_CHGINCURRSET_C AC charge current limit)
         awake = run_sim("START", prewake=False, sp=0x10)
-        self.assertEqual(len(awake), 108)
+        self.assertEqual(len(awake), 102)
         self.assertEqual(sum(1 for _, b, i, d in awake if b == "m_can" and i == 0x4F1 and d == WAKE_DATA), 11)
         self.assertEqual(sum(1 for _, b, i, d in awake if b == "m_can" and i == 0x4F1 and d == IDLE_DATA), 3)
         self.assertEqual(sum(1 for _, b, i, d in awake if b == "m_can" and i == 0x4A2 and d == REQ_DATA), 3)
         self.assertEqual(sum(1 for _, b, i, d in awake if b == "m_can" and i == 0x4A2 and d == APP_DATA), 3)
-        self.assertEqual(sum(1 for _, b, i, d in awake if b == "m_can" and i == 0x0C7 and d == OPCODE_DATA), 3)
-        self.assertEqual(sum(1 for _, b, i, d in awake if b == "m_can" and i == 0x0C7 and d == TRAILER_DATA), 3)
+        self.assertEqual(sum(1 for _, _, i, _ in awake if i == 0x0C7), 0)
         self.assertEqual(sum(1 for _, b, i, d in awake if b == "m_can" and i == 0x4DD and d == STATE_DATA), 41)
         tmu_start = [d for _, b, i, d in awake if b == "i_can" and i == 0x39B]
         self.assertEqual(len(tmu_start), 41)
@@ -297,60 +294,68 @@ class TestRemoteClimate(unittest.TestCase):
             self.assertEqual(d[3], (idx * 4) & 0x3F)
 
     def test_0x4a2_seat_comfort_payload_encoding(self) -> None:
-        """Verify M-CAN 0x4A2 build_climate_payload packs front/rear seat nibbles in D5/D6 and commits with 0xFF."""
+        """Verify M-CAN 0x4A2 build_climate_payload packs warmers (D1/D2) and seat nibbles (D4/D5) per EV6 MICOM."""
         def sanitize_seat(v: int) -> int:
             return v if 2 <= v <= 8 else 0
 
         def build_4a2(apply: bool, options: int = 0, drv: int = 0, pas: int = 0, rl: int = 0, rr: int = 0) -> list[int]:
             front = (sanitize_seat(drv) << 4) | sanitize_seat(pas)
-            rear = (sanitize_seat(rl) << 4) | sanitize_seat(rr)
-            mask = 0x0F
-            commit = 0x03
-            extra = 0x00
-            if options & 0x06:
-                mask |= 0x50
-            if options & 0x02:
-                mask |= 0x20
-            if options & 0x04:
-                mask |= 0x80
-            if options != 0 or front != 0 or rear != 0:
-                commit = 0xC3
-                extra = 0xF0
+            rear_s = (sanitize_seat(rl) << 4) | sanitize_seat(rr)
+            rear = (options & 0x02) != 0
+            steer = (options & 0x04) != 0
+            has_warm = rear or steer
+            has_seats = (front != 0) or (rear_s != 0)
+            defog_bits = 0x00 if not has_warm else (0x40 if rear else 0xC0)
+            steer_bits = 0x00 if not has_warm else (0x10 if steer else 0x30)
+            mask = defog_bits | steer_bits | 0x0F
+            commit = 0xC3 if (has_warm or has_seats) else 0x03
+            extra = 0xF0 if (has_warm or has_seats) else 0x00
             return [
                 0x00,
-                0x00,
+                0x03 if (apply or has_warm) else 0x00,
                 0xFF if apply else mask,
                 commit,
                 0xFF if apply else front,
-                0xFF if apply else rear,
+                0xFF if apply else rear_s,
                 extra,
                 0x00,
             ]
 
-        # Plain start (no options, no seats) stays byte-identical to upstream
+        # Plain start (no options, no seats)
         self.assertEqual(build_4a2(False), [0x00, 0x00, 0x0F, 0x03, 0x00, 0x00, 0x00, 0x00])
-        self.assertEqual(build_4a2(True), [0x00, 0x00, 0xFF, 0x03, 0xFF, 0xFF, 0x00, 0x00])
+        self.assertEqual(build_4a2(True), [0x00, 0x03, 0xFF, 0x03, 0xFF, 0xFF, 0x00, 0x00])
 
-        # Driver High Heat (8) + Passenger Low Cool (3) -> D5=0x83, commit=0xC3, extra=0xF0; apply -> D5/D6=0xFF
+        # Front defrost only does not touch 0x4A2 (encoded on I-CAN 0x39B D3[1:0])
+        self.assertEqual(build_4a2(False, options=0x01), [0x00, 0x00, 0x0F, 0x03, 0x00, 0x00, 0x00, 0x00])
+
+        # Individual warmers: Rear defrost only (0x7F), Steering heat only (0xDF), Both (0x5F — NOT 0xFF!)
+        self.assertEqual(build_4a2(False, options=0x02), [0x00, 0x03, 0x7F, 0xC3, 0x00, 0x00, 0xF0, 0x00])
+        self.assertEqual(build_4a2(False, options=0x04), [0x00, 0x03, 0xDF, 0xC3, 0x00, 0x00, 0xF0, 0x00])
+        self.assertEqual(build_4a2(False, options=0x06), [0x00, 0x03, 0x5F, 0xC3, 0x00, 0x00, 0xF0, 0x00])
+
+        # Driver High Heat (8) + Passenger Low Cool (3) -> D4=0x83, commit=0xC3, extra=0xF0; apply -> D1=0x03, D4/D5=0xFF
         self.assertEqual(build_4a2(False, drv=8, pas=3), [0x00, 0x00, 0x0F, 0xC3, 0x83, 0x00, 0xF0, 0x00])
-        self.assertEqual(build_4a2(True, drv=8, pas=3), [0x00, 0x00, 0xFF, 0xC3, 0xFF, 0xFF, 0xF0, 0x00])
+        self.assertEqual(build_4a2(True, drv=8, pas=3), [0x00, 0x03, 0xFF, 0xC3, 0xFF, 0xFF, 0xF0, 0x00])
 
         # Steering heat + rear defrost + driver med heat (7) + rear seats high heat (8/8)
         self.assertEqual(
             build_4a2(False, options=0x06, drv=7, rl=8, rr=8),
-            [0x00, 0x00, 0xFF, 0xC3, 0x70, 0x88, 0xF0, 0x00],
+            [0x00, 0x03, 0x5F, 0xC3, 0x70, 0x88, 0xF0, 0x00],
         )
 
         # Invalid seat values (1, 9, 15) sanitize to 0
         self.assertEqual(build_4a2(False, drv=1, pas=9, rl=15), [0x00, 0x00, 0x0F, 0x03, 0x00, 0x00, 0x00, 0x00])
 
-        # Verify firmware sources expose remote_climate_start_with_seats and JSON seat keys
+        # Verify firmware sources expose remote_climate_start_with_seats, masked 0x2AD check, and omit 0x0C7
         repo = Path(__file__).resolve().parent.parent
         rc_cpp = (repo / "firmware" / "main" / "subsystems" / "remote_climate.cpp").read_text(encoding="utf-8")
         ce_cpp = (repo / "firmware" / "main" / "core" / "can_engine.cpp").read_text(encoding="utf-8")
         self.assertIn("remote_climate_start_with_seats", rc_cpp)
         self.assertIn("s_front_seats", rc_cpp)
         self.assertIn("s_rear_seats", rc_cpp)
+        self.assertIn("msg->data[0] & 0x0CU", rc_cpp)
+        self.assertNotIn("CLIMATE_OPCODE_FRAME_ID", rc_cpp)
+        self.assertNotIn("STATE_PENDING_DATA", rc_cpp)
         for key in ('"driver_seat"', '"passenger_seat"', '"rear_left_seat"', '"rear_right_seat"'):
             self.assertIn(key, ce_cpp)
 
