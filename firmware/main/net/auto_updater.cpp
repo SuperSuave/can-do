@@ -408,66 +408,111 @@ static void set_progress(const char* state_str,
     broadcast_update_status();
 }
 
-// Open an HTTPS connection following up to 5 redirects.
+static bool is_retryable_http_status(int status_code) {
+    return status_code <= 0 ||
+           status_code == 408 ||
+           status_code == 429 ||
+           status_code == 500 ||
+           status_code == 502 ||
+           status_code == 503 ||
+           status_code == 504;
+}
+
+static bool is_immutable_hashed_asset(const std::string& name) {
+    auto ends_with = [&](const char* suffix) {
+        size_t slen = strlen(suffix);
+        return name.size() > slen && name.compare(name.size() - slen, slen, suffix) == 0;
+    };
+    return ends_with(".js.gz") || ends_with(".css.gz");
+}
+
+// Open an HTTPS connection following up to 5 redirects, with exponential backoff on
+// transient CDN/origin errors (e.g., raw.githubusercontent.com Fastly HTTP 503/429).
 // On success returns an open esp_http_client_handle_t with status 200 and headers fetched.
 static esp_http_client_handle_t http_open_get(const char* url,
                                               int64_t* out_content_length,
-                                              std::string* err_out) {
-    esp_http_client_config_t config = {};
-    config.url = url;
-    config.crt_bundle_attach = esp_crt_bundle_attach;
-    config.timeout_ms = 30000;
-    config.buffer_size = 4096;
-    config.buffer_size_tx = 2048;
-    config.max_redirection_count = 5;
-    config.keep_alive_enable = true;
-    config.user_agent = "CAN-Do-ESP32S3";
+                                              std::string* err_out,
+                                              bool bypass_cache = true) {
+    static constexpr int kMaxAttempts = 4;
+    static constexpr uint32_t kBackoffMs[kMaxAttempts - 1] = { 1000, 2000, 4000 };
 
-    esp_http_client_handle_t client = esp_http_client_init(&config);
-    if (!client) {
-        if (err_out) *err_out = "HTTP client init failed";
-        return nullptr;
-    }
-    esp_http_client_set_header(client, "Cache-Control", "no-cache");
+    for (int attempt = 1; attempt <= kMaxAttempts; ++attempt) {
+        esp_http_client_config_t config = {};
+        config.url = url;
+        config.crt_bundle_attach = esp_crt_bundle_attach;
+        config.timeout_ms = 30000;
+        config.buffer_size = 4096;
+        config.buffer_size_tx = 2048;
+        config.max_redirection_count = 5;
+        config.keep_alive_enable = true;
+        config.user_agent = "CAN-Do-ESP32S3";
 
-    esp_err_t err = esp_http_client_open(client, 0);
-    if (err != ESP_OK) {
-        if (err_out) *err_out = std::string("Connect failed: ") + esp_err_to_name(err);
-        esp_http_client_cleanup(client);
-        return nullptr;
-    }
-
-    int64_t content_len = esp_http_client_fetch_headers(client);
-    int status_code = esp_http_client_get_status_code(client);
-
-    int hops = 0;
-    while ((status_code == 301 || status_code == 302 || status_code == 307 || status_code == 308) && hops < 5) {
-        hops++;
-        if (esp_http_client_set_redirection(client) != ESP_OK) break;
-        esp_http_client_close(client);
-        err = esp_http_client_open(client, 0);
-        if (err != ESP_OK) {
-            if (err_out) *err_out = std::string("Redirect connect failed: ") + esp_err_to_name(err);
-            esp_http_client_cleanup(client);
+        esp_http_client_handle_t client = esp_http_client_init(&config);
+        if (!client) {
+            if (err_out) *err_out = "HTTP client init failed";
             return nullptr;
         }
-        content_len = esp_http_client_fetch_headers(client);
-        status_code = esp_http_client_get_status_code(client);
-    }
+        if (bypass_cache) {
+            esp_http_client_set_header(client, "Cache-Control", "no-cache");
+        }
 
-    if (status_code != 200) {
-        if (err_out) {
+        esp_err_t err = esp_http_client_open(client, 0);
+        if (err != ESP_OK) {
+            esp_http_client_cleanup(client);
+            if (err_out) *err_out = std::string("Connect failed: ") + esp_err_to_name(err);
+            if (attempt < kMaxAttempts) {
+                uint32_t wait_ms = kBackoffMs[attempt - 1];
+                ESP_LOGW(TAG, "HTTPS connect failed (%s) for %s (attempt %d/%d, retrying in %lums)",
+                         esp_err_to_name(err), url, attempt, kMaxAttempts, (unsigned long)wait_ms);
+                vTaskDelay(pdMS_TO_TICKS(wait_ms));
+                continue;
+            }
+            return nullptr;
+        }
+
+        int64_t content_len = esp_http_client_fetch_headers(client);
+        int status_code = esp_http_client_get_status_code(client);
+
+        int hops = 0;
+        bool redirect_failed = false;
+        while ((status_code == 301 || status_code == 302 || status_code == 307 || status_code == 308) && hops < 5) {
+            hops++;
+            if (esp_http_client_set_redirection(client) != ESP_OK) break;
+            esp_http_client_close(client);
+            err = esp_http_client_open(client, 0);
+            if (err != ESP_OK) {
+                if (err_out) *err_out = std::string("Redirect connect failed: ") + esp_err_to_name(err);
+                redirect_failed = true;
+                break;
+            }
+            content_len = esp_http_client_fetch_headers(client);
+            status_code = esp_http_client_get_status_code(client);
+        }
+
+        if (!redirect_failed && status_code == 200) {
+            if (out_content_length) *out_content_length = content_len;
+            return client;
+        }
+
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+
+        if (!redirect_failed && err_out) {
             char buf[64];
             snprintf(buf, sizeof(buf), "HTTP %d", status_code);
             *err_out = buf;
         }
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
+
+        if ((redirect_failed || is_retryable_http_status(status_code)) && attempt < kMaxAttempts) {
+            uint32_t wait_ms = kBackoffMs[attempt - 1];
+            ESP_LOGW(TAG, "Transient HTTP %d for %s (attempt %d/%d, retrying in %lums)",
+                     status_code, url, attempt, kMaxAttempts, (unsigned long)wait_ms);
+            vTaskDelay(pdMS_TO_TICKS(wait_ms));
+            continue;
+        }
         return nullptr;
     }
-
-    if (out_content_length) *out_content_length = content_len;
-    return client;
+    return nullptr;
 }
 
 static bool http_download_to_psram(const char* url,
@@ -549,69 +594,90 @@ static bool http_download_to_psram(const char* url,
     return true;
 }
 
-static bool http_stream_to_file(const char* url, const char* target_path, std::string* err_out) {
-    int64_t content_len = -1;
-    esp_http_client_handle_t client = http_open_get(url, &content_len, err_out);
-    if (!client) return false;
+static bool http_stream_to_file(const char* url,
+                                const char* target_path,
+                                std::string* err_out,
+                                bool bypass_cache = true) {
+    static constexpr int kMaxStreamAttempts = 2;
+    for (int attempt = 1; attempt <= kMaxStreamAttempts; ++attempt) {
+        int64_t content_len = -1;
+        esp_http_client_handle_t client = http_open_get(url, &content_len, err_out, bypass_cache);
+        if (!client) return false;
 
-    PsramBuffer chunk(4096);
-    if (!chunk) {
-        if (err_out) *err_out = "Out of memory for file chunk buffer";
+        PsramBuffer chunk(4096);
+        if (!chunk) {
+            if (err_out) *err_out = "Out of memory for file chunk buffer";
+            esp_http_client_close(client);
+            esp_http_client_cleanup(client);
+            return false;
+        }
+
+        std::string tmp_path = std::string(target_path) + ".tmp";
+        FILE* f = fopen(tmp_path.c_str(), "wb");
+        if (!f) {
+            if (err_out) *err_out = std::string("Failed to open ") + tmp_path;
+            esp_http_client_close(client);
+            esp_http_client_cleanup(client);
+            return false;
+        }
+
+        size_t total = 0;
+        bool ok = true;
+        bool fs_write_error = false;
+        {
+            FlashTransferScope transfer_guard;
+            while (true) {
+                int n = esp_http_client_read(client, chunk.data, static_cast<int>(chunk.capacity));
+                if (n < 0) {
+                    if (err_out) *err_out = "HTTP stream read error";
+                    ok = false;
+                    break;
+                }
+                if (n == 0) break;
+                if (fwrite(chunk.data, 1, static_cast<size_t>(n), f) != static_cast<size_t>(n)) {
+                    if (err_out) *err_out = "LittleFS write failed (partition full?)";
+                    ok = false;
+                    fs_write_error = true;
+                    break;
+                }
+                total += static_cast<size_t>(n);
+            }
+            if (ok) {
+                if (fflush(f) != 0) {
+                    ok = false;
+                    fs_write_error = true;
+                }
+            }
+            if (fclose(f) != 0) {
+                ok = false;
+                fs_write_error = true;
+            }
+        }
+
+        bool complete = esp_http_client_is_complete_data_received(client);
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
-        return false;
-    }
 
-    std::string tmp_path = std::string(target_path) + ".tmp";
-    FILE* f = fopen(tmp_path.c_str(), "wb");
-    if (!f) {
-        if (err_out) *err_out = std::string("Failed to open ") + tmp_path;
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
-        return false;
-    }
-
-    size_t total = 0;
-    bool ok = true;
-    {
-        FlashTransferScope transfer_guard;
-        while (true) {
-            int n = esp_http_client_read(client, chunk.data, static_cast<int>(chunk.capacity));
-            if (n < 0) {
-                if (err_out) *err_out = "HTTP stream read error";
-                ok = false;
-                break;
+        if (!ok || total == 0 || (!complete && content_len > 0 && static_cast<int64_t>(total) != content_len)) {
+            remove(tmp_path.c_str());
+            if (!fs_write_error && attempt < kMaxStreamAttempts) {
+                ESP_LOGW(TAG, "Stream interrupted for %s (attempt %d/%d), retrying in 1500ms",
+                         url, attempt, kMaxStreamAttempts);
+                vTaskDelay(pdMS_TO_TICKS(1500));
+                continue;
             }
-            if (n == 0) break;
-            if (fwrite(chunk.data, 1, static_cast<size_t>(n), f) != static_cast<size_t>(n)) {
-                if (err_out) *err_out = "LittleFS write failed (partition full?)";
-                ok = false;
-                break;
-            }
-            total += static_cast<size_t>(n);
+            if (err_out && err_out->empty()) *err_out = "Incomplete file download";
+            return false;
         }
-        if (ok) {
-            if (fflush(f) != 0) ok = false;
+
+        if (rename(tmp_path.c_str(), target_path) != 0) {
+            remove(tmp_path.c_str());
+            if (err_out) *err_out = std::string("Failed committing ") + target_path;
+            return false;
         }
-        if (fclose(f) != 0) ok = false;
+        return true;
     }
-
-    bool complete = esp_http_client_is_complete_data_received(client);
-    esp_http_client_close(client);
-    esp_http_client_cleanup(client);
-
-    if (!ok || total == 0 || (!complete && content_len > 0 && static_cast<int64_t>(total) != content_len)) {
-        remove(tmp_path.c_str());
-        if (err_out && err_out->empty()) *err_out = "Incomplete file download";
-        return false;
-    }
-
-    if (rename(tmp_path.c_str(), target_path) != 0) {
-        remove(tmp_path.c_str());
-        if (err_out) *err_out = std::string("Failed committing ") + target_path;
-        return false;
-    }
-    return true;
+    return false;
 }
 
 static bool perform_version_check_sync(std::string* err_out) {
@@ -703,6 +769,7 @@ static bool stage_update_frontend(std::string* err_out) {
     struct WebAssetEntry {
         std::string name;
         std::string path;
+        int64_t expected_size = -1;
     };
     std::vector<WebAssetEntry> entries;
     std::unordered_set<std::string> keep_names;
@@ -713,6 +780,7 @@ static bool stage_update_frontend(std::string* err_out) {
         cJSON* item = cJSON_GetArrayItem(files, i);
         cJSON* name_item = cJSON_GetObjectItem(item, "name");
         cJSON* path_item = cJSON_GetObjectItem(item, "path");
+        cJSON* size_item = cJSON_GetObjectItem(item, "size");
         if (!cJSON_IsString(name_item) || !name_item->valuestring || name_item->valuestring[0] == '\0') continue;
         std::string fname = name_item->valuestring;
         if (fname.find("..") != std::string::npos || fname.find('/') != std::string::npos) continue;
@@ -722,7 +790,10 @@ static bool stage_update_frontend(std::string* err_out) {
                              strstr(path_item->valuestring, "..") == nullptr)
                                 ? std::string(path_item->valuestring)
                                 : (std::string("/spiffs/www/") + fname);
-        entries.push_back({fname, fpath});
+        int64_t exp_size = (cJSON_IsNumber(size_item) && size_item->valuedouble > 0.0)
+                               ? static_cast<int64_t>(size_item->valuedouble)
+                               : -1;
+        entries.push_back({fname, fpath, exp_size});
         keep_names.insert(fname);
     }
     cJSON_Delete(manifest);
@@ -753,8 +824,19 @@ static bool stage_update_frontend(std::string* err_out) {
         }
     }
 
+    size_t downloaded_count = 0;
+    size_t skipped_count = 0;
     for (size_t i = 0; i < entries.size(); ++i) {
         const auto& e = entries[i];
+        const bool hashed_immutable = is_immutable_hashed_asset(e.name);
+        if (hashed_immutable && e.expected_size > 0) {
+            struct stat st{};
+            if (stat(e.path.c_str(), &st) == 0 && static_cast<int64_t>(st.st_size) == e.expected_size) {
+                skipped_count++;
+                continue;
+            }
+        }
+
         int pct = 15 + static_cast<int>(((i + 1) * 23) / entries.size());
         char msg[128];
         snprintf(msg, sizeof(msg), "Updating web asset %zu/%zu (%s)...", i + 1, entries.size(), e.name.c_str());
@@ -762,13 +844,16 @@ static bool stage_update_frontend(std::string* err_out) {
 
         std::string url = std::string(kFrontendAssetsBaseUrl) + "/" + e.name;
         std::string file_err;
-        if (!http_stream_to_file(url.c_str(), e.path.c_str(), &file_err)) {
+        if (!http_stream_to_file(url.c_str(), e.path.c_str(), &file_err, !hashed_immutable)) {
             free(manifest_buf);
             if (err_out) *err_out = std::string("Failed updating ") + e.name + ": " + file_err;
             return false;
         }
-        vTaskDelay(pdMS_TO_TICKS(20));
+        downloaded_count++;
+        vTaskDelay(pdMS_TO_TICKS(100));
     }
+    ESP_LOGI(TAG, "Frontend assets synced: %zu downloaded, %zu unchanged skipped",
+             downloaded_count, skipped_count);
 
     // Persist new frontend_manifest.json atomically
     bool manifest_ok = false;
