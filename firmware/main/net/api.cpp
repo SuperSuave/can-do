@@ -1280,6 +1280,7 @@ static esp_err_t api_automations_diagnostics_handler(httpd_req_t *req) {
         uint8_t payload[8] = {0};
         std::string popup_level;
         std::string popup_message;
+        std::string popup_subtitle;
         float target_temp_c = 21.0f;
         std::string zone;
         std::string entity_id;
@@ -1372,6 +1373,7 @@ static esp_err_t api_automations_diagnostics_handler(httpd_req_t *req) {
                 memcpy(as.payload, act.payload, sizeof(as.payload));
                 as.popup_level = act.popup_level;
                 as.popup_message = act.popup_message;
+                as.popup_subtitle = act.popup_subtitle;
                 as.target_temp_c = act.target_temp_c;
                 as.zone = act.zone;
                 as.entity_id = act.entity_id;
