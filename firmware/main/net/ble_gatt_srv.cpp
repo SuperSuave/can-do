@@ -1209,11 +1209,13 @@ class InfoCharCallbacks : public NimBLECharacteristicCallbacks {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
             snap = s_cached_device_info_json;
         }
-        if (snap.empty() || !pChar->setValue(reinterpret_cast<const uint8_t*>(snap.data()), snap.size())) {
+        if (snap.empty() || snap.size() > BLE_ATT_ATTR_MAX_LEN) {
             char fallback[96];
             snprintf(fallback, sizeof(fallback), "{\"v\":%u,\"id\":\"%.48s\"}",
                      static_cast<unsigned>(GATT_PROTO_VER), g_device_id.c_str());
             pChar->setValue(fallback);
+        } else {
+            pChar->setValue(reinterpret_cast<const uint8_t*>(snap.data()), snap.size());
         }
     }
 } s_info_callbacks;
