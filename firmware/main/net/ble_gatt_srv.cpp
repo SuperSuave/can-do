@@ -880,6 +880,16 @@ static uint8_t compute_adv_flags_and_refresh_info(void) {
         cJSON_AddNumberToObject(root, "vbat", std::round(vbat * 100.0f) / 100.0f);
         cJSON_AddStringToObject(root, "can0", logical_bus_to_str(topo.can0));
         cJSON_AddStringToObject(root, "can1", logical_bus_to_str(topo.can1));
+        cJSON_AddBoolToObject(root, "mitm_bridge_enabled", g_mitm_bridge_enabled.load(std::memory_order_relaxed));
+        cJSON* rb_obj = cJSON_AddObjectToObject(root, "remote_buses");
+        for (uint8_t v = 1; rb_obj && v <= 8U; ++v) {
+            const RemoteBusBinding& b = topo.remote_buses[v - 1U];
+            if (!b.bound()) continue;
+            cJSON* entry = cJSON_AddObjectToObject(rb_obj, logical_bus_to_str(static_cast<LogicalBus>(v)));
+            if (!entry) continue;
+            cJSON_AddStringToObject(entry, "relay_id", b.relay_id);
+            cJSON_AddNumberToObject(entry, "port", b.port);
+        }
         char* str = cJSON_PrintUnformatted(root);
         cJSON_Delete(root);
         if (str) {
@@ -905,6 +915,8 @@ static void configure_and_start_advertising(bool force_reconfig) {
         pairing_open = s_pairing_mode;
     }
 
+    uint8_t flags = compute_adv_flags_and_refresh_info();
+
     if (active_conns >= MAX_PERIPHERAL_CONNS) {
         if (pAdv->isAdvertising()) {
             pAdv->stop();
@@ -914,7 +926,6 @@ static void configure_and_start_advertising(bool force_reconfig) {
 
     uint8_t target_suffix[2] = {0, 0};
     const bool relay_pairing = relay_link_is_pairing_open(target_suffix);
-    uint8_t flags = compute_adv_flags_and_refresh_info();
     const bool flags_changed = (flags != s_last_adv_flags) ||
                                (target_suffix[0] != s_last_adv_target_suffix[0]) ||
                                (target_suffix[1] != s_last_adv_target_suffix[1]);

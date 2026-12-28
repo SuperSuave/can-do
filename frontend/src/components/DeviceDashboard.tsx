@@ -1091,7 +1091,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
 
   const handleUpdateCanTopology = async (nextTopology: CanTopologyConfig) => {
     const stillEligible = isMitmEligible(nextTopology);
-    const nextMitm = stillEligible ? Boolean(localPrefs.mitm_bridge_enabled) : false;
+    const nextMitm = stillEligible ? effectiveMitmEnabled : false;
     const patch: Partial<UserPreferences> = {
       can_topology: nextTopology,
       mitm_bridge_enabled: nextMitm,

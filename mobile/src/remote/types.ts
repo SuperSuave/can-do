@@ -1,3 +1,4 @@
+import type { RemoteBusesConfig } from '@frontend/types/settings';
 import type { CatalogSummaryEntity } from '../ble/protocol';
 import type { PhoneLocationFix } from '../ble/parkedLocation';
 import type { RemoteAccessSettings, RemoteTransportMode } from '../ble/storage';
@@ -23,6 +24,10 @@ export interface RemoteDeviceMeta {
   can0?: string;
   /** Logical bus on CAN 1 (reported by LAN status and MQTT status/info; omitted when unknown). */
   can1?: string;
+  /** Whether the dual-CAN in-line MITM bridge is active (omitted when unknown). */
+  mitm_bridge_enabled?: boolean;
+  /** Logical buses carried by paired BLE CAN relays (omitted when unknown). */
+  remote_buses?: RemoteBusesConfig;
 }
 
 export type RemoteStateListener = (

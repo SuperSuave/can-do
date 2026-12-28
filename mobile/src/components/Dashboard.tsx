@@ -54,6 +54,7 @@ import type { RemoteConnectionStatus } from '../remote/types';
 import {
   buildCanTopologyFromDeviceInfo,
   buildCatalogFromSummary,
+  buildMitmBridgeEnabledFromDeviceInfo,
   buildWebUiUrl,
   openExternalWebUi,
 } from '../data/dashboardConfig';
@@ -295,12 +296,18 @@ export function Dashboard({
     [deviceInfo]
   );
 
+  const mitmBridgeEnabled = useMemo(
+    () => buildMitmBridgeEnabledFromDeviceInfo(deviceInfo, canTopology),
+    [deviceInfo, canTopology]
+  );
+
   const systemStatus = useMemo<SystemStatusSnapshot>(
     () => ({
       device_id: deviceInfo.id,
       automations_enabled: true,
       sniffer_mode: false,
       hardware_listen_only: false,
+      mitm_bridge_enabled: mitmBridgeEnabled,
       gvret_clients: 0,
       vbat_volts: deviceInfo.vbat,
       can_do_version: catalogVersion || deviceInfo.cat_ver,
@@ -311,7 +318,7 @@ export function Dashboard({
       rx_overrun_count: 0,
       bus_error_count: 0,
     }),
-    [catalogVersion, deviceInfo.cat_ver, deviceInfo.id, deviceInfo.vbat]
+    [catalogVersion, deviceInfo.cat_ver, deviceInfo.id, deviceInfo.vbat, mitmBridgeEnabled]
   );
 
   const isRemoteMode = transportMode !== 'ble';
@@ -438,6 +445,8 @@ export function Dashboard({
       ip: deviceInfo.ip,
       can0: deviceInfo.can0,
       can1: deviceInfo.can1,
+      mitmBridgeEnabled,
+      remoteBuses: deviceInfo.remote_buses,
       lastUpdatedAtMs: lastStateUpdateMs,
     }),
     [
@@ -459,6 +468,8 @@ export function Dashboard({
       deviceInfo.ip,
       deviceInfo.can0,
       deviceInfo.can1,
+      deviceInfo.remote_buses,
+      mitmBridgeEnabled,
       catalogVersion,
       lastStateUpdateMs,
     ]
@@ -703,6 +714,7 @@ export function Dashboard({
             sendCommand={sendCommand}
             subscribeStates={subscribeStates}
             canTopology={canTopology}
+            mitmBridgeEnabled={mitmBridgeEnabled}
             onOpenRemoteSettings={onOpenRemoteSettings}
             onOpenWizard={onOpenWizard}
           />
@@ -713,6 +725,7 @@ export function Dashboard({
             unitSystem={unitSystem}
             systemStatus={systemStatus}
             canTopology={canTopology}
+            mitmBridgeEnabled={mitmBridgeEnabled}
             externalTransport={activeTransport}
             lastUpdatedAtMs={lastStateUpdateMs}
             onNavigateToAutomations={() => setActiveView('automations')}

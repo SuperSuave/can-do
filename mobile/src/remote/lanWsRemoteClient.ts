@@ -1,3 +1,4 @@
+import { normalizeRemoteBuses } from '@frontend/types/settings';
 import {
   buildPhoneLocationRestPayload,
   isValidPhoneLocationFix,
@@ -158,6 +159,18 @@ export class LanWsRemoteClient implements RemoteTransportClient {
       };
       const can0 = readAssignedBus(statusData?.can0);
       const can1 = readAssignedBus(statusData?.can1);
+      const mitmBridgeEnabled =
+        typeof statusData?.mitm_bridge_enabled === 'boolean'
+          ? statusData.mitm_bridge_enabled
+          : undefined;
+      const rawRemoteBuses =
+        statusData?.relays && typeof statusData.relays === 'object'
+          ? (statusData.relays as { remote_buses?: unknown }).remote_buses
+          : undefined;
+      const remoteBuses =
+        rawRemoteBuses && typeof rawRemoteBuses === 'object' && !Array.isArray(rawRemoteBuses)
+          ? normalizeRemoteBuses(rawRemoteBuses)
+          : undefined;
       this.meta = {
         deviceId:
           (typeof statusData?.device_id === 'string' && statusData.device_id) ||
@@ -170,6 +183,8 @@ export class LanWsRemoteClient implements RemoteTransportClient {
         mdns: host.endsWith('.local') ? host : '',
         ...(can0 ? { can0 } : {}),
         ...(can1 ? { can1 } : {}),
+        ...(mitmBridgeEnabled !== undefined ? { mitm_bridge_enabled: mitmBridgeEnabled } : {}),
+        ...(remoteBuses !== undefined ? { remote_buses: remoteBuses } : {}),
       };
       this.emitMeta();
 

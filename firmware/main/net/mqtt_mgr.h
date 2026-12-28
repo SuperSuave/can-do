@@ -26,6 +26,7 @@ bool mqtt_mgr_is_connected(void);
 MqttConfig mqtt_mgr_get_config(void);
 bool mqtt_mgr_save_config(const MqttConfig& cfg);
 void mqtt_mgr_on_automations_reloaded(void);
+void mqtt_mgr_publish_status_info(void);
 
 bool mqtt_mgr_publish_can_state(uint32_t can_id, const uint8_t* data, size_t len);
 bool mqtt_mgr_publish_entity_state(const std::string& entity_id, const std::string& state);

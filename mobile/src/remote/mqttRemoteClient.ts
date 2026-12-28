@@ -1,4 +1,5 @@
 import mqtt, { type IClientOptions, type MqttClient } from 'mqtt';
+import { normalizeRemoteBuses } from '@frontend/types/settings';
 import {
   buildPhoneLocationRestPayload,
   isValidPhoneLocationFix,
@@ -122,6 +123,16 @@ export class MqttRemoteClient implements RemoteTransportClient {
       typeof value === 'string' && value.trim() ? value.trim() : undefined;
     const can0 = pickBus(patch.can0);
     const can1 = pickBus(patch.can1);
+    const mitmBridgeEnabled =
+      typeof patch.mitm_bridge_enabled === 'boolean' ? patch.mitm_bridge_enabled : undefined;
+    const rawRemoteBuses =
+      'remote_buses' in patch &&
+      patch.remote_buses !== null &&
+      typeof patch.remote_buses === 'object' &&
+      !Array.isArray(patch.remote_buses)
+        ? patch.remote_buses
+        : undefined;
+    const remoteBuses = rawRemoteBuses ? normalizeRemoteBuses(rawRemoteBuses) : undefined;
     const fw =
       (typeof patch.fw === 'string' && patch.fw.trim()) ||
       (typeof patch.firmware === 'string' && patch.firmware.trim()) ||
@@ -150,6 +161,8 @@ export class MqttRemoteClient implements RemoteTransportClient {
       ...(vbat !== undefined ? { vbat } : {}),
       ...(can0 ? { can0 } : {}),
       ...(can1 ? { can1 } : {}),
+      ...(mitmBridgeEnabled !== undefined ? { mitm_bridge_enabled: mitmBridgeEnabled } : {}),
+      ...(remoteBuses !== undefined ? { remote_buses: remoteBuses } : {}),
     };
     this.meta = next;
     this.emitMeta();

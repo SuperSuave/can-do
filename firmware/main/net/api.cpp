@@ -5204,6 +5204,8 @@ static esp_err_t api_relays_control_handler(httpd_req_t *req) {
             }
             if (changed) {
                 parser_set_can_topology(topo, true);
+                mqtt_mgr_publish_status_info();
+                ble_gatt_srv_request_adv_refresh();
                 const char *tmp_path = "/spiffs/preferences.json.tmp";
                 const char *dst_path = "/spiffs/preferences.json";
                 StaticTransferGuard transfer_guard;

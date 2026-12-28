@@ -5,6 +5,7 @@ import {
   loadRemoteMqttConfig,
   normalizeRemoteDeviceId,
   normalizeRemoteMqttWsUrl,
+  parseRemoteMqttStatusInfo,
   parseRemoteMqttTopic,
   REMOTE_MQTT_STORAGE_KEY,
   saveRemoteMqttConfig,
@@ -32,6 +33,10 @@ test('parseRemoteMqttTopic parses status and entity states while skipping raw he
   assert.deepStrictEqual(
     parseRemoteMqttTopic('cando/can-do-9560/status', 'can-do-9560'),
     { kind: 'status' }
+  );
+  assert.deepStrictEqual(
+    parseRemoteMqttTopic('cando/can-do-9560/status/info', 'can-do-9560'),
+    { kind: 'status_info' }
   );
   assert.deepStrictEqual(
     parseRemoteMqttTopic('cando/can-do-9560/state/door_locks', 'can-do-9560'),
@@ -82,4 +87,31 @@ test('saveRemoteMqttConfig and loadRemoteMqttConfig round-trip via localStorage'
     pass: 'secret',
     autoConnect: true,
   });
+});
+
+test('parseRemoteMqttStatusInfo parses MITM M-CAN + Relay I-CAN status/info payloads', () => {
+  const parsed = parseRemoteMqttStatusInfo(
+    JSON.stringify({
+      fw: '2026.12.27-r003',
+      cat_ver: '2026.12.27-r003',
+      can0: 'm_can',
+      can1: 'm_can',
+      mitm_bridge_enabled: true,
+      remote_buses: { i_can: { relay_id: 'AABBCCDDEEFF', port: 0 } },
+    })
+  );
+  assert.ok(parsed);
+  assert.equal(parsed.can0, 'm_can');
+  assert.equal(parsed.can1, 'm_can');
+  assert.equal(parsed.mitm_bridge_enabled, true);
+  assert.deepEqual(parsed.remote_buses, { i_can: { relay_id: 'aabbccddeeff', port: 0 } });
+
+  const cleared = parseRemoteMqttStatusInfo(
+    JSON.stringify({ can0: 'm_can', can1: 'none', mitm_bridge_enabled: false, remote_buses: {} })
+  );
+  assert.ok(cleared);
+  assert.equal(cleared.mitm_bridge_enabled, false);
+  assert.deepEqual(cleared.remote_buses, {});
+
+  assert.equal(parseRemoteMqttStatusInfo('not json'), null);
 });

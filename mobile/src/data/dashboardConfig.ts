@@ -2,7 +2,7 @@ import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
 import type { CanPortBusId, Catalog, Command, Vehicle, VehicleBusId } from '@frontend/types/catalog';
 import { normalizeCanTopology, type CanTopologyConfig } from '@frontend/types/settings';
-import { isVehicleBusId } from '@frontend/utils/busTopology';
+import { isMitmActive, isVehicleBusId } from '@frontend/utils/busTopology';
 import type { CatalogSummaryEntity, DeviceInfo } from '../ble/protocol';
 
 function collectValidBuses(raw: unknown): VehicleBusId[] {
@@ -194,12 +194,12 @@ export function findCatalogEntity(
 }
 
 /**
- * Builds the dongle's CAN wiring from BLE/LAN device info.
- * Returns undefined when the wiring is unknown (older firmware or MQTT),
+ * Builds the dongle's CAN wiring from BLE/LAN/MQTT device info.
+ * Returns undefined when the wiring is unknown (older firmware or MQTT without status/info),
  * so the dashboard keeps Remote Climate visible instead of hiding it.
  */
 export function buildCanTopologyFromDeviceInfo(
-  info: Pick<DeviceInfo, 'can0' | 'can1'> | null | undefined
+  info: Pick<DeviceInfo, 'can0' | 'can1' | 'mitm_bridge_enabled' | 'remote_buses'> | null | undefined
 ): CanTopologyConfig | undefined {
   if (!info) return undefined;
   const { can0, can1 } = info;
@@ -207,10 +207,26 @@ export function buildCanTopologyFromDeviceInfo(
   const validCan0 = can0 === 'none' || isVehicleBusId(can0);
   const validCan1 = can1 === 'none' || isVehicleBusId(can1);
   if (!validCan0 || !validCan1) return undefined;
-  return normalizeCanTopology({
-    can0: can0 as CanPortBusId,
-    can1: can1 as CanPortBusId,
-  });
+  return normalizeCanTopology(
+    {
+      can0: can0 as CanPortBusId,
+      can1: can1 as CanPortBusId,
+      ...(info.remote_buses ? { remote_buses: info.remote_buses } : {}),
+    },
+    info.mitm_bridge_enabled
+  );
+}
+
+/**
+ * Resolves whether the dual-CAN MITM bridge is active from device info + topology.
+ */
+export function buildMitmBridgeEnabledFromDeviceInfo(
+  info: Pick<DeviceInfo, 'can0' | 'can1' | 'mitm_bridge_enabled' | 'remote_buses'> | null | undefined,
+  topology?: CanTopologyConfig | null
+): boolean {
+  if (!info || info.mitm_bridge_enabled !== true) return false;
+  const resolved = topology ?? buildCanTopologyFromDeviceInfo(info);
+  return isMitmActive(resolved, true);
 }
 
 export function buildWebUiUrl(info: DeviceInfo | null): string | null {

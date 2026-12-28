@@ -4,6 +4,7 @@ import {
   BUS_ASLEEP_STALE_MS,
   deriveGlobalBlockingStates,
   evaluatePowerGateStatus,
+  extractWiringFromSystemStatus,
   isAllConnectedBusesAsleep,
   SystemStatusSnapshot,
 } from './systemStatus.ts';
@@ -196,5 +197,44 @@ describe('systemStatus power gate & global blocking ribbon derivation', () => {
       reenabledBanners.map(i => i.kind),
       ['vbat_gate']
     );
+  });
+
+  it('extracts MITM M-CAN + Relay I-CAN wiring from /api/system/status snapshots', () => {
+    const status = makeHealthyStatus({
+      mitm_bridge_enabled: true,
+      can0: {
+        online: true,
+        driver: 'mcp2518fd',
+        assigned_bus: 'm_can',
+        tec: 0,
+        rec: 0,
+        bus_off: false,
+      },
+      can1: {
+        online: true,
+        driver: 'mcp2518fd',
+        assigned_bus: 'm_can',
+        tec: 0,
+        rec: 0,
+        bus_off: false,
+      },
+      relays: {
+        paired_count: 1,
+        ready_count: 1,
+        remote_buses: {
+          i_can: { relay_id: 'AABBCCDDEEFF', port: 0, ready: true },
+        },
+      },
+    });
+
+    const extracted = extractWiringFromSystemStatus(status);
+    assert.ok(extracted);
+    assert.equal(extracted.can0, 'm_can');
+    assert.equal(extracted.can1, 'm_can');
+    assert.equal(extracted.mitm_bridge_enabled, true);
+    assert.deepEqual(extracted.remote_buses, {
+      i_can: { relay_id: 'aabbccddeeff', port: 0 },
+    });
+    assert.equal(extracted.signature, 'm_can|m_can|1|i_can:aabbccddeeff:0');
   });
 });

@@ -45,6 +45,8 @@ export interface HealthReportInput {
   ip: string;
   can0?: string;
   can1?: string;
+  mitmBridgeEnabled?: boolean;
+  remoteBuses?: Record<string, { relay_id: string; port: 0 | 1 } | undefined>;
   lastUpdatedAtMs: number | null;
   nowMs?: number;
 }
@@ -374,10 +376,23 @@ function buildWiringItem(input: HealthReportInput): HealthCheckItem {
       detail: 'Older firmware and MQTT do not report CAN wiring. Some controls may need a bus that is not wired.',
     };
   }
+  const parts = [
+    `CAN 0: ${getBusLabel(can0 || 'none', true)}`,
+    `CAN 1: ${getBusLabel(can1 || 'none', true)}`,
+  ];
+  if (input.mitmBridgeEnabled && can0 && can0 !== 'none' && can0 === can1) {
+    parts.push('MITM Bridge');
+  }
+  const remoteKeys = Object.entries(input.remoteBuses ?? {})
+    .filter(([, binding]) => Boolean(binding))
+    .map(([busId]) => getBusLabel(busId, true));
+  if (remoteKeys.length > 0) {
+    parts.push(`Relay: ${remoteKeys.join(', ')}`);
+  }
   return {
     id: 'can-wiring',
     label: 'CAN wiring',
-    value: `CAN 0: ${getBusLabel(can0 || 'none', true)} · CAN 1: ${getBusLabel(can1 || 'none', true)}`,
+    value: parts.join(' · '),
     tone: 'ok',
     detail: 'Controls that need an unwired bus stay turned off.',
   };

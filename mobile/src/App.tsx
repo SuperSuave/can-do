@@ -799,13 +799,19 @@ export function App() {
             ...(typeof meta.vbat === 'number' && meta.vbat > 0 ? { vbat: meta.vbat } : {}),
             ...(meta.can0 ? { can0: meta.can0 } : {}),
             ...(meta.can1 ? { can1: meta.can1 } : {}),
+            ...(typeof meta.mitm_bridge_enabled === 'boolean'
+              ? { mitm_bridge_enabled: meta.mitm_bridge_enabled }
+              : {}),
+            ...(meta.remote_buses !== undefined ? { remote_buses: meta.remote_buses } : {}),
           };
           const changed =
             next.fw !== prev.fw ||
             next.cat_ver !== prev.cat_ver ||
             next.vbat !== prev.vbat ||
             next.can0 !== prev.can0 ||
-            next.can1 !== prev.can1;
+            next.can1 !== prev.can1 ||
+            next.mitm_bridge_enabled !== prev.mitm_bridge_enabled ||
+            JSON.stringify(next.remote_buses ?? null) !== JSON.stringify(prev.remote_buses ?? null);
           if (changed) {
             deviceInfoRef.current = next;
             setDeviceInfo(next);
@@ -857,6 +863,10 @@ export function App() {
           vbat: meta?.vbat ?? 0,
           ...(meta?.can0 ? { can0: meta.can0 } : {}),
           ...(meta?.can1 ? { can1: meta.can1 } : {}),
+          ...(typeof meta?.mitm_bridge_enabled === 'boolean'
+            ? { mitm_bridge_enabled: meta.mitm_bridge_enabled }
+            : {}),
+          ...(meta?.remote_buses !== undefined ? { remote_buses: meta.remote_buses } : {}),
         };
 
         const liveStates = remoteClient.getStates();

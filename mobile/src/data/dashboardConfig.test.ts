@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeCanTopology } from '@frontend/types/settings';
-import { getCommandAvailability } from '@frontend/utils/busTopology';
+import { getCommandAvailability, isBusConnected } from '@frontend/utils/busTopology';
+import { computeQuickDockVisibility } from '@frontend/utils/apertureControls';
+import type { Command } from '@frontend/types/catalog';
 import type { CatalogSummaryEntity } from '../ble/protocol';
-import { DASHBOARD_SYNC_ENTITY_IDS, buildCatalogFromSummary } from './dashboardConfig';
+import {
+  DASHBOARD_SYNC_ENTITY_IDS,
+  buildCanTopologyFromDeviceInfo,
+  buildCatalogFromSummary,
+  buildMitmBridgeEnabledFromDeviceInfo,
+} from './dashboardConfig';
 
 const SUMMARY: CatalogSummaryEntity[] = [
   {
@@ -112,4 +119,72 @@ test('buildCatalogFromSummary ignores invalid bus names and deduplicates', () =>
   );
   const cmd = catalog.commands[0];
   assert.deepEqual(cmd.network, { rx_buses: ['m_can', 'b_can'] });
+});
+
+test('MITM M-CAN + Relay I-CAN device info unlocks Remote Climate button and MITM catalog actions', () => {
+  const info = {
+    can0: 'm_can',
+    can1: 'm_can',
+    mitm_bridge_enabled: true,
+    remote_buses: {
+      i_can: { relay_id: 'aabbccddeeff', port: 0 as const },
+    },
+  };
+
+  const topology = buildCanTopologyFromDeviceInfo(info);
+  assert.ok(topology);
+  assert.equal(topology.can0, 'm_can');
+  assert.equal(topology.can1, 'm_can');
+  assert.deepEqual(topology.remote_buses, { i_can: { relay_id: 'aabbccddeeff', port: 0 } });
+  assert.equal(isBusConnected('i_can', topology), true);
+
+  const mitmEnabled = buildMitmBridgeEnabledFromDeviceInfo(info, topology);
+  assert.equal(mitmEnabled, true);
+
+  // Remote Climate dock button is shown when parked with Relay I-CAN
+  const dock = computeQuickDockVisibility({
+    ignitionOn: false,
+    gear: 'P',
+    hasSunroof: false,
+    hasICanWiring: isBusConnected('i_can', topology),
+  });
+  assert.equal(dock.showRemoteClimate, true);
+
+  // Remote Climate command is available over M-CAN + Relay I-CAN
+  const catalog = buildCatalogFromSummary('v', [], SUMMARY);
+  const climate = catalog.commands.find((c) => c.id === 'remote_climate_tmu');
+  const climateAvail = getCommandAvailability(climate, topology, mitmEnabled, new Set(), null);
+  assert.equal(climateAvail.txAvailable, true);
+  assert.equal(climateAvail.available, true);
+
+  // MITM-required catalog entry (e.g. HUD Turn-by-Turn) is selectable when mitmEnabled is true
+  const hudCmd = {
+    id: 'hud_turn_by_turn_maneuver',
+    name: 'HUD Turn-by-Turn',
+    category: 'Navigation',
+    roles: ['action'],
+    network: {
+      bus: 0,
+      type: 'hud_nav',
+      action_can_id: '0x4CC',
+      mitm: { mode: 'on_demand', requirement: 'required' },
+    },
+  } as unknown as Command;
+  const hudAvail = getCommandAvailability(hudCmd, topology, mitmEnabled, new Set(), null);
+  assert.equal(hudAvail.mitmSatisfied, true);
+  assert.equal(hudAvail.txAvailable, true);
+
+  // Guard: mismatched ports or disabled MITM never report active MITM
+  assert.equal(
+    buildMitmBridgeEnabledFromDeviceInfo({ can0: 'm_can', can1: 'i_can', mitm_bridge_enabled: true }),
+    false
+  );
+  assert.equal(
+    buildMitmBridgeEnabledFromDeviceInfo({ can0: 'm_can', can1: 'm_can', mitm_bridge_enabled: false }),
+    false
+  );
+  assert.equal(
+    buildMitmBridgeEnabledFromDeviceInfo({ can0: 'm_can', can1: 'm_can' }),
+    false
+  );
 });

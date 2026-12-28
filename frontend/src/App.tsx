@@ -14,6 +14,7 @@ import {
 import { resolveVariant, formatCommandForCatalog, getAutomationQueueKey } from './utils/catalogUtils';
 import { getAmbientColorHex } from './utils/cockpitDecoders';
 import { deviceWs } from './services/deviceWs';
+import { remoteMqtt } from './services/remoteMqtt';
 import {
   STORAGE_KEY_CATALOG_DIRTY,
   CatalogSyncQueue,
@@ -38,7 +39,10 @@ import {
   buildVehicleWithOverrides,
   resolveEffectiveVehicleFeatures,
 } from './utils/featureOverrides';
-import { SystemStatusSnapshot } from './utils/systemStatus';
+import {
+  SystemStatusSnapshot,
+  extractWiringFromSystemStatus,
+} from './utils/systemStatus';
 import { CatalogBusFilterValue, commandMatchesBusFilter } from './utils/busTopology';
 
 // Code-split dynamic imports with automatic single retry for transient chunk/HMR failures
@@ -986,6 +990,50 @@ export default function App() {
       handleSyncPreferencesFromDevice({ timezone: deviceTz });
     }
   }, [liveSystemStatus?.timezone, userPreferences.timezone, handleSyncPreferencesFromDevice]);
+
+  // Keep browser CAN wiring, MITM bridge state, and BLE relay bindings aligned with live device status
+  // (recovers cleanly if initial /api/preferences raced with boot or another client changed wiring).
+  const lastStatusWiringSigRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const wiring = extractWiringFromSystemStatus(liveSystemStatus);
+    if (!wiring || wiring.signature === lastStatusWiringSigRef.current) return;
+    lastStatusWiringSigRef.current = wiring.signature;
+    const baseTopo = normalizeCanTopology(userPreferences.can_topology, userPreferences.mitm_bridge_enabled);
+    handleSyncPreferencesFromDevice({
+      can_topology: {
+        ...baseTopo,
+        can0: wiring.can0,
+        can1: wiring.can1,
+        ...(wiring.remote_buses !== undefined ? { remote_buses: wiring.remote_buses } : {}),
+      },
+      ...(wiring.mitm_bridge_enabled !== undefined
+        ? { mitm_bridge_enabled: wiring.mitm_bridge_enabled }
+        : {}),
+    });
+  }, [liveSystemStatus, userPreferences.can_topology, userPreferences.mitm_bridge_enabled, handleSyncPreferencesFromDevice]);
+
+  // Keep browser CAN wiring, MITM bridge state, and BLE relay bindings aligned when connected via Remote MQTT
+  const lastMqttWiringSigRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    return remoteMqtt.onStatusChange((snap) => {
+      const wiring = snap.brokerConnected ? snap.deviceWiring : null;
+      if (!wiring || wiring.signature === lastMqttWiringSigRef.current) return;
+      lastMqttWiringSigRef.current = wiring.signature;
+      const current = getUserPreferences();
+      const baseTopo = normalizeCanTopology(current.can_topology, current.mitm_bridge_enabled);
+      handleSyncPreferencesFromDevice({
+        can_topology: {
+          ...baseTopo,
+          can0: wiring.can0,
+          can1: wiring.can1,
+          ...(wiring.remote_buses !== undefined ? { remote_buses: wiring.remote_buses } : {}),
+        },
+        ...(wiring.mitm_bridge_enabled !== undefined
+          ? { mitm_bridge_enabled: wiring.mitm_bridge_enabled }
+          : {}),
+      });
+    });
+  }, [handleSyncPreferencesFromDevice]);
 
   // Sync to LocalStorage
   useEffect(() => {

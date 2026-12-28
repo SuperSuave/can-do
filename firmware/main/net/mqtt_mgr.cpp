@@ -420,6 +420,16 @@ static void publish_status_info(void) {
     cJSON_AddStringToObject(root, "cat_ver", parser_get_catalog_version().c_str());
     cJSON_AddStringToObject(root, "can0", logical_bus_to_str(topo.can0));
     cJSON_AddStringToObject(root, "can1", logical_bus_to_str(topo.can1));
+    cJSON_AddBoolToObject(root, "mitm_bridge_enabled", g_mitm_bridge_enabled.load(std::memory_order_relaxed));
+    cJSON* rb_obj = cJSON_AddObjectToObject(root, "remote_buses");
+    for (uint8_t v = 1; rb_obj && v <= 8U; ++v) {
+        const RemoteBusBinding& b = topo.remote_buses[v - 1U];
+        if (!b.bound()) continue;
+        cJSON* entry = cJSON_AddObjectToObject(rb_obj, logical_bus_to_str(static_cast<LogicalBus>(v)));
+        if (!entry) continue;
+        cJSON_AddStringToObject(entry, "relay_id", b.relay_id);
+        cJSON_AddNumberToObject(entry, "port", b.port);
+    }
     char* printed = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     if (!printed) return;
@@ -427,6 +437,10 @@ static void publish_status_info(void) {
     snprintf(info_topic, sizeof(info_topic), "%s/%s/status/info", MQTT_BASE_TOPIC, DEVICE_ID.c_str());
     mqtt_enqueue_nonblocking(info_topic, printed, (int)strlen(printed), 0, 1);
     free(printed);
+}
+
+void mqtt_mgr_publish_status_info(void) {
+    publish_status_info();
 }
 
 // Default monitored CAN IDs (Gen5W / E-GMP vehicle telemetry) stored in flash rodata

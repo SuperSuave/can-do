@@ -1,5 +1,6 @@
 import type { BleGattEnrolledPhone, BleGattStatus } from '@frontend/types/ble';
 import type { Vehicle } from '@frontend/types/catalog';
+import type { RemoteBusesConfig } from '@frontend/types/settings';
 
 export type { BleGattEnrolledPhone, BleGattStatus, Vehicle };
 
@@ -57,6 +58,10 @@ export interface DeviceInfo {
   can0?: string;
   /** Logical bus on CAN 1, reported by newer firmware. Missing on older firmware. */
   can1?: string;
+  /** Whether the dual-CAN in-line MITM bridge is active. Missing on older firmware. */
+  mitm_bridge_enabled?: boolean;
+  /** Logical buses carried by paired BLE CAN relays. Missing on older firmware. */
+  remote_buses?: RemoteBusesConfig;
 }
 
 export type AuthChallenge =

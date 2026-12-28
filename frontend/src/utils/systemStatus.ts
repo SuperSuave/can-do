@@ -1,5 +1,10 @@
-import { CanTopologyConfig } from '../types/settings';
-import { getEffectiveTopology } from './busTopology';
+import type { CanPortBusId } from '../types/catalog';
+import {
+  CanTopologyConfig,
+  RemoteBusesConfig,
+  normalizeRemoteBuses,
+} from '../types/settings';
+import { getEffectiveTopology, isVehicleBusId } from './busTopology';
 
 export interface CanBusStatusSnapshot {
   online: boolean;
@@ -292,4 +297,67 @@ export function deriveGlobalBlockingStates(
   }
 
   return items;
+}
+
+export interface LiveDeviceWiringPatch {
+  can0: CanPortBusId;
+  can1: CanPortBusId;
+  mitm_bridge_enabled?: boolean;
+  remote_buses?: RemoteBusesConfig;
+  signature: string;
+}
+
+function parsePortBus(raw: unknown): CanPortBusId | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const norm = raw.trim().toLowerCase();
+  if (norm === 'none') return 'none';
+  return isVehicleBusId(norm) ? norm : undefined;
+}
+
+export function buildDeviceWiringSignature(
+  can0: CanPortBusId,
+  can1: CanPortBusId,
+  mitmBridgeEnabled?: boolean,
+  remoteBuses?: RemoteBusesConfig
+): string {
+  const remoteSig =
+    remoteBuses === undefined
+      ? 'undef'
+      : Object.entries(remoteBuses)
+          .filter(([, b]) => Boolean(b))
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([bus, b]) => `${bus}:${b!.relay_id}:${b!.port}`)
+          .join(',');
+  return `${can0}|${can1}|${mitmBridgeEnabled === undefined ? 'u' : mitmBridgeEnabled ? '1' : '0'}|${remoteSig}`;
+}
+
+/**
+ * Extracts authoritative CAN bus wiring, MITM bridge state, and BLE relay bindings
+ * from `/api/system/status`. Returns null when the status snapshot does not carry bus wiring.
+ */
+export function extractWiringFromSystemStatus(
+  status?: SystemStatusSnapshot | null
+): LiveDeviceWiringPatch | null {
+  if (!status) return null;
+  const can0 = parsePortBus(status.can0?.assigned_bus);
+  const can1 = parsePortBus(status.can1?.assigned_bus);
+  if (!can0 && !can1) return null;
+  const resolvedCan0: CanPortBusId = can0 ?? 'm_can';
+  const resolvedCan1: CanPortBusId = can1 ?? 'none';
+  const mitm_bridge_enabled =
+    typeof status.mitm_bridge_enabled === 'boolean'
+      ? status.mitm_bridge_enabled
+      : undefined;
+  const rawRemote = status.relays?.remote_buses;
+  const remote_buses =
+    rawRemote && typeof rawRemote === 'object' && !Array.isArray(rawRemote)
+      ? normalizeRemoteBuses(rawRemote)
+      : undefined;
+  return {
+    can0: resolvedCan0,
+    can1: resolvedCan1,
+    ...(mitm_bridge_enabled !== undefined ? { mitm_bridge_enabled } : {}),
+    ...(remote_buses !== undefined ? { remote_buses } : {}),
+    signature: buildDeviceWiringSignature(resolvedCan0, resolvedCan1, mitm_bridge_enabled, remote_buses),
+  };
 }

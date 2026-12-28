@@ -687,8 +687,12 @@ bool set_mitm_bridge_enabled(bool enabled) {
                  logical_bus_to_str(topo.can0), logical_bus_to_str(topo.can1));
         return false;
     }
-    g_mitm_bridge_enabled.store(enabled, std::memory_order_release);
+    const bool prev = g_mitm_bridge_enabled.exchange(enabled, std::memory_order_acq_rel);
     ESP_LOGI(TAG, "Dual-CAN MITM bridge: %s", enabled ? "ENABLED (CAN0 <-> CAN1 filtering)" : "DISABLED (Bypass)");
+    if (prev != enabled) {
+        mqtt_mgr_publish_status_info();
+        ble_gatt_srv_request_adv_refresh();
+    }
     return true;
 }
 
@@ -807,6 +811,10 @@ void can_engine_load_preferences(bool hardware_ready) {
     set_mitm_bridge_enabled(mitm_en);
     can_engine_apply_phy_config(hardware_ready);
     relay_link_apply_topology(topo);
+    if (hardware_ready) {
+        mqtt_mgr_publish_status_info();
+        ble_gatt_srv_request_adv_refresh();
+    }
 }
 
 void set_sniffer_mode(bool enabled, bool hardware_listen_only) {

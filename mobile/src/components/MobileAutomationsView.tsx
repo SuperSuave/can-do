@@ -51,6 +51,7 @@ export interface MobileAutomationsViewProps {
   ) => Promise<boolean | DashboardCommandResult>;
   subscribeStates: (cb: (entity: string, value: string) => void) => () => void;
   canTopology?: CanTopologyConfig;
+  mitmBridgeEnabled?: boolean;
   onOpenRemoteSettings: () => void;
   onOpenWizard: (startStep?: 'wifi' | 'vehicle') => void;
 }
@@ -67,6 +68,7 @@ export function MobileAutomationsView({
   sendCommand,
   subscribeStates,
   canTopology,
+  mitmBridgeEnabled = false,
   onOpenRemoteSettings,
   onOpenWizard,
 }: MobileAutomationsViewProps) {
@@ -311,6 +313,7 @@ export function MobileAutomationsView({
         onUpdateSettings={setAutomationSettings}
         deviceTimezone={deviceTimezone}
         canTopology={canTopology}
+        mitmBridgeEnabled={mitmBridgeEnabled}
         equippedFeatures={equippedFeatures}
         onNavigateToSettings={() => onOpenWizard('wifi')}
         externalTransport={externalTransport}

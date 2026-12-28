@@ -6,6 +6,10 @@
  */
 
 import mqtt, { type MqttClient } from 'mqtt';
+import type { CanPortBusId } from '../types/catalog';
+import { normalizeRemoteBuses, type RemoteBusesConfig } from '../types/settings';
+import { isVehicleBusId } from '../utils/busTopology';
+import { buildDeviceWiringSignature } from '../utils/systemStatus';
 
 export const REMOTE_MQTT_STORAGE_KEY = 'cando_remote_mqtt_config';
 const MQTT_BASE_TOPIC = 'cando';
@@ -18,6 +22,14 @@ export interface RemoteMqttConfig {
   autoConnect: boolean;
 }
 
+export interface RemoteMqttDeviceWiring {
+  can0: CanPortBusId;
+  can1: CanPortBusId;
+  mitm_bridge_enabled?: boolean;
+  remote_buses?: RemoteBusesConfig;
+  signature: string;
+}
+
 export interface RemoteMqttSnapshot {
   brokerConnected: boolean;
   connecting: boolean;
@@ -25,6 +37,7 @@ export interface RemoteMqttSnapshot {
   lastError: string | null;
   wsUrl: string;
   deviceId: string;
+  deviceWiring?: RemoteMqttDeviceWiring | null;
 }
 
 export const DEFAULT_REMOTE_MQTT_CONFIG: RemoteMqttConfig = {
@@ -73,6 +86,7 @@ export function normalizeRemoteMqttWsUrl(
 
 export type ParsedRemoteMqttTopic =
   | { kind: 'status' }
+  | { kind: 'status_info' }
   | { kind: 'state'; entity: string };
 
 export function parseRemoteMqttTopic(
@@ -89,6 +103,9 @@ export function parseRemoteMqttTopic(
   if (rest === 'status') {
     return { kind: 'status' };
   }
+  if (rest === 'status/info') {
+    return { kind: 'status_info' };
+  }
   if (rest.startsWith('state/')) {
     const entity = rest.slice('state/'.length);
     // Skip raw hex CAN frame topics (e.g. cando/<id>/state/0x1BB)
@@ -98,6 +115,41 @@ export function parseRemoteMqttTopic(
     return { kind: 'state', entity };
   }
   return null;
+}
+
+export function parseRemoteMqttStatusInfo(payload: string): RemoteMqttDeviceWiring | null {
+  try {
+    const parsed = JSON.parse(payload) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const parseBus = (v: unknown): CanPortBusId | undefined => {
+      if (typeof v !== 'string') return undefined;
+      const norm = v.trim().toLowerCase();
+      if (norm === 'none') return 'none';
+      return isVehicleBusId(norm) ? norm : undefined;
+    };
+    const can0 = parseBus(parsed.can0);
+    const can1 = parseBus(parsed.can1);
+    if (!can0 || !can1) return null;
+    const mitm_bridge_enabled =
+      typeof parsed.mitm_bridge_enabled === 'boolean' ? parsed.mitm_bridge_enabled : undefined;
+    const rawRemote =
+      'remote_buses' in parsed &&
+      parsed.remote_buses !== null &&
+      typeof parsed.remote_buses === 'object' &&
+      !Array.isArray(parsed.remote_buses)
+        ? parsed.remote_buses
+        : undefined;
+    const remote_buses = rawRemote ? normalizeRemoteBuses(rawRemote) : undefined;
+    return {
+      can0,
+      can1,
+      ...(mitm_bridge_enabled !== undefined ? { mitm_bridge_enabled } : {}),
+      ...(remote_buses !== undefined ? { remote_buses } : {}),
+      signature: buildDeviceWiringSignature(can0, can1, mitm_bridge_enabled, remote_buses),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function buildRemoteCommandTopic(deviceId: string, entity: string): string {
@@ -152,6 +204,7 @@ class RemoteMqttService {
     lastError: null,
     wsUrl: this.config.wsUrl,
     deviceId: this.config.deviceId,
+    deviceWiring: null,
   };
   private stateCache: Map<string, string> = new Map();
   private statusListeners: Set<StatusListener> = new Set();
@@ -231,6 +284,7 @@ class RemoteMqttService {
       lastError: null,
       wsUrl: urlRes.url,
       deviceId: cleanId,
+      deviceWiring: null,
     });
 
     try {
@@ -250,8 +304,9 @@ class RemoteMqttService {
           lastError: null,
         });
         const statusTopic = `${MQTT_BASE_TOPIC}/${cleanId}/status`;
+        const statusInfoTopic = `${MQTT_BASE_TOPIC}/${cleanId}/status/info`;
         const stateTopic = `${MQTT_BASE_TOPIC}/${cleanId}/state/+`;
-        client.subscribe([statusTopic, stateTopic], { qos: 0 }, (err) => {
+        client.subscribe([statusTopic, statusInfoTopic, stateTopic], { qos: 0 }, (err) => {
           if (err && this.client === client) {
             this.updateSnapshot({ lastError: `Subscribe failed: ${err.message}` });
           }
@@ -286,6 +341,11 @@ class RemoteMqttService {
         if (parsed.kind === 'status') {
           const online = payload.toLowerCase() === 'online';
           this.updateSnapshot({ deviceOnline: online });
+        } else if (parsed.kind === 'status_info') {
+          const wiring = parseRemoteMqttStatusInfo(payload);
+          if (wiring) {
+            this.updateSnapshot({ deviceWiring: wiring });
+          }
         } else if (parsed.kind === 'state') {
           this.stateCache.set(parsed.entity, payload);
           this.stateListeners.forEach((cb) => {
@@ -322,6 +382,7 @@ class RemoteMqttService {
       connecting: false,
       deviceOnline: null,
       lastError: null,
+      deviceWiring: null,
     });
   }
 
