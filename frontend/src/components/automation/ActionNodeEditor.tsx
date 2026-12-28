@@ -75,8 +75,10 @@ import { ConditionListEditor } from './ConditionNodeEditor';
 import { AutomationClipboardContext } from './AutomationClipboardContext';
 import {
   CLUSTER_POPUP_MAX_CODE_UNITS,
-  CLUSTER_POPUP_MAX_TEXT_CODE_UNITS,
+  HUD_POPUP_STD_LINE1_WRAP_UNITS,
+  getClusterPopupMaxTextCodeUnits,
   getClusterPopupTotalCodeUnits,
+  popupLevelHasSeverityIcon,
   resolveCycleEntityPopupText
 } from '../../utils/canValidator';
 
@@ -689,11 +691,14 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
   const entityDisplayName = selectedCmd?.ha_metadata?.name || selectedCmd?.name || entId;
   const defaultPopupPrefix = `${entityDisplayName}: `;
 
+  const cycleHasSeverityIcon = popupLevelHasSeverityIcon(act.level);
+  const cycleMaxTextChars = getClusterPopupMaxTextCodeUnits(act.level);
+
   const popupLengthCheck = useMemo(() => {
     const effectivePrefix = act.popup_prefix !== undefined ? act.popup_prefix : defaultPopupPrefix;
     const entries = activeStates.map(s => {
       const resolved = resolveCycleEntityPopupText(effectivePrefix, entityDisplayName, s);
-      const totalChars = getClusterPopupTotalCodeUnits(resolved, true);
+      const totalChars = getClusterPopupTotalCodeUnits(resolved, cycleHasSeverityIcon);
       return { state: s, text: resolved, totalChars };
     });
     const maxEntry = entries.reduce(
@@ -702,7 +707,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
     );
     const overLimit = entries.filter(e => e.totalChars > CLUSTER_POPUP_MAX_CODE_UNITS);
     return { entries, maxEntry, overLimit };
-  }, [activeStates, act.popup_prefix, defaultPopupPrefix, entityDisplayName]);
+  }, [activeStates, act.popup_prefix, cycleHasSeverityIcon, defaultPopupPrefix, entityDisplayName]);
 
   // Live current state & next step preview
   const liveCurrentState = useMemo(() => {
@@ -1238,7 +1243,11 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
                       ? 'text-warning font-semibold'
                       : 'text-muted'
                   }`}
-                  title={`Longest resolved toast "${popupLengthCheck.maxEntry.text}" + 2-char severity icon (max ${CLUSTER_POPUP_MAX_CODE_UNITS} characters on cluster)`}
+                  title={
+                    cycleHasSeverityIcon
+                      ? `Longest resolved toast "${popupLengthCheck.maxEntry.text}" + 2-char severity icon (max ${CLUSTER_POPUP_MAX_CODE_UNITS} characters on cluster)`
+                      : `Longest resolved toast "${popupLengthCheck.maxEntry.text}" (max ${CLUSTER_POPUP_MAX_CODE_UNITS} characters on cluster)`
+                  }
                 >
                   {popupLengthCheck.maxEntry.totalChars}/{CLUSTER_POPUP_MAX_CODE_UNITS}
                 </span>
@@ -1250,6 +1259,7 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
                   className="w-full bg-surface-secondary border border-border rounded px-1.5 py-0.5 text-[11px] text-foreground"
                   title="Message type"
                 >
+                  <option value="none">None (no icon)</option>
                   <option value="info">Info</option>
                   <option value="warning">Warning</option>
                   <option value="error">Error</option>
@@ -1263,11 +1273,12 @@ const CycleEntityStepperConfig: React.FC<CycleEntityStepperConfigProps> = ({
           <div className="p-2 rounded bg-danger/10 border border-danger/40 text-[11px] text-danger flex items-start gap-1.5">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <span>
-              Message is longer than {CLUSTER_POPUP_MAX_CODE_UNITS} characters (including the 2-character icon) for{' '}
+              Message is longer than {CLUSTER_POPUP_MAX_CODE_UNITS} characters
+              {cycleHasSeverityIcon ? ' (including the 2-character icon)' : ''} for{' '}
               <strong>
                 {popupLengthCheck.overLimit.map(e => `"${e.state}" (${e.totalChars}/${CLUSTER_POPUP_MAX_CODE_UNITS})`).join(', ')}
               </strong>
-              . The device drops long messages. Shorten the prefix or use <code className="font-mono">{'{state}'}</code> (max {CLUSTER_POPUP_MAX_TEXT_CODE_UNITS} characters before the icon).
+              . The device drops long messages. Shorten the prefix or use <code className="font-mono">{'{state}'}</code> (max {cycleMaxTextChars} characters{cycleHasSeverityIcon ? ' before the icon' : ''}).
             </span>
           </div>
         )}
@@ -3338,8 +3349,13 @@ export function ActionNodeEditor({
 
             {(act.type === 'track_popup' || act.type === 'popup') && (() => {
               const popupText = act.text || act.popup_message || '';
-              const totalToastChars = getClusterPopupTotalCodeUnits(popupText, true);
+              const hasSeverityIcon = popupLevelHasSeverityIcon(act.level);
+              const maxTextChars = getClusterPopupMaxTextCodeUnits(act.level);
+              const totalToastChars = getClusterPopupTotalCodeUnits(popupText, hasSeverityIcon);
               const isOverClusterLimit = totalToastChars > CLUSTER_POPUP_MAX_CODE_UNITS;
+              const hasExplicitSubtitle = Boolean((act.subtitle || '').trim());
+              const isLongForStdHudLine1 =
+                hasExplicitSubtitle && totalToastChars > HUD_POPUP_STD_LINE1_WRAP_UNITS;
               return (
                 <>
                   <div>
@@ -3349,6 +3365,7 @@ export function ActionNodeEditor({
                       onChange={e => onUpdate({ ...act, level: e.target.value as any })}
                       className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-foreground font-sans"
                     >
+                      <option value="none">None (no icon)</option>
                       <option value="info">Info</option>
                       <option value="warning">Warning</option>
                       <option value="error">Error</option>
@@ -3365,24 +3382,35 @@ export function ActionNodeEditor({
                             ? 'text-warning font-semibold'
                             : 'text-muted'
                         }`}
-                        title={`Includes a 2-character icon. Max ${CLUSTER_POPUP_MAX_TEXT_CODE_UNITS} text characters = ${CLUSTER_POPUP_MAX_CODE_UNITS} total on the cluster.`}
+                        title={
+                          hasSeverityIcon
+                            ? `Includes a 2-character icon. Max ${maxTextChars} text characters = ${CLUSTER_POPUP_MAX_CODE_UNITS} total on the cluster.`
+                            : `No severity icon prefix. Full ${CLUSTER_POPUP_MAX_CODE_UNITS} characters available on the cluster.`
+                        }
                       >
-                        {totalToastChars}/{CLUSTER_POPUP_MAX_CODE_UNITS} (with icon)
+                        {totalToastChars}/{CLUSTER_POPUP_MAX_CODE_UNITS}
+                        {hasSeverityIcon ? ' (with icon)' : ''}
                       </span>
                     </div>
                     <input
                       type="text"
-                      maxLength={CLUSTER_POPUP_MAX_TEXT_CODE_UNITS}
+                      maxLength={maxTextChars}
                       value={popupText}
                       onChange={e => onUpdate({ ...act, text: e.target.value, popup_message: e.target.value })}
-                      placeholder={`Message text (max ${CLUSTER_POPUP_MAX_TEXT_CODE_UNITS} chars)...`}
+                      placeholder={`Message text (max ${maxTextChars} chars)...`}
                       className={`w-full bg-surface-tertiary border rounded px-2 py-1 text-warning font-medium ${
                         isOverClusterLimit ? 'border-danger focus:outline-none focus:ring-1 focus:ring-danger' : 'border-border'
                       }`}
                     />
                     {isOverClusterLimit && (
                       <p className="text-xs font-sans text-danger mt-1">
-                        Message is {totalToastChars}/{CLUSTER_POPUP_MAX_CODE_UNITS} characters (including the 2-character icon). The device drops messages over {CLUSTER_POPUP_MAX_CODE_UNITS} characters — shorten to {CLUSTER_POPUP_MAX_TEXT_CODE_UNITS} or less.
+                        Message is {totalToastChars}/{CLUSTER_POPUP_MAX_CODE_UNITS} characters
+                        {hasSeverityIcon ? ' (including the 2-character icon)' : ''}. The device drops messages over {CLUSTER_POPUP_MAX_CODE_UNITS} characters — shorten to {maxTextChars} or less.
+                      </p>
+                    )}
+                    {!isOverClusterLimit && isLongForStdHudLine1 && (
+                      <p className="text-[11px] font-sans text-muted mt-1">
+                        Standard HUD line 1 fits ~{HUD_POPUP_STD_LINE1_WRAP_UNITS} chars before truncating with …; leave HUD line 2 empty to auto-wrap.
                       </p>
                     )}
                   </div>
@@ -3396,7 +3424,7 @@ export function ActionNodeEditor({
                       maxLength={32}
                       value={act.subtitle || ''}
                       onChange={e => onUpdate({ ...act, subtitle: e.target.value })}
-                      placeholder="Subtitle for 2-line HUD (cluster shows 'message: subtitle')"
+                      placeholder="Leave empty to auto-wrap onto HUD line 2 (~13 chars/line in Standard HUD)"
                       className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-foreground"
                     />
                   </div>

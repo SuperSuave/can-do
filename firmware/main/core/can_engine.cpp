@@ -2862,7 +2862,9 @@ static __attribute__((noinline)) void execute_cycle_entity_step(const ActionStep
             popup_txt = ent_name + ": " + resolved_label;
         }
 
-        if (step.popup_level == "warning") {
+        if (step.popup_level == "none" || step.popup_level == "raw" || step.popup_level == "plain") {
+            track_popup_show(popup_txt.c_str());
+        } else if (step.popup_level == "warning") {
             track_popup_show_warning(popup_txt.c_str());
         } else if (step.popup_level == "error") {
             track_popup_show_error(popup_txt.c_str());
@@ -2932,7 +2934,9 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
             if (!txt.empty()) {
                 int32_t hold_ms = static_cast<int32_t>(step.hold_ms);
                 const char* sub = step.popup_subtitle.empty() ? nullptr : step.popup_subtitle.c_str();
-                if (step.popup_level == "warning") {
+                if (step.popup_level == "none" || step.popup_level == "raw" || step.popup_level == "plain") {
+                    track_popup_show_2line(txt.c_str(), sub, hold_ms);
+                } else if (step.popup_level == "warning") {
                     track_popup_show_warning_2line(txt.c_str(), sub, hold_ms);
                 } else if (step.popup_level == "error" || step.popup_level == "critical") {
                     track_popup_show_error_2line(txt.c_str(), sub, hold_ms);

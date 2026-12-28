@@ -4644,7 +4644,9 @@ static esp_err_t api_notify_handler(httpd_req_t *req) {
     }
 
     bool sent = false;
-    if (lvl == "warning") {
+    if (lvl == "none" || lvl == "raw" || lvl == "plain") {
+        sent = track_popup_show_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
+    } else if (lvl == "warning") {
         sent = track_popup_show_warning_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
     } else if (lvl == "error" || lvl == "critical") {
         sent = track_popup_show_error_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);

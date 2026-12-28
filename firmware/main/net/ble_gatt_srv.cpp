@@ -2288,7 +2288,7 @@ static void handle_cmd_write(const GattRxItem& item) {
                 ok = track_popup_show_warning_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
             } else if (lvl == "error" || lvl == "err") {
                 ok = track_popup_show_error_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
-            } else if (lvl == "raw" || lvl == "plain") {
+            } else if (lvl == "none" || lvl == "raw" || lvl == "plain") {
                 ok = track_popup_show_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
             } else {
                 ok = track_popup_show_info_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);

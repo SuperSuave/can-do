@@ -181,7 +181,7 @@ export interface AutomationActionStep {
   ms?: number;
 }
 
-export type PopupLevel = 'info' | 'warning' | 'error' | 'critical';
+export type PopupLevel = 'none' | 'info' | 'warning' | 'error' | 'critical';
 
 export interface AutomationAction {
   id: string;

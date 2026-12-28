@@ -36,6 +36,12 @@
 #define TRACK_POPUP_HUD_SUBTITLE_MAX_UTF8_BYTES \
     (TRACK_POPUP_HUD_SUBTITLE_MAX_CODE_UNITS * 3U)
 
+// Visual single-line auto-wrap budgets for HUD Line 1 before the larger title
+// font truncates with "...". Standard HUD renders a larger top line (~13 code
+// units visible before ellipsis, e.g. "ⓘ Welcome to ..."); AR-HUD fits more.
+#define TRACK_POPUP_HUD_STD_LINE1_WRAP_UNITS    13U
+#define TRACK_POPUP_HUD_AR_LINE1_WRAP_UNITS     20U
+
 #ifdef __cplusplus
 extern "C" {
 #endif

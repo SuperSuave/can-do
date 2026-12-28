@@ -10,11 +10,25 @@ import { isValidLatitude, isValidLongitude } from './geofence';
 
 // Cluster track-selection popup payload limit (firmware/main/subsystems/track_popup.h):
 // 50 UTF-16 code units total, including the 2-char severity prefix ("ⓘ ", "⚠ ", "‼ ")
-// prepended by track_popup_show_info / _warning / _error.
+// prepended by track_popup_show_info / _warning / _error (0 chars for level="none").
 export const CLUSTER_POPUP_MAX_CODE_UNITS = 50;
 export const CLUSTER_POPUP_SEVERITY_PREFIX_LEN = 2;
 export const CLUSTER_POPUP_MAX_TEXT_CODE_UNITS =
   CLUSTER_POPUP_MAX_CODE_UNITS - CLUSTER_POPUP_SEVERITY_PREFIX_LEN;
+
+// Standard HUD renders Line 1 in a larger font (~13 code units visible before "...").
+export const HUD_POPUP_STD_LINE1_WRAP_UNITS = 13;
+
+export function popupLevelHasSeverityIcon(level?: string | null): boolean {
+  const norm = (level ?? 'info').trim().toLowerCase();
+  return norm !== 'none' && norm !== 'raw' && norm !== 'plain';
+}
+
+export function getClusterPopupMaxTextCodeUnits(level?: string | null): number {
+  return popupLevelHasSeverityIcon(level)
+    ? CLUSTER_POPUP_MAX_TEXT_CODE_UNITS
+    : CLUSTER_POPUP_MAX_CODE_UNITS;
+}
 
 // Matches firmware/main/core/parser.cpp MAX_PARSE_DEPTH
 export const MAX_PARSE_DEPTH = 8;
@@ -1586,12 +1600,14 @@ function validateActionNode(
     }
 
     if (act.show_popup !== false && explicitStates.length > 0) {
+      const hasSeverityIcon = popupLevelHasSeverityIcon(act.level);
+      const maxTextUnits = getClusterPopupMaxTextCodeUnits(act.level);
       const entityName = cmd?.ha_metadata?.name || cmd?.name || entId || 'Entity';
       let worstState = '';
       let worstTotal = 0;
       for (const stateLabel of explicitStates) {
         const resolved = resolveCycleEntityPopupText(act.popup_prefix, entityName, stateLabel);
-        const totalUnits = getClusterPopupTotalCodeUnits(resolved, true);
+        const totalUnits = getClusterPopupTotalCodeUnits(resolved, hasSeverityIcon);
         if (totalUnits > worstTotal) {
           worstTotal = totalUnits;
           worstState = stateLabel;
@@ -1601,7 +1617,9 @@ function validateActionNode(
         push(
           'error',
           'popup_prefix',
-          `Cluster popup toast for "${worstState}" winds up ${worstTotal} characters (including 2-char severity icon), exceeding the ${CLUSTER_POPUP_MAX_CODE_UNITS}-character cluster limit — shorten the Popup Prefix / Template so it stays ≤${CLUSTER_POPUP_MAX_TEXT_CODE_UNITS} characters.`
+          hasSeverityIcon
+            ? `Cluster popup toast for "${worstState}" winds up ${worstTotal} characters (including 2-char severity icon), exceeding the ${CLUSTER_POPUP_MAX_CODE_UNITS}-character cluster limit — shorten the Popup Prefix / Template so it stays ≤${maxTextUnits} characters.`
+            : `Cluster popup toast for "${worstState}" winds up ${worstTotal} characters, exceeding the ${CLUSTER_POPUP_MAX_CODE_UNITS}-character cluster limit — shorten the Popup Prefix / Template so it stays ≤${maxTextUnits} characters.`
         );
       }
     }
@@ -1621,12 +1639,16 @@ function validateActionNode(
     if (!rawText.trim()) {
       push('error', 'text', 'Head unit popup action has empty message text.');
     } else {
-      const totalUnits = getClusterPopupTotalCodeUnits(rawText, true);
+      const hasSeverityIcon = popupLevelHasSeverityIcon(act.level);
+      const maxTextUnits = getClusterPopupMaxTextCodeUnits(act.level);
+      const totalUnits = getClusterPopupTotalCodeUnits(rawText, hasSeverityIcon);
       if (totalUnits > CLUSTER_POPUP_MAX_CODE_UNITS) {
         push(
           'error',
           'text',
-          `Cluster popup toast is ${totalUnits} characters (including 2-char severity icon), exceeding the ${CLUSTER_POPUP_MAX_CODE_UNITS}-character cluster limit — shorten text to ≤${CLUSTER_POPUP_MAX_TEXT_CODE_UNITS} characters.`
+          hasSeverityIcon
+            ? `Cluster popup toast is ${totalUnits} characters (including 2-char severity icon), exceeding the ${CLUSTER_POPUP_MAX_CODE_UNITS}-character cluster limit — shorten text to ≤${maxTextUnits} characters.`
+            : `Cluster popup toast is ${totalUnits} characters, exceeding the ${CLUSTER_POPUP_MAX_CODE_UNITS}-character cluster limit — shorten text to ≤${maxTextUnits} characters.`
         );
       }
     }

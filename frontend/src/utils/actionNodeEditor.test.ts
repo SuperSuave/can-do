@@ -384,6 +384,29 @@ describe('ActionNodeEditor card mode preservation', () => {
     assert.ok(popupHtml.includes('51/50 (with icon)'), 'Must display total character count including 2-character severity icon');
     assert.ok(popupHtml.includes('maxLength="48"'), 'Must cap track_popup text input at 48 characters (50 with icon)');
     assert.ok(popupHtml.includes('The device drops messages over 50 characters'), 'Must warn when existing popup text exceeds 50 total chars');
+    assert.ok(popupHtml.includes('<option value="none">None (no icon)</option>'), 'Must expose None (no icon) alert level');
+
+    const nonePopupAction: AutomationAction = {
+      id: 'act_pop_none',
+      type: 'track_popup',
+      level: 'none',
+      text: 'Z'.repeat(50),
+    };
+    const nonePopupHtml = ReactDOMServer.renderToString(
+      React.createElement(ActionNodeEditor, {
+        act: nonePopupAction,
+        index: 0,
+        depth: 0,
+        availableTriggers: [],
+        catalog: testCatalog,
+        onUpdate: () => {},
+        onDelete: () => {},
+      })
+    ).replace(/<!-- -->/g, '');
+    assert.ok(nonePopupHtml.includes('50/50'), 'Must allow full 50 characters when level is none');
+    assert.ok(!nonePopupHtml.includes('(with icon)'), 'Must omit icon suffix when level is none');
+    assert.ok(nonePopupHtml.includes('maxLength="50"'), 'Must raise maxLength to 50 when level is none');
+    assert.ok(!nonePopupHtml.includes('The device drops messages over 50 characters'), 'Must not warn on 50-char text when level is none');
 
     const longCycleAction: AutomationAction = {
       id: 'act_cycle_long',

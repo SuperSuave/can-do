@@ -124,7 +124,7 @@ export interface CommandOption {
   popup?: string;
   popup_message?: string;
   popup_message_imperial?: string;
-  level?: 'info' | 'warning' | 'error';
+  level?: 'none' | 'info' | 'warning' | 'error';
   default?: boolean;
   repeat?: number;
   requires_feature?: string;

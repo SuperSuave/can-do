@@ -33,6 +33,25 @@ class TestTrackPopupHud(unittest.TestCase):
         self.assertIn("is_owned_tx_id", C_SRC)
         self.assertIn("TRACK_POPUP_HUD_2LINE_TX_ID", C_SRC)
 
+    def test_hud_mode_aware_line1_wrap_limits(self):
+        self.assertIn("TRACK_POPUP_HUD_STD_LINE1_WRAP_UNITS    13U", H_SRC)
+        self.assertIn("TRACK_POPUP_HUD_AR_LINE1_WRAP_UNITS     20U", H_SRC)
+        self.assertIn("hud_single_line_wrap_limit(void)", C_SRC)
+        self.assertIn("split_single_line_for_hud(full_u16, full_len, prefix_u16_len,", C_SRC)
+        self.assertIn("hud_single_line_wrap_limit(), out);", C_SRC)
+
+    def test_none_alert_level_wired_across_firmware_and_ha(self):
+        for rel in (
+            "firmware/main/core/can_engine.cpp",
+            "firmware/main/net/api.cpp",
+            "firmware/main/net/mqtt_mgr.cpp",
+            "firmware/main/net/ble_gatt_srv.cpp",
+        ):
+            src = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn('"none"', src, f'Expected "none" popup level support in {rel}')
+        ha_services = (ROOT / "custom_components/can_do/services.yaml").read_text(encoding="utf-8")
+        self.assertIn("value: none", ha_services)
+
 
 if __name__ == "__main__":
     unittest.main()

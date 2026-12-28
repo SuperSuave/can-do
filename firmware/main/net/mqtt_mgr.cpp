@@ -1460,7 +1460,9 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                     return;
                 }
 
-                if (level == "warning") {
+                if (level == "none" || level == "raw" || level == "plain") {
+                    track_popup_show_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
+                } else if (level == "warning") {
                     track_popup_show_warning_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
                 } else if (level == "error" || level == "critical") {
                     track_popup_show_error_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);

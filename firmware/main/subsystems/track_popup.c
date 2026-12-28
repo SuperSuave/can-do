@@ -362,20 +362,51 @@ static bool utf8_slice_to_utf16(const char *utf8, size_t utf8_len,
     return written > 0U;
 }
 
-// Derive HUD 2-line (31-char title + 32-char subtitle) from a single UTF-16
-// string (prefix + body). Prefers natural semantic separators (": ", " — ",
-// " - ") when the left side fits in 31 code units; otherwise word-wraps texts
-// longer than 31 code units onto line 2.
+// Choose the visual Line 1 auto-wrap budget based on live 0x660/0x661 HUD mode
+// telemetry. Standard HUD renders a larger top-line font (~13 chars before
+// ellipsizing); AR-HUD fits more. Defaults to Standard HUD when unknown so
+// single-line popups wrap cleanly onto Line 2 instead of ellipsizing.
+static size_t hud_single_line_wrap_limit(void) {
+    int64_t now_us = esp_timer_get_time();
+    int64_t seen_661 = atomic_load_explicit(&s_hud_661_seen_us, memory_order_relaxed);
+    if (seen_661 > 0 && (now_us - seen_661) <= TRACK_POPUP_HUD_FRESHNESS_US) {
+        uint8_t mode = atomic_load_explicit(&s_hud_mode_status, memory_order_relaxed);
+        if (mode == 3U) {
+            return TRACK_POPUP_HUD_AR_LINE1_WRAP_UNITS;
+        }
+        if (mode == 2U) {
+            return TRACK_POPUP_HUD_STD_LINE1_WRAP_UNITS;
+        }
+    }
+    int64_t seen_660 = atomic_load_explicit(&s_hud_660_seen_us, memory_order_relaxed);
+    if (seen_660 > 0 && (now_us - seen_660) <= TRACK_POPUP_HUD_FRESHNESS_US) {
+        uint8_t hw_type = atomic_load_explicit(&s_hud_hw_type, memory_order_relaxed);
+        if (hw_type == 2U) {
+            return TRACK_POPUP_HUD_AR_LINE1_WRAP_UNITS;
+        }
+    }
+    return TRACK_POPUP_HUD_STD_LINE1_WRAP_UNITS;
+}
+
+// Derive HUD 2-line (title + 32-char subtitle) from a single UTF-16 string
+// (prefix + body). Prefers natural semantic separators (": ", " — ", " - ")
+// when the left side fits within the active HUD mode's Line 1 wrap budget;
+// otherwise word-wraps texts longer than that budget onto Line 2.
 static void split_single_line_for_hud(const utf16_t *units, size_t len,
                                       size_t prefix_units,
+                                      size_t line1_wrap_limit,
                                       track_popup_request_t *out) {
+    if (line1_wrap_limit == 0U || line1_wrap_limit > TRACK_POPUP_HUD_TITLE_MAX_CODE_UNITS) {
+        line1_wrap_limit = TRACK_POPUP_HUD_TITLE_MAX_CODE_UNITS;
+    }
+
     size_t title_len = 0U;
     size_t sub_start = len;
     bool split_found = false;
 
     size_t scan_limit = len;
-    if (scan_limit > TRACK_POPUP_HUD_TITLE_MAX_CODE_UNITS) {
-        scan_limit = TRACK_POPUP_HUD_TITLE_MAX_CODE_UNITS;
+    if (scan_limit > line1_wrap_limit) {
+        scan_limit = line1_wrap_limit;
     }
 
     // 1. Check natural semantic separators within line-1 budget
@@ -409,29 +440,31 @@ static void split_single_line_for_hud(const utf16_t *units, size_t len,
         }
     }
 
-    // 2. Otherwise keep single-line if <= 31 code units, or word-wrap overflow
+    // 2. Otherwise keep single-line if <= line1_wrap_limit, or word-wrap overflow
     if (!split_found) {
-        if (len <= TRACK_POPUP_HUD_TITLE_MAX_CODE_UNITS) {
+        if (len <= line1_wrap_limit) {
             title_len = len;
             sub_start = len;
         } else {
             size_t wrap = 0U;
-            for (size_t i = TRACK_POPUP_HUD_TITLE_MAX_CODE_UNITS;
-                    i > prefix_units; i--) {
+            for (size_t i = line1_wrap_limit; i > prefix_units; i--) {
                 if (units[i] == 0x0020U) {
                     wrap = i;
                     break;
                 }
             }
             if (wrap > prefix_units) {
-                title_len = wrap;
+                size_t left = wrap;
+                while (left > prefix_units && units[left - 1U] == 0x0020U) {
+                    left--;
+                }
+                title_len = (left > prefix_units) ? left : wrap;
                 sub_start = wrap + 1U;
                 while (sub_start < len && units[sub_start] == 0x0020U) {
                     sub_start++;
                 }
             } else {
-                title_len = clamp_utf16_units(units, len,
-                                              TRACK_POPUP_HUD_TITLE_MAX_CODE_UNITS);
+                title_len = clamp_utf16_units(units, len, line1_wrap_limit);
                 sub_start = title_len;
             }
         }
@@ -592,7 +625,8 @@ static bool encode_popup_text(const char *prefix, const char *title,
     }
 
     out->size = write_utf16le(full_u16, full_len, out->data);
-    split_single_line_for_hud(full_u16, full_len, prefix_u16_len, out);
+    split_single_line_for_hud(full_u16, full_len, prefix_u16_len,
+                              hud_single_line_wrap_limit(), out);
     return out->size > 0U;
 }
 

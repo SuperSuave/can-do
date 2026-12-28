@@ -228,7 +228,7 @@ When the HUD is enabled with AV Info on (`0x660` D3[1:0]≠0 mode via `0x661` D1
 2. Cluster single-line on the active media channel (`0x6E0`/`0x6D4`/`0x6D6`/`0x6D2`/`0x6EA`).
 3. Mirrored HUD single-line (`0x677`/`0x66C`/`0x66A`/`0x66B`/`0x668`).
 
-The active media source is reused whenever media plays. When media is off (`0x14`/`0x16`) or has no channel, the popup pins `0x4CE` D1 = `0x02` (Apps, OpState `0x01`) instead of "Sounds of Nature" (`0x04`). Popup text without a subtitle is auto-split on `": "`/`" - "`/`" — "` or word-wrapped past 31 chars; an explicit `subtitle` (HA/API/MQTT/BLE/automation) fills line 2.
+The active media source is reused whenever media plays. When media is off (`0x14`/`0x16`) or has no channel, the popup pins `0x4CE` D1 = `0x02` (Apps, OpState `0x01`) instead of "Sounds of Nature" (`0x04`). Popup alert `level` accepts `"none"` (no icon prefix, full 50-char cluster budget), `"info"` (`ⓘ `), `"warning"` (`⚠ `), or `"error"`/`"critical"` (`‼ `). Popup text without a subtitle is auto-split on `": "`/`" - "`/`" — "` or word-wrapped onto HUD line 2 based on live `0x660`/`0x661` HUD mode (~13 code units in Standard HUD's larger top-line font, ~20 code units in AR-HUD); an explicit `subtitle` (HA/API/MQTT/BLE/automation) fills line 2 directly.
 
 ---
 

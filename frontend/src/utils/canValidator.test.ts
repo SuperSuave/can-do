@@ -387,6 +387,18 @@ test('validateAutomationRule enforces 50-character cluster popup toast limit (in
     conditions: [],
     actions: [
       {
+        id: 'a_pop_none_ok',
+        type: 'track_popup',
+        level: 'none',
+        text: 'N'.repeat(50) // 50 + 0 (no icon) = 50 chars -> valid
+      },
+      {
+        id: 'a_pop_none_too_long',
+        type: 'track_popup',
+        level: 'none',
+        text: 'M'.repeat(51) // 51 + 0 = 51 chars -> invalid
+      },
+      {
         id: 'a_pop_ok',
         type: 'track_popup',
         level: 'info',
@@ -397,6 +409,15 @@ test('validateAutomationRule enforces 50-character cluster popup toast limit (in
         type: 'track_popup',
         level: 'warning',
         text: 'B'.repeat(49) // 49 + 2 ("⚠ ") = 51 chars -> invalid
+      },
+      {
+        id: 'a_cycle_none_ok',
+        type: 'cycle_entity',
+        entity_id: 'drivers_seat_comfort',
+        level: 'none',
+        states: ['Off', 'X'.repeat(44)],
+        show_popup: true,
+        popup_prefix: 'Seat: ' // 6 + 44 + 0 = 50 chars -> valid
       },
       {
         id: 'a_cycle_ok',
@@ -427,8 +448,9 @@ test('validateAutomationRule enforces 50-character cluster popup toast limit (in
 
   const issues = validateAutomationRule(baseRule, DEFAULT_CATALOG);
   const popupErrors = issues.filter(i => i.type === 'error' && /50-character cluster limit/i.test(i.message));
-  assert.strictEqual(popupErrors.length, 2, 'Should flag both oversized track_popup and oversized enabled cycle_entity toast');
-  assert.ok(popupErrors.some(e => e.field === 'text' && /51 characters/i.test(e.message)));
+  assert.strictEqual(popupErrors.length, 3, 'Should flag oversized level=none track_popup, oversized level=warning track_popup, and oversized enabled cycle_entity toast');
+  assert.ok(popupErrors.some(e => e.field === 'text' && /51 characters \(including 2-char/i.test(e.message)));
+  assert.ok(popupErrors.some(e => e.field === 'text' && /51 characters, exceeding/i.test(e.message)));
   assert.ok(popupErrors.some(e => e.field === 'popup_prefix' && /High Ventilation Cooling Mode/.test(e.message)));
 });
 

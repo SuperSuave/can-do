@@ -31,6 +31,8 @@ notify:
       selector:
         select:
           options:
+            - label: None (No Icon)
+              value: none
             - label: Info (White/Blue)
               value: info
             - label: Warning (Amber/Yellow)

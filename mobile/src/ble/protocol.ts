@@ -128,7 +128,7 @@ export interface HudNavPayload {
   ar_horizon?: 'auto' | 'passthrough' | 'block';
 }
 
-export type ClusterNotifyLevel = 'info' | 'warning' | 'error' | 'raw';
+export type ClusterNotifyLevel = 'none' | 'info' | 'warning' | 'error' | 'raw';
 
 export interface WifiScanAp {
   ssid: string;
