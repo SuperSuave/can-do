@@ -52,6 +52,29 @@ class TestTrackPopupHud(unittest.TestCase):
         ha_services = (ROOT / "custom_components/can_do/services.yaml").read_text(encoding="utf-8")
         self.assertIn("value: none", ha_services)
 
+    def test_hud_0x4aa_controls_and_api_subtitle_serializer(self):
+        import json
+
+        catalog = json.loads((ROOT / "catalog/can_do_catalog.json").read_text(encoding="utf-8"))
+        by_id = {c["id"]: c for c in catalog["commands"]}
+
+        mode = by_id["hud_display_mode"]
+        self.assertEqual(mode["ha_metadata"]["domain"], "select")
+        self.assertEqual(mode["network"]["state_can_id"], "0x661")
+        self.assertEqual(mode["network"]["action_can_id"], "0x4AA")
+        mode_opts = {o["label"]: o["steps"][0]["payload"]["D8"] for o in mode["options"]}
+        self.assertEqual(mode_opts, {"Disabled": "0x01", "Standard": "0x02", "Augmented Reality": "0x03"})
+
+        av = by_id["hud_av_info_status"]
+        self.assertEqual(av["ha_metadata"]["domain"], "switch")
+        self.assertEqual(av["network"]["state_can_id"], "0x660")
+        self.assertEqual(av["network"]["action_can_id"], "0x4AA")
+        av_opts = {o["label"]: o["steps"][0]["payload"]["D7"] for o in av["options"]}
+        self.assertEqual(av_opts, {"AV Info On": "0x08", "AV Info Off": "0x04"})
+
+        api_src = (ROOT / "firmware/main/net/api.cpp").read_text(encoding="utf-8")
+        self.assertIn('cJSON_AddStringToObject(a_obj, "subtitle", act.popup_subtitle.c_str())', api_src)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6567,7 +6567,7 @@
       "id": "hud_display_mode",
       "ha_metadata": {
         "name": "HUD Display Mode",
-        "domain": "sensor",
+        "domain": "select",
         "icon": "mdi:car-windshield-outline"
       },
       "tags": [
@@ -6576,17 +6576,26 @@
       "category": "Cockpit & Controls",
       "network": {
         "bus": 0,
-        "type": "can_rx",
-        "state_can_id": "0x661"
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x661",
+        "action_can_id": "0x4AA"
       },
       "roles": [
         "trigger",
-        "condition"
+        "condition",
+        "action",
+        "state"
       ],
       "contributor": {
         "name": "CAN Do",
         "github": "",
-        "notes": "HUD ECU display mode status on M-CAN 0x661 D1[2:0] (mask 0x07): 1=Disabled, 2=Standard, 3=Augmented Reality. Derived from Gen5W MICOM + VehicleSettings decompilation; matches live HUD_ModeStatus=3 on an AR-HUD car. Not yet verified against a raw 0x661 capture."
+        "notes": "HUD display mode status & control on M-CAN: RX 0x661 D1[2:0] (mask 0x07: 1=Disabled, 2=Standard, 3=Augmented Reality); TX 0x4AA D8[2:0] (sig554, mask 0x07, pulsed 3x target then 3x 0x00 @ 40ms). Verified from Gen5W MICOM (FUN_0007fa1e / IlPutTx_sig554) and VehicleSettings (HeadUpUtils.java)."
       },
       "options": [
         {
@@ -6594,31 +6603,122 @@
           "match": {
             "D1": "0x01"
           },
-          "mask": "0x07"
+          "mask": "0x07",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x01"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         },
         {
           "label": "Standard",
           "match": {
             "D1": "0x02"
           },
-          "mask": "0x07"
+          "mask": "0x07",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x02"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         },
         {
           "label": "Augmented Reality",
           "match": {
             "D1": "0x03"
           },
-          "mask": "0x07"
+          "mask": "0x07",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x03"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         }
       ],
       "subcategory": "Cluster OSD Popups",
-      "state_can_id": "0x661"
+      "state_can_id": "0x661",
+      "action_can_id": "0x4AA"
     },
     {
       "id": "hud_av_info_status",
       "ha_metadata": {
         "name": "HUD AV Info Enabled",
-        "domain": "binary_sensor",
+        "domain": "switch",
         "icon": "mdi:music-note"
       },
       "tags": [
@@ -6627,17 +6727,26 @@
       "category": "Cockpit & Controls",
       "network": {
         "bus": 0,
-        "type": "can_rx",
-        "state_can_id": "0x660"
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x660",
+        "action_can_id": "0x4AA"
       },
       "roles": [
         "trigger",
-        "condition"
+        "condition",
+        "action",
+        "state"
       ],
       "contributor": {
         "name": "CAN Do",
         "github": "",
-        "notes": "HUD content-selection 'AV Info' checkbox on M-CAN 0x660 D6[3:2] (mask 0x0C): 0=Off, 1=On. Derived from Gen5W MICOM decompilation; not yet verified against a raw 0x660 capture. track_popup only sends the 0x684 2-line popup when this is On."
+        "notes": "HUD content-selection 'AV Info' checkbox on M-CAN: RX 0x660 D6[3:2] (mask 0x0C: 0x00=Off, 0x04=On); TX 0x4AA D7[3:2] (sig553, mask 0x0C, pulsed 3x target then 3x 0x00 @ 40ms: 0x08=On [val 2], 0x04=Off [val 1]). Verified from Gen5W MICOM (IlPutTx_sig553) and VehicleSettings (HeadUpUtils.fS). track_popup sends 0x684 2-line popups when this is On."
       },
       "options": [
         {
@@ -6645,7 +6754,37 @@
           "match": {
             "D6": "0x04"
           },
-          "mask": "0x0C"
+          "mask": "0x0C",
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x08",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         },
         {
           "label": "AV Info Off",
@@ -6653,11 +6792,42 @@
             "D6": "0x00"
           },
           "mask": "0x0C",
-          "default": true
+          "default": true,
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x04",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         }
       ],
       "subcategory": "Cluster OSD Popups",
-      "state_can_id": "0x660"
+      "state_can_id": "0x660",
+      "action_can_id": "0x4AA"
     },
     {
       "id": "cluster_track_popup_state",

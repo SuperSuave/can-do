@@ -1553,6 +1553,9 @@ static esp_err_t api_automations_diagnostics_handler(httpd_req_t *req) {
                 cJSON_AddStringToObject(a_obj, "can_id", hex_id);
                 cJSON_AddStringToObject(a_obj, "level", act.popup_level.c_str());
                 cJSON_AddStringToObject(a_obj, "message", act.popup_message.c_str());
+                if (!act.popup_subtitle.empty()) {
+                    cJSON_AddStringToObject(a_obj, "subtitle", act.popup_subtitle.c_str());
+                }
             } else if (act.type == ActionType::CLIMATE_TARGET) {
                 cJSON_AddStringToObject(a_obj, "type", "climate_target");
                 cJSON_AddNumberToObject(a_obj, "target_temp_c", act.target_temp_c);
