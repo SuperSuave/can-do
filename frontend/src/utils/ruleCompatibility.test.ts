@@ -253,14 +253,14 @@ describe('ruleCompatibility dynamic catalog derivation', () => {
     assert.deepEqual(actEval.missingBuses, ['b_can']);
   });
 
-  it('recommends MITM only when a trigger opts into mitm_block (sw_star / avn_star)', () => {
+  it('recommends MITM only when a trigger opts into mitm_block (steering wheel buttons & avn_star)', () => {
     const catalogPath = path.resolve(process.cwd(), '../catalog/can_do_catalog.json');
     const rawCatalog = JSON.parse(fs.readFileSync(catalogPath, 'utf-8')) as Catalog;
 
-    const swStar = rawCatalog.commands.find(c => c.id === 'sw_star');
-    const avnStar = rawCatalog.commands.find(c => c.id === 'avn_star');
-    assert.equal(swStar?.network?.mitm?.direction, 'vehicle_to_module');
-    assert.equal(avnStar?.network?.mitm?.direction, 'vehicle_to_module');
+    for (const id of ['sw_star', 'sw_mode', 'sw_speak', 'sw_call', 'sw_page', 'sw_volume', 'sw_seek', 'sw_menu', 'avn_star']) {
+      const cmd = rawCatalog.commands.find(c => c.id === id);
+      assert.equal(cmd?.network?.mitm?.direction, 'vehicle_to_module', `Expected vehicle_to_module MITM on ${id}`);
+    }
 
     const unblockedRule = makeBaseRule({
       triggers: [{ id: 't1', source: 'preset', source_command_id: 'sw_star', can_id: '0x448' }],

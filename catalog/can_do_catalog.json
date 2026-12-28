@@ -496,8 +496,23 @@
       "category": "Cockpit & Controls",
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
         "type": "can_rx",
-        "state_can_id": "0x448"
+        "state_can_id": "0x448",
+        "mitm": {
+          "mode": "on_demand",
+          "bus": "m_can",
+          "direction": "vehicle_to_module",
+          "block_can_ids": [
+            "0x448"
+          ],
+          "match": {
+            "D3": "0x40"
+          },
+          "mask": "0xF0"
+        }
       },
       "match": {
         "D3": "0x40"
@@ -526,8 +541,23 @@
       "category": "Cockpit & Controls",
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
         "type": "can_rx",
-        "state_can_id": "0x448"
+        "state_can_id": "0x448",
+        "mitm": {
+          "mode": "on_demand",
+          "bus": "m_can",
+          "direction": "vehicle_to_module",
+          "block_can_ids": [
+            "0x448"
+          ],
+          "match": {
+            "D4": "0x01"
+          },
+          "mask": "0x0F"
+        }
       },
       "match": {
         "D4": "0x01"
@@ -556,8 +586,23 @@
       "category": "Cockpit & Controls",
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
         "type": "can_rx",
-        "state_can_id": "0x448"
+        "state_can_id": "0x448",
+        "mitm": {
+          "mode": "on_demand",
+          "bus": "m_can",
+          "direction": "vehicle_to_module",
+          "block_can_ids": [
+            "0x448"
+          ],
+          "match": {
+            "D3": "0x04"
+          },
+          "mask": "0x0F"
+        }
       },
       "match": {
         "D3": "0x04"
@@ -587,8 +632,23 @@
       "category": "Cockpit & Controls",
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
         "type": "can_rx",
-        "state_can_id": "0x448"
+        "state_can_id": "0x448",
+        "mitm": {
+          "mode": "on_demand",
+          "bus": "m_can",
+          "direction": "vehicle_to_module",
+          "block_can_ids": [
+            "0x448"
+          ],
+          "match": {
+            "D5": "0x04"
+          },
+          "mask": "0x0F"
+        }
       },
       "match": {
         "D5": "0x04"
@@ -618,8 +678,19 @@
       "category": "Cockpit & Controls",
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
         "type": "can_rx",
-        "state_can_id": "0x448"
+        "state_can_id": "0x448",
+        "mitm": {
+          "mode": "on_demand",
+          "bus": "m_can",
+          "direction": "vehicle_to_module",
+          "block_can_ids": [
+            "0x448"
+          ]
+        }
       },
       "roles": [
         "trigger"
@@ -738,8 +809,19 @@
       "category": "Cockpit & Controls",
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
         "type": "can_rx",
-        "state_can_id": "0x448"
+        "state_can_id": "0x448",
+        "mitm": {
+          "mode": "on_demand",
+          "bus": "m_can",
+          "direction": "vehicle_to_module",
+          "block_can_ids": [
+            "0x448"
+          ]
+        }
       },
       "roles": [
         "trigger"
@@ -782,8 +864,19 @@
       "category": "Cockpit & Controls",
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
         "type": "can_rx",
-        "state_can_id": "0x448"
+        "state_can_id": "0x448",
+        "mitm": {
+          "mode": "on_demand",
+          "bus": "m_can",
+          "direction": "vehicle_to_module",
+          "block_can_ids": [
+            "0x448"
+          ]
+        }
       },
       "roles": [
         "trigger"
