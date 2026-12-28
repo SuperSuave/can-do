@@ -881,16 +881,25 @@ static uint8_t compute_adv_flags_and_refresh_info(void) {
         cJSON_AddStringToObject(root, "can0", logical_bus_to_str(topo.can0));
         cJSON_AddStringToObject(root, "can1", logical_bus_to_str(topo.can1));
         cJSON_AddBoolToObject(root, "mitm_bridge_enabled", g_mitm_bridge_enabled.load(std::memory_order_relaxed));
-        cJSON* rb_obj = cJSON_AddObjectToObject(root, "remote_buses");
-        for (uint8_t v = 1; rb_obj && v <= 8U; ++v) {
+        cJSON* rb_obj = nullptr;
+        for (uint8_t v = 1; v <= 8U; ++v) {
             const RemoteBusBinding& b = topo.remote_buses[v - 1U];
             if (!b.bound()) continue;
+            if (!rb_obj) {
+                rb_obj = cJSON_AddObjectToObject(root, "remote_buses");
+                if (!rb_obj) break;
+            }
             cJSON* entry = cJSON_AddObjectToObject(rb_obj, logical_bus_to_str(static_cast<LogicalBus>(v)));
             if (!entry) continue;
             cJSON_AddStringToObject(entry, "relay_id", b.relay_id);
             cJSON_AddNumberToObject(entry, "port", b.port);
         }
         char* str = cJSON_PrintUnformatted(root);
+        if (str && strlen(str) > BLE_ATT_ATTR_MAX_LEN && rb_obj) {
+            free(str);
+            cJSON_DeleteItemFromObject(root, "remote_buses");
+            str = cJSON_PrintUnformatted(root);
+        }
         cJSON_Delete(root);
         if (str) {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
@@ -1200,10 +1209,11 @@ class InfoCharCallbacks : public NimBLECharacteristicCallbacks {
             std::lock_guard<std::mutex> lock(s_gatt_mutex);
             snap = s_cached_device_info_json;
         }
-        if (snap.empty()) {
-            pChar->setValue("{\"v\":1}");
-        } else {
-            pChar->setValue(reinterpret_cast<const uint8_t*>(snap.data()), snap.size());
+        if (snap.empty() || !pChar->setValue(reinterpret_cast<const uint8_t*>(snap.data()), snap.size())) {
+            char fallback[96];
+            snprintf(fallback, sizeof(fallback), "{\"v\":%u,\"id\":\"%.48s\"}",
+                     static_cast<unsigned>(GATT_PROTO_VER), g_device_id.c_str());
+            pChar->setValue(fallback);
         }
     }
 } s_info_callbacks;
@@ -3586,7 +3596,7 @@ void ble_gatt_srv_init(void) {
     s_char_info = pSvc->createCharacteristic(
         GATT_CHAR_INFO_UUID,
         NIMBLE_PROPERTY::READ,
-        256);
+        BLE_ATT_ATTR_MAX_LEN);
     s_char_info->setCallbacks(&s_info_callbacks);
 
     s_char_auth = pSvc->createCharacteristic(

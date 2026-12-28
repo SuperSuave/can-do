@@ -10,6 +10,7 @@ import { MockBleTransport } from './mockTransport';
 import {
   GATT_CHAR_AUTH_UUID,
   GATT_CHAR_CATALOG_UUID,
+  GATT_CHAR_INFO_UUID,
   GATT_CHAR_PROV_UUID,
   GATT_CHAR_STATE_UUID,
   type ScannedCanDoDevice,
@@ -361,4 +362,39 @@ test('intentional disconnect() suppresses native onDisconnect callback while une
   await client.connect(transport.getBleDeviceId());
   transport.simulateDisconnect();
   assert.equal(disconnectCount, 1);
+});
+
+test('connect() recovers from empty 0-byte DEVICE_INFO on paired devices and reports clear error when unpaired', async () => {
+  const transport = new MockBleTransport({ scenario: 'unprovisioned', latencyMs: 1 });
+  const creds = new MemoryCredentialStore();
+  const appStore = new MemoryAppStateStore();
+  const client = new CanDoBleClient(transport, creds, appStore);
+
+  // Pair first with healthy DEVICE_INFO
+  await client.connect(transport.getBleDeviceId());
+  const paired = await client.pair('Recovery Phone');
+  await client.disconnect();
+
+  // Now simulate firmware whose DEVICE_INFO exceeded NimBLE 256-byte cap and returned 0 bytes
+  const origRead = transport.read.bind(transport);
+  transport.read = async (bleId, charUuid) => {
+    if (charUuid === GATT_CHAR_INFO_UUID) {
+      return new Uint8Array(0);
+    }
+    return origRead(bleId, charUuid);
+  };
+
+  // Paired phone must recover via stored bleDeviceId credential and authenticate cleanly
+  const client2 = new CanDoBleClient(transport, creds, appStore);
+  const res = await client2.connect(transport.getBleDeviceId());
+  assert.equal(res.authenticated, true);
+  assert.equal(res.deviceInfo.id, paired.deviceId);
+  await client2.disconnect();
+
+  // Unpaired phone must get a clear diagnostic message instead of "Unexpected end of JSON input"
+  const unpairedClient = new CanDoBleClient(transport, new MemoryCredentialStore(), new MemoryAppStateStore());
+  await assert.rejects(
+    () => unpairedClient.connect(transport.getBleDeviceId()),
+    /empty or truncated \(0 bytes\)/i
+  );
 });

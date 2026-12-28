@@ -224,7 +224,16 @@ export class CanDoBleClient {
 
     // 3. Read encrypted AUTH challenge (triggers OS BLE link encryption/bonding automatically)
     const challengeRaw = await this.transport.read(bleDeviceId, GATT_CHAR_AUTH_UUID);
-    const challenge = JSON.parse(utf8Decode(challengeRaw)) as AuthChallenge;
+    const challengeText = utf8Decode(challengeRaw).trim();
+    if (!challengeText) {
+      throw new Error('BLE AUTH challenge returned empty payload (link encryption may have failed).');
+    }
+    let challenge: AuthChallenge;
+    try {
+      challenge = JSON.parse(challengeText) as AuthChallenge;
+    } catch {
+      throw new Error(`BLE AUTH challenge returned truncated JSON (${challengeRaw.byteLength} bytes).`);
+    }
     if ('err' in challenge && challenge.err) {
       throw new Error(`BLE AUTH challenge failed: ${challenge.err}`);
     }
@@ -349,9 +358,48 @@ export class CanDoBleClient {
     }
     const bleId = this.requireBleDeviceId();
     const raw = await this.transport.read(bleId, GATT_CHAR_INFO_UUID);
-    const info = JSON.parse(utf8Decode(raw)) as DeviceInfo;
-    this.deviceInfo = info;
-    return info;
+    const text = utf8Decode(raw).trim();
+    if (text.length > 0) {
+      try {
+        const info = JSON.parse(text) as DeviceInfo;
+        this.deviceInfo = info;
+        return info;
+      } catch {
+        // Fall through to legacy firmware / truncated-payload recovery below
+      }
+    }
+
+    // Legacy firmware (2026.12.28-r001..r005) had a 256-byte cap on GATT DEVICE_INFO that
+    // caused NimBLE to return 0 bytes once remote_buses/mitm_bridge_enabled pushed the JSON
+    // over 256 bytes. Recover using cached info or the saved credential for this BLE device
+    // so paired phones can still authenticate, control the car, and update firmware.
+    if (this.deviceInfo?.id) {
+      return this.deviceInfo;
+    }
+    const savedIds = await this.credStore.listDeviceIds();
+    for (const id of savedIds) {
+      const cred = await this.credStore.get(id);
+      if (cred && cred.bleDeviceId === bleId) {
+        const fallbackInfo: DeviceInfo = {
+          v: 1,
+          fw: '',
+          cat_ver: '',
+          id: cred.deviceId,
+          paired: true,
+          pairing: false,
+          unprov: false,
+          wifi: false,
+          ip: '',
+          mdns: '',
+          vbat: 0,
+        };
+        this.deviceInfo = fallbackInfo;
+        return fallbackInfo;
+      }
+    }
+    throw new Error(
+      `BLE device info payload was empty or truncated (${raw.byteLength} bytes). Update ESP32 firmware to fix the 256-byte DEVICE_INFO limit.`
+    );
   }
 
   async pair(phoneName: string): Promise<PairedCredential> {
