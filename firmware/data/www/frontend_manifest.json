@@ -7,24 +7,14 @@
       "size": 70265
     },
     {
-      "name": "B3w1lUUB.js.gz",
-      "path": "/spiffs/www/B3w1lUUB.js.gz",
-      "size": 13805
-    },
-    {
       "name": "B3wb2fqc.js.gz",
       "path": "/spiffs/www/B3wb2fqc.js.gz",
       "size": 11299
     },
     {
-      "name": "BFam6HOa.js.gz",
-      "path": "/spiffs/www/BFam6HOa.js.gz",
-      "size": 57403
-    },
-    {
-      "name": "BJRpt2-f.js.gz",
-      "path": "/spiffs/www/BJRpt2-f.js.gz",
-      "size": 63278
+      "name": "B9wHpERx.js.gz",
+      "path": "/spiffs/www/B9wHpERx.js.gz",
+      "size": 20316
     },
     {
       "name": "BdQSyst-.js.gz",
@@ -32,9 +22,14 @@
       "size": 3567
     },
     {
-      "name": "BkI2QwAX.js.gz",
-      "path": "/spiffs/www/BkI2QwAX.js.gz",
-      "size": 106961
+      "name": "Bvchf_eK.js.gz",
+      "path": "/spiffs/www/Bvchf_eK.js.gz",
+      "size": 1580
+    },
+    {
+      "name": "C1P2G4FM.js.gz",
+      "path": "/spiffs/www/C1P2G4FM.js.gz",
+      "size": 57401
     },
     {
       "name": "CT2m5d7d.js.gz",
@@ -47,9 +42,19 @@
       "size": 8354
     },
     {
-      "name": "DXsTBykx.js.gz",
-      "path": "/spiffs/www/DXsTBykx.js.gz",
-      "size": 20317
+      "name": "D3BqPp_p.js.gz",
+      "path": "/spiffs/www/D3BqPp_p.js.gz",
+      "size": 106960
+    },
+    {
+      "name": "DSijRpkr.js.gz",
+      "path": "/spiffs/www/DSijRpkr.js.gz",
+      "size": 63278
+    },
+    {
+      "name": "DaC0sDsA.js.gz",
+      "path": "/spiffs/www/DaC0sDsA.js.gz",
+      "size": 13806
     },
     {
       "name": "TBjKbMpM.js.gz",
@@ -62,14 +67,14 @@
       "size": 873
     },
     {
+      "name": "index-9uiHW0.js.gz",
+      "path": "/spiffs/www/index-9uiHW0.js.gz",
+      "size": 56195
+    },
+    {
       "name": "index-D-tuDK.css.gz",
       "path": "/spiffs/www/index-D-tuDK.css.gz",
       "size": 63778
-    },
-    {
-      "name": "index-D4LOmA.js.gz",
-      "path": "/spiffs/www/index-D4LOmA.js.gz",
-      "size": 56197
     },
     {
       "name": "index.html",
@@ -85,11 +90,6 @@
       "name": "logo.svg",
       "path": "/spiffs/www/logo.svg",
       "size": 8217
-    },
-    {
-      "name": "wpZqmcj5.js.gz",
-      "path": "/spiffs/www/wpZqmcj5.js.gz",
-      "size": 1579
     }
   ]
 }
