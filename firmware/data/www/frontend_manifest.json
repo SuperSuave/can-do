@@ -12,29 +12,24 @@
       "size": 11299
     },
     {
-      "name": "BYQhh9Ly.js.gz",
-      "path": "/spiffs/www/BYQhh9Ly.js.gz",
-      "size": 57404
-    },
-    {
       "name": "BdQSyst-.js.gz",
       "path": "/spiffs/www/BdQSyst-.js.gz",
       "size": 3567
     },
     {
-      "name": "Bk4VEY5q.js.gz",
-      "path": "/spiffs/www/Bk4VEY5q.js.gz",
-      "size": 1580
+      "name": "BrZiLVKX.js.gz",
+      "path": "/spiffs/www/BrZiLVKX.js.gz",
+      "size": 63278
     },
     {
-      "name": "C1dsdtRj.js.gz",
-      "path": "/spiffs/www/C1dsdtRj.js.gz",
-      "size": 13805
+      "name": "CAUGdfVr.js.gz",
+      "path": "/spiffs/www/CAUGdfVr.js.gz",
+      "size": 20318
     },
     {
-      "name": "CR6wqU41.js.gz",
-      "path": "/spiffs/www/CR6wqU41.js.gz",
-      "size": 106962
+      "name": "CGnh3tBo.js.gz",
+      "path": "/spiffs/www/CGnh3tBo.js.gz",
+      "size": 106960
     },
     {
       "name": "CT2m5d7d.js.gz",
@@ -42,9 +37,9 @@
       "size": 61190
     },
     {
-      "name": "Co3Mfq4S.js.gz",
-      "path": "/spiffs/www/Co3Mfq4S.js.gz",
-      "size": 20318
+      "name": "D-arJKH0.js.gz",
+      "path": "/spiffs/www/D-arJKH0.js.gz",
+      "size": 1582
     },
     {
       "name": "D1pQzcr9.js.gz",
@@ -52,9 +47,9 @@
       "size": 8354
     },
     {
-      "name": "DCXmjof3.js.gz",
-      "path": "/spiffs/www/DCXmjof3.js.gz",
-      "size": 63279
+      "name": "DezeHiVm.js.gz",
+      "path": "/spiffs/www/DezeHiVm.js.gz",
+      "size": 13805
     },
     {
       "name": "TBjKbMpM.js.gz",
@@ -67,14 +62,19 @@
       "size": 873
     },
     {
-      "name": "index-BTAFD8.js.gz",
-      "path": "/spiffs/www/index-BTAFD8.js.gz",
-      "size": 56199
+      "name": "ZBQ9R_v1.js.gz",
+      "path": "/spiffs/www/ZBQ9R_v1.js.gz",
+      "size": 57403
     },
     {
       "name": "index-D-tuDK.css.gz",
       "path": "/spiffs/www/index-D-tuDK.css.gz",
       "size": 63778
+    },
+    {
+      "name": "index-DkneKg.js.gz",
+      "path": "/spiffs/www/index-DkneKg.js.gz",
+      "size": 56199
     },
     {
       "name": "index.html",
@@ -84,7 +84,7 @@
     {
       "name": "index.html.gz",
       "path": "/spiffs/www/index.html.gz",
-      "size": 2358
+      "size": 2355
     },
     {
       "name": "logo.svg",
