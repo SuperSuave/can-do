@@ -27,6 +27,13 @@ import {
 import { useRelayReadyMap } from './relays/useRelays';
 import { PayloadByteVisualizer } from './PayloadByteVisualizer';
 import { getAutomationQueueKey } from '../utils/catalogUtils';
+import { useEntityState } from '../hooks/useEntityStates';
+import {
+  canShowLiveState,
+  findActiveOptionIndex,
+  formatLiveStateLabel,
+  isValidLiveState,
+} from '../utils/liveStateRules';
 export { getAutomationQueueKey };
 import { validateCommand } from '../utils/canValidator';
 import { exportCommandToDbcSnippet } from '../utils/dbcConverter';
@@ -216,9 +223,12 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
   const [activeTab, setActiveTab] = useState<'overview' | 'vehicles' | 'cancapture' | 'homeassistant' | 'raw_json' | 'dbc'>('overview');
   const [selectedOptionIdx, setSelectedOptionIdx] = useState<number>(0);
   const relayReady = useRelayReadyMap();
+  const liveState = useEntityState(command?.id, canShowLiveState(command));
 
   if (!command) return null;
 
+  const liveStateText = isValidLiveState(liveState) ? String(liveState).trim() : null;
+  const activeOptionIndex = findActiveOptionIndex(command.options, liveState);
   const commandName = command.name || command.ha_metadata?.name || command.id || 'Unnamed Command';
   const dbcSnippet = exportCommandToDbcSnippet(command);
   const availability = getCommandAvailability(command, canTopology, mitmBridgeEnabled, undefined, relayReady);
@@ -394,6 +404,18 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                     {command.type && (
                       <Chip size="sm" variant="secondary" className="text-xs font-mono px-2.5 py-0.5 rounded-[6px] bg-surface-secondary text-foreground border border-border">
                         Type: {command.type}
+                      </Chip>
+                    )}
+                    {liveStateText && (
+                      <Chip
+                        size="sm"
+                        color="success"
+                        variant="soft"
+                        title={`Current state: ${liveStateText}`}
+                        className="font-mono text-xs px-2.5 py-0.5 rounded-[6px] bg-success-soft text-success-soft-foreground border border-success/40 inline-flex items-center gap-1.5 max-w-[260px]"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-success shrink-0" />
+                        <span className="truncate">Live: {formatLiveStateLabel(liveStateText, 32)}</span>
                       </Chip>
                     )}
                   </div>
@@ -767,11 +789,24 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                             <Table.Column id="act" className="p-3 !text-center">Automate</Table.Column>
                           </Table.Header>
                           <Table.Body className="divide-y divide-separator font-mono">
-                            {command.options.map((opt, idx) => (
-                              <Table.Row key={idx} id={String(idx)} className="hover:bg-surface-tertiary/60 transition">
+                            {command.options.map((opt, idx) => {
+                              const isActiveLiveRow = idx === activeOptionIndex;
+                              return (
+                              <Table.Row
+                                key={idx}
+                                id={String(idx)}
+                                className={`hover:bg-surface-tertiary/60 transition ${
+                                  isActiveLiveRow ? 'bg-success-soft/50 ring-1 ring-inset ring-success/40' : ''
+                                }`}
+                              >
                                 <Table.Cell className="p-3 font-sans font-medium text-foreground">
                                   <div className="flex items-center gap-1.5 flex-wrap">
                                     <span className="font-semibold">{opt.label}</span>
+                                    {isActiveLiveRow && (
+                                      <span className="px-1.5 py-0.5 rounded text-[11px] font-sans font-bold uppercase bg-success-soft text-success-soft-foreground border border-success/40">
+                                        Current
+                                      </span>
+                                    )}
                                     {opt.requires_feature && (
                                       <span className="px-1.5 py-0.5 rounded text-[11px] bg-accent-soft border border-accent/30 text-accent-soft-foreground font-mono">
                                         needs: {opt.requires_feature}
@@ -921,7 +956,8 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                                   })()}
                                 </Table.Cell>
                               </Table.Row>
-                            ))}
+                              );
+                            })}
                           </Table.Body>
                         </Table.Content>
                       </Table>

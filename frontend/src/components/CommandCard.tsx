@@ -8,6 +8,12 @@ import {
   getCommandAvailability,
 } from '../utils/busTopology';
 import { useRelayReadyMap } from './relays/useRelays';
+import { useEntityState } from '../hooks/useEntityStates';
+import {
+  canShowLiveState,
+  formatLiveStateLabel,
+  isValidLiveState,
+} from '../utils/liveStateRules';
 import {
   Radio,
   Sliders,
@@ -95,6 +101,10 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
   mitmBridgeEnabled = false
 }) => {
   const relayReady = useRelayReadyMap();
+  const liveState = useEntityState(command.id, canShowLiveState(command));
+  const liveStateText = isValidLiveState(liveState)
+    ? formatLiveStateLabel(String(liveState), 26)
+    : null;
   const orderedRoles = ROLE_ORDER.filter(r => command.roles?.includes(r));
   const rolesToDisplay: CommandRole[] = orderedRoles.length > 0 ? orderedRoles : ['trigger'];
   const availability = getCommandAvailability(command, canTopology, mitmBridgeEnabled, undefined, relayReady);
@@ -183,6 +193,16 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
         <h3 className="text-[15px] font-semibold text-foreground group-hover:text-accent transition-colors leading-snug break-words">
           {command.name || command.ha_metadata?.name || command.id}
         </h3>
+
+        {liveStateText && (
+          <span
+            className="inline-flex items-center gap-1.5 self-start max-w-full rounded-full px-2 py-0.5 text-[11px] font-semibold bg-accent-soft text-accent-soft-foreground border border-accent/30"
+            title={`Current state: ${liveState}`}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
+            <span className="truncate">{liveStateText}</span>
+          </span>
+        )}
       </div>
 
       {/* Bottom row: Bus wiring pill(s) + MITM status + Quick Add to Automation */}
