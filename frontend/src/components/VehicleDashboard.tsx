@@ -30,6 +30,8 @@ import { resolveEffectiveVehicleFeatures } from '../utils/featureOverrides';
 import { evaluatePowerGateStatus, SystemStatusSnapshot } from '../utils/systemStatus';
 import {
   decodeAirflowEntityState,
+  decodeAutoModeLevel,
+  decodeFanSpeedEntityState,
   decodeRearSeatEntityUpdate,
   decodeSeatLevel,
   getAmbientColorHex,
@@ -49,6 +51,7 @@ import {
   parsePluggedInEntityState,
   parseSingleCabinTempToF,
   smoothSpeedKph,
+  type CockpitAutoModeLevel,
   type SpeedSmootherState,
   AIRFLOW_MODE_COMMAND_LABELS,
 } from '../utils/cockpitDecoders';
@@ -160,6 +163,8 @@ import {
   X,
   MapPin,
   ExternalLink,
+  RefreshCw,
+  Power,
 } from 'lucide-react';
 import {
   EgmpModel,
@@ -577,17 +582,22 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
   // Climate & Comfort
   const [hvacPower, setHvacPower] = useState<boolean | null>(null);
-  const [hvacAuto, setHvacAuto] = useState<boolean | null>(null);
+  const [cabinClimateOn, setCabinClimateOn] = useState<boolean | null>(null);
+  const [autoModeLevel, setAutoModeLevel] = useState<CockpitAutoModeLevel | null>(null);
+  const [blowerAuto, setBlowerAuto] = useState<boolean>(false);
   const [heatActive, setHeatActive] = useState<boolean | null>(null);
   const [acActive, setAcActive] = useState<boolean | null>(null);
   const [driverTemp, setDriverTemp] = useState<number | null>(null); // in F or C depending on tempUnit
   const [passengerTemp, setPassengerTemp] = useState<number | null>(null);
-  const [fanSpeed, setFanSpeed] = useState<number | null>(null); // 1-8
+  const [fanSpeed, setFanSpeed] = useState<number | null>(null); // 0-8
   const [airflow, setAirflow] = useState<AirflowMode | null>(null);
   const [driverOnly, setDriverOnly] = useState<boolean | null>(null);
   const [recirc, setRecirc] = useState<boolean | null>(null);
   const [rearDefrost, setRearDefrost] = useState<boolean | null>(null);
   const [frontDefrost, setFrontDefrost] = useState<boolean | null>(null);
+  const [smartVent, setSmartVent] = useState<boolean | null>(null);
+  const [autoDefrost, setAutoDefrost] = useState<boolean | null>(null);
+  const [afterBlow, setAfterBlow] = useState<boolean | null>(null);
   const [driverSeat, setDriverSeat] = useState<SeatLevel | null>(null);
   const [passengerSeat, setPassengerSeat] = useState<SeatLevel | null>(null);
   const [rearLeftSeat, setRearLeftSeat] = useState<SeatLevel | null>(null);
@@ -625,8 +635,16 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const heatActiveRef = useRef<boolean | null>(null);
   const acActiveRef = useRef<boolean | null>(null);
   const rearDefrostRef = useRef<boolean | null>(null);
+  const frontDefrostRef = useRef<boolean | null>(null);
+  const recircRef = useRef<boolean | null>(null);
+  const fanSpeedRef = useRef<number | null>(null);
+  const autoModeLevelRef = useRef<CockpitAutoModeLevel | null>(null);
+  const smartVentRef = useRef<boolean | null>(null);
+  const autoDefrostRef = useRef<boolean | null>(null);
+  const afterBlowRef = useRef<boolean | null>(null);
   const climateSyncRef = useRef<boolean | null>(null);
   const hvacPowerRef = useRef<boolean | null>(null);
+  const cabinClimateOnRef = useRef<boolean | null>(null);
   const driverTempRef = useRef<number | null>(null);
   const passengerTempRef = useRef<number | null>(null);
   const airflowRef = useRef<AirflowMode | null>(null);
@@ -809,6 +827,84 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     } else {
       startRemoteClimate();
     }
+  };
+
+  const setCabinClimatePower = (on: boolean) => {
+    cabinClimateOnRef.current = on;
+    setCabinClimateOn(on);
+    syncHold('climate_power', String(on));
+    if (on) {
+      autoModeLevelRef.current = 'low';
+      setAutoModeLevel('low');
+      setBlowerAuto(true);
+      airflowRef.current = 'auto';
+      setAirflow('auto');
+      syncHold('climate_auto_mode', 'low');
+      syncHold('climate_airflow_direction', 'auto');
+      syncHold('climate_blower_speed_direct', 'auto');
+    } else {
+      fanSpeedRef.current = 0;
+      setFanSpeed(0);
+      setBlowerAuto(false);
+      autoModeLevelRef.current = 'off';
+      setAutoModeLevel('off');
+      syncHold('climate_blower_speed_direct', '0');
+      syncHold('climate_auto_mode', 'off');
+    }
+    dispatchCommand(
+      'climate_power',
+      on ? 'Climate On (Auto)' : 'Climate Off',
+      on ? 'Cabin Climate On (Auto)' : 'Cabin Climate Turned Off'
+    );
+  };
+
+  const cycleAutoMode = () => {
+    const cur = autoModeLevelRef.current;
+    const next: CockpitAutoModeLevel =
+      cur === 'low' ? 'medium' : cur === 'medium' ? 'high' : 'low';
+    autoModeLevelRef.current = next;
+    setAutoModeLevel(next);
+    setBlowerAuto(true);
+    cabinClimateOnRef.current = true;
+    setCabinClimateOn(true);
+    airflowRef.current = 'auto';
+    setAirflow('auto');
+    syncHold('climate_auto_mode', next);
+    syncHold('climate_power', 'true');
+    syncHold('climate_airflow_direction', 'auto');
+    syncHold('climate_blower_speed_direct', 'auto');
+    const label = next === 'high' ? 'Auto High' : next === 'medium' ? 'Auto Medium' : 'Auto Low';
+    dispatchCommand('climate_auto_mode', label, `Climate ${label}`);
+  };
+
+  const setDirectFanSpeed = (step: number) => {
+    fanSpeedRef.current = step;
+    setFanSpeed(step);
+    setBlowerAuto(false);
+    autoModeLevelRef.current = 'off';
+    setAutoModeLevel('off');
+    cabinClimateOnRef.current = true;
+    setCabinClimateOn(true);
+    syncHold('climate_blower_speed_direct', String(step));
+    syncHold('climate_auto_mode', 'off');
+    syncHold('climate_power', 'true');
+    dispatchCommand(
+      'climate_blower_speed_direct',
+      step === 8 ? 'Speed 8 (Max)' : `Speed ${step}`,
+      `Fan Speed: Level ${step}`
+    );
+  };
+
+  const toggleRecirculation = () => {
+    const next = !(recircRef.current === true);
+    recircRef.current = next;
+    setRecirc(next);
+    syncHold('climate_recirc_on', String(next));
+    dispatchCommand(
+      'climate_recirc_on',
+      next ? 'Recirculation On' : 'Recirculation Off',
+      next ? 'Cabin Air Recirculation On' : 'Fresh Air Intake'
+    );
   };
 
   const applyFrontWindowsPosition = (pos: WindowPosition) => {
@@ -1928,11 +2024,38 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
         rearDefrostRef.current = nextDef;
         setRearDefrost(nextDef);
       }
-    } else if (entity === 'front_defrost') {
-      setFrontDefrost(parseBooleanEntityState(stateStr));
-    } else if (entity === 'climate_fan_speed_level' || entity === 'fan_speed') {
-      const match = stateStr.match(/(\d+)/);
-      if (match) setFanSpeed(parseInt(match[1], 10));
+    } else if (entity === 'climate_front_defrost' || entity === 'front_defrost') {
+      const nextFrontDef = parseBooleanEntityState(stateStr);
+      if (acceptTelemetry('climate_front_defrost', String(nextFrontDef))) {
+        frontDefrostRef.current = nextFrontDef;
+        setFrontDefrost(nextFrontDef);
+      }
+    } else if (
+      entity === 'climate_blower_fan_status' ||
+      entity === 'climate_blower_speed_direct' ||
+      entity === 'climate_fan_speed_level' ||
+      entity === 'fan_speed'
+    ) {
+      const decodedFan = decodeFanSpeedEntityState(stateStr);
+      if (decodedFan) {
+        const holdVal = decodedFan.isAuto ? 'auto' : String(decodedFan.speed ?? '');
+        if (acceptTelemetry('climate_blower_speed_direct', holdVal)) {
+          setBlowerAuto(decodedFan.isAuto);
+          if (decodedFan.speed !== null) {
+            fanSpeedRef.current = decodedFan.speed;
+            setFanSpeed(decodedFan.speed);
+          }
+        }
+      }
+    } else if (entity === 'climate_auto_mode') {
+      const lvl = decodeAutoModeLevel(stateStr);
+      if (lvl !== null && acceptTelemetry('climate_auto_mode', lvl)) {
+        autoModeLevelRef.current = lvl;
+        setAutoModeLevel(lvl);
+        if (lvl !== 'off') {
+          setBlowerAuto(true);
+        }
+      }
     } else if (entity === 'climate_airflow_direction' || entity === 'airflow_direction') {
       const decodedAf = decodeAirflowEntityState(stateStr);
       if (decodedAf && acceptTelemetry('climate_airflow_direction', decodedAf)) {
@@ -1958,7 +2081,29 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
         setAcActive(isAc);
       }
     } else if (entity === 'climate_recirc_on') {
-      setRecirc(parseBooleanEntityState(stateStr));
+      const nextRecirc = parseBooleanEntityState(stateStr);
+      if (acceptTelemetry('climate_recirc_on', String(nextRecirc))) {
+        recircRef.current = nextRecirc;
+        setRecirc(nextRecirc);
+      }
+    } else if (entity === 'climate_smart_ventilation') {
+      const nextSmart = parseBooleanEntityState(stateStr);
+      if (acceptTelemetry('climate_smart_ventilation', String(nextSmart))) {
+        smartVentRef.current = nextSmart;
+        setSmartVent(nextSmart);
+      }
+    } else if (entity === 'climate_auto_defrost') {
+      const nextAutoDef = parseBooleanEntityState(stateStr);
+      if (acceptTelemetry('climate_auto_defrost', String(nextAutoDef))) {
+        autoDefrostRef.current = nextAutoDef;
+        setAutoDefrost(nextAutoDef);
+      }
+    } else if (entity === 'climate_after_blow') {
+      const nextAfterBlow = parseBooleanEntityState(stateStr);
+      if (acceptTelemetry('climate_after_blow', String(nextAfterBlow))) {
+        afterBlowRef.current = nextAfterBlow;
+        setAfterBlow(nextAfterBlow);
+      }
     } else if (entity === 'climate_sync_toggle') {
       if (normState.includes('sync') || normState.includes('split') || normState.includes('on') || normState.includes('off')) {
         const isSynced = !normState.includes('off') && !normState.includes('split');
@@ -1967,12 +2112,23 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
           setClimateSync(isSynced);
         }
       }
+    } else if (entity === 'climate_power' || entity === 'climate_fan_active') {
+      const active = parseBooleanEntityState(stateStr);
+      if (acceptTelemetry('climate_power', String(active))) {
+        cabinClimateOnRef.current = active;
+        setCabinClimateOn(active);
+        if (!active) {
+          fanSpeedRef.current = 0;
+          setFanSpeed(0);
+          setBlowerAuto(false);
+          autoModeLevelRef.current = 'off';
+          setAutoModeLevel('off');
+        }
+      }
     } else if (
       entity.includes('climate_start') ||
-      entity === 'climate_power' ||
       entity === 'remote_climate_state' ||
-      entity === 'remote_climate_tmu' ||
-      entity === 'climate_fan_active'
+      entity === 'remote_climate_tmu'
     ) {
       const active = parseBooleanEntityState(stateStr);
       if (acceptTelemetry('remote_climate', String(active))) {
@@ -2700,6 +2856,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   };
 
   const isThermalBannerActive = hvacPower === true || climateStartAnim === 'starting';
+  const isCabinClimateActive = cabinClimateOn === true || hvacPower === true;
   const isCoolingBanner = acActive === true && heatActive !== true;
   const isSyncedMode = climateSync !== false;
   const isSingleTempLayout = isSyncedMode || driverOnly === true;
@@ -3721,7 +3878,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${hvacPower === true
+                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${isCabinClimateActive
                         ? isCoolingBanner
                           ? 'border bg-accent-soft text-accent border-accent/45 dash-tactile-raised-accent'
                           : 'border bg-warning-soft text-warning border-warning/45 dash-tactile-raised-accent'
@@ -3745,7 +3902,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                   </div>
                   <p className="text-xs text-muted mt-1.5 leading-snug">
                     {[
-                      hvacPower === true ? 'Running' : 'Standby',
+                      isCabinClimateActive ? 'Running' : 'Standby',
                       ambientTempC !== null ? `Outside ${displayAmbient}` : null,
                       heatActive === true ? 'Heat' : acActive === true ? 'A/C' : null,
                       driverSeat && driverSeat !== 'off' ? 'Seat' : null,
@@ -4035,7 +4192,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                         ? 'bg-success-soft text-success border border-success/45 dash-tactile-raised-accent'
                         : 'dash-tactile-badge text-success'
                       : activeOverlay === 'climate' || activeOverlay === 'remote_climate'
-                        ? hvacPower === true
+                        ? (activeOverlay === 'climate' ? isCabinClimateActive : hvacPower === true)
                           ? isCoolingBanner
                             ? 'bg-accent-soft text-accent border border-accent/45 dash-tactile-raised-accent'
                             : 'bg-warning-soft text-warning border border-warning/45 dash-tactile-raised-accent'
@@ -4089,7 +4246,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                             ? 'Running · Settings locked until you start again'
                             : 'Tap Start now, or hold the EV button anytime'
                           : activeOverlay === 'climate'
-                            ? `Outside ${displayAmbient} · ${hvacPower === true ? 'Climate on' : 'Standby'}`
+                            ? `Outside ${displayAmbient} · ${isCabinClimateActive ? 'Climate on' : 'Standby'}`
                             : activeOverlay === 'windows'
                               ? anyWindowOpen
                                 ? 'Hold button to close both front windows'
@@ -4984,16 +5141,38 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                       >
                         Outside {displayAmbient}
                       </button>
-                      <button
-                        type="button"
-                        onClick={executeRemoteClimateToggle}
-                        className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${hvacPower === true
-                          ? 'border bg-warning-soft text-warning border-warning/50 dash-tactile-raised-accent'
-                          : 'dash-tactile-btn text-foreground'
-                          }`}
-                      >
-                        {hvacPower === true ? 'Turn Climate Off' : 'Start Remote Climate'}
-                      </button>
+                      {hvacPower === true ? (
+                        <button
+                          type="button"
+                          id="cabin-climate-power-btn"
+                          onClick={stopRemoteClimate}
+                          className="px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer border bg-warning-soft text-warning border-warning/50 dash-tactile-raised-accent"
+                        >
+                          Stop Remote Climate
+                        </button>
+                      ) : powerStateOn || evSystemReady || cabinClimateOn === true ? (
+                        <button
+                          type="button"
+                          id="cabin-climate-power-btn"
+                          onClick={() => setCabinClimatePower(!(cabinClimateOnRef.current === true))}
+                          className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 ${cabinClimateOn === true
+                            ? 'border bg-warning-soft text-warning border-warning/50 dash-tactile-raised-accent'
+                            : 'dash-tactile-btn text-foreground'
+                            }`}
+                        >
+                          <Power className="w-3.5 h-3.5" />
+                          <span>{cabinClimateOn === true ? 'Turn Climate Off' : 'Turn Climate On'}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          id="cabin-climate-power-btn"
+                          onClick={executeRemoteClimateToggle}
+                          className="px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer dash-tactile-btn text-foreground"
+                        >
+                          Start Remote Climate
+                        </button>
+                      )}
                     </div>
 
                     <div className="p-5 space-y-4">
@@ -5393,11 +5572,15 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               id="front-defrost-btn"
                               aria-pressed={frontDefrost === true}
                               onClick={() => {
-                                const nextF = frontDefrost === true ? false : true;
-                                runPreviewOrReadOnly('Front Defrost', () => {
-                                  setFrontDefrost(nextF);
-                                  triggerNotice(nextF ? 'Front Defrost MAX Preview' : 'Front Defrost Off (Preview)');
-                                });
+                                const next = !(frontDefrostRef.current === true);
+                                frontDefrostRef.current = next;
+                                setFrontDefrost(next);
+                                syncHold('climate_front_defrost', String(next));
+                                dispatchCommand(
+                                  'climate_front_defrost',
+                                  next ? 'Front Defrost On' : 'Front Defrost Off',
+                                  next ? 'Front Defrost Activated' : 'Front Defrost Deactivated'
+                                );
                               }}
                               className={`min-h-[64px] py-2 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 transition cursor-pointer ${frontDefrost === true
                                 ? 'border bg-warning-soft text-warning border-warning/45 dash-tactile-raised-accent'
@@ -5411,65 +5594,120 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
                           {/* Rear Heated Seats Comfort */}
                           <div className="grid grid-cols-2 gap-2 pt-3 border-t border-separator/60 text-xs">
-                            <button
-                              type="button"
-                              id="rear-left-seat-comfort-btn"
-                              onClick={() => cycleRearSeat(true)}
-                              className={`p-3 rounded-2xl text-left transition cursor-pointer ${rearLeftSeat?.startsWith('heat')
-                                ? 'border bg-warning-soft text-warning-soft-foreground border-warning/45 dash-tactile-raised-accent'
-                                : 'dash-tactile-btn text-muted hover:text-foreground'
-                                }`}
-                            >
-                              <span className="text-[11px] block font-medium">Rear Left Seat</span>
-                              <span className="font-bold font-mono text-foreground mt-0.5 block">
-                                {rearLeftSeat === null ? 'Off' : seatLevelLabel(rearLeftSeat)}
-                              </span>
-                            </button>
-
-                            <button
-                              type="button"
-                              id="rear-right-seat-comfort-btn"
-                              onClick={() => cycleRearSeat(false)}
-                              className={`p-3 rounded-2xl text-left transition cursor-pointer ${rearRightSeat?.startsWith('heat')
-                                ? 'border bg-warning-soft text-warning-soft-foreground border-warning/45 dash-tactile-raised-accent'
-                                : 'dash-tactile-btn text-muted hover:text-foreground'
-                                }`}
-                            >
-                              <span className="text-[11px] block font-medium">Rear Right Seat</span>
-                              <span className="font-bold font-mono text-foreground mt-0.5 block">
-                                {rearRightSeat === null ? 'Off' : seatLevelLabel(rearRightSeat)}
-                              </span>
-                            </button>
+                            {([
+                              {
+                                id: 'rear-left-seat-comfort-btn',
+                                label: 'Rear Left',
+                                seat: rearLeftSeat,
+                                isLeft: true,
+                              },
+                              {
+                                id: 'rear-right-seat-comfort-btn',
+                                label: 'Rear Right',
+                                seat: rearRightSeat,
+                                isLeft: false,
+                              },
+                            ] as const).map(({ id, label, seat, isLeft }) => {
+                              const bars =
+                                seat === 'heat_high' || seat === 'heat_med'
+                                  ? 2
+                                  : seat === 'heat_low'
+                                    ? 1
+                                    : 0;
+                              const levelText = seat === null ? 'Off' : seatLevelLabel(seat);
+                              return (
+                                <button
+                                  key={id}
+                                  type="button"
+                                  id={id}
+                                  aria-pressed={bars > 0}
+                                  aria-label={`${label} seat heat (${levelText})`}
+                                  onClick={() => cycleRearSeat(isLeft)}
+                                  className={`min-h-[52px] px-3 py-2.5 rounded-2xl flex items-center justify-between gap-2 text-left transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                    bars > 0
+                                      ? 'border bg-warning-soft text-warning-soft-foreground border-warning/45 dash-tactile-raised-accent'
+                                      : 'dash-tactile-btn text-muted hover:text-foreground'
+                                  }`}
+                                >
+                                  <span className="min-w-0">
+                                    <span className="text-xs font-semibold text-foreground block leading-tight">
+                                      {label}
+                                    </span>
+                                    <span
+                                      className={`text-[11px] font-medium block mt-0.5 leading-tight ${
+                                        bars > 0 ? 'text-warning-soft-foreground/90' : 'text-muted'
+                                      }`}
+                                    >
+                                      {levelText}
+                                    </span>
+                                  </span>
+                                  <span className="flex flex-col items-center gap-1 shrink-0">
+                                    <Flame
+                                      className={`w-4 h-4 ${bars > 0 ? 'text-warning' : 'text-muted'}`}
+                                    />
+                                    <span className="flex items-center gap-1" aria-hidden="true">
+                                      {[1, 2].map(n => (
+                                        <span
+                                          key={n}
+                                          className={`w-2 h-1 rounded-full ${
+                                            bars >= n ? 'bg-warning' : 'bg-foreground/15'
+                                          }`}
+                                        />
+                                      ))}
+                                    </span>
+                                  </span>
+                                </button>
+                              );
+                            })}
                           </div>
                         </div>
                       ) : (
                         <div className="space-y-4">
                           {/* Blower Fan Speed Stepper */}
                           <div className="space-y-2">
-                            <div className="flex justify-between items-center text-xs">
+                            <div className="flex justify-between items-center text-xs gap-2">
                               <span className="text-muted flex items-center gap-1.5">
                                 <Fan
-                                  className={`w-3.5 h-3.5 ${fanSpeed !== null && fanSpeed > 0 && hvacPower ? 'text-accent animate-spin' : 'text-muted'}`}
-                                  style={{ animationDuration: `${Math.max(0.4, 2.5 - (fanSpeed || 0) * 0.25)}s` }}
+                                  className={`w-3.5 h-3.5 ${(blowerAuto || (fanSpeed !== null && fanSpeed > 0)) && isCabinClimateActive ? 'text-accent animate-spin' : 'text-muted'}`}
+                                  style={{ animationDuration: `${Math.max(0.4, 2.5 - (blowerAuto ? 4 : (fanSpeed || 0)) * 0.25)}s` }}
                                 />
                                 <span>Fan Speed</span>
                               </span>
-                              <span className="font-mono tabular-nums font-bold text-foreground">
-                                {fanSpeed === null ? '--' : fanSpeed === 0 ? 'Off' : `Level ${fanSpeed}`}
-                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono tabular-nums font-bold text-foreground">
+                                  {cabinClimateOn === false || (!blowerAuto && fanSpeed === 0)
+                                    ? 'Off'
+                                    : autoModeLevel && autoModeLevel !== 'off'
+                                      ? `Auto · ${autoModeLevel === 'high' ? 'High' : autoModeLevel === 'medium' ? 'Med' : 'Low'}`
+                                      : blowerAuto
+                                        ? 'Auto'
+                                        : fanSpeed === null
+                                          ? '--'
+                                          : `Level ${fanSpeed}`}
+                                </span>
+                                {(cabinClimateOn === true || blowerAuto || (fanSpeed !== null && fanSpeed > 0)) && (
+                                  <button
+                                    type="button"
+                                    id="hvac-cabin-off-btn"
+                                    onClick={() => setCabinClimatePower(false)}
+                                    aria-label="Turn cabin climate off"
+                                    className="px-2 py-0.5 rounded-full text-[11px] font-semibold dash-tactile-btn text-muted hover:text-foreground cursor-pointer transition"
+                                  >
+                                    Off
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             <div className="grid grid-cols-8 gap-1 p-1 rounded-2xl dash-tactile-well">
                               {[1, 2, 3, 4, 5, 6, 7, 8].map(step => (
                                 <button
                                   key={step}
                                   type="button"
-                                  onClick={() => {
-                                    runPreviewOrReadOnly('Blower Fan Speed', () => {
-                                      setFanSpeed(step);
-                                      triggerNotice(`Fan Speed Preview: Level ${step}`);
-                                    });
-                                  }}
-                                  className={`h-9 rounded-xl text-xs font-mono tabular-nums font-bold transition cursor-pointer ${fanSpeed !== null && fanSpeed >= step
+                                  id={`hvac-fan-speed-${step}`}
+                                  aria-pressed={!blowerAuto && fanSpeed === step}
+                                  aria-label={`Set fan speed level ${step}`}
+                                  onClick={() => setDirectFanSpeed(step)}
+                                  className={`h-9 rounded-xl text-xs font-mono tabular-nums font-bold transition cursor-pointer ${!blowerAuto && fanSpeed !== null && fanSpeed >= step
                                     ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent'
                                     : 'text-muted hover:text-foreground hover:bg-foreground/5'
                                     }`}
@@ -5478,6 +5716,94 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                 </button>
                               ))}
                             </div>
+                          </div>
+
+                          {/* Auto Mode (3-Level) & Cabin Air Recirculation */}
+                          <div className="grid grid-cols-2 gap-2 text-xs">
+                            {(() => {
+                              const autoBars =
+                                autoModeLevel === 'high'
+                                  ? 3
+                                  : autoModeLevel === 'medium'
+                                    ? 2
+                                    : autoModeLevel === 'low'
+                                      ? 1
+                                      : 0;
+                              const autoLabel =
+                                autoModeLevel === 'high'
+                                  ? 'High'
+                                  : autoModeLevel === 'medium'
+                                    ? 'Medium'
+                                    : autoModeLevel === 'low'
+                                      ? 'Low'
+                                      : blowerAuto
+                                        ? 'On'
+                                        : 'Off';
+                              const autoActive = autoBars > 0 || blowerAuto;
+                              return (
+                                <button
+                                  type="button"
+                                  id="hvac-auto-mode-btn"
+                                  aria-pressed={autoActive}
+                                  aria-label={`Auto climate mode (${autoLabel})`}
+                                  onClick={cycleAutoMode}
+                                  className={`min-h-[52px] px-3 py-2.5 rounded-2xl flex items-center justify-between gap-2 text-left transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${autoActive
+                                    ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent'
+                                    : 'dash-tactile-btn text-muted hover:text-foreground'
+                                    }`}
+                                >
+                                  <span className="min-w-0">
+                                    <span className="text-xs font-semibold text-foreground block leading-tight">
+                                      Auto
+                                    </span>
+                                    <span
+                                      className={`text-[11px] font-medium block mt-0.5 leading-tight ${autoActive ? 'text-accent-soft-foreground/90' : 'text-muted'}`}
+                                    >
+                                      {autoLabel}
+                                    </span>
+                                  </span>
+                                  <span className="flex flex-col items-center gap-1 shrink-0">
+                                    <Sparkles className={`w-4 h-4 ${autoActive ? 'text-accent' : 'text-muted'}`} />
+                                    <span className="flex items-center gap-1" aria-hidden="true">
+                                      {[1, 2, 3].map(n => (
+                                        <span
+                                          key={n}
+                                          className={`w-2 h-1 rounded-full ${autoBars >= n ? 'bg-accent' : 'bg-foreground/15'}`}
+                                        />
+                                      ))}
+                                    </span>
+                                  </span>
+                                </button>
+                              );
+                            })()}
+
+                            <button
+                              type="button"
+                              id="hvac-recirc-toggle-btn"
+                              aria-pressed={recirc === true}
+                              aria-label={`Cabin air intake (${recirc === true ? 'Recirculate' : recirc === false ? 'Fresh Air' : 'Unknown'})`}
+                              onClick={toggleRecirculation}
+                              className={`min-h-[52px] px-3 py-2.5 rounded-2xl flex items-center justify-between gap-2 text-left transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${recirc === true
+                                ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent'
+                                : 'dash-tactile-btn text-muted hover:text-foreground'
+                                }`}
+                            >
+                              <span className="min-w-0">
+                                <span className="text-xs font-semibold text-foreground block leading-tight">
+                                  Air Intake
+                                </span>
+                                <span
+                                  className={`text-[11px] font-medium block mt-0.5 leading-tight ${recirc === true ? 'text-accent-soft-foreground/90' : 'text-muted'}`}
+                                >
+                                  {recirc === true ? 'Recirculate' : recirc === false ? 'Fresh Air' : '--'}
+                                </span>
+                              </span>
+                              {recirc === true ? (
+                                <RefreshCw className="w-4 h-4 text-accent shrink-0" />
+                              ) : (
+                                <Wind className="w-4 h-4 text-muted shrink-0" />
+                              )}
+                            </button>
                           </div>
 
                           {/* Airflow Direction Modes */}
@@ -5526,6 +5852,92 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               </Tabs.List>
                             </Tabs.ListContainer>
                           </Tabs>
+
+                          {/* Air Care & Auto Features (Live-Verified USM Toggles) */}
+                          <div className="space-y-2 pt-3 border-t border-separator/60">
+                            <span className="text-[11px] font-semibold text-muted block px-0.5">
+                              Air Care &amp; Auto Features
+                            </span>
+                            <div className="grid grid-cols-3 gap-2 text-xs">
+                              <button
+                                type="button"
+                                id="hvac-smart-vent-btn"
+                                aria-pressed={smartVent === true}
+                                onClick={() => {
+                                  const next = !(smartVentRef.current === true);
+                                  smartVentRef.current = next;
+                                  setSmartVent(next);
+                                  syncHold('climate_smart_ventilation', String(next));
+                                  dispatchCommand(
+                                    'climate_smart_ventilation',
+                                    next ? 'Smart Ventilation On' : 'Smart Ventilation Off',
+                                    next ? 'Smart Ventilation On' : 'Smart Ventilation Off'
+                                  );
+                                }}
+                                className={`min-h-[52px] py-2 px-1.5 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${smartVent === true
+                                  ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent'
+                                  : 'dash-tactile-btn text-muted hover:text-foreground'
+                                  }`}
+                              >
+                                <span className="text-[11px] font-semibold leading-tight text-center">Smart Vent</span>
+                                <span className={`text-[10px] font-medium ${smartVent === true ? 'text-accent-soft-foreground/85' : 'text-muted'}`}>
+                                  {smartVent === null ? '--' : smartVent ? 'On' : 'Off'}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                id="hvac-auto-defrost-btn"
+                                aria-pressed={autoDefrost === true}
+                                onClick={() => {
+                                  const next = !(autoDefrostRef.current === true);
+                                  autoDefrostRef.current = next;
+                                  setAutoDefrost(next);
+                                  syncHold('climate_auto_defrost', String(next));
+                                  dispatchCommand(
+                                    'climate_auto_defrost',
+                                    next ? 'Auto Defrost On' : 'Auto Defrost Off',
+                                    next ? 'Auto Defog On' : 'Auto Defog Off'
+                                  );
+                                }}
+                                className={`min-h-[52px] py-2 px-1.5 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${autoDefrost === true
+                                  ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent'
+                                  : 'dash-tactile-btn text-muted hover:text-foreground'
+                                  }`}
+                              >
+                                <span className="text-[11px] font-semibold leading-tight text-center">Auto Defog</span>
+                                <span className={`text-[10px] font-medium ${autoDefrost === true ? 'text-accent-soft-foreground/85' : 'text-muted'}`}>
+                                  {autoDefrost === null ? '--' : autoDefrost ? 'On' : 'Off'}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                id="hvac-after-blow-btn"
+                                aria-pressed={afterBlow === true}
+                                onClick={() => {
+                                  const next = !(afterBlowRef.current === true);
+                                  afterBlowRef.current = next;
+                                  setAfterBlow(next);
+                                  syncHold('climate_after_blow', String(next));
+                                  dispatchCommand(
+                                    'climate_after_blow',
+                                    next ? 'After-Blow On' : 'After-Blow Off',
+                                    next ? 'After-Blow On' : 'After-Blow Off'
+                                  );
+                                }}
+                                className={`min-h-[52px] py-2 px-1.5 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${afterBlow === true
+                                  ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent'
+                                  : 'dash-tactile-btn text-muted hover:text-foreground'
+                                  }`}
+                              >
+                                <span className="text-[11px] font-semibold leading-tight text-center">After-Blow</span>
+                                <span className={`text-[10px] font-medium ${afterBlow === true ? 'text-accent-soft-foreground/85' : 'text-muted'}`}>
+                                  {afterBlow === null ? '--' : afterBlow ? 'On' : 'Off'}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       )}
                     </div>

@@ -11,6 +11,8 @@ export type CockpitSeatLevel =
 
 export type CockpitAirflowMode = 'auto' | 'face' | 'face_feet' | 'feet' | 'defrost';
 
+export type CockpitAutoModeLevel = 'off' | 'low' | 'medium' | 'high';
+
 export const AIRFLOW_MODE_COMMAND_LABELS: Record<CockpitAirflowMode, string> = {
   auto: 'Auto',
   face: 'Body / Face Vents',
@@ -351,6 +353,38 @@ export function decodeAirflowEntityState(stateStr: string): CockpitAirflowMode |
   if (norm.includes('face') || norm.includes('body')) return 'face';
   if (norm.includes('feet') || norm.includes('legs')) return 'feet';
   if (norm.includes('auto')) return 'auto';
+  return null;
+}
+
+/**
+ * Decodes live-verified `climate_auto_mode` state text ("Off", "Auto Low", "Auto Medium", "Auto High").
+ */
+export function decodeAutoModeLevel(stateStr: string): CockpitAutoModeLevel | null {
+  const norm = stateStr.trim().toLowerCase();
+  if (!norm) return null;
+  if (/\bhigh\b/.test(norm)) return 'high';
+  if (/\b(medium|med)\b/.test(norm)) return 'medium';
+  if (/\blow\b/.test(norm)) return 'low';
+  if (norm === '0' || /\b(off|inactive|disabled|false)\b/.test(norm)) return 'off';
+  return null;
+}
+
+/**
+ * Decodes blower fan speed entity text from `climate_blower_fan_status`, `climate_blower_speed_direct`,
+ * or `climate_fan_speed_level` ("Off", "Climate Off", "Auto", "Speed 1".."Speed 8 (Max)").
+ */
+export function decodeFanSpeedEntityState(
+  stateStr: string
+): { speed: number | null; isAuto: boolean } | null {
+  const norm = stateStr.trim().toLowerCase();
+  if (!norm || norm === 'unknown') return null;
+  if (/\bauto\b/.test(norm)) return { speed: null, isAuto: true };
+  if (norm === '0' || /\b(off|inactive)\b/.test(norm)) return { speed: 0, isAuto: false };
+  const match = norm.match(/(\d+)/);
+  if (match) {
+    const val = parseInt(match[1], 10);
+    if (val >= 0 && val <= 8) return { speed: val, isAuto: false };
+  }
   return null;
 }
 

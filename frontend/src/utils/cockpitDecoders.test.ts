@@ -12,6 +12,8 @@ import {
   decodeAirflow382CanByte,
   decodeAirflowCanByte,
   decodeAirflowEntityState,
+  decodeAutoModeLevel,
+  decodeFanSpeedEntityState,
   decodeDriverOnly384CanFrame,
   decodeDriverOnlyCanFrame,
   decodeOutdoorTempCanFrame,
@@ -419,6 +421,33 @@ test('parseBooleanEntityState never treats "Driver Only Off" as true', () => {
   assert.strictEqual(parseBooleanEntityState('Defroster & Mirrors On'), true);
   assert.strictEqual(parseBooleanEntityState('Heated Steering Wheel Off'), false);
   assert.strictEqual(parseBooleanEntityState('Heated Steering Wheel On'), true);
+  assert.strictEqual(parseBooleanEntityState('Front Defrost Off'), false);
+  assert.strictEqual(parseBooleanEntityState('Front Defrost On'), true);
+  assert.strictEqual(parseBooleanEntityState('Recirculation Off'), false);
+  assert.strictEqual(parseBooleanEntityState('Recirculation On'), true);
+  assert.strictEqual(parseBooleanEntityState('Climate Off'), false);
+  assert.strictEqual(parseBooleanEntityState('Climate On (Auto)'), true);
+  assert.strictEqual(parseBooleanEntityState('Smart Ventilation Off'), false);
+  assert.strictEqual(parseBooleanEntityState('Smart Ventilation On'), true);
+  assert.strictEqual(parseBooleanEntityState('Auto Defrost Off'), false);
+  assert.strictEqual(parseBooleanEntityState('Auto Defrost On'), true);
+  assert.strictEqual(parseBooleanEntityState('After-Blow Off'), false);
+  assert.strictEqual(parseBooleanEntityState('After-Blow On'), true);
+});
+
+test('decodeAutoModeLevel and decodeFanSpeedEntityState decode live 0x384 HVAC states', () => {
+  assert.strictEqual(decodeAutoModeLevel('Off'), 'off');
+  assert.strictEqual(decodeAutoModeLevel('Auto Low'), 'low');
+  assert.strictEqual(decodeAutoModeLevel('Auto Medium'), 'medium');
+  assert.strictEqual(decodeAutoModeLevel('Auto High'), 'high');
+  assert.strictEqual(decodeAutoModeLevel(''), null);
+
+  assert.deepStrictEqual(decodeFanSpeedEntityState('Off'), { speed: 0, isAuto: false });
+  assert.deepStrictEqual(decodeFanSpeedEntityState('Climate Off'), { speed: 0, isAuto: false });
+  assert.deepStrictEqual(decodeFanSpeedEntityState('Auto'), { speed: null, isAuto: true });
+  assert.deepStrictEqual(decodeFanSpeedEntityState('Speed 1'), { speed: 1, isAuto: false });
+  assert.deepStrictEqual(decodeFanSpeedEntityState('Speed 8 (Max)'), { speed: 8, isAuto: false });
+  assert.strictEqual(decodeFanSpeedEntityState('Unknown'), null);
 });
 
 test('OptimisticHoldTracker holds stale frames during TTL and releases on matching confirmation', () => {

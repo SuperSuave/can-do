@@ -42,9 +42,26 @@ const SUMMARY: CatalogSummaryEntity[] = [
   },
 ];
 
-test('dashboard sync list includes the EV plug-state entity', () => {
+test('dashboard sync list includes the EV plug-state and live-verified HVAC/seat entities', () => {
   assert.ok(DASHBOARD_SYNC_ENTITY_IDS.includes('ev_charge_cable_connected'));
   assert.ok(DASHBOARD_SYNC_ENTITY_IDS.includes('cond_charging'));
+  for (const id of [
+    'climate_front_defrost',
+    'climate_recirc_on',
+    'climate_power',
+    'climate_auto_mode',
+    'climate_blower_fan_status',
+    'climate_blower_speed_direct',
+    'climate_smart_ventilation',
+    'climate_auto_defrost',
+    'climate_after_blow',
+    'rear_left_seat_comfort',
+    'rear_right_seat_comfort',
+  ]) {
+    assert.ok(DASHBOARD_SYNC_ENTITY_IDS.includes(id), `Expected ${id} in DASHBOARD_SYNC_ENTITY_IDS`);
+  }
+  assert.equal(DASHBOARD_SYNC_ENTITY_IDS.includes('front_defrost'), false);
+  assert.equal(DASHBOARD_SYNC_ENTITY_IDS.includes('rear_seats_comfort'), false);
 });
 
 test('buildCatalogFromSummary maps bus and feature metadata from newer firmware', () => {

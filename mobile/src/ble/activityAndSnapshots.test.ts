@@ -99,6 +99,24 @@ test('command confirmation maps common entities to expected car state', () => {
   assert.equal(isCommandConfirmed('ac_charging_limit', '80%', '80%', '80%'), true);
   assert.equal(isCommandConfirmed('ac_charging_limit', '80%', '70%', '70%'), false);
   assert.equal(isCommandConfirmed('ambient_light_brightness', '5', '1', '1'), false);
+
+  // Live-verified HVAC controls confirm across both verbose catalog labels and ON/OFF MQTT payloads.
+  assert.equal(isCommandConfirmed('climate_front_defrost', 'Front Defrost On', undefined, 'Front Defrost On'), true);
+  assert.equal(isCommandConfirmed('climate_front_defrost', 'Front Defrost On', undefined, 'Front Defrost Off'), false);
+  assert.equal(isCommandConfirmed('climate_recirc_on', 'Recirculation On', undefined, 'ON'), true);
+  assert.equal(isCommandConfirmed('climate_recirc_on', 'Recirculation Off', undefined, 'OFF'), true);
+  assert.equal(isCommandConfirmed('climate_recirc_on', 'Recirculation Off', undefined, 'ON'), false);
+  assert.equal(isCommandConfirmed('climate_power', 'Climate Off', undefined, 'Climate Off'), true);
+  assert.equal(isCommandConfirmed('climate_power', 'Climate On (Auto)', undefined, 'Climate On (Auto)'), true);
+  assert.equal(isCommandConfirmed('climate_blower_speed_direct', 'Speed 4', undefined, 'Speed 4'), true);
+  assert.equal(isCommandConfirmed('climate_blower_speed_direct', 'Speed 4', undefined, 'Speed 2'), false);
+  assert.equal(isCommandConfirmed('climate_auto_mode', 'Auto Low', undefined, 'Auto Medium'), true);
+  assert.equal(isCommandConfirmed('climate_auto_mode', 'Auto Low', undefined, 'Off'), false);
+  assert.equal(isCommandConfirmed('climate_sync_toggle', 'Sync Passenger to Driver', undefined, 'Sync Passenger to Driver'), true);
+  assert.equal(isCommandConfirmed('climate_sync_toggle', 'Dual Split / Sync Off', undefined, 'Dual Split / Sync Off'), true);
+  assert.equal(isCommandConfirmed('climate_sync_toggle', 'Dual Split / Sync Off', undefined, 'Sync Passenger to Driver'), false);
+  assert.equal(isCommandConfirmed('rear_left_seat_comfort', 'High Heat', undefined, 'High Heat'), true);
+  assert.equal(isCommandConfirmed('rear_left_seat_comfort', 'High Heat', undefined, 'Off'), false);
 });
 
 test('last-known snapshots keep only known entities and summarize status', () => {

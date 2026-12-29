@@ -1,4 +1,9 @@
-import { parseChargingEntityState } from '@frontend/utils/cockpitDecoders';
+import {
+  decodeAutoModeLevel,
+  decodeFanSpeedEntityState,
+  parseBooleanEntityState,
+  parseChargingEntityState,
+} from '@frontend/utils/cockpitDecoders';
 import { parseDoorLockState } from './feedback';
 
 export type ActivitySource = 'phone' | 'remote' | 'widget' | 'schedule';
@@ -234,6 +239,8 @@ export function getConfirmationTarget(entity: string): ConfirmationTarget {
       };
     case 'drivers_seat_comfort':
     case 'passengers_seat_comfort':
+    case 'rear_left_seat_comfort':
+    case 'rear_right_seat_comfort':
       return {
         stateEntity: ent,
         matches: (state, command) => {
@@ -242,6 +249,56 @@ export function getConfirmationTarget(entity: string): ConfirmationTarget {
           const s = norm(state);
           if (!c) return false;
           return s.includes(c) || c.includes(s);
+        },
+      };
+    case 'climate_front_defrost':
+    case 'climate_rear_defrost':
+    case 'climate_recirc_on':
+    case 'climate_power':
+    case 'climate_ac_toggle':
+    case 'climate_heat_toggle':
+    case 'climate_driver_only_toggle':
+    case 'climate_smart_ventilation':
+    case 'climate_auto_defrost':
+    case 'climate_after_blow':
+    case 'heated_steering_wheel_toggle':
+      return {
+        stateEntity: ent,
+        matches: (state, command) =>
+          parseBooleanEntityState(state) === parseBooleanEntityState(command),
+      };
+    case 'climate_sync_toggle':
+      return {
+        stateEntity: ent,
+        matches: (state, command) => {
+          const s = state.trim().toLowerCase();
+          const c = command.trim().toLowerCase();
+          if (!s || !c) return false;
+          const wantSync = !c.includes('off') && !c.includes('split');
+          const isSync = !s.includes('off') && !s.includes('split');
+          return wantSync === isSync;
+        },
+      };
+    case 'climate_blower_speed_direct':
+      return {
+        stateEntity: ent,
+        matches: (state, command) => {
+          const s = decodeFanSpeedEntityState(state);
+          const c = decodeFanSpeedEntityState(command);
+          if (!s || !c) return false;
+          return s.speed === c.speed && s.isAuto === c.isAuto;
+        },
+      };
+    case 'climate_auto_mode':
+      return {
+        stateEntity: ent,
+        matches: (state, command) => {
+          const s = decodeAutoModeLevel(state);
+          const c = decodeAutoModeLevel(command);
+          if (!s) return false;
+          if (c === 'off') return s === 'off';
+          // 0x49F D5=0x7F cycles Auto Low -> Med -> High; any active Auto level confirms the press.
+          return s !== 'off';
         },
       };
     default:
