@@ -661,10 +661,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     startedAtMs: number;
   } | null>(null);
   const [sessionNowMs, setSessionNowMs] = useState<number>(() => Date.now());
-  const [climateStartAnim, setClimateStartAnim] = useState<'idle' | 'starting' | 'stopping'>('idle');
-  const [climateAnimKey, setClimateAnimKey] = useState<number>(0);
   const [climateTab, setClimateTab] = useState<'comfort' | 'vents'>('comfort');
-  const startAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Windows & Sunroof Default Presets
   const [windowDefaultPreset, setWindowDefaultPreset] = useState<WindowPreset>(() =>
@@ -709,7 +706,6 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
 
   useEffect(() => {
     return () => {
-      if (startAnimTimerRef.current) clearTimeout(startAnimTimerRef.current);
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       if (trunkCloseTimerRef.current) clearTimeout(trunkCloseTimerRef.current);
       if (chargeCommandTimerRef.current) clearTimeout(chargeCommandTimerRef.current);
@@ -776,13 +772,6 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       setFanSpeed(3);
     }
 
-    if (startAnimTimerRef.current) clearTimeout(startAnimTimerRef.current);
-    setClimateAnimKey(k => k + 1);
-    setClimateStartAnim('starting');
-    startAnimTimerRef.current = setTimeout(() => {
-      setClimateStartAnim('idle');
-    }, 1650);
-
     const summary = formatRemoteClimateSummary(cfg, tempUnit, remoteFeatOpts);
     dispatchCommand(
       'remote_climate_tmu',
@@ -804,13 +793,6 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     setHvacPower(false);
     syncHold('remote_climate', 'false', 12500);
     setActiveRemoteSession(null);
-
-    if (startAnimTimerRef.current) clearTimeout(startAnimTimerRef.current);
-    setClimateAnimKey(k => k + 1);
-    setClimateStartAnim('stopping');
-    startAnimTimerRef.current = setTimeout(() => {
-      setClimateStartAnim('idle');
-    }, 800);
 
     dispatchCommand(
       'remote_climate_tmu',
@@ -2855,7 +2837,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     );
   };
 
-  const isThermalBannerActive = hvacPower === true || climateStartAnim === 'starting';
+  const isThermalBannerActive = hvacPower === true;
   const isCabinClimateActive = cabinClimateOn === true || hvacPower === true;
   const isCoolingBanner = acActive === true && heatActive !== true;
   const isSyncedMode = climateSync !== false;
@@ -3170,103 +3152,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
               )}
 
               {/* Quick Actions Dock + Zero-Friction Single-Tap EV Start Button */}
-              <div
-                className={`relative pb-3.5 px-2 sm:px-3 border-t border-separator/80 transition-colors duration-300 ${climateStartAnim === 'starting'
-                  ? 'rounded-xl bg-zinc-950/95 shadow-inner'
-                  : 'bg-transparent'
-                  }`}
-              >
-                {/* Kia "Opposites United" Geometric Lattice + Neon Light-Streak Stage */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-300"
-                  style={{
-                    opacity:
-                      climateStartAnim === 'starting'
-                        ? 1
-                        : hvacPower === true
-                          ? 0.2
-                          : 0
-                  }}
-                >
-                  <div
-                    className="absolute inset-0 opacity-25"
-                    style={{
-                      backgroundImage:
-                        'linear-gradient(to right, rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.06) 1px, transparent 1px)',
-                      backgroundSize: '22px 22px'
-                    }}
-                  />
-
-                  <svg
-                    key={`kia-stage-${climateAnimKey}`}
-                    viewBox="0 0 400 100"
-                    preserveAspectRatio="none"
-                    className="absolute inset-0 w-full h-full"
-                  >
-                    <defs>
-                      <filter id="kiaLaserGlow" x="-30%" y="-30%" width="160%" height="160%">
-                        <feGaussianBlur stdDeviation="2.2" result="blur" />
-                        <feMerge>
-                          <feMergeNode in="blur" />
-                          <feMergeNode in="SourceGraphic" />
-                        </feMerge>
-                      </filter>
-                    </defs>
-
-                    <path
-                      d="M 0 50 L 90 50 L 122 26 L 200 50"
-                      fill="none"
-                      stroke="#38bdf8"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      filter="url(#kiaLaserGlow)"
-                      className={climateStartAnim === 'starting' ? 'kia-streak-active' : ''}
-                    />
-
-                    <path
-                      d="M 400 50 L 310 50 L 278 74 L 200 50"
-                      fill="none"
-                      stroke={activeColorHex}
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      filter="url(#kiaLaserGlow)"
-                      className={climateStartAnim === 'starting' ? 'kia-streak-active' : ''}
-                    />
-
-                    <line
-                      x1="128"
-                      y1="96"
-                      x2="272"
-                      y2="4"
-                      stroke="#7dd3fc"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                      filter="url(#kiaLaserGlow)"
-                      className={climateStartAnim === 'starting' ? 'kia-streak-active' : ''}
-                    />
-                    <line
-                      x1="272"
-                      y1="96"
-                      x2="128"
-                      y2="4"
-                      stroke="#fb7185"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      filter="url(#kiaLaserGlow)"
-                      className={climateStartAnim === 'starting' ? 'kia-streak-active' : ''}
-                    />
-
-                    {climateStartAnim === 'starting' && (
-                      <g className="kia-crosshair-active">
-                        <line x1="150" y1="50" x2="250" y2="50" stroke="#e0f2fe" strokeWidth="1.4" filter="url(#kiaLaserGlow)" />
-                        <line x1="200" y1="10" x2="200" y2="90" stroke={activeColorHex} strokeWidth="1.4" filter="url(#kiaLaserGlow)" />
-                        <circle cx="200" cy="50" r="14" fill={activeColorHex} opacity="0.35" filter="url(#kiaLaserGlow)" />
-                      </g>
-                    )}
-                  </svg>
-                </div>
-
+              <div className="relative pb-3.5 px-2 sm:px-3 border-t border-separator/80 bg-transparent">
                 {/* Colored rail around the icon row: same open-top bowl shape as the top nav bar.
                     The neutral divider above is the top line; the sides and bottom use the ambient color. */}
                 <div
@@ -3432,18 +3318,6 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                             {/* Press-and-Hold Radial Progress Ring */}
                             <HoldRing progress={climateHoldProgress} color={activeColorHex} glow={activeColorHex} />
 
-                            {climateStartAnim === 'starting' && (
-                              <span
-                                key={`ignite-ring-${climateAnimKey}`}
-                                aria-hidden="true"
-                                className="kia-ring-ignite-active pointer-events-none absolute inset-0 rounded-full border-2"
-                                style={{
-                                  borderColor: activeColorHex,
-                                  boxShadow: `0 0 18px ${activeColorHex}, 0 0 8px #7dd3fc`
-                                }}
-                              />
-                            )}
-
                             <button
                               type="button"
                               id="hvac-power-toggle"
@@ -3476,7 +3350,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               style={{
                                 borderColor: activeColorHex,
                                 boxShadow:
-                                  climateStartAnim === 'starting' || climateHoldPressed
+                                  climateHoldPressed
                                     ? `0 0 26px ${activeColorHex}, 0 0 14px #38bdf8, inset 0 0 10px rgba(0,0,0,0.9)`
                                     : hvacPower === true
                                       ? `0 0 18px ${activeColorHex}, 0 0 6px ${activeColorHex}, inset 0 0 8px rgba(0,0,0,0.85)`
@@ -3514,26 +3388,13 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                                     }}
                                   />
 
-                                  {climateStartAnim === 'starting' && (
-                                    <span
-                                      key={`cap-flare-${climateAnimKey}`}
-                                      aria-hidden="true"
-                                      className="kia-cap-flare-active pointer-events-none absolute inset-0 w-16 h-2.5 my-auto"
-                                      style={{
-                                        background:
-                                          'linear-gradient(90deg, transparent 0%, rgba(125,211,252,0.85) 45%, rgba(255,255,255,0.98) 50%, rgba(251,113,133,0.85) 55%, transparent 100%)',
-                                        filter: 'blur(1px)'
-                                      }}
-                                    />
-                                  )}
-
                                   <svg
                                     viewBox="0 0 64 64"
-                                    className={`w-7 h-7 sm:w-9 sm:h-9 transition duration-300 ${climateStartAnim === 'starting' || climateHoldPressed ? 'scale-105' : ''
+                                    className={`w-7 h-7 sm:w-9 sm:h-9 transition duration-300 ${climateHoldPressed ? 'scale-105' : ''
                                       }`}
                                     style={{
                                       filter:
-                                        climateStartAnim === 'starting' || hvacPower === true || climateHoldPressed
+                                        hvacPower === true || climateHoldPressed
                                           ? `drop-shadow(0 0 7px ${activeColorHex}) drop-shadow(0 0 3px #ffffff)`
                                           : 'drop-shadow(0 0 2px rgba(255,255,255,0.35))'
                                     }}
@@ -3589,14 +3450,12 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                           ? 'Keep holding…'
                           : climateHoldDone
                             ? 'Done'
-                            : climateStartAnim === 'starting'
-                              ? 'Starting...'
-                              : hvacPower === true
-                                ? 'Climate ON'
-                                : 'Climate'}
+                            : hvacPower === true
+                              ? 'Climate ON'
+                              : 'Climate'}
                       </span>
                       {climateHoldProgress > 0 && <HoldBubble />}
-                      {remoteClimateAvail.available && climateHoldProgress === 0 && climateStartAnim === 'idle' && (
+                      {remoteClimateAvail.available && climateHoldProgress === 0 && (
                         <span className="quick-sublabel text-muted font-mono tabular-nums whitespace-nowrap leading-none -mt-0.5 max-w-full truncate">
                           {hvacPower === true
                             ? 'Tap · Hold off'
