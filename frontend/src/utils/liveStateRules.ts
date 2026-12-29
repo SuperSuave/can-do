@@ -46,13 +46,23 @@ export function isValidLiveState(state?: string | null): boolean {
   return value.length > 0 && value.toLowerCase() !== 'unknown';
 }
 
-export function isActionOnlyCommand(command: Pick<Command, 'roles'> | null | undefined): boolean {
-  const roles = command?.roles ?? [];
-  return (
-    roles.includes('action') &&
-    !roles.includes('trigger') &&
-    !roles.includes('condition')
-  );
+export function isActionOnlyCommand(
+  command: Pick<Command, 'roles' | 'state_can_id' | 'network'> | null | undefined
+): boolean {
+  const roles: string[] = (command?.roles ?? []).map(role => String(role).toLowerCase());
+  if (!roles.includes('action')) return false;
+  if (
+    roles.includes('trigger') ||
+    roles.includes('condition') ||
+    roles.includes('sensor') ||
+    roles.includes('state')
+  ) {
+    return false;
+  }
+  if (command?.state_can_id || command?.network?.state_can_id) {
+    return false;
+  }
+  return true;
 }
 
 export function getCommandHaDomain(command: Command | null | undefined): string {

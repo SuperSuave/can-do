@@ -63,10 +63,58 @@ describe('LiveEntityStateStore', () => {
     assert.equal(store.getSnapshot('door_locks'), 'Locked');
   });
 
-  it('drops updates when nobody is subscribed', () => {
+  it('drops updates before the store is ever started', () => {
     const store = new LiveEntityStateStore({ startSources: false });
     store.ingest('door_locks', 'Locked');
     store.flushNow();
     assert.equal(store.getSnapshot('door_locks'), undefined);
+  });
+
+  it('keeps cached states fresh while all listeners unmount and re-mount', () => {
+    const store = new LiveEntityStateStore({ startSources: false });
+    const unsub = store.subscribeEntity('door_locks', () => {});
+    store.ingest('door_locks', 'Locked');
+    store.flushNow();
+    assert.equal(store.getSnapshot('door_locks'), 'Locked');
+
+    // Navigate away from Catalog (all listeners unmount).
+    unsub();
+
+    // Live update arrives while on another tab -> cache updates in-place with no stale data.
+    store.ingest('door_locks', 'Unlocked');
+    assert.equal(store.getSnapshot('door_locks'), 'Unlocked');
+
+    // Navigate back to Catalog -> immediately reads fresh state.
+    let reNotify = 0;
+    const unsub2 = store.subscribeEntity('door_locks', () => {
+      reNotify += 1;
+    });
+    assert.equal(store.getSnapshot('door_locks'), 'Unlocked');
+    assert.equal(reNotify, 0);
+    unsub2();
+  });
+
+  it('loads initial states from /api/states via fetchImpl', async () => {
+    let fetchCount = 0;
+    const store = new LiveEntityStateStore({
+      startSources: false,
+      fetchImpl: (async () => {
+        fetchCount += 1;
+        return {
+          ok: true,
+          json: async () => [
+            { entity: 'door_locks', state: 'Locked' },
+            { entity: 'auto_hold_status', state: 'Standby (White Lamp)' },
+          ],
+        } as unknown as Response;
+      }) as typeof fetch,
+    });
+    const unsub = store.subscribeEntity('auto_hold_status', () => {});
+    await store.loadInitialStates();
+    store.flushNow();
+    assert.equal(fetchCount, 1);
+    assert.equal(store.getSnapshot('auto_hold_status'), 'Standby (White Lamp)');
+    assert.equal(store.getSnapshot('door_locks'), 'Locked');
+    unsub();
   });
 });

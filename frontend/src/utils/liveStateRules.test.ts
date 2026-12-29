@@ -31,11 +31,30 @@ describe('liveStateRules', () => {
     assert.equal(isValidLiveState('Low Heat'), true);
   });
 
-  it('skips action-only commands', () => {
+  it('skips action-only commands without state telemetry', () => {
     const actionOnly = makeCommand({ id: 'ipedal_one_pedal_driving', roles: ['action'] });
     assert.equal(isActionOnlyCommand(actionOnly), true);
     assert.equal(canShowLiveState(actionOnly), false);
     assert.equal(shouldDisplayLiveState(actionOnly, 'ON'), false);
+  });
+
+  it('allows action commands that also declare sensor/state roles or state_can_id', () => {
+    const rxTxSensor = makeCommand({
+      id: 'remote_climate_tmu',
+      roles: ['action', 'sensor' as any],
+      ha_metadata: { domain: 'switch' },
+      state_can_id: '0x39B',
+    });
+    const rxTxByCanId = makeCommand({
+      id: 'custom_rx_tx',
+      roles: ['action'],
+      ha_metadata: { domain: 'select' },
+      network: { type: 'can_rx_tx', state_can_id: '0x485' },
+    });
+    assert.equal(isActionOnlyCommand(rxTxSensor), false);
+    assert.equal(canShowLiveState(rxTxSensor), true);
+    assert.equal(isActionOnlyCommand(rxTxByCanId), false);
+    assert.equal(canShowLiveState(rxTxByCanId), true);
   });
 
   it('skips event, button and notify domains', () => {

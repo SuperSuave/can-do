@@ -15,7 +15,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { deviceWs } from '../services/deviceWs';
 import { remoteMqtt } from '../services/remoteMqtt';
-import { resolveDeviceBaseUrl } from '../utils/hostUtils';
+import { isRunningOnDevice, resolveDeviceBaseUrl } from '../utils/hostUtils';
 
 export const LIVE_STATE_FLUSH_INTERVAL_MS = 250;
 
@@ -35,6 +35,8 @@ export class LiveEntityStateStore {
   private readonly listeners = new Map<string, Set<EntityListener>>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private started = false;
+  private hasLoadedInitial = false;
+  private loadingInitial = false;
   private readonly flushIntervalMs: number;
   private readonly fetchImpl: typeof fetch | undefined;
   private readonly startSources: boolean;
@@ -56,13 +58,23 @@ export class LiveEntityStateStore {
 
   public subscribeEntity(entityId: string, listener: EntityListener): () => void {
     if (!entityId) return () => {};
+    const wasEmpty = this.listeners.size === 0;
     let set = this.listeners.get(entityId);
     if (!set) {
       set = new Set();
       this.listeners.set(entityId, set);
     }
     set.add(listener);
-    this.start();
+    if (!this.started) {
+      this.start();
+    } else if (wasEmpty && this.startSources) {
+      if (!deviceWs.getConnected()) {
+        this.hydrateFromRemoteMqtt();
+      }
+      if (!this.hasLoadedInitial) {
+        void this.loadInitialStates();
+      }
+    }
     return () => {
       const current = this.listeners.get(entityId);
       if (!current) return;
@@ -75,8 +87,15 @@ export class LiveEntityStateStore {
   public ingest(entityId: string | null | undefined, state: string | null | undefined): void {
     const id = String(entityId || '').trim();
     if (!id || state === undefined || state === null) return;
-    if (this.listeners.size === 0) return;
     const nextState = String(state);
+    if (this.listeners.size === 0) {
+      // Once started, keep the cache fresh while Catalog is unmounted (zero timers/renders),
+      // so navigating back to Catalog immediately shows current states instead of stale data.
+      if (!this.started) return;
+      this.states.set(id, nextState);
+      this.pending.delete(id);
+      return;
+    }
     if (this.states.get(id) === nextState && !this.pending.has(id)) return;
     if (this.pending.get(id) === nextState) return;
     this.pending.set(id, nextState);
@@ -104,8 +123,35 @@ export class LiveEntityStateStore {
       }
     });
 
+    let initialConnEvent = true;
+    let sawDisconnect = false;
+    deviceWs.onConnectionChange(connected => {
+      if (initialConnEvent) {
+        initialConnEvent = false;
+        return;
+      }
+      if (!connected) {
+        sawDisconnect = true;
+        return;
+      }
+      if (sawDisconnect || !this.hasLoadedInitial) {
+        sawDisconnect = false;
+        void this.loadInitialStates();
+      }
+    });
+
+    if (!isRunningOnDevice()) {
+      remoteMqtt.ensureAutoConnect();
+    }
+
+    if (!deviceWs.getConnected()) {
+      this.hydrateFromRemoteMqtt();
+    }
+
     remoteMqtt.onEntityState((entity, state) => {
-      this.ingest(entity, state);
+      if (!deviceWs.getConnected()) {
+        this.ingest(entity, state);
+      }
     });
 
     if (typeof document !== 'undefined' && !this.visibilityBound) {
@@ -118,7 +164,15 @@ export class LiveEntityStateStore {
     void this.loadInitialStates();
   }
 
-  private async loadInitialStates(): Promise<void> {
+  private hydrateFromRemoteMqtt(): void {
+    remoteMqtt.getCachedStates().forEach(({ entity, state }) => {
+      this.ingest(entity, state);
+    });
+  }
+
+  public async loadInitialStates(): Promise<void> {
+    if (this.loadingInitial) return;
+    this.loadingInitial = true;
     try {
       const fetchFn = this.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch : undefined);
       if (!fetchFn) return;
@@ -129,6 +183,7 @@ export class LiveEntityStateStore {
       if (!res.ok) return;
       const data = await res.json();
       if (!Array.isArray(data)) return;
+      this.hasLoadedInitial = true;
       data.forEach((item: { entity?: unknown; state?: unknown }) => {
         if (item && item.entity && item.state !== undefined && item.state !== null) {
           this.ingest(String(item.entity), String(item.state));
@@ -136,11 +191,13 @@ export class LiveEntityStateStore {
       });
     } catch {
       // Device offline or standalone preview: WS/MQTT updates still apply.
+    } finally {
+      this.loadingInitial = false;
     }
   }
 
   private scheduleFlush(): void {
-    if (this.flushTimer || this.pending.size === 0) return;
+    if (this.flushTimer || this.pending.size === 0 || this.isHidden()) return;
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
       this.flush();

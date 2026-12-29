@@ -53,7 +53,10 @@ const getLeftBorderGradient = (command: Command) => {
   if (activeRoles.length === 0) {
     if (command.type === 'choose') colors = ['#a855f7'];
     else if (command.type === 'ifthen') colors = ['var(--accent)'];
-    else colors = ['var(--muted)'];
+    else {
+      // Non-core or omitted roles fall back to the Trigger pill, so match the trigger ribbon color.
+      colors = ['var(--warning)'];
+    }
   } else {
     const roleColors: Record<CommandRole, string> = {
       trigger: 'var(--warning)',
