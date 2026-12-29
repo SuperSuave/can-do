@@ -4750,6 +4750,23 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
             }
         }
     }
+
+    // E-GMP TPMS Live 4-Wheel Tire Pressures (0x3A1 D5-D8: 1 PSI/bit, 0xFF = parked/unavailable)
+    if (identifier == 0x3A1 && data_length_code >= 8) {
+        static constexpr const char* kTpmsIds[4] = {
+            "tpms_pressure_fl", "tpms_pressure_fr", "tpms_pressure_rl", "tpms_pressure_rr"
+        };
+        static uint8_t s_last_tpms_psi[4] = {0, 0, 0, 0};
+        for (int i = 0; i < 4; ++i) {
+            const uint8_t psi = data[4 + i];
+            if (psi > 0 && psi < 0xFF && psi != s_last_tpms_psi[i]) {
+                s_last_tpms_psi[i] = psi;
+                char psi_buf[8];
+                snprintf(psi_buf, sizeof(psi_buf), "%u", static_cast<unsigned>(psi));
+                emit_live_entity_state_throttled(kTpmsIds[i], psi_buf, now_ms, 500);
+            }
+        }
+    }
 }
 
 struct MqttCanTrack {
@@ -5438,6 +5455,7 @@ void can_rx_task(void* arg) {
                     case 0x321: // VCMS_03_100ms_1 (scheduled departure / SoC)
                     case 0x326: // BMS_06_100ms_1 (charging active flag in D5)
                     case 0x380: // DATC cabin target temperatures (D4/D5 Driver, D6/D7 Passenger)
+                    case 0x3A1: // TPMS_01_200ms_1 (wheel warnings D4, 4-wheel PSI D5-D8)
                         mask_out[0] = 0x00;
                         mask_out[1] = 0x00;
                         mask_out[2] = 0x00;

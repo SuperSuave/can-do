@@ -165,8 +165,8 @@ This document constitutes an exhaustive technical audit of all **154 entities** 
 | 116 | **`audio_surround_sound`** | `switch` | `0x60C` | 0x60C | AMP_HU_PE_01 | 2 options | 568 pkts | VERIFIED_GEN3_NATIVE |
 | 117 | **`audio_sdvc`** | `switch` | `0x60C` | 0x60C | AMP_HU_PE_01 | 2 options | 568 pkts | VERIFIED_GEN3_NATIVE |
 | 118 | **`can_network_wake_keepalive`** | `button` | `None` | - | - | 1 options | 0 pkts | VIRTUAL_OR_UDS |
-| 119 | **`tpms_front_tires`** | `sensor` | `0x3A1` | 0x3A1 | TPMS_01_200ms_1 | 2 options | 617 pkts | VERIFIED_GEN3_NATIVE |
-| 120 | **`tpms_rear_tires`** | `sensor` | `0x3A2` | 0x3A2 | TPMS_01_200ms_2 | 2 options | 618 pkts | VERIFIED_GEN3_NATIVE |
+| 119 | **`tpms_pressure_fl`** / **`tpms_pressure_fr`** | `sensor` | `0x3A1` | 0x3A1 | TPMS_01_200ms_1 | D5 / D6 (1 PSI/bit, `0xFF`=parked) | 1,569+ pkts | VERIFIED_GEN3_NATIVE (replaced invalid `tpms_front_tires`) |
+| 120 | **`tpms_pressure_rl`** / **`tpms_pressure_rr`** | `sensor` | `0x3A1` | 0x3A1 | TPMS_01_200ms_1 | D7 / D8 (1 PSI/bit, `0xFF`=parked) | 1,569+ pkts | VERIFIED_GEN3_NATIVE (replaced invalid `tpms_rear_tires`) |
 | 121 | **`ev_scheduled_cabin_climate`** | `switch` | `0x450` | 0x450 | - | 2 options | 0 pkts | LEGACY_GEN2A (EV_CP2) |
 | 122 | **`telematics_remote_security`** | `switch` | `0x502` | 0x502 | - | 2 options | 0 pkts | VERIFIED_EGMP_CANFD |
 | 123 | **`audio_chime_nav_mix`** | `number` | `0x60D` | 0x60D | AMP_HU_PE_02 | D1 (mask -) | 492 pkts | VERIFIED_GEN3_NATIVE |

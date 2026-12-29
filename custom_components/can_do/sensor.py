@@ -557,6 +557,50 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                 return decoded_kw
             return self._last_native_val
 
+        # E-GMP TPMS Live Tire Pressures (0x3A1 D5-D8: 1 PSI/bit, 0xFF = parked/unavailable)
+        if cid.startswith("tpms_pressure_") or (
+            bool(self.state_can_id)
+            and self.state_can_id.lower() == "0x3a1"
+            and getattr(self, "_attr_device_class", None) == _DEVICE_CLASS_MAP["pressure"]
+        ):
+            def _parse_direct_psi(raw_val: Any) -> int | None:
+                if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool) and math.isfinite(raw_val):
+                    v = round(float(raw_val))
+                    return int(v) if 0 < v < 255 else None
+                if isinstance(raw_val, str):
+                    m = re.search(r"\d+(?:\.\d+)?", raw_val)
+                    if m:
+                        try:
+                            v = round(float(m.group(0)))
+                            return int(v) if 0 < v < 255 else None
+                        except ValueError:
+                            return None
+                return None
+
+            direct_psi = _parse_direct_psi(direct_entity_val)
+            if direct_psi is not None and self.coordinator.prefer_direct_state(
+                self.entity_id_str, self.state_can_id or "0x3a1"
+            ):
+                return direct_psi
+
+            p_3a1 = self.coordinator.get_can_payload(self.state_can_id or "0x3a1")
+            if isinstance(p_3a1, list):
+                state_byte = (self.command.get("network") or {}).get("state_byte", "")
+                idx = get_d_index(state_byte) if state_byte else -1
+                if idx < 0:
+                    idx = {"tpms_pressure_fl": 4, "tpms_pressure_fr": 5, "tpms_pressure_rl": 6, "tpms_pressure_rr": 7}.get(cid, -1)
+                if 0 <= idx < len(p_3a1):
+                    raw_psi = p_3a1[idx]
+                    if 0 < raw_psi < 0xFF:
+                        return int(raw_psi)
+
+            # When 0x3A1 reports 0xFF (parked), keep last in-memory value or fall back to firmware-retained PSI
+            if self._last_native_val is not None:
+                return self._last_native_val
+            if direct_psi is not None:
+                return direct_psi
+            return None
+
         if (
             self.coordinator.prefer_direct_state(self.entity_id_str, self.state_can_id)
             and isinstance(direct_entity_val, (int, float))

@@ -14474,16 +14474,19 @@
       "state_can_id": "0x60C"
     },
     {
-      "id": "tpms_front_tires",
+      "id": "tpms_pressure_fl",
       "ha_metadata": {
-        "name": "Front Tire Pressure & Temperature (TPMS)",
+        "name": "Tire Pressure (Front Left)",
         "domain": "sensor",
-        "icon": "mdi:tire"
+        "icon": "mdi:tire",
+        "device_class": "pressure",
+        "state_class": "measurement",
+        "unit_of_measurement": "psi"
       },
       "tags": [
         "all_egmp"
       ],
-      "category": "Cockpit & Controls",
+      "category": "Vehicle State & Telematics",
       "subcategory": "Tire Pressure (TPMS)",
       "roles": [
         "sensor",
@@ -14492,43 +14495,36 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Front axle tire pressure and temperature telemetry decoded from TPMS_01_200ms_1 (0x3A1). Bytes 0-1 Front Left PSI/kPa, Byte 2 Front Left temp, Bytes 3-4 Front Right PSI/kPa, Byte 5 Front Right temp, Byte 6 Low pressure alert flag."
+        "notes": "Live front-left tire pressure decoded from E-GMP TPMS_01_200ms_1 (0x3A1) Byte D5 (1 PSI/bit; 0xFF = parked/unavailable until rolling, when 0x3A2 D1 bit 0 transitions 0x00 -> 0x01)."
       },
       "network": {
         "bus": 0,
         "type": "can_rx",
-        "state_can_id": "0x3A1"
+        "state_can_id": "0x3A1",
+        "state_byte": "D5",
+        "state_mask": "0xFF",
+        "unit": "psi",
+        "factor": 1,
+        "offset": 0,
+        "min": 0,
+        "max": 254
       },
-      "options": [
-        {
-          "label": "Normal Pressure",
-          "match": {
-            "D7": "0x00"
-          },
-          "mask": "0x01",
-          "default": true
-        },
-        {
-          "label": "Low Pressure Warning",
-          "match": {
-            "D7": "0x01"
-          },
-          "mask": "0x01"
-        }
-      ],
       "state_can_id": "0x3A1"
     },
     {
-      "id": "tpms_rear_tires",
+      "id": "tpms_pressure_fr",
       "ha_metadata": {
-        "name": "Rear Tire Pressure & Temperature (TPMS)",
+        "name": "Tire Pressure (Front Right)",
         "domain": "sensor",
-        "icon": "mdi:tire"
+        "icon": "mdi:tire",
+        "device_class": "pressure",
+        "state_class": "measurement",
+        "unit_of_measurement": "psi"
       },
       "tags": [
         "all_egmp"
       ],
-      "category": "Cockpit & Controls",
+      "category": "Vehicle State & Telematics",
       "subcategory": "Tire Pressure (TPMS)",
       "roles": [
         "sensor",
@@ -14537,31 +14533,97 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Rear axle tire pressure and temperature telemetry decoded from TPMS_01_200ms_2 (0x3A2). Bytes 0-1 Rear Left PSI/kPa, Byte 2 Rear Left temp, Bytes 3-4 Rear Right PSI/kPa, Byte 5 Rear Right temp, Byte 6 Low pressure alert flag."
+        "notes": "Live front-right tire pressure decoded from E-GMP TPMS_01_200ms_1 (0x3A1) Byte D6 (1 PSI/bit; 0xFF = parked/unavailable until rolling, when 0x3A2 D1 bit 0 transitions 0x00 -> 0x01)."
       },
       "network": {
         "bus": 0,
         "type": "can_rx",
-        "state_can_id": "0x3A2"
+        "state_can_id": "0x3A1",
+        "state_byte": "D6",
+        "state_mask": "0xFF",
+        "unit": "psi",
+        "factor": 1,
+        "offset": 0,
+        "min": 0,
+        "max": 254
       },
-      "options": [
-        {
-          "label": "Normal Pressure",
-          "match": {
-            "D7": "0x00"
-          },
-          "mask": "0x01",
-          "default": true
-        },
-        {
-          "label": "Low Pressure Warning",
-          "match": {
-            "D7": "0x01"
-          },
-          "mask": "0x01"
-        }
+      "state_can_id": "0x3A1"
+    },
+    {
+      "id": "tpms_pressure_rl",
+      "ha_metadata": {
+        "name": "Tire Pressure (Rear Left)",
+        "domain": "sensor",
+        "icon": "mdi:tire",
+        "device_class": "pressure",
+        "state_class": "measurement",
+        "unit_of_measurement": "psi"
+      },
+      "tags": [
+        "all_egmp"
       ],
-      "state_can_id": "0x3A2"
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Tire Pressure (TPMS)",
+      "roles": [
+        "sensor",
+        "state"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Live rear-left tire pressure decoded from E-GMP TPMS_01_200ms_1 (0x3A1) Byte D7 (1 PSI/bit; 0xFF = parked/unavailable until rolling, when 0x3A2 D1 bit 0 transitions 0x00 -> 0x01)."
+      },
+      "network": {
+        "bus": 0,
+        "type": "can_rx",
+        "state_can_id": "0x3A1",
+        "state_byte": "D7",
+        "state_mask": "0xFF",
+        "unit": "psi",
+        "factor": 1,
+        "offset": 0,
+        "min": 0,
+        "max": 254
+      },
+      "state_can_id": "0x3A1"
+    },
+    {
+      "id": "tpms_pressure_rr",
+      "ha_metadata": {
+        "name": "Tire Pressure (Rear Right)",
+        "domain": "sensor",
+        "icon": "mdi:tire",
+        "device_class": "pressure",
+        "state_class": "measurement",
+        "unit_of_measurement": "psi"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Tire Pressure (TPMS)",
+      "roles": [
+        "sensor",
+        "state"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Live rear-right tire pressure decoded from E-GMP TPMS_01_200ms_1 (0x3A1) Byte D8 (1 PSI/bit; 0xFF = parked/unavailable until rolling, when 0x3A2 D1 bit 0 transitions 0x00 -> 0x01)."
+      },
+      "network": {
+        "bus": 0,
+        "type": "can_rx",
+        "state_can_id": "0x3A1",
+        "state_byte": "D8",
+        "state_mask": "0xFF",
+        "unit": "psi",
+        "factor": 1,
+        "offset": 0,
+        "min": 0,
+        "max": 254
+      },
+      "state_can_id": "0x3A1"
     },
     {
       "id": "ev_scheduled_cabin_climate",

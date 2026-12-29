@@ -335,3 +335,23 @@ class TestLiveEv6SignalRegressions(unittest.TestCase):
 
     def test_climate_recirc_has_options(self):
         self.assertEqual(len(self.by_id["climate_recirc_on"]["options"]), 2)
+
+    def test_tpms_live_pressures_cross_layer_parity(self):
+        """TPMS 0x3A1 D5-D8 live PSI entities stay aligned across catalog, firmware, and mobile."""
+        self.assertNotIn("tpms_front_tires", self.by_id)
+        self.assertNotIn("tpms_rear_tires", self.by_id)
+        for cid, byte_key in (
+            ("tpms_pressure_fl", "D5"),
+            ("tpms_pressure_fr", "D6"),
+            ("tpms_pressure_rl", "D7"),
+            ("tpms_pressure_rr", "D8"),
+        ):
+            cmd = self.by_id[cid]
+            self.assertEqual(cmd["state_can_id"].lower(), "0x3a1")
+            self.assertEqual(cmd["network"]["state_byte"], byte_key)
+            self.assertEqual(cmd["ha_metadata"]["unit_of_measurement"], "psi")
+
+        can_engine_src = (FIRMWARE_MAIN_DIR / "core" / "can_engine.cpp").read_text(encoding="utf-8")
+        self.assertIn("case 0x3A1:", can_engine_src)
+        for cid in ("tpms_pressure_fl", "tpms_pressure_fr", "tpms_pressure_rl", "tpms_pressure_rr"):
+            self.assertIn(f'"{cid}"', can_engine_src)

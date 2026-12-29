@@ -425,6 +425,63 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.coordinator.can_states["0x3a2"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
         self.assertFalse(warn_sensor.is_on)
 
+    def test_tpms_live_pressure_sensor_decoding(self):
+        """Verify live 4-wheel PSI sensors on 0x3A1 D5-D8 replace broken front/rear placeholders."""
+        self.assertNotIn("tpms_front_tires", self.commands_by_id)
+        self.assertNotIn("tpms_rear_tires", self.commands_by_id)
+
+        wheels = [
+            ("tpms_pressure_fl", "D5", 35, 42),
+            ("tpms_pressure_fr", "D6", 34, 43),
+            ("tpms_pressure_rl", "D7", 34, 40),
+            ("tpms_pressure_rr", "D8", 35, 40),
+        ]
+        sensors = {}
+        for cid, expected_byte, _, _ in wheels:
+            cmd = self.commands_by_id.get(cid)
+            self.assertIsNotNone(cmd, f"{cid} must exist in catalog")
+            self.assertEqual(cmd["network"]["state_can_id"], "0x3A1")
+            self.assertEqual(cmd["network"]["state_byte"], expected_byte)
+            self.assertEqual(cmd["ha_metadata"]["device_class"], "pressure")
+            self.assertEqual(cmd["ha_metadata"]["unit_of_measurement"], "psi")
+            sensors[cid] = CanDoSensorEntity(self.coordinator, resolve_variant(cmd, "kia_ev6"))
+
+        # Parked frame from ev6-7-7-26.csv (D5..D8 = FF) must NOT decode as 255 PSI
+        self.coordinator.can_states["0x3a1"] = [0xA5, 0xED, 0x70, 0x00, 0xFF, 0xFF, 0xFF, 0xFF]
+        for cid, _, _, _ in wheels:
+            self.assertIsNone(sensors[cid].native_value)
+
+        # Driving frame from ev6-7-7-26.csv: 23 22 22 23 -> 35/34/34/35 PSI
+        self.coordinator.can_states["0x3a1"] = [0xAD, 0x3E, 0x4B, 0x00, 0x23, 0x22, 0x22, 0x23]
+        for cid, _, expected_psi, _ in wheels:
+            sensors[cid]._handle_can_update()
+            self.assertEqual(sensors[cid].native_value, expected_psi)
+
+        # Returning to parked (FF) preserves last valid driving PSI instead of 255, None, or stale retained state
+        self.coordinator.can_states["tpms_pressure_fl"] = "31"
+        self.coordinator.can_states["0x3a1"] = [0x24, 0xE0, 0x47, 0x00, 0xFF, 0xFF, 0xFF, 0xFF]
+        for cid, _, expected_psi, _ in wheels:
+            sensors[cid]._handle_can_update()
+            self.assertEqual(sensors[cid].native_value, expected_psi)
+        self.coordinator.can_states.pop("tpms_pressure_fl", None)
+
+        # Highway frame from ev6-7-7-26_logs_2.csv: 2A 2B 28 28 -> 42/43/40/40 PSI
+        self.coordinator.can_states["0x3a1"] = [0xCF, 0x58, 0x66, 0x00, 0x2A, 0x2B, 0x28, 0x28]
+        for cid, _, _, expected_psi2 in wheels:
+            sensors[cid]._handle_can_update()
+            self.assertEqual(sensors[cid].native_value, expected_psi2)
+
+        # Fresh sensor instance after HA restart while parked (0x3A1=FF) uses firmware-retained direct PSI
+        fresh_fl = CanDoSensorEntity(
+            self.coordinator, resolve_variant(self.commands_by_id["tpms_pressure_fl"], "kia_ev6")
+        )
+        self.coordinator.can_states["0x3a1"] = [0xA5, 0xED, 0x70, 0x00, 0xFF, 0xFF, 0xFF, 0xFF]
+        self.coordinator.can_states["tpms_pressure_fl"] = "38"
+        self.assertEqual(fresh_fl.native_value, 38)
+        # Invalid retained sentinel (255) is rejected
+        self.coordinator.can_states["tpms_pressure_fl"] = "255"
+        self.assertIsNone(fresh_fl.native_value)
+
     def test_epb_binary_sensor_decoding(self):
         """Test CanDoBinarySensorEntity decoding for EPB 0x1F1 frame (E-GMP)."""
         epb_cmd = resolve_variant(self.commands_by_id["electric_parking_brake_status"], "kia_ev6")

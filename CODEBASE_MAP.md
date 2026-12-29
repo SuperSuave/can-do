@@ -421,7 +421,7 @@ Ordered strictly from the **core data/message spine outward**, prioritizing blas
 
 1. **[`catalog/can_do_catalog.json`](file:///d:/Documents/can-do/catalog/can_do_catalog.json)** _(Canonical Single Source of Truth — 163 commands, 24 vehicles)_
    - **Recent (`2026.12.20` → `2026.12.26`)**: Added experimental `remote_charging_tmu` (`0x39B` switch) and `ev_charge_cable_connected` (`binary_sensor`), removed `hud_display_settings`, updated E-GMP HUD/nav descriptors to `0x4CC`/`0x4E8`/`0x63E`.
-   - Keep auditing domainless `ambient_light_brightness` and TPMS CAN IDs (`0x3A1`/`0x3A2`).
+   - Keep auditing domainless `ambient_light_brightness` (TPMS `0x3A1` `D5..D8` live PSI & `0x3A2` warning lamps verified against EV6 captures).
 2. **[`firmware/main/core/can_engine.cpp`](file:///d:/Documents/can-do/firmware/main/core/can_engine.cpp)** _(5,798 LOC — Core RTOS CAN & Automation Spine)_
    - **Recent (`2026.12.20` → `2026.12.26`)**: Added companion phone GPS snapshot (`can_engine_update_phone_location`/`get_phone_location_snapshot`), Haversine geofence trigger/condition evaluation + MQTT/WS `phone_location*` state publishing, generic remote BLE relay TX dispatch (`resolve_logical_bus_endpoint`), `can_engine_wake_from_standby()` / `can_engine_prepare_deep_sleep()` power hooks, and remote charging/climate updates.
    - **Open**: ignored `CLIMATE_TARGET` legacy metadata fields.

@@ -57,11 +57,16 @@ test('dashboard sync list includes the EV plug-state and live-verified HVAC/seat
     'climate_after_blow',
     'rear_left_seat_comfort',
     'rear_right_seat_comfort',
+    'tpms_pressure_fl',
+    'tpms_pressure_fr',
+    'tpms_pressure_rl',
+    'tpms_pressure_rr',
   ]) {
     assert.ok(DASHBOARD_SYNC_ENTITY_IDS.includes(id), `Expected ${id} in DASHBOARD_SYNC_ENTITY_IDS`);
   }
   assert.equal(DASHBOARD_SYNC_ENTITY_IDS.includes('front_defrost'), false);
   assert.equal(DASHBOARD_SYNC_ENTITY_IDS.includes('rear_seats_comfort'), false);
+  assert.equal(DASHBOARD_SYNC_ENTITY_IDS.includes('tpms_tire_pressures'), false);
 });
 
 test('buildCatalogFromSummary maps bus and feature metadata from newer firmware', () => {

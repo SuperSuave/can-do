@@ -148,7 +148,10 @@ export const DASHBOARD_SYNC_ENTITY_IDS: readonly string[] = [
   'heated_steering_wheel_toggle',
   // Environment, tires & lighting
   'outdoor_temperature',
-  'tpms_tire_pressures',
+  'tpms_pressure_fl',
+  'tpms_pressure_fr',
+  'tpms_pressure_rl',
+  'tpms_pressure_rr',
   'headlight_mode',
   'hazard_lights',
   'ambient_light_colors',

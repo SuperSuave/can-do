@@ -22,7 +22,7 @@ This document provides a comprehensive technical reference for the CAN bus signa
 15. [Virtual Engine Sound System (VESS) & EV Charging Voice Prompts (`0x387` / `0x4FF` / `0x485`)](#15-virtual-engine-sound-system-vess--ev-charging-voice-prompts-0x387--0x4ff--0x485)
 16. [Navigation & Head-Up Display Turn-by-Turn Guidance (`0x4CC` / `0x4E8` / `0x63E` / `0x640` / `0x642` & AR-HUD ADASIS v2.3)](#16-navigation--head-up-display-turn-by-turn-guidance-0x4cc--0x4e8--0x63e--0x640--0x642--ar-hud-adasis-v23)
 17. [Unified Diagnostic Services (UDS) & Firmware Flashing (`0x7DF` / `0x7EC` / `0x7E4`)](#17-unified-diagnostic-services-uds--firmware-flashing-0x7df--0x7ec--0x7e4)
-18. [Tire Pressure Monitoring System (TPMS) & Wheel Speed Dynamics (`0x593` / `0x4B0` / `0x4B1`)](#18-tire-pressure-monitoring-system-tpms--wheel-speed-dynamics-0x593--0x4b0--0x4b1)
+18. [Tire Pressure Monitoring System (TPMS) & Wheel Speed Dynamics (`0x3A1` / `0x3A2` / `0x4B0` / `0x4B1`)](#18-tire-pressure-monitoring-system-tpms--wheel-speed-dynamics-0x3a1--0x3a2--0x4b0--0x4b1)
 19. [Electronic Parking Brake (EPB), Auto Hold & Braking Dynamics (`0x490` / `0x47F` / `0x220` / `0x412`)](#19-electronic-parking-brake-epb-auto-hold--braking-dynamics-0x490--0x47f--0x220--0x412)
 20. [Advanced Driver Assistance Systems (ADAS), Smart Cruise & Smart Summon (`0x16B` / `0x16D` / `0x4D8` / `0x420` / `0x421` / `0x38D` / `0x203`)](#20-advanced-driver-assistance-systems-adas-smart-cruise--smart-summon-0x16b--0x16d--0x4d8--0x420--0x421--0x38d--0x203)
 21. [Blind-Spot Collision-Avoidance Assist (BCA), Rear Cross-Traffic & Safe Exit Assist (`0x1BA` / `0x391` / `0x393`)](#21-blind-spot-collision-avoidance-assist-bca-rear-cross-traffic--safe-exit-assist-0x1ba--0x391--0x393)
@@ -1619,55 +1619,61 @@ When an invalid request, incorrect sequence, or security violation occurs, the H
 | **`0x78`** | `ResponsePending` | Long-running operation active (erase/checksum); host must wait |
 ---
 
-## 18. Tire Pressure Monitoring System (TPMS) & Wheel Speed Dynamics (`0x593` / `0x4B0` / `0x4B1`)
+## 18. Tire Pressure Monitoring System (TPMS) & Wheel Speed Dynamics (`0x3A1` / `0x3A2` / `0x4B0` / `0x4B1`)
 
-Tire monitoring and chassis dynamics in the E-GMP architecture span three distinct subsystems:
-1. **Periodic Status & Warning Broadcasts (`0x593` / `TPMS11`)**: Broadcast by the Body Control Module (BCM) / TPMS receiver at 100 ms (10 Hz) across C-CAN and bridged to the Instrument Cluster (CLU) and Infotainment Head Unit (IBOX).
+Tire monitoring and chassis dynamics in the E-GMP architecture span four distinct subsystems:
+1. **Periodic Live Pressure & Warning Broadcasts (`0x3A1` / `TPMS_01_200ms_1` and `0x3A2` / `TPMS_01_200ms_2`)**: Broadcast by the Integrated Body Control Unit (IBU) / TPMS receiver at 200 ms (5 Hz) on C-CAN / M-CAN (`DLC = 8`). Verified empirically in EV6 CAN captures (`ev6-7-7-26.csv`, `ev6-7-7-26_logs_2.csv`, `charging.csv`) and OEM Gen5W Android HSCAN disassembly (`CanGEN3CsmEv.java`). *(Legacy pre-E-GMP / Gen 2 vehicles used `0x593` / `TPMS11`.)*
 2. **Individual Wheel Speed Telemetry (`0x4B0` / `WHL_SPD`)**: Broadcast at 10 ms (100 Hz) / 20 ms (50 Hz) by the Electronic Stability Control (ESC) / ABS module across C-CAN, providing 16-bit rotational wheel speed for all four corners.
 3. **High-Resolution Dead-Reckoning Wheel Pulses (`0x4B1` / `WHL_PUL`)**: Broadcast at 20 ms (50 Hz) by the ESC/ABS module. Registered directly in the Mobis Head Unit MICOM firmware at descriptor table offset `0x0207C1` (`B1 04`), used by the onboard navigation dead-reckoning engine during GPS signal loss (e.g., tunnels, underground parking).
-4. **On-Demand UDS Diagnostic Telemetry (`0x7D6` / `0x7DE`)**: Diagnostic requests via UDS Mode `0x22` allow querying live individual tire pressures (in PSI or bar) and internal tire temperatures (in °C).
+4. **On-Demand UDS Diagnostic Telemetry (`0x7A0` / `0x7A8`)**: Gen5W head unit diagnostics (`DiagManager.java` / `VCRMRegularDiagUnit.java`) query TPMS/IBU on `0x7A0`/`0x7A8` for DTCs (`0x19 02 0C`) and UDS Mode `0x22` DIDs `0xC00C`–`0xC00F`. *(Older community tools also reference legacy `0x7D6`/`0x7DE`.)*
 
 ---
 
-### 18.1 TPMS Warning Lamp & Corner Indicators (`0x593` / `TPMS11`)
+### 18.1 Gen 3 E-GMP TPMS Live Pressures & Warning Lamps (`0x3A1` / `0x3A2`)
 
-Broadcast periodically at 100 ms (10 Hz). DLC = 6 bytes. Transmitting node: **BCM / TPMS Module**.
+Both frames stream continuously at **200 ms (5 Hz)** with **DLC = 8 bytes** (`TPMS_01_200ms_1` and `TPMS_01_200ms_2`).
 
-#### Byte 0 (`D1`) Bitfield Layout
+#### `0x3A1` (`TPMS_01_200ms_1`) Payload Layout
 
-| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name | Values & Functional Description |
-| :---: | :---: | :---: | :---: | :--- | :--- |
-| `0` | `D1` | [1:0] | `0x03` | `TPMS_W_LAMP` | Master TPMS Warning Lamp:<br>`0x00`: Normal / Lamp Off<br>`0x01`: Solid Low Pressure Warning Lamp ON<br>`0x02`: Blinking System Malfunction / Sensor Comm Error |
-| `0` | `D1` | [3:2] | `0x0C` | `TREAD_W_LAMP` | Tread & Severe Deflation Alert:<br>`0x00`: Normal<br>`0x04`: Low Tire Pressure Warning Active<br>`0x08`: Severe / Rapid Pressure Loss Warning |
-| `0` | `D1` | [4] | `0x10` | `POS_FL_W_LAMP` | Front-Left Tire Warning:<br>`0`: Pressure OK<br>`1`: Front-Left Low Pressure Warning |
-| `0` | `D1` | [5] | `0x20` | `POS_FR_W_LAMP` | Front-Right Tire Warning:<br>`0`: Pressure OK<br>`1`: Front-Right Low Pressure Warning |
-| `0` | `D1` | [6] | `0x40` | `POS_RL_W_LAMP` | Rear-Left Tire Warning:<br>`0`: Pressure OK<br>`1`: Rear-Left Low Pressure Warning |
-| `0` | `D1` | [7] | `0x80` | `POS_RR_W_LAMP` | Rear-Right Tire Warning:<br>`0`: Pressure OK<br>`1`: Rear-Right Low Pressure Warning |
-
-#### Bytes 1–5 (`D2`–`D6`) Status & Sensor Flags
-
-| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bitmask | Signal Name | Description |
+| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bits / Mask | Signal Name | Scaling & Values |
 | :---: | :---: | :---: | :--- | :--- |
-| `1` | `D2` | `0x0F` | `TPMS_AliveCounter` | Rolling 4-bit message counter (0 to 15) |
-| `1` | `D2` | `0xF0` | `TPMS_SysState` | TPMS Controller Operating State (0: Initializing, 1: Normal, 2: Calibrating) |
-| `2` | `D3` | `0x0F` | `TPMS_SensorBatLow_FL` | Front-Left Sensor Battery Low Indicator |
-| `2` | `D3` | `0xF0` | `TPMS_SensorBatLow_FR` | Front-Right Sensor Battery Low Indicator |
-| `3` | `D4` | `0x0F` | `TPMS_SensorBatLow_RL` | Rear-Left Sensor Battery Low Indicator |
-| `3` | `D4` | `0xF0` | `TPMS_SensorBatLow_RR` | Rear-Right Sensor Battery Low Indicator |
-| `4` | `D5` | `0xFF` | `TPMS_Reserved` | System status and factory calibration reserved byte |
-| `5` | `D6` | `0xFF` | `TPMS_Checksum` | 8-bit CRC / Checksum byte |
+| `0`–`1` | `D1`–`D2` | `0xFF` | `CRC16` | AUTOSAR E2E 16-bit checksum (masked out in MQTT change detection) |
+| `2` | `D3` | `0xFF` | `AliveCounter` | Rolling 8-bit alive counter (masked out in MQTT change detection) |
+| `3` | `D4` | `[1:0]` (`0x03`) | `POS_FL_W_LAMP` | Front-Left warning (`0`=Normal, `1`=Low Pressure, `2`=Severe Low, `3`=Sensor Fault) |
+| `3` | `D4` | `[3:2]` (`0x0C`) | `POS_FR_W_LAMP` | Front-Right warning (`0x00`/`0x04`/`0x08`/`0x0C`) |
+| `3` | `D4` | `[5:4]` (`0x30`) | `POS_RL_W_LAMP` | Rear-Left warning (`0x00`/`0x10`/`0x20`/`0x30`) |
+| `3` | `D4` | `[7:6]` (`0xC0`) | `POS_RR_W_LAMP` | Rear-Right warning (`0x00`/`0x40`/`0x80`/`0xC0`) |
+| `4` | `D5` | `0xFF` | `PRESSURE_FL` | Front-Left tire pressure (`1 PSI/bit`; `0xFF` = parked/unavailable until driving) |
+| `5` | `D6` | `0xFF` | `PRESSURE_FR` | Front-Right tire pressure (`1 PSI/bit`; `0xFF` = parked/unavailable until driving) |
+| `6` | `D7` | `0xFF` | `PRESSURE_RL` | Rear-Left tire pressure (`1 PSI/bit`; `0xFF` = parked/unavailable until driving) |
+| `7` | `D8` | `0xFF` | `PRESSURE_RR` | Rear-Right tire pressure (`1 PSI/bit`; `0xFF` = parked/unavailable until driving) |
 
-#### Verified Frame Examples (`0x593`)
-* **All Tires Normal (No Warnings)**:
-  `[00 00 00 00 00 00]`
-* **Front-Left Low Pressure Warning (`0x10` + `0x01` Lamp + `0x04` Tread = `0x15`)**:
-  `[15 00 00 00 00 00]`
-* **Rear-Right Low Pressure Warning (`0x80` + `0x01` Lamp + `0x04` Tread = `0x85`)**:
-  `[85 00 00 00 00 00]`
-* **Both Front Tires Low (`0x30` + `0x01` Lamp + `0x04` Tread = `0x35`)**:
-  `[35 00 00 00 00 00]`
-* **TPMS Sensor System Fault / Blinking Warning (`0x02`)**:
-  `[02 00 00 00 00 00]`
+#### `0x3A2` (`TPMS_01_200ms_2`) Payload Layout
+
+| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bits / Mask | Signal Name | Description |
+| :---: | :---: | :---: | :--- | :--- |
+| `0` | `D1` | `[0]` (`0x01`) | `TPMS_PressureValid` | `0`: Parked / drive-to-display (`0x3A1` `D5..D8 = FF`); `1`: Live PSI populated |
+| `0` | `D1` | `[4:3]` (`0x18`) | `TPMS_W_LAMP` | Master TPMS Warning Lamp (`0x00`=Normal, `0x08`=Low Pressure, `0x10`=Sensor/System Fault) |
+| `0` | `D1` | `[6:5]` (`0x60`) | `TREAD_W_LAMP` | Tread / Severe Deflation Lamp (`CanGEN3CsmEv.java`) |
+| `1`–`7` | `D2`–`D8` | `0xFF` | `Reserved` | Observed `00 00 00 00 00 00 00` across all EV6 captures |
+
+#### Verified EV6 Frame Examples (`0x3A1` / `0x3A2`)
+* **Parked / Drive-to-Display (`ev6-7-7-26.csv`)**:
+  * `0x3A1`: `[A5 ED 70 00 FF FF FF FF]` (`D4=0x00` all OK, `D5..D8=0xFF` unavailable)
+  * `0x3A2`: `[00 00 00 00 00 00 00 00]` (`D1=0x00` pressures not yet populated)
+* **Driving — Live Pressures Active (`ev6-7-7-26.csv`)**:
+  * `0x3A1`: `[AD 3E 4B 00 23 22 22 23]` → **35 / 34 / 34 / 35 PSI** (`0x23=35`, `0x22=34`)
+  * `0x3A2`: `[01 00 00 00 00 00 00 00]` (`D1` flips `00` → `01` on the exact frame live PSI populates)
+* **Highway Driving (`ev6-7-7-26_logs_2.csv`)**:
+  * `0x3A1`: `[CF 58 66 00 2A 2B 28 28]` → **42 / 43 / 40 / 40 PSI**
+  * `0x3A2`: `[01 00 00 00 00 00 00 00]`
+* **Master Warning Lamp Active (`charging.csv`)**:
+  * `0x3A2`: `[08 00 00 00 00 00 00 00]` (`TPMS_W_LAMP = 1`, Low Pressure Warning)
+
+> [!NOTE]
+> **Wheel Position Order**: `D4` (`POS_FL`, `POS_FR`, `POS_RL`, `POS_RR`) and Gen 2 `TPMS11` (`0x593`) both order wheels `FL, FR, RL, RR`. `D5..D8` follow this convention; individual-corner deflation confirmation is still welcome from live testing.
+>
+> **Legacy Gen 2 (`0x593` / `TPMS11`, 6 bytes, 100 ms)**: Pre-E-GMP platforms broadcast `TPMS_W_LAMP` (`D1[1:0]`), `TREAD_W_LAMP` (`D1[3:2]`), and `POS_FL/FR/RL/RR_W_LAMP` (`D1[4..7]`), with 4 wheel pressures in `D3..D6`. E-GMP vehicles do not emit `0x593`.
 
 ---
 

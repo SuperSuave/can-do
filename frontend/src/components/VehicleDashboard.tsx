@@ -2123,6 +2123,20 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
         const val = parseFloat(match[1]);
         if (val >= -40 && val <= 60) setAmbientTempC(val);
       }
+    } else if (
+      entity === 'tpms_pressure_fl' ||
+      entity === 'tpms_pressure_fr' ||
+      entity === 'tpms_pressure_rl' ||
+      entity === 'tpms_pressure_rr'
+    ) {
+      const match = stateStr.match(/(\d+(?:\.\d+)?)/);
+      if (match) {
+        const val = Math.round(parseFloat(match[1]));
+        if (val > 0 && val < 255) {
+          const corner = entity.slice(-2) as 'fl' | 'fr' | 'rl' | 'rr';
+          setTpms((prev) => (prev[corner] === val ? prev : { ...prev, [corner]: val }));
+        }
+      }
     } else if (entity === 'tpms_tire_pressures' || entity === 'tpms') {
       const match = stateStr.match(/fl:\s*(\d+).*fr:\s*(\d+).*rl:\s*(\d+).*rr:\s*(\d+)/i);
       if (match) {
@@ -3980,7 +3994,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                 <div className="text-sm font-bold text-foreground">Doors, trunk and tires</div>
                 <div className="text-xs text-muted leading-snug break-words font-mono tabular-nums">
                   {openClosureCount > 0 ? `${openClosureLabels.join(' · ')} open` : 'All doors and flaps closed'}
-                  {tpms.fl !== null ? ` · Tire pressure ${tpms.fl}/${tpms.fr}/${tpms.rl}/${tpms.rr} PSI` : ''}
+                  {tpms.fl !== null || tpms.fr !== null || tpms.rl !== null || tpms.rr !== null
+                    ? ` · Tire pressure ${tpms.fl ?? '--'}/${tpms.fr ?? '--'}/${tpms.rl ?? '--'}/${tpms.rr ?? '--'} PSI`
+                    : ''}
                 </div>
               </div>
               <span className={`text-xs font-semibold whitespace-nowrap shrink-0 ${openClosureCount > 0 ? 'text-warning' : 'text-muted'}`}>
