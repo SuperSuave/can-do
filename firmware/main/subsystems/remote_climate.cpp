@@ -95,8 +95,7 @@ static std::atomic<bool>           s_handoff_pending_flag{false};
 static std::atomic<bool>           s_handoff_oem_observing{false};
 static std::atomic<bool>           s_handoff_ev_ready{false};
 static std::atomic<bool>           s_handoff_persist_dirty{false};
-
-static esp_err_t remote_climate_stop_internal(bool user_initiated);
+static std::atomic<bool>           s_preserve_handoff_on_next_stop{false};
 
 static inline uint32_t now_ms_u32(void) {
     return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
@@ -598,6 +597,23 @@ void remote_climate_rx_hook(const twai_message_t* msg, can_bus_t rx_bus) {
                 portEXIT_CRITICAL(&s_handoff_mux);
             }
         }
+    }
+}
+
+void remote_climate_observe_remote_ican(const twai_message_t* msg) {
+    if (!msg || msg->extd || msg->rtr) {
+        return;
+    }
+    if (!s_handoff_oem_observing.load(std::memory_order_relaxed)) {
+        return;
+    }
+    if (msg->identifier == 0x39BU && msg->data_length_code >= 4U && (msg->data[0] & 0x10U) != 0U) {
+        const float temp_c = 14.0f + static_cast<float>(msg->data[1]) * 0.5f;
+        const bool fdef = (msg->data[3] & 0x03U) == 0x01U;
+        portENTER_CRITICAL(&s_handoff_mux);
+        s_handoff_tracker.observe_oem_temp_c(temp_c);
+        s_handoff_tracker.observe_oem_option(HANDOFF_OPT_FRONT_DEFROST, fdef);
+        portEXIT_CRITICAL(&s_handoff_mux);
     }
 }
 
@@ -1211,7 +1227,8 @@ static void handle_idle_monitoring(void) {
         const uint32_t dur = s_duration_sec.load(std::memory_order_relaxed);
         if (dur > 0U && (now_ms - s_start_time_ms.load(std::memory_order_relaxed)) >= (dur * 1000ULL)) {
             ESP_LOGI(TAG, "Remote climate session duration (%lu s) expired; triggering stop", (unsigned long)dur);
-            remote_climate_stop_internal(false);
+            s_preserve_handoff_on_next_stop.store(true, std::memory_order_release);
+            remote_climate_stop();
         }
     }
 }
@@ -1481,10 +1498,7 @@ esp_err_t remote_climate_start(float target_temp_c, bool defrost, uint32_t durat
 }
 
 esp_err_t remote_climate_stop(void) {
-    return remote_climate_stop_internal(true);
-}
-
-static esp_err_t remote_climate_stop_internal(bool user_initiated) {
+    const bool user_initiated = !s_preserve_handoff_on_next_stop.exchange(false, std::memory_order_acq_rel);
     const uint32_t stop_now_ms = now_ms_u32();
     portENTER_CRITICAL(&s_handoff_mux);
     s_handoff_tracker.on_session_ended(stop_now_ms, user_initiated);

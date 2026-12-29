@@ -5280,7 +5280,7 @@ void can_rx_task(void* arg) {
 
                     if (frame_remote_bus == LogicalBus::I_CAN && !rx_msg.extd && !rx_msg.rtr &&
                         rx_msg.identifier == 0x39BU) {
-                        remote_climate_rx_hook(&rx_msg, CAN_BUS_COUNT);
+                        remote_climate_observe_remote_ican(&rx_msg);
                     }
                     decode_remote_can_frame_entities(rx_msg.identifier, rx_msg.data, rx_msg.data_length_code, frame_remote_bus);
                 }

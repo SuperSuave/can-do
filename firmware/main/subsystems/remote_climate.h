@@ -108,6 +108,12 @@ esp_err_t remote_climate_stop(void);
 void remote_climate_rx_hook(const twai_message_t* msg, can_bus_t rx_bus);
 
 /**
+ * @brief Feed remote BLE-relay I-CAN frames (e.g. 0x39B) into passive OEM
+ *        remote climate handoff tracking without passing a local can_bus_t.
+ */
+void remote_climate_observe_remote_ican(const twai_message_t* msg);
+
+/**
  * @brief Inline MITM forwarding hook for M-CAN (Head Unit -> Vehicle).
  *        Patches conflicting Head Unit 0x4F1 (D1[5:4]) and 0x4EB (D4[7]=1)
  *        in-place while a remote climate sequence is active.
