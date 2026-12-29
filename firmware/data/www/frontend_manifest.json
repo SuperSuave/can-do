@@ -2,14 +2,19 @@
   "version": "2026.12.28-r011",
   "files": [
     {
-      "name": "5z9XtKgD.js.gz",
-      "path": "/spiffs/www/5z9XtKgD.js.gz",
-      "size": 1581
-    },
-    {
       "name": "7ttHsnPm.js.gz",
       "path": "/spiffs/www/7ttHsnPm.js.gz",
       "size": 70265
+    },
+    {
+      "name": "87y6EffH.js.gz",
+      "path": "/spiffs/www/87y6EffH.js.gz",
+      "size": 63765
+    },
+    {
+      "name": "ARnef8cT.js.gz",
+      "path": "/spiffs/www/ARnef8cT.js.gz",
+      "size": 57406
     },
     {
       "name": "B3wb2fqc.js.gz",
@@ -17,44 +22,29 @@
       "size": 11299
     },
     {
-      "name": "BJVWBYZe.js.gz",
-      "path": "/spiffs/www/BJVWBYZe.js.gz",
-      "size": 63278
+      "name": "BM7L5UUC.js.gz",
+      "path": "/spiffs/www/BM7L5UUC.js.gz",
+      "size": 13806
     },
     {
-      "name": "BdQSyst-.js.gz",
-      "path": "/spiffs/www/BdQSyst-.js.gz",
-      "size": 3567
+      "name": "Bl-AKOay.js.gz",
+      "path": "/spiffs/www/Bl-AKOay.js.gz",
+      "size": 106962
     },
     {
-      "name": "CCkKx0E0.js.gz",
-      "path": "/spiffs/www/CCkKx0E0.js.gz",
-      "size": 57404
+      "name": "CE9fOhKT.js.gz",
+      "path": "/spiffs/www/CE9fOhKT.js.gz",
+      "size": 61397
     },
     {
-      "name": "CT2m5d7d.js.gz",
-      "path": "/spiffs/www/CT2m5d7d.js.gz",
-      "size": 61190
+      "name": "DSjIHPim.js.gz",
+      "path": "/spiffs/www/DSjIHPim.js.gz",
+      "size": 3568
     },
     {
-      "name": "D1pQzcr9.js.gz",
-      "path": "/spiffs/www/D1pQzcr9.js.gz",
-      "size": 8354
-    },
-    {
-      "name": "DZdHYAi6.js.gz",
-      "path": "/spiffs/www/DZdHYAi6.js.gz",
-      "size": 106961
-    },
-    {
-      "name": "DZiynXFR.js.gz",
-      "path": "/spiffs/www/DZiynXFR.js.gz",
-      "size": 20320
-    },
-    {
-      "name": "NvdNA6WU.js.gz",
-      "path": "/spiffs/www/NvdNA6WU.js.gz",
-      "size": 13805
+      "name": "DdiF-SVV.js.gz",
+      "path": "/spiffs/www/DdiF-SVV.js.gz",
+      "size": 8357
     },
     {
       "name": "TBjKbMpM.js.gz",
@@ -67,14 +57,24 @@
       "size": 873
     },
     {
-      "name": "index-BweK29.js.gz",
-      "path": "/spiffs/www/index-BweK29.js.gz",
-      "size": 56203
+      "name": "fw2RKDpB.js.gz",
+      "path": "/spiffs/www/fw2RKDpB.js.gz",
+      "size": 1580
     },
     {
-      "name": "index-D-tuDK.css.gz",
-      "path": "/spiffs/www/index-D-tuDK.css.gz",
-      "size": 63778
+      "name": "g-6T7a5L.js.gz",
+      "path": "/spiffs/www/g-6T7a5L.js.gz",
+      "size": 20317
+    },
+    {
+      "name": "index-D_yNmz.css.gz",
+      "path": "/spiffs/www/index-D_yNmz.css.gz",
+      "size": 63788
+    },
+    {
+      "name": "index-DdcnXK.js.gz",
+      "path": "/spiffs/www/index-DdcnXK.js.gz",
+      "size": 56295
     },
     {
       "name": "index.html",
@@ -84,7 +84,7 @@
     {
       "name": "index.html.gz",
       "path": "/spiffs/www/index.html.gz",
-      "size": 2356
+      "size": 2359
     },
     {
       "name": "logo.svg",
