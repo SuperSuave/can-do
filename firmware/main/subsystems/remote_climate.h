@@ -35,10 +35,35 @@ typedef struct {
     uint8_t rear_right; // 0x4A2 byte 5 [3:0] / D6[3:0] (REMOTE_CLIMATE_SEAT_*)
 } remote_climate_seats_t;
 
+typedef struct {
+    bool enabled;
+    bool temperature;
+    bool steering_heat;
+    bool seats;
+    bool rear_defrost;
+    bool front_defrost;
+} remote_climate_handoff_cfg_t;
+
 /**
  * @brief Initialize the remote climate subsystem and spawn background FreeRTOS task.
  */
 void remote_climate_init(void);
+
+/**
+ * @brief Reload remote_climate_handoff split toggle preferences from /spiffs/preferences.json.
+ */
+void remote_climate_load_preferences(void);
+
+/**
+ * @brief Read current remote_climate_handoff split toggle configuration.
+ */
+void remote_climate_get_handoff_config(remote_climate_handoff_cfg_t* out);
+
+/**
+ * @brief Update remote_climate_handoff split toggle configuration (and optionally persist
+ *        asynchronously to /spiffs/preferences.json on the internal-DRAM REMOTE_CLIM task).
+ */
+void remote_climate_set_handoff_config(const remote_climate_handoff_cfg_t* cfg, bool persist);
 
 /**
  * @brief Start E-GMP remote climate using dual-bus M-CAN (0x4F1/0x4A2/0x4DD)

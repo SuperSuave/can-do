@@ -18,6 +18,7 @@
 #include "vbat_sensor.h"
 #include "uds_engine.h"
 #include "power_mgr.h"
+#include "remote_climate.h"
 #include "cred_store.h"
 #include "mbedtls/platform_util.h"
 #include "cJSON.h"
@@ -2960,6 +2961,7 @@ static esp_err_t api_post_preferences_handler(httpd_req_t *req) {
     config_server_load_preferences();
     power_mgr_load_preferences();
     auto_updater_load_preferences();
+    remote_climate_load_preferences();
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, "{\"status\":\"success\",\"message\":\"Preferences saved to device.\"}");
     return ESP_OK;
@@ -3233,6 +3235,19 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
         else wakeup_str = "other";
     }
     cJSON_AddStringToObject(root, "wakeup_cause", wakeup_str);
+
+    remote_climate_handoff_cfg_t rc_handoff = {};
+    remote_climate_get_handoff_config(&rc_handoff);
+    cJSON *ho_obj = cJSON_CreateObject();
+    if (ho_obj) {
+        cJSON_AddBoolToObject(ho_obj, "enabled", rc_handoff.enabled);
+        cJSON_AddBoolToObject(ho_obj, "temperature", rc_handoff.temperature);
+        cJSON_AddBoolToObject(ho_obj, "steering_heat", rc_handoff.steering_heat);
+        cJSON_AddBoolToObject(ho_obj, "seats", rc_handoff.seats);
+        cJSON_AddBoolToObject(ho_obj, "rear_defrost", rc_handoff.rear_defrost);
+        cJSON_AddBoolToObject(ho_obj, "front_defrost", rc_handoff.front_defrost);
+        cJSON_AddItemToObject(root, "remote_climate_handoff", ho_obj);
+    }
 
     const RtcCrashInfo* crash = get_rtc_crash_info();
     if (crash && crash->magic == RTC_CRASH_MAGIC) {

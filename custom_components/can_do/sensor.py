@@ -764,19 +764,32 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
             if len(payload) >= 1:
                 return int(payload[0])
 
-        # 1C. Climate Target Temperatures (0x380 Byte D4=Driver, D5=Passenger)
+        # 1C. Climate Target Temperatures (0x380: D1-D3 CRC16 + counter, D4/D5=Driver °C/°F, D6/D7=Passenger °C/°F)
         if "temp" in cid and self.state_can_id and self.state_can_id.lower() == "0x380":
-            state_byte = net.get("state_byte", "D2")
+            state_byte = net.get("state_byte", "D5")
             idx = get_d_index(state_byte)
-            # Live EV6: D1-D2 CRC16, D3 alive counter, D4=Driver, D5=Passenger setpoint.
-            # Legacy D2/D3 layout only when no CRC/counter is present (D1 == 0 and D4/D5 == 0).
-            if len(payload) >= 5 and not (payload[0] == 0 and payload[3] == 0 and payload[4] == 0):
-                idx = {1: 3, 2: 4}.get(idx, idx)
+            is_f = getattr(self, "_attr_native_unit_of_measurement", None) == UnitOfTemperature.FAHRENHEIT
+            # Legacy D2/D3 layout only when no CRC/counter is present (D1 == 0 and D4..D7 == 0).
+            is_legacy = (
+                len(payload) >= 4
+                and payload[0] == 0
+                and all(payload[i] == 0 for i in range(3, min(7, len(payload))))
+            )
+            if is_legacy:
+                candidate_idxs = [1] if idx in (1, 3, 4) else [2]
+            elif idx in (1, 3, 4):
+                candidate_idxs = [4, 3] if is_f else [3, 4]
+            else:
+                candidate_idxs = [6, 5] if is_f else [5, 6]
+            for cand in candidate_idxs:
+                if 0 <= cand < len(payload) and 0x06 <= payload[cand] <= 0x1A:
+                    idx = cand
+                    break
             if 0 <= idx < len(payload):
                 raw = payload[idx]
                 if 0x06 <= raw <= 0x1A:
                     # 0x06 = 17.0°C / 62°F, each step is 0.5°C / 1°F
-                    if getattr(self, "_attr_native_unit_of_measurement", None) == UnitOfTemperature.FAHRENHEIT:
+                    if is_f:
                         return 62 + (raw - 0x06)
                     return round(17.0 + (raw - 0x06) * 0.5, 1)
 

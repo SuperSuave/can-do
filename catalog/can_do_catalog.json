@@ -1,5 +1,5 @@
 {
-  "can_do_version": "2026.12.28-r009",
+  "can_do_version": "2026.12.27-r010",
   "vehicles": [
     {
       "id": "all_egmp",
@@ -2285,16 +2285,17 @@
         "action"
       ],
       "contributor": {
-        "name": "Electroniq Buttons Community",
-        "github": "",
-        "notes": "Driver cabin target temperature. State on CAN ID 0x380 Byte D2, Command on CAN ID 0x4A0 Byte D2 (Range 0x06 to 0x1A: 62°F to 82°F in 1°F increments, raw = temp_F - 56)."
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: 0x380 D1-D3 are CRC16 + counter; Driver target temp is D4 (°C) / D5 (°F), raw = temp_F - 56 (0x06..0x1A = 62..82°F, 0x0F = 71°F). Direct setpoint TX on 0x4A0 Byte D2; step up/down on 0x49F D1 (0x7F+/0xBF-)."
       },
       "network": {
         "bus": 0,
         "type": "can_rx_tx",
         "state_can_id": "0x380",
         "action_can_id": "0x4A0",
-        "state_byte": "D2",
+        "state_byte": "D5",
         "action_byte": "D2",
         "min": 62,
         "max": 82,
@@ -2302,7 +2303,13 @@
         "unit": "°F",
         "raw_min": "0x06",
         "raw_max": "0x1A",
-        "delay_ms": 20
+        "delay_ms": 20,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ]
       },
       "subcategory": "HVAC Controls",
       "action_can_id": "0x4A0",
@@ -2327,16 +2334,17 @@
         "action"
       ],
       "contributor": {
-        "name": "Electroniq Buttons Community",
-        "github": "",
-        "notes": "Passenger cabin target temperature. State on CAN ID 0x380 Byte D3, Command on CAN ID 0x4A0 Byte D8 (Range 0x06 to 0x1A: 62°F to 82°F in 1°F increments, raw = temp_F - 56)."
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: 0x380 D1-D3 are CRC16 + counter; Passenger target temp is D6 (°C) / D7 (°F), raw = temp_F - 56 (0x06..0x1A = 62..82°F, 0x0F = 71°F). Direct setpoint TX on 0x4A0 Byte D8; step up/down on 0x49F D1 (0xDF+/0xEF-)."
       },
       "network": {
         "bus": 0,
         "type": "can_rx_tx",
         "state_can_id": "0x380",
         "action_can_id": "0x4A0",
-        "state_byte": "D3",
+        "state_byte": "D7",
         "action_byte": "D8",
         "min": 62,
         "max": 82,
@@ -2344,7 +2352,13 @@
         "unit": "°F",
         "raw_min": "0x06",
         "raw_max": "0x1A",
-        "delay_ms": 20
+        "delay_ms": 20,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ]
       },
       "subcategory": "HVAC Controls",
       "action_can_id": "0x4A0",
@@ -2364,26 +2378,42 @@
       "category": "Climate & Comfort",
       "roles": [
         "action",
-        "state"
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
       ],
       "contributor": {
-        "name": "Electroniq Buttons Community",
-        "github": "",
-        "notes": "Sync passenger zone temperature to driver on CAN ID 0x4A0 Byte D4 value 0x0B"
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x4A0 Byte D4 (0x0B=Sync On, 0x07=Sync Off, release 0xFF). Live RX on 0x383 Byte D4[5:4] (mask 0x30: 0x10=On, 0x00=Off)."
       },
       "network": {
         "bus": 0,
-        "type": "can_tx",
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
         "action_can_id": "0x4A0",
-        "delay_ms": 20
+        "state_can_id": "0x383",
+        "state_byte": "D4",
+        "state_mask": "0x30",
+        "delay_ms": 35
       },
       "options": [
         {
           "label": "Sync Passenger to Driver",
+          "match": {
+            "D4": "0x10"
+          },
+          "mask": "0x30",
           "payload": {
             "D4": "0x0B"
           },
-          "mask": "0xFF",
           "default": true,
           "steps": [
             {
@@ -2391,43 +2421,47 @@
                 "D4": "0x0B"
               },
               "repeat": 3,
-              "delay_ms": 20
+              "delay_ms": 35
             },
             {
               "payload": {
                 "D4": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 20
+              "delay_ms": 35
             }
           ]
         },
         {
           "label": "Dual Split / Sync Off",
+          "match": {
+            "D4": "0x00"
+          },
+          "mask": "0x30",
           "payload": {
             "D4": "0x07"
           },
-          "mask": "0xFF",
           "steps": [
             {
               "payload": {
                 "D4": "0x07"
               },
               "repeat": 3,
-              "delay_ms": 20
+              "delay_ms": 35
             },
             {
               "payload": {
                 "D4": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 20
+              "delay_ms": 35
             }
           ]
         }
       ],
       "subcategory": "HVAC Controls",
-      "action_can_id": "0x4A0"
+      "action_can_id": "0x4A0",
+      "state_can_id": "0x383"
     },
     {
       "id": "climate_fan_active",
@@ -2462,9 +2496,9 @@
     {
       "id": "climate_recirc_on",
       "ha_metadata": {
-        "name": "Cabin Recirculation Toggled",
-        "domain": "binary_sensor",
-        "icon": "mdi:thermostat"
+        "name": "Cabin Air Recirculation",
+        "domain": "switch",
+        "icon": "mdi:air-conditioner"
       },
       "tags": [
         "all_egmp"
@@ -2472,35 +2506,132 @@
       "category": "Climate & Comfort",
       "network": {
         "bus": 0,
-        "type": "can_rx",
-        "state_can_id": "0x31B"
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "action_can_id": "0x49F",
+        "state_can_id": "0x384",
+        "state_byte": "D8",
+        "state_mask": "0x30",
+        "delay_ms": 40
       },
       "options": [
         {
           "label": "Recirculation On",
           "match": {
-            "D5": "0x40"
+            "D8": "0x10"
           },
-          "mask": "0x40",
+          "mask": "0x30",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xF7",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xF7",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
           "default": true
         },
         {
           "label": "Recirculation Off",
           "match": {
-            "D5": "0x00"
+            "D8": "0x20"
           },
-          "mask": "0x40"
+          "mask": "0x30",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xF3",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xF3",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
         }
       ],
       "roles": [
-        "trigger"
+        "action",
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
       ],
       "contributor": {
-        "name": "Unknown",
-        "github": ""
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x49F Byte D5 (0xF7=Recirc, 0xF3=Fresh, 3x cmd + 3x FF release @ 40ms). Live RX on 0x384 Byte D8[5:4] (mask 0x30: 0x10=Recirc, 0x20=Fresh; also mirrored on 0x382 D7 & 0x0C: 0x04/0x08). Replaces broken 0x31B D5 & 0x40."
       },
       "subcategory": "HVAC Controls",
-      "state_can_id": "0x31B"
+      "state_can_id": "0x384",
+      "action_can_id": "0x49F"
     },
     {
       "id": "remote_climate_state",
@@ -9663,141 +9794,380 @@
       "category": "Climate & Comfort",
       "subcategory": "HVAC Controls",
       "roles": [
+        "action",
+        "sensor",
+        "state",
         "trigger",
-        "condition",
-        "action"
+        "condition"
       ],
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
         "type": "can_rx_tx",
-        "state_can_id": "0x31B",
         "action_can_id": "0x49F",
-        "delay_ms": 25
+        "state_can_id": "0x382",
+        "state_byte": "D4",
+        "state_mask": "0x0F",
+        "delay_ms": 40
       },
       "options": [
         {
           "label": "Auto",
           "match": {
-            "D4": "0x00"
+            "D4": "0x08"
+          },
+          "mask": "0x0F",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0x7F",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D5": "0x7F"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x7F",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
+              "delay_ms": 40,
               "can_id": "0x49F"
             },
             {
               "payload": {
-                "D5": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
+              "delay_ms": 40,
               "can_id": "0x49F"
             }
           ],
-          "mask": "0xF0",
           "default": true
         },
         {
           "label": "Body / Face Vents",
           "match": {
-            "D4": "0x10"
+            "D4": "0x01"
+          },
+          "mask": "0x0F",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0x1F",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D4": "0x1F"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x1F",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
+              "delay_ms": 40,
               "can_id": "0x49F"
             },
             {
               "payload": {
-                "D4": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
+              "delay_ms": 40,
               "can_id": "0x49F"
             }
-          ],
-          "mask": "0xF0"
+          ]
         },
         {
           "label": "Body & Legs",
           "match": {
-            "D4": "0x20"
+            "D4": "0x02"
+          },
+          "mask": "0x0F",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0x2F",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D4": "0x2F"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x2F",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
+              "delay_ms": 40,
               "can_id": "0x49F"
             },
             {
               "payload": {
-                "D4": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
+              "delay_ms": 40,
               "can_id": "0x49F"
             }
-          ],
-          "mask": "0xF0"
+          ]
         },
         {
           "label": "Legs / Floor Vents",
           "match": {
-            "D4": "0x30"
+            "D4": "0x03"
+          },
+          "mask": "0x0F",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0x3F",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D4": "0x3F"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x3F",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
+              "delay_ms": 40,
               "can_id": "0x49F"
             },
             {
               "payload": {
-                "D4": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
+              "delay_ms": 40,
               "can_id": "0x49F"
             }
-          ],
-          "mask": "0xF0"
+          ]
         },
         {
           "label": "Legs & Windshield Defrost",
           "match": {
-            "D4": "0x40"
+            "D4": "0x04"
+          },
+          "mask": "0x0F",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0x4F",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D4": "0x4F"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0x4F",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
+              "delay_ms": 40,
               "can_id": "0x49F"
             },
             {
               "payload": {
-                "D4": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
+              "delay_ms": 40,
               "can_id": "0x49F"
             }
-          ],
-          "mask": "0xF0"
+          ]
+        },
+        {
+          "label": "Windshield Defrost",
+          "match": {
+            "D4": "0x05"
+          },
+          "mask": "0x0F",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xF7",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xF7",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40,
+              "can_id": "0x49F"
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40,
+              "can_id": "0x49F"
+            }
+          ]
+        },
+        {
+          "label": "Off",
+          "match": {
+            "D4": "0x00"
+          },
+          "mask": "0x0F",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xDF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xDF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40,
+              "can_id": "0x49F"
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40,
+              "can_id": "0x49F"
+            }
+          ]
         }
       ],
       "contributor": {
-        "name": "Tichael",
-        "github": "tichael",
-        "notes": "HVAC vent airflow distribution state"
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x49F (D4: 0x1F Face, 0x2F Face+Floor, 0x3F Floor, 0x4F Floor+Defrost; D5: 0x7F Auto, 0xDF Off; D6: 0xF7 Defrost; 3x cmd + 3x FF release @ 40ms). Live RX on 0x382 Byte D4[3:0] (mask 0x0F: 0x00 Off, 0x01 Face, 0x02 Face+Floor, 0x03 Floor, 0x04 Floor+Defrost, 0x05 Defrost, 0x08 Auto). Replaces broken 0x31B D4 & 0xF0."
       },
-      "state_can_id": "0x31B",
+      "state_can_id": "0x382",
       "action_can_id": "0x49F"
     },
     {
@@ -12305,7 +12675,7 @@
         "name": "SuaveEV",
         "github": "supersuave",
         "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0 & 1: DATC_07_200ms frame 0x384 Byte D4[3:0] (mask 0x0F, 5 Hz) reports 0x00=Off and 0x02..0x09=Speeds 1–8 (matching 0x31B D4[3:0] at 5x update rate)."
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0 & 1: DATC_07_200ms frame 0x384 Byte D4[3:0] (mask 0x0F, 5 Hz) reports 0x00=Off, 0x02..0x09=Speeds 1–8, and 0x0A=Auto."
       },
       "network": {
         "bus": 0,
@@ -12376,6 +12746,13 @@
           "label": "Speed 8 (Max)",
           "match": {
             "D4": "0x09"
+          },
+          "mask": "0x0F"
+        },
+        {
+          "label": "Auto",
+          "match": {
+            "D4": "0x0A"
           },
           "mask": "0x0F"
         }
@@ -12482,6 +12859,13 @@
               "label": "Speed 8 (Max)",
               "match": {
                 "D4": "0x09"
+              },
+              "mask": "0x0F"
+            },
+            {
+              "label": "Auto",
+              "match": {
+                "D4": "0x0A"
               },
               "mask": "0x0F"
             }
@@ -14606,43 +14990,76 @@
       "roles": [
         "action",
         "sensor",
-        "state"
+        "state",
+        "trigger",
+        "condition"
       ],
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
         "type": "can_rx_tx",
-        "state_can_id": "0x465",
         "action_can_id": "0x41D",
-        "delay_ms": 25
+        "state_can_id": "0x384",
+        "state_byte": "D5",
+        "state_mask": "0x30",
+        "delay_ms": 40
       },
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Driver Only HVAC toggle: commands via 0x41D Byte D5 (0xFD=On, 0xFC=Off, followed by 0xFF release). Status monitored from Climate_Button_Status frame 0x465 Byte D7 (0x04=On, 0x0C=Off)."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x41D Byte D5 (0xFD=On, 0xFC=Off, 3x cmd + 3x FF release @ 40ms). Live RX on 0x384 Byte D5[5:4] (mask 0x30: 0x10=On, 0x00=Off). Replaces 0x465 which had 0 frames."
       },
       "options": [
         {
           "label": "Driver Only Off",
           "match": {
-            "D7": "0x0C"
+            "D5": "0x00"
           },
+          "mask": "0x30",
           "payload": {
-            "D5": "0xFC"
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFC",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D5": "0xFC"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFC",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": {
-                "D5": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "default": true
@@ -14650,31 +15067,53 @@
         {
           "label": "Driver Only On",
           "match": {
-            "D7": "0x04"
+            "D5": "0x10"
           },
+          "mask": "0x30",
           "payload": {
-            "D5": "0xFD"
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFD",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D5": "0xFD"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFD",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": {
-                "D5": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ]
         }
       ],
       "action_can_id": "0x41D",
-      "state_can_id": "0x465"
+      "state_can_id": "0x384"
     },
     {
       "id": "climate_heat_toggle",
@@ -14689,67 +15128,132 @@
       "category": "Climate & Comfort",
       "subcategory": "HVAC Controls",
       "roles": [
-        "action"
+        "action",
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
       ],
       "network": {
         "bus": 0,
-        "type": "can_tx",
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
         "action_can_id": "0x41D",
-        "delay_ms": 25
+        "state_can_id": "0x384",
+        "state_byte": "D5",
+        "state_mask": "0x03",
+        "delay_ms": 40
       },
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Cabin Heat toggle commanded via 0x41D Byte D5 (0xF7=On, 0xF3=Off, each repeated 3x followed by 0xFF x3 release)."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x41D Byte D5 (0xF7=On, 0xF3=Off, 3x cmd + 3x FF release @ 40ms). Live RX on 0x384 Byte D5[1:0] (mask 0x03: 0x01=On, 0x00=Off)."
       },
       "options": [
         {
           "label": "Heat Off",
+          "match": {
+            "D5": "0x00"
+          },
+          "mask": "0x03",
           "payload": {
-            "D5": "0xF3"
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xF3",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D5": "0xF3"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xF3",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": {
-                "D5": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "default": true
         },
         {
           "label": "Heat On",
+          "match": {
+            "D5": "0x01"
+          },
+          "mask": "0x03",
           "payload": {
-            "D5": "0xF7"
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xF7",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D5": "0xF7"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xF7",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": {
-                "D5": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ]
         }
       ],
-      "action_can_id": "0x41D"
+      "action_can_id": "0x41D",
+      "state_can_id": "0x384"
     },
     {
       "id": "climate_ac_toggle",
@@ -14764,67 +15268,132 @@
       "category": "Climate & Comfort",
       "subcategory": "HVAC Controls",
       "roles": [
-        "action"
+        "action",
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
       ],
       "network": {
         "bus": 0,
-        "type": "can_tx",
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
         "action_can_id": "0x49F",
-        "delay_ms": 25
+        "state_can_id": "0x382",
+        "state_byte": "D7",
+        "state_mask": "0x03",
+        "delay_ms": 40
       },
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Cabin A/C compressor toggle commanded via 0x49F Byte D6 (0x7F=On, 0x3F=Off, each repeated 3x followed by 0xFF x3 release)."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x49F Byte D6 (0x7F=On, 0x3F=Off, 3x cmd + 3x FF release @ 40ms). Live RX on 0x382 Byte D7[1:0] (mask 0x03: 0x01=On, 0x00=Off)."
       },
       "options": [
         {
           "label": "A/C Off",
+          "match": {
+            "D7": "0x00"
+          },
+          "mask": "0x03",
           "payload": {
-            "D6": "0x3F"
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0x3F",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D6": "0x3F"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0x3F",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": {
-                "D6": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "default": true
         },
         {
           "label": "A/C On",
+          "match": {
+            "D7": "0x01"
+          },
+          "mask": "0x03",
           "payload": {
-            "D6": "0x7F"
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0x7F",
+            "D7": "0xFF",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D6": "0x7F"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0x7F",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": {
-                "D6": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ]
         }
       ],
-      "action_can_id": "0x49F"
+      "action_can_id": "0x49F",
+      "state_can_id": "0x382"
     },
     {
       "id": "climate_smart_ventilation",
@@ -14839,67 +15408,132 @@
       "category": "Climate & Comfort",
       "subcategory": "HVAC Controls",
       "roles": [
-        "action"
+        "action",
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
       ],
       "network": {
         "bus": 0,
-        "type": "can_tx",
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
         "action_can_id": "0x49F",
-        "delay_ms": 25
+        "state_can_id": "0x3B0",
+        "state_byte": "D4",
+        "state_mask": "0x0C",
+        "delay_ms": 40
       },
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Smart Ventilation toggle commanded via 0x49F Byte D7 (0xF7=On, 0xF3=Off, each repeated 3x followed by 0xFF x3 release)."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x49F Byte D7 (0xF7=On, 0xF3=Off, 3x cmd + 3x FF release @ 40ms). Live RX on 0x3B0 Byte D4[3:2] (mask 0x0C: 0x04=On, 0x00=Off)."
       },
       "options": [
         {
           "label": "Smart Ventilation Off",
+          "match": {
+            "D4": "0x00"
+          },
+          "mask": "0x0C",
           "payload": {
-            "D7": "0xF3"
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xF3",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D7": "0xF3"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xF3",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": {
-                "D7": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "default": true
         },
         {
           "label": "Smart Ventilation On",
+          "match": {
+            "D4": "0x04"
+          },
+          "mask": "0x0C",
           "payload": {
-            "D7": "0xF7"
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xF7",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D7": "0xF7"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xF7",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": {
-                "D7": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ]
         }
       ],
-      "action_can_id": "0x49F"
+      "action_can_id": "0x49F",
+      "state_can_id": "0x3B0"
     },
     {
       "id": "climate_auto_defrost",
@@ -14914,67 +15548,132 @@
       "category": "Climate & Comfort",
       "subcategory": "Defrost",
       "roles": [
-        "action"
+        "action",
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
       ],
       "network": {
         "bus": 0,
-        "type": "can_tx",
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
         "action_can_id": "0x49F",
-        "delay_ms": 25
+        "state_can_id": "0x383",
+        "state_byte": "D6",
+        "state_mask": "0x0C",
+        "delay_ms": 40
       },
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Auto Defrost toggle commanded via 0x49F Byte D7 (0xFD=On, 0xFC=Off, each repeated 3x followed by 0xFF x3 release)."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x49F Byte D7 (0xFD=On, 0xFC=Off, 3x cmd + 3x FF release @ 40ms). Live RX on 0x383 Byte D6[3:2] (mask 0x0C) is INVERTED on Gen 3 (0x00=On, 0x04=Off; confirmed in DatcBypassStatus.java)."
       },
       "options": [
         {
           "label": "Auto Defrost Off",
+          "match": {
+            "D6": "0x04"
+          },
+          "mask": "0x0C",
           "payload": {
-            "D7": "0xFC"
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFC",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D7": "0xFC"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFC",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": {
-                "D7": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ],
           "default": true
         },
         {
           "label": "Auto Defrost On",
+          "match": {
+            "D6": "0x00"
+          },
+          "mask": "0x0C",
           "payload": {
-            "D7": "0xFD"
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFD",
+            "D8": "0xFF"
           },
           "steps": [
             {
               "payload": {
-                "D7": "0xFD"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFD",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             },
             {
               "payload": {
-                "D7": "0xFF"
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
               },
               "repeat": 3,
-              "delay_ms": 25
+              "delay_ms": 40
             }
           ]
         }
       ],
-      "action_can_id": "0x49F"
+      "action_can_id": "0x49F",
+      "state_can_id": "0x383"
     },
     {
       "id": "climate_blower_speed_direct",
@@ -17751,6 +18450,948 @@
       "state_can_id": "0x455",
       "name": "Ambient Light Brightness",
       "type": "param_range"
+    },
+    {
+      "id": "climate_front_defrost",
+      "ha_metadata": {
+        "name": "Front Windshield Defrost",
+        "domain": "switch",
+        "icon": "mdi:car-defrost-front"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Climate & Comfort",
+      "subcategory": "Defrost",
+      "roles": [
+        "action",
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "action_can_id": "0x49F",
+        "state_can_id": "0x383",
+        "state_byte": "D5",
+        "state_mask": "0x18",
+        "delay_ms": 40
+      },
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x49F Byte D6 (0xF7=On, 0xF3=Off, 3x cmd + 3x FF release @ 40ms). Live RX on 0x383 Byte D5[4:3] (mask 0x18: 0x08=On, 0x00=Off; also sets 0x382 D4 & 0x0F = 0x05)."
+      },
+      "options": [
+        {
+          "label": "Front Defrost Off",
+          "match": {
+            "D5": "0x00"
+          },
+          "mask": "0x18",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xF3",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xF3",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "default": true
+        },
+        {
+          "label": "Front Defrost On",
+          "match": {
+            "D5": "0x08"
+          },
+          "mask": "0x18",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xF7",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xF7",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "action_can_id": "0x49F",
+      "state_can_id": "0x383"
+    },
+    {
+      "id": "climate_power",
+      "ha_metadata": {
+        "name": "Climate Power",
+        "domain": "switch",
+        "icon": "mdi:hvac"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Climate & Comfort",
+      "subcategory": "HVAC Controls",
+      "roles": [
+        "action",
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "action_can_id": "0x49F",
+        "state_can_id": "0x383",
+        "state_byte": "D5",
+        "state_mask": "0x07",
+        "delay_ms": 40
+      },
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x49F Byte D5 (0xDF=Climate Off, 0x7F=Wake/Auto On, 3x cmd + 3x FF release @ 40ms). Live RX on 0x383 Byte D5[2:0] (mask 0x07: 0x01=On, 0x02=Off; blower 0x384 D4 & 0x0F = 0x00 when Off)."
+      },
+      "options": [
+        {
+          "label": "Climate Off",
+          "match": {
+            "D5": "0x02"
+          },
+          "mask": "0x07",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xDF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xDF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "default": true
+        },
+        {
+          "label": "Climate On (Auto)",
+          "match": {
+            "D5": "0x01"
+          },
+          "mask": "0x07",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0x7F",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x7F",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "action_can_id": "0x49F",
+      "state_can_id": "0x383"
+    },
+    {
+      "id": "climate_auto_mode",
+      "ha_metadata": {
+        "name": "Climate Auto Mode & Level",
+        "domain": "sensor",
+        "icon": "mdi:fan-auto"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Climate & Comfort",
+      "subcategory": "HVAC Controls",
+      "roles": [
+        "action",
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "action_can_id": "0x49F",
+        "state_can_id": "0x384",
+        "state_byte": "D8",
+        "state_mask": "0x0F",
+        "delay_ms": 40
+      },
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x49F Byte D5=0x7F (3x + 3x FF release @ 40ms) turns Auto On and cycles Low -> Medium -> High. Live RX on 0x384 Byte D8[3:0] (mask 0x0F: 0x01=Off, 0x02=Auto Low, 0x03=Auto Medium, 0x04=Auto High); active flag also on 0x382 D6 & 0x0C (0x04=On, 0x00=Off)."
+      },
+      "options": [
+        {
+          "label": "Off",
+          "match": {
+            "D8": "0x01"
+          },
+          "mask": "0x0F",
+          "default": true
+        },
+        {
+          "label": "Auto Low",
+          "match": {
+            "D8": "0x02"
+          },
+          "mask": "0x0F",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0x7F",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x7F",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Auto Medium",
+          "match": {
+            "D8": "0x03"
+          },
+          "mask": "0x0F",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0x7F",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x7F",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Auto High",
+          "match": {
+            "D8": "0x04"
+          },
+          "mask": "0x0F",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0x7F",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x7F",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "action_can_id": "0x49F",
+      "state_can_id": "0x384"
+    },
+    {
+      "id": "climate_temp_step",
+      "ha_metadata": {
+        "name": "Cabin Temperature Step",
+        "domain": "button",
+        "icon": "mdi:thermometer-plus"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Climate & Comfort",
+      "subcategory": "HVAC Controls",
+      "roles": [
+        "action"
+      ],
+      "network": {
+        "bus": 0,
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_tx",
+        "action_can_id": "0x49F",
+        "delay_ms": 40
+      },
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x49F Byte D1 (0x7F=Driver+, 0xBF=Driver-, 0xDF=Passenger+, 0xEF=Passenger-, 3x cmd + 3x FF release @ 40ms). Target temp telemetry on 0x380 D4/D5 (Driver °C/°F) & D6/D7 (Passenger °C/°F)."
+      },
+      "options": [
+        {
+          "label": "Driver Temp Up",
+          "payload": {
+            "D1": "0x7F",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x7F",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "default": true
+        },
+        {
+          "label": "Driver Temp Down",
+          "payload": {
+            "D1": "0xBF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xBF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Passenger Temp Up",
+          "payload": {
+            "D1": "0xDF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xDF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Passenger Temp Down",
+          "payload": {
+            "D1": "0xEF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xEF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "action_can_id": "0x49F"
+    },
+    {
+      "id": "climate_blower_step",
+      "ha_metadata": {
+        "name": "Climate Blower Speed Step",
+        "domain": "button",
+        "icon": "mdi:fan-plus"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Climate & Comfort",
+      "subcategory": "Blower & Fans",
+      "roles": [
+        "action"
+      ],
+      "network": {
+        "bus": 0,
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_tx",
+        "action_can_id": "0x49F",
+        "delay_ms": 40
+      },
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: TX on 0x49F Byte D8 (0xF7=+1 step, 0xFB=-1 step, 3x cmd + 3x FF release @ 40ms). Live blower speed telemetry on 0x384 D4 & 0x0F (0x00=Off, 0x02..0x09=Speeds 1–8, 0x0A=Auto)."
+      },
+      "options": [
+        {
+          "label": "Blower Speed Up (+1)",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xF7"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xF7"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "default": true
+        },
+        {
+          "label": "Blower Speed Down (-1)",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFB"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFB"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "action_can_id": "0x49F"
+    },
+    {
+      "id": "climate_after_blow",
+      "ha_metadata": {
+        "name": "Climate After-Blow",
+        "domain": "switch",
+        "icon": "mdi:fan-clock"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Climate & Comfort",
+      "subcategory": "HVAC Controls",
+      "roles": [
+        "action",
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "action_can_id": "0x41D",
+        "state_can_id": "0x3B1",
+        "state_byte": "D7",
+        "state_mask": "0x30",
+        "delay_ms": 40
+      },
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 Kia EV6 Bus 0: USM After-Blow TX on 0x41D Byte D1 (0xFE=On, 0xFD=Off, 3x cmd + 3x FF release @ 40ms). Live RX on 0x3B1 Byte D7[5:4] (mask 0x30: 0x20=On, 0x10=Off)."
+      },
+      "options": [
+        {
+          "label": "After-Blow Off",
+          "match": {
+            "D7": "0x10"
+          },
+          "mask": "0x30",
+          "payload": {
+            "D1": "0xFD",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFD",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ],
+          "default": true
+        },
+        {
+          "label": "After-Blow On",
+          "match": {
+            "D7": "0x20"
+          },
+          "mask": "0x30",
+          "payload": {
+            "D1": "0xFE",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0xFF",
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFE",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0xFF",
+                "D6": "0xFF",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "action_can_id": "0x41D",
+      "state_can_id": "0x3B1"
     }
   ],
   "automations": [

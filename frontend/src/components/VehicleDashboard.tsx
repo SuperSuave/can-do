@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Tabs,
   Card,
+  Switch,
   Tooltip,
   ProgressBar,
   Modal,
@@ -14,7 +15,13 @@ import {
   ModalFooter
 } from '@heroui/react';
 import { Catalog, Command, Vehicle } from '../types/catalog';
-import { CanTopologyConfig, FeatureOverridesConfig } from '../types/settings';
+import {
+  CanTopologyConfig,
+  DEFAULT_REMOTE_CLIMATE_HANDOFF,
+  FeatureOverridesConfig,
+  normalizeRemoteClimateHandoff,
+  RemoteClimateHandoffPreferences,
+} from '../types/settings';
 import { isRunningOnDevice, resolveDeviceBaseUrl } from '../utils/hostUtils';
 import { resolveDashboardCommandRequest } from '../utils/dashboardCommands';
 import { CommandAvailability, getCommandAvailability, isBusConnected } from '../utils/busTopology';
@@ -206,6 +213,8 @@ export interface VehicleDashboardProps {
   min12vGateEnabled?: boolean;
   onNavigateToSettings?: () => void;
   onNavigateToPowerSettings?: () => void;
+  remoteClimateHandoff?: RemoteClimateHandoffPreferences;
+  onUpdateRemoteClimateHandoff?: (next: RemoteClimateHandoffPreferences) => void;
   externalTransport?: DashboardExternalTransport;
   onHoldFeedback?: (phase: HoldFeedbackPhase) => void;
   /** Time of the last live state update. Used to show an honest offline age. */
@@ -432,6 +441,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   min12vGateEnabled = true,
   onNavigateToSettings,
   onNavigateToPowerSettings,
+  remoteClimateHandoff,
+  onUpdateRemoteClimateHandoff,
   externalTransport,
   onHoldFeedback,
   lastUpdatedAtMs = null,
@@ -4396,6 +4407,85 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                               })}
                             </div>
                           </div>
+
+                          {/* Drive Start Handoff (Carry Over on EV Ready) */}
+                          {(() => {
+                            const handoff = normalizeRemoteClimateHandoff(
+                              remoteClimateHandoff ?? systemStatus?.remote_climate_handoff ?? DEFAULT_REMOTE_CLIMATE_HANDOFF
+                            );
+                            const updateHandoff = (patch: Partial<RemoteClimateHandoffPreferences>) => {
+                              onUpdateRemoteClimateHandoff?.(normalizeRemoteClimateHandoff({ ...handoff, ...patch }));
+                            };
+                            const splitItems: Array<{
+                              key: keyof Omit<RemoteClimateHandoffPreferences, 'enabled'>;
+                              label: string;
+                              visible?: boolean;
+                            }> = [
+                              { key: 'temperature', label: 'Cabin Temp' },
+                              { key: 'steering_heat', label: 'Heated Wheel', visible: hasHeatedWheel },
+                              { key: 'seats', label: 'Seat Comfort' },
+                              { key: 'rear_defrost', label: 'Rear & Mirrors' },
+                              { key: 'front_defrost', label: 'Front Defrost' },
+                            ];
+                            return (
+                              <div className="p-3.5 rounded-2xl dash-tactile-well space-y-3">
+                                <div className="flex items-center justify-between gap-3">
+                                  <div className="min-w-0">
+                                    <span className="text-xs font-semibold text-foreground block">
+                                      Keep Settings on Drive Start
+                                    </span>
+                                    <span className="text-[11px] text-muted leading-snug block mt-0.5">
+                                      Re-apply remote climate automatically when you press Start (EV Ready).
+                                    </span>
+                                  </div>
+                                  <Switch
+                                    id="remote-climate-handoff-master"
+                                    isSelected={handoff.enabled}
+                                    isDisabled={!onUpdateRemoteClimateHandoff}
+                                    onChange={(isSelected) => updateHandoff({ enabled: isSelected })}
+                                    size="sm"
+                                    aria-label="Keep remote climate settings on drive start"
+                                  >
+                                    <Switch.Content>
+                                      <Switch.Control>
+                                        <Switch.Thumb />
+                                      </Switch.Control>
+                                    </Switch.Content>
+                                  </Switch>
+                                </div>
+
+                                {handoff.enabled && (
+                                  <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-separator/40">
+                                    {splitItems
+                                      .filter(it => it.visible !== false)
+                                      .map(it => {
+                                        const active = handoff[it.key];
+                                        return (
+                                          <button
+                                            key={it.key}
+                                            id={`remote-climate-handoff-${it.key}`}
+                                            type="button"
+                                            aria-pressed={active}
+                                            disabled={!onUpdateRemoteClimateHandoff}
+                                            onClick={() => updateHandoff({ [it.key]: !active })}
+                                            className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                                              active
+                                                ? 'border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent'
+                                                : 'dash-tactile-btn text-muted hover:text-foreground'
+                                            }`}
+                                          >
+                                            <span className="truncate">{it.label}</span>
+                                            <span className="text-[10px] font-mono uppercase tracking-wider shrink-0">
+                                              {active ? 'On' : 'Off'}
+                                            </span>
+                                          </button>
+                                        );
+                                      })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
 
                           <p className="text-xs text-muted text-center">
                             Changes auto-save for press-and-hold quick start.

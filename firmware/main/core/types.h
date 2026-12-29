@@ -484,6 +484,11 @@ struct CanEntity {
     uint8_t bus = 0;
     uint8_t action_bus = 0;
     int8_t state_byte = -1;        // 0..7 (from D1..D8), -1 if unset or invalid
+    int8_t action_byte = -1;       // 0..7 (from D1..D8) for param_range TX, -1 if unset
+    int16_t range_min = 0;         // Physical min for param_range TX (e.g. 62)
+    int16_t range_max = 0;         // Physical max for param_range TX (e.g. 82)
+    uint8_t range_raw_min = 0;     // Raw CAN byte at range_min (e.g. 0x06)
+    uint8_t range_raw_max = 0;     // Raw CAN byte at range_max (e.g. 0x1A)
     uint8_t state_byte_length = 1; // 1 (default) or 2 (16-bit unsigned)
     bool state_big_endian = false; // false = "little" (default), true = "big"
     LogicalBus vehicle_bus = LogicalBus::M_CAN;

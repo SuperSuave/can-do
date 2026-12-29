@@ -1945,6 +1945,33 @@ bool parse_entity(cJSON* entity_json, CanEntity& out_entity, bool include_discov
             }
         }
 
+        cJSON* action_byte_item = cJSON_GetObjectItem(network, "action_byte");
+        if (cJSON_IsString(action_byte_item)) {
+            int ab_idx = get_d_index(action_byte_item->valuestring);
+            if (ab_idx >= 0) {
+                out_entity.action_byte = static_cast<int8_t>(ab_idx);
+            }
+        }
+
+        cJSON* min_item = cJSON_GetObjectItem(network, "min");
+        cJSON* max_item = cJSON_GetObjectItem(network, "max");
+        cJSON* raw_min_item = cJSON_GetObjectItem(network, "raw_min");
+        cJSON* raw_max_item = cJSON_GetObjectItem(network, "raw_max");
+        if (cJSON_IsNumber(min_item) && cJSON_IsNumber(max_item)) {
+            out_entity.range_min = static_cast<int16_t>(min_item->valueint);
+            out_entity.range_max = static_cast<int16_t>(max_item->valueint);
+        }
+        if (cJSON_IsString(raw_min_item)) {
+            out_entity.range_raw_min = parse_hex_string(raw_min_item->valuestring);
+        } else if (cJSON_IsNumber(raw_min_item)) {
+            out_entity.range_raw_min = static_cast<uint8_t>(clamp_u32(raw_min_item, 0, 255, 0));
+        }
+        if (cJSON_IsString(raw_max_item)) {
+            out_entity.range_raw_max = parse_hex_string(raw_max_item->valuestring);
+        } else if (cJSON_IsNumber(raw_max_item)) {
+            out_entity.range_raw_max = static_cast<uint8_t>(clamp_u32(raw_max_item, 0, 255, 0));
+        }
+
         cJSON* byte_len_item = cJSON_GetObjectItem(network, "byte_length");
         if (cJSON_IsNumber(byte_len_item)) {
             int bl = byte_len_item->valueint;

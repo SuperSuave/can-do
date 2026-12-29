@@ -32,6 +32,13 @@ import {
   type DashboardExternalTransport,
 } from '@frontend/components/VehicleDashboard';
 import type { SystemStatusSnapshot } from '@frontend/utils/systemStatus';
+import {
+  DEFAULT_REMOTE_CLIMATE_HANDOFF,
+  getUserPreferences,
+  normalizeRemoteClimateHandoff,
+  saveUserPreferencesLocalOnly,
+  type RemoteClimateHandoffPreferences,
+} from '@frontend/types/settings';
 import { ACTIVITY_STATUS_LABELS, type ActivityEntry } from '../ble/activityLog';
 import type { DepartureSchedule } from '../ble/departureSchedules';
 import type { HealthReportInput } from '../ble/healthReport';
@@ -265,6 +272,34 @@ export function Dashboard({
   onSendAbrpNow,
 }: DashboardProps) {
   const [activeView, setActiveView] = useState<'vehicle' | 'automations'>('vehicle');
+  const [remoteClimateHandoff, setRemoteClimateHandoff] = useState<RemoteClimateHandoffPreferences>(() =>
+    normalizeRemoteClimateHandoff(getUserPreferences().remote_climate_handoff ?? DEFAULT_REMOTE_CLIMATE_HANDOFF)
+  );
+
+  // Sync handoff config from live ESP32 entity state broadcasts (BLE / Remote MQTT)
+  const liveHandoffRaw = entityStates['remote_climate_handoff'];
+  React.useEffect(() => {
+    if (typeof liveHandoffRaw === 'string' && liveHandoffRaw.trim().startsWith('{')) {
+      try {
+        const norm = normalizeRemoteClimateHandoff(JSON.parse(liveHandoffRaw));
+        setRemoteClimateHandoff(norm);
+        saveUserPreferencesLocalOnly({ remote_climate_handoff: norm });
+      } catch {
+        // Ignore malformed JSON
+      }
+    }
+  }, [liveHandoffRaw]);
+
+  const handleUpdateRemoteClimateHandoff = (next: RemoteClimateHandoffPreferences) => {
+    const clean = normalizeRemoteClimateHandoff(next);
+    setRemoteClimateHandoff(clean);
+    saveUserPreferencesLocalOnly({ remote_climate_handoff: clean });
+    void sendCommand(
+      'remote_climate_handoff',
+      JSON.stringify(clean),
+      clean.enabled ? 'Enable Drive Start Climate Handoff' : 'Disable Drive Start Climate Handoff'
+    );
+  };
   const [paakModalOpen, setPaakModalOpen] = useState(false);
   const [calibrationOpen, setCalibrationOpen] = useState(false);
   const [quickAccessOpen, setQuickAccessOpen] = useState(false);
@@ -732,6 +767,8 @@ export function Dashboard({
             lastUpdatedAtMs={lastStateUpdateMs}
             onNavigateToAutomations={() => setActiveView('automations')}
             onNavigateToSettings={() => onOpenWizard('wifi')}
+            remoteClimateHandoff={remoteClimateHandoff}
+            onUpdateRemoteClimateHandoff={handleUpdateRemoteClimateHandoff}
             onHoldFeedback={(phase) => {
               void triggerHoldHaptic(phase, paakSettings.hapticFeedback);
             }}

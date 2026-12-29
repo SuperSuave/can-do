@@ -2,6 +2,7 @@ import type { CanPortBusId } from '../types/catalog';
 import {
   CanTopologyConfig,
   RemoteBusesConfig,
+  RemoteClimateHandoffPreferences,
   normalizeRemoteBuses,
 } from '../types/settings';
 import { getEffectiveTopology, isVehicleBusId } from './busTopology';
@@ -63,6 +64,7 @@ export interface SystemStatusSnapshot {
     ready_count: number;
     remote_buses?: Record<string, { relay_id: string; port: number; ready: boolean }>;
   };
+  remote_climate_handoff?: RemoteClimateHandoffPreferences;
 }
 
 /**

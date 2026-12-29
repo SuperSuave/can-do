@@ -49,6 +49,41 @@ export interface UpdateScheduleConfig {
   time: string; // "HH:MM", e.g. "03:00"
 }
 
+export interface RemoteClimateHandoffPreferences {
+  enabled: boolean;
+  temperature: boolean;
+  steering_heat: boolean;
+  seats: boolean;
+  rear_defrost: boolean;
+  front_defrost: boolean;
+}
+
+export const DEFAULT_REMOTE_CLIMATE_HANDOFF: RemoteClimateHandoffPreferences = {
+  enabled: false,
+  temperature: true,
+  steering_heat: true,
+  seats: true,
+  rear_defrost: true,
+  front_defrost: false,
+};
+
+export function normalizeRemoteClimateHandoff(
+  raw?: Partial<RemoteClimateHandoffPreferences> | null
+): RemoteClimateHandoffPreferences {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    enabled: typeof src.enabled === 'boolean' ? src.enabled : DEFAULT_REMOTE_CLIMATE_HANDOFF.enabled,
+    temperature: typeof src.temperature === 'boolean' ? src.temperature : DEFAULT_REMOTE_CLIMATE_HANDOFF.temperature,
+    steering_heat:
+      typeof src.steering_heat === 'boolean' ? src.steering_heat : DEFAULT_REMOTE_CLIMATE_HANDOFF.steering_heat,
+    seats: typeof src.seats === 'boolean' ? src.seats : DEFAULT_REMOTE_CLIMATE_HANDOFF.seats,
+    rear_defrost:
+      typeof src.rear_defrost === 'boolean' ? src.rear_defrost : DEFAULT_REMOTE_CLIMATE_HANDOFF.rear_defrost,
+    front_defrost:
+      typeof src.front_defrost === 'boolean' ? src.front_defrost : DEFAULT_REMOTE_CLIMATE_HANDOFF.front_defrost,
+  };
+}
+
 export interface UserPreferences {
   theme?: 'light' | 'dark';
   onboarding_completed: boolean;
@@ -72,6 +107,7 @@ export interface UserPreferences {
   can_topology?: CanTopologyConfig;
   mitm_bridge_enabled?: boolean;
   feature_overrides?: FeatureOverridesConfig;
+  remote_climate_handoff?: RemoteClimateHandoffPreferences;
 }
 
 export const STORAGE_KEY_USER_PREFERENCES = 'can_do_user_preferences';
@@ -185,6 +221,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
     add: [],
     remove: [],
   },
+  remote_climate_handoff: { ...DEFAULT_REMOTE_CLIMATE_HANDOFF },
 };
 
 export function getUserPreferences(): UserPreferences {
@@ -217,6 +254,7 @@ export function getUserPreferences(): UserPreferences {
         ...DEFAULT_USER_PREFERENCES.update_schedule,
         ...(parsed.update_schedule || {}),
       },
+      remote_climate_handoff: normalizeRemoteClimateHandoff(parsed.remote_climate_handoff),
     };
   } catch (e) {
     console.error('Failed to parse user preferences from localStorage', e);
@@ -293,6 +331,9 @@ export async function fetchDevicePreferences(
           ...(basePrefs.update_schedule || {}),
           ...(data.update_schedule || {}),
         },
+        remote_climate_handoff: normalizeRemoteClimateHandoff(
+          data.remote_climate_handoff ?? basePrefs.remote_climate_handoff
+        ),
       };
       try {
         localStorage.setItem(STORAGE_KEY_USER_PREFERENCES, JSON.stringify(merged));
@@ -375,6 +416,10 @@ function mergeUserPreferences(current: UserPreferences, prefs: Partial<UserPrefe
       ...current.update_schedule,
       ...(prefs.update_schedule || {}),
     },
+    remote_climate_handoff: normalizeRemoteClimateHandoff({
+      ...(current.remote_climate_handoff || DEFAULT_REMOTE_CLIMATE_HANDOFF),
+      ...(prefs.remote_climate_handoff || {}),
+    }),
   };
 }
 

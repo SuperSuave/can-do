@@ -78,17 +78,20 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
     async def async_added_to_hass(self) -> None:
         """Register CAN state listener and auxiliary telemetry listeners."""
         await super().async_added_to_hass()
-        # Listen to ambient temp (0x31C, 0x227, 0x226, outdoor_temperature), climate telemetry (0x31B, 0x541, 0x418, 0x465, 0x496, 0x49C, 0x475, 0x438, 0x453, 0x587),
-        # VCU HVAC/contactor status (0x2AD, 0x2AE), DATC blower (0x384), TMU (0x39B), and direct entity state keys.
+        # Listen to ambient temp (0x31C, 0x227, 0x226, outdoor_temperature), climate telemetry (0x382, 0x383, 0x384, 0x3B0, 0x3B1, 0x31B, 0x414, 0x541, 0x418, 0x465, 0x496, 0x49C, 0x475, 0x438, 0x453, 0x587),
+        # VCU HVAC/contactor status (0x2AD, 0x2AE), TMU (0x39B), and direct entity state keys.
         aux_ids = (
             "0x31c", "0x227", "0x226", "outdoor_temperature",
+            "0x382", "0x383", "0x384", "0x3b0", "0x3b1",
             "0x31b", "0x414", "0x541", "0x418", "0x465", "0x496", "0x49c", "0x475",
-            "0x438", "0x453", "0x587", "0x2ad", "0x2ae", "0x384", "0x39b",
+            "0x438", "0x453", "0x587", "0x2ad", "0x2ae", "0x39b",
             "drivers_seat_comfort", "passengers_seat_comfort",
             "rear_left_seat_comfort", "rear_right_seat_comfort",
             "climate_driver_only_toggle", "heated_steering_wheel_toggle",
-            "climate_rear_defrost", "remote_climate_state",
-            "remote_climate", "remote_climate_tmu",
+            "climate_rear_defrost", "climate_front_defrost", "climate_ac_toggle",
+            "climate_heat_toggle", "climate_sync_toggle", "climate_recirc_on",
+            "climate_power", "climate_auto_mode", "climate_airflow_direction",
+            "remote_climate_state", "remote_climate", "remote_climate_tmu",
         )
         for aux_id in aux_ids:
             if not self.state_can_id or aux_id != self.state_can_id.lower():
@@ -139,10 +142,16 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
                 return True
 
         # 2. Check DATC Blower Fan Speed & active flag (0x384 / DATC_07_200ms Byte D4[3:0])
-        # Note: D1 is CRC; D4[3:0] is 0x00=Off, 0x02..0x09=Speeds 1–8 (0x0A in legacy remote-climate tests)
+        # Note: D1 is CRC; D4[3:0] is 0x00=Off, 0x02..0x09=Speeds 1–8, 0x0A=Auto
         p_384 = self.coordinator.get_can_payload("0x384")
         if p_384 and len(p_384) >= 4:
             if (p_384[3] & 0x0F) > 0:
+                return True
+
+        # 2b. Check DATC Climate Power (0x383 Byte D5[2:0]: 0x01=On, 0x02=Off)
+        p_383 = self.coordinator.get_can_payload("0x383")
+        if p_383 and len(p_383) >= 5:
+            if (p_383[4] & 0x07) == 0x01:
                 return True
 
         # 3. Check VCU Aircon Controller Status (0x02AD / VCU_04_100ms_3 Byte D1 bits 2-3)
@@ -234,13 +243,34 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             return self._target_temp
 
         idx = get_d_index(self.state_byte)
-        if (
-            str(self.state_can_id).lower() == "0x380"
-            and len(payload) >= 5
-            and not (payload[0] == 0 and payload[3] == 0 and payload[4] == 0)
-        ):
-            # Live EV6: D1-D2 CRC16, D3 counter, D4=Driver, D5=Passenger setpoint.
-            idx = {1: 3, 2: 4}.get(idx, idx)
+        if str(self.state_can_id).lower() == "0x380":
+            # Live EV6: D1-D3 CRC16 + counter, D4/D5=Driver (°C/°F), D6/D7=Passenger (°C/°F).
+            # Legacy test frames have D1==0 and D4..D7==0 with D2/D3 holding setpoints.
+            is_legacy = (
+                len(payload) >= 4
+                and payload[0] == 0
+                and all(payload[i] == 0 for i in range(3, min(7, len(payload))))
+            )
+            if is_legacy:
+                candidate_idxs = [1] if idx in (1, 3, 4) else [2]
+            else:
+                # Prefer °F byte (D5/D7) or °C byte (D4/D6) matching HA unit, with cross-fallback
+                if idx in (1, 3, 4):
+                    candidate_idxs = (
+                        [4, 3]
+                        if self.native_temperature_unit == UnitOfTemperature.FAHRENHEIT
+                        else [3, 4]
+                    )
+                else:
+                    candidate_idxs = (
+                        [6, 5]
+                        if self.native_temperature_unit == UnitOfTemperature.FAHRENHEIT
+                        else [5, 6]
+                    )
+            for cand in candidate_idxs:
+                if 0 <= cand < len(payload) and 0x06 <= payload[cand] <= 0x1A:
+                    idx = cand
+                    break
         if 0 <= idx < len(payload):
             raw = payload[idx]
             if 0x06 <= raw <= 0x1A:
@@ -256,10 +286,15 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
         """Return rich climate telemetry attributes."""
         attrs: dict[str, Any] = {}
 
-        # 1. HVAC Blower Fan Speed & Airflow (0x31B Byte D4)
+        # 1. HVAC Blower Fan Speed (0x384 D4[3:0] primary, 0x31B D4[3:0] fallback)
+        p_384 = self.coordinator.get_can_payload("0x384")
+        p_382 = self.coordinator.get_can_payload("0x382")
+        p_383 = self.coordinator.get_can_payload("0x383")
         p_31b = self.coordinator.get_can_payload("0x31b")
-        if p_31b and len(p_31b) >= 4:
-            fan_raw = p_31b[3] & 0x0F
+
+        fan_src = p_384 if (p_384 and len(p_384) >= 4) else p_31b
+        if fan_src and len(fan_src) >= 4:
+            fan_raw = fan_src[3] & 0x0F
             if fan_raw == 0:
                 attrs["fan_speed"] = "Off"
                 attrs["fan_speed_level"] = 0
@@ -267,7 +302,24 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
                 level = fan_raw - 1
                 attrs["fan_speed"] = f"Speed {level}"
                 attrs["fan_speed_level"] = level
+            elif fan_raw == 0x0A:
+                attrs["fan_speed"] = "Auto"
 
+        # 1b. Airflow Direction (live-verified 0x382 D4[3:0] primary, legacy 0x31B D4[7:4] fallback)
+        if p_382 and len(p_382) >= 4:
+            af_382 = p_382[3] & 0x0F
+            airflow_382_names = {
+                0x00: "Off",
+                0x01: "Body / Face Vents",
+                0x02: "Body & Legs",
+                0x03: "Legs / Floor Vents",
+                0x04: "Legs & Windshield Defrost",
+                0x05: "Windshield Defrost",
+                0x08: "Auto",
+            }
+            if af_382 in airflow_382_names:
+                attrs["airflow_direction"] = airflow_382_names[af_382]
+        elif p_31b and len(p_31b) >= 4:
             airflow_raw = p_31b[3] & 0xF0
             airflow_names = {
                 0x00: "Auto",
@@ -278,8 +330,27 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             }
             attrs["airflow_direction"] = airflow_names.get(airflow_raw, f"0x{airflow_raw:02X}")
 
-        if p_31b and len(p_31b) >= 5:
+        # 1c. Air Recirculation (live-verified 0x384 D8 & 0x30 primary, 0x382 D7 & 0x0C secondary, legacy 0x31B fallback)
+        if p_384 and len(p_384) >= 8 and (p_384[7] & 0x30) in (0x10, 0x20):
+            attrs["air_recirculation"] = (p_384[7] & 0x30) == 0x10
+        elif p_382 and len(p_382) >= 7 and (p_382[6] & 0x0C) in (0x04, 0x08):
+            attrs["air_recirculation"] = (p_382[6] & 0x0C) == 0x04
+        elif p_31b and len(p_31b) >= 5:
             attrs["air_recirculation"] = bool(p_31b[4] & 0x40)
+
+        # 1d. Live-verified DATC mode flags (A/C, Heat, Sync, Front Defrost, Auto Level)
+        if p_382 and len(p_382) >= 7:
+            attrs["ac_on"] = (p_382[6] & 0x03) == 0x01
+        if p_384 and len(p_384) >= 5:
+            attrs["heat_on"] = (p_384[4] & 0x03) == 0x01
+        if p_384 and len(p_384) >= 8:
+            auto_lvl = {0x01: "Off", 0x02: "Auto Low", 0x03: "Auto Medium", 0x04: "Auto High"}.get(p_384[7] & 0x0F)
+            if auto_lvl is not None:
+                attrs["auto_mode"] = auto_lvl
+        if p_383 and len(p_383) >= 4:
+            attrs["sync_on"] = (p_383[3] & 0x30) == 0x10
+        if p_383 and len(p_383) >= 5:
+            attrs["front_defrost"] = (p_383[4] & 0x18) == 0x08
 
         # 2. Rear Defroster (raw 0x414 D8[1:0] mask 0x03 ground truth, fallback 0x541, unless direct state is newer)
         defrost_direct = (
@@ -326,10 +397,13 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             if p_418 and len(p_418) >= 2:
                 attrs["heated_steering_wheel"] = "On" if ((p_418[1] & 0x0C) == 0x04) else "Off"
 
-        # 3b. Driver Only Climate Zone (raw 0x465 D7 ground truth unless direct state is newer)
+        # 3b. Driver Only Climate Zone (live-verified 0x384 D5 & 0x30 primary, legacy 0x465 D7 fallback)
         driver_only_direct = (
             self.coordinator.get_can_state("climate_driver_only_toggle")
-            if self.coordinator.prefer_direct_state("climate_driver_only_toggle", "0x465")
+            if (
+                self.coordinator.prefer_direct_state("climate_driver_only_toggle", "0x384")
+                and self.coordinator.prefer_direct_state("climate_driver_only_toggle", "0x465")
+            )
             else None
         )
         if isinstance(driver_only_direct, bool):
@@ -344,8 +418,12 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
                 attrs["driver_only"] = True
         else:
             p_465 = self.coordinator.get_can_payload("0x465")
-            if p_465 and len(p_465) >= 7:
+            if p_384 and len(p_384) >= 5 and (p_384[4] & 0x30) == 0x10:
+                attrs["driver_only"] = True
+            elif p_465 and len(p_465) >= 7:
                 attrs["driver_only"] = (p_465[6] & 0x0C) == 0x04
+            elif p_384 and len(p_384) >= 5:
+                attrs["driver_only"] = False
 
         # 4. Seat Comfort (0x496 / 0x49C / 0x475 Byte D1 or direct entity states)
         seat_map = {

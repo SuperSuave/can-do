@@ -81,6 +81,7 @@ import {
   FeatureOverridesConfig,
   getUserPreferences,
   normalizeCanTopology,
+  normalizeRemoteClimateHandoff,
   saveUserPreferences,
   saveUserPreferencesImmediate,
   saveUserPreferencesLocalOnly,
@@ -990,6 +991,18 @@ export default function App() {
       handleSyncPreferencesFromDevice({ timezone: deviceTz });
     }
   }, [liveSystemStatus?.timezone, userPreferences.timezone, handleSyncPreferencesFromDevice]);
+
+  // Keep Remote Climate drive-start handoff toggles aligned with live device status
+  const lastStatusHandoffSigRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const rawHo = liveSystemStatus?.remote_climate_handoff;
+    if (!rawHo) return;
+    const norm = normalizeRemoteClimateHandoff(rawHo);
+    const sig = JSON.stringify(norm);
+    if (sig === lastStatusHandoffSigRef.current) return;
+    lastStatusHandoffSigRef.current = sig;
+    handleSyncPreferencesFromDevice({ remote_climate_handoff: norm });
+  }, [liveSystemStatus?.remote_climate_handoff, handleSyncPreferencesFromDevice]);
 
   // Keep browser CAN wiring, MITM bridge state, and BLE relay bindings aligned with live device status
   // (recovers cleanly if initial /api/preferences raced with boot or another client changed wiring).
@@ -2174,6 +2187,10 @@ export default function App() {
         min12vGateEnabled={userPreferences.min_12v_gate_enabled !== false}
         onNavigateToSettings={handleNavigateToBusWiring}
         onNavigateToPowerSettings={handleNavigateToPowerSettings}
+        remoteClimateHandoff={userPreferences.remote_climate_handoff}
+        onUpdateRemoteClimateHandoff={(next) =>
+          handleUpdatePreferences({ remote_climate_handoff: next })
+        }
       />
     ) : (
       /* Device Console Tab */

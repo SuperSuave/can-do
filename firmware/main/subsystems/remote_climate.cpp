@@ -1,4 +1,5 @@
 #include "remote_climate.h"
+#include "remote_climate_handoff.h"
 #include "remote_climate_plan.h"
 #include "can.h"
 #include "can_engine.h"
@@ -7,6 +8,8 @@
 #include "mqtt_mgr.h"
 #include "power_mgr.h"
 #include "relay_link.h"
+#include "track_popup.h"
+#include "cJSON.h"
 #include "driver/twai.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -17,6 +20,7 @@
 #include "freertos/semphr.h"
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -76,6 +80,23 @@ static RelayPlanEntry* s_plan_entries = nullptr; // PSRAM-allocated once in remo
 
 static SemaphoreHandle_t s_climate_mutex{nullptr};
 static TaskHandle_t      s_climate_task_handle{nullptr};
+
+// Remote Climate -> Drive Start (EV Ready) handoff state (tiny POD guarded by spinlock)
+static_assert(HANDOFF_OPT_FRONT_DEFROST == REMOTE_CLIMATE_OPT_FRONT_DEFROST, "Handoff front defrost bit mismatch");
+static_assert(HANDOFF_OPT_REAR_DEFROST  == REMOTE_CLIMATE_OPT_REAR_DEFROST,  "Handoff rear defrost bit mismatch");
+static_assert(HANDOFF_OPT_STEERING_HEAT == REMOTE_CLIMATE_OPT_STEERING_HEAT, "Handoff steering heat bit mismatch");
+static_assert(HANDOFF_SEAT_OFF          == REMOTE_CLIMATE_SEAT_OFF,          "Handoff seat off mismatch");
+static_assert(HANDOFF_SEAT_HEAT_HIGH    == REMOTE_CLIMATE_SEAT_HEAT_HIGH,    "Handoff seat heat high mismatch");
+
+static portMUX_TYPE                s_handoff_mux = portMUX_INITIALIZER_UNLOCKED;
+static RemoteClimateHandoffConfig  s_handoff_cfg;
+static RemoteClimateHandoffTracker s_handoff_tracker;
+static std::atomic<bool>           s_handoff_pending_flag{false};
+static std::atomic<bool>           s_handoff_oem_observing{false};
+static std::atomic<bool>           s_handoff_ev_ready{false};
+static std::atomic<bool>           s_handoff_persist_dirty{false};
+
+static esp_err_t remote_climate_stop_internal(bool user_initiated);
 
 static inline uint32_t now_ms_u32(void) {
     return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
@@ -461,8 +482,120 @@ void remote_climate_rx_hook(const twai_message_t* msg, can_bus_t rx_bus) {
         }
         if (state != 0U) {
             s_car_climate.store(state, std::memory_order_relaxed);
+            const uint32_t now_ms = now_ms_u32();
+            const bool start_in_flight =
+                is_sequence_active() &&
+                (static_cast<ClimateCmd>(s_cmd.load(std::memory_order_acquire)) == ClimateCmd::START);
+            bool oem_obs = false;
+            portENTER_CRITICAL(&s_handoff_mux);
+            if (state == 1U) {
+                s_handoff_tracker.on_oem_remote_active(s_handoff_tracker.ev_ready);
+            } else if (state == 2U && !start_in_flight) {
+                // Ignore pre-activation 0x2AD OFF frames while a START burst is still spinning up HVAC
+                s_handoff_tracker.on_session_ended(now_ms, false);
+            }
+            oem_obs = s_handoff_tracker.snap.valid &&
+                      s_handoff_tracker.snap.active &&
+                      s_handoff_tracker.snap.source == RemoteClimateSource::OEM_PASSIVE;
+            portEXIT_CRITICAL(&s_handoff_mux);
+            s_handoff_oem_observing.store(oem_obs, std::memory_order_relaxed);
             if (state == 2U && s_pending_stop_active.load(std::memory_order_relaxed) && s_climate_task_handle) {
                 xTaskNotifyGive(s_climate_task_handle);
+            }
+        }
+    }
+
+    // Track 0x038 EV System Ready (D1 & 0x04 == 0x04) for Remote Climate -> Drive Start handoff
+    if (!msg->extd && !msg->rtr && msg->identifier == 0x038U && msg->data_length_code >= 1U) {
+        const bool ready_now = (msg->data[0] & 0x04U) == 0x04U;
+        const bool prev_ready = s_handoff_ev_ready.exchange(ready_now, std::memory_order_acq_rel);
+        const uint32_t now_ms = now_ms_u32();
+        bool notify_task = false;
+        bool pending_now = false;
+        bool oem_obs = false;
+        portENTER_CRITICAL(&s_handoff_mux);
+        notify_task = s_handoff_tracker.on_ev_ready_sample(ready_now, now_ms, s_handoff_cfg);
+        pending_now = s_handoff_tracker.pending_apply;
+        oem_obs = s_handoff_tracker.snap.valid &&
+                  s_handoff_tracker.snap.active &&
+                  s_handoff_tracker.snap.source == RemoteClimateSource::OEM_PASSIVE;
+        portEXIT_CRITICAL(&s_handoff_mux);
+        s_handoff_pending_flag.store(pending_now, std::memory_order_release);
+        s_handoff_oem_observing.store(oem_obs, std::memory_order_relaxed);
+        // Also wake REMOTE_CLIM if EV Ready rose during an active remote climate session so auto-stop clears
+        if ((notify_task || (!prev_ready && ready_now && s_session_running.load(std::memory_order_acquire))) &&
+            s_climate_task_handle) {
+            xTaskNotifyGive(s_climate_task_handle);
+        }
+    }
+
+    // Passive OEM remote climate telemetry capture (Kia Connect / Bluelink / fob starts)
+    if (!msg->extd && !msg->rtr && s_handoff_oem_observing.load(std::memory_order_relaxed)) {
+        if (msg->identifier == 0x39BU && msg->data_length_code >= 4U && (msg->data[0] & 0x10U) != 0U) {
+            const float temp_c = 14.0f + static_cast<float>(msg->data[1]) * 0.5f;
+            const bool fdef = (msg->data[3] & 0x03U) == 0x01U;
+            portENTER_CRITICAL(&s_handoff_mux);
+            s_handoff_tracker.observe_oem_temp_c(temp_c);
+            s_handoff_tracker.observe_oem_option(HANDOFF_OPT_FRONT_DEFROST, fdef);
+            portEXIT_CRITICAL(&s_handoff_mux);
+        } else if (msg->identifier == 0x380U && msg->data_length_code >= 5U) {
+            uint8_t raw = 0U;
+            if (msg->data[4] >= 0x06U && msg->data[4] <= 0x1AU) {
+                raw = msg->data[4];
+            } else if (msg->data[3] >= 0x06U && msg->data[3] <= 0x1AU) {
+                raw = msg->data[3];
+            }
+            if (raw != 0U) {
+                const float temp_f = static_cast<float>(62 + (raw - 0x06));
+                const float temp_c = (temp_f - 32.0f) * 5.0f / 9.0f;
+                portENTER_CRITICAL(&s_handoff_mux);
+                if (!s_handoff_tracker.snap.has_temp) {
+                    s_handoff_tracker.observe_oem_temp_c(temp_c);
+                }
+                portEXIT_CRITICAL(&s_handoff_mux);
+            }
+        } else if (msg->identifier == 0x383U && msg->data_length_code >= 5U) {
+            const bool fdef = (msg->data[4] & 0x18U) == 0x08U;
+            portENTER_CRITICAL(&s_handoff_mux);
+            s_handoff_tracker.observe_oem_option(HANDOFF_OPT_FRONT_DEFROST, fdef);
+            portEXIT_CRITICAL(&s_handoff_mux);
+        } else if (msg->identifier == 0x414U && msg->data_length_code >= 8U) {
+            const bool rdef = (msg->data[7] & 0x03U) == 0x01U;
+            portENTER_CRITICAL(&s_handoff_mux);
+            s_handoff_tracker.observe_oem_option(HANDOFF_OPT_REAR_DEFROST, rdef);
+            portEXIT_CRITICAL(&s_handoff_mux);
+        } else if (msg->identifier == 0x418U && msg->data_length_code >= 2U) {
+            const bool steer = (msg->data[1] & 0x0CU) == 0x04U;
+            portENTER_CRITICAL(&s_handoff_mux);
+            s_handoff_tracker.observe_oem_option(HANDOFF_OPT_STEERING_HEAT, steer);
+            portEXIT_CRITICAL(&s_handoff_mux);
+        } else if (msg->identifier == 0x496U && msg->data_length_code >= 1U) {
+            const uint8_t lvl = handoff_decode_front_seat_rx(msg->data[0]);
+            if (lvl != HANDOFF_SEAT_NONE) {
+                portENTER_CRITICAL(&s_handoff_mux);
+                s_handoff_tracker.observe_oem_seat(0U, lvl);
+                portEXIT_CRITICAL(&s_handoff_mux);
+            }
+        } else if (msg->identifier == 0x49CU && msg->data_length_code >= 1U) {
+            const uint8_t lvl = handoff_decode_front_seat_rx(msg->data[0]);
+            if (lvl != HANDOFF_SEAT_NONE) {
+                portENTER_CRITICAL(&s_handoff_mux);
+                s_handoff_tracker.observe_oem_seat(1U, lvl);
+                portEXIT_CRITICAL(&s_handoff_mux);
+            }
+        } else if (msg->identifier == 0x438U && msg->data_length_code >= 1U) {
+            const uint8_t lvl = handoff_decode_rear_seat_rx(msg->data[0]);
+            if (lvl != HANDOFF_SEAT_NONE) {
+                portENTER_CRITICAL(&s_handoff_mux);
+                s_handoff_tracker.observe_oem_seat(2U, lvl);
+                portEXIT_CRITICAL(&s_handoff_mux);
+            }
+        } else if (msg->identifier == 0x453U && msg->data_length_code >= 1U) {
+            const uint8_t lvl = handoff_decode_rear_seat_rx(msg->data[0]);
+            if (lvl != HANDOFF_SEAT_NONE) {
+                portENTER_CRITICAL(&s_handoff_mux);
+                s_handoff_tracker.observe_oem_seat(3U, lvl);
+                portEXIT_CRITICAL(&s_handoff_mux);
             }
         }
     }
@@ -520,6 +653,16 @@ static bool wait_until_us_or_preempted(int64_t target_us) {
             return !s_requested.load(std::memory_order_acquire);
         }
     }
+}
+
+static void clear_handoff_snapshot_on_start_failure(void) {
+    portENTER_CRITICAL(&s_handoff_mux);
+    if (s_handoff_tracker.snap.source == RemoteClimateSource::CANDO) {
+        s_handoff_tracker.on_session_ended(now_ms_u32(), true);
+    }
+    const bool pending_now = s_handoff_tracker.pending_apply;
+    portEXIT_CRITICAL(&s_handoff_mux);
+    s_handoff_pending_flag.store(pending_now, std::memory_order_release);
 }
 
 // Execute a complete START or STOP sequence (including up to CLIMATE_RETRIES automatic 0x2AD retry).
@@ -744,6 +887,9 @@ static void run_climate_sequence(ClimateCmd cmd) {
         if (aborted) {
             s_replaying.store(false, std::memory_order_release);
             s_session_running.store(false, std::memory_order_release);
+            if (cmd == ClimateCmd::START) {
+                clear_handoff_snapshot_on_start_failure();
+            }
             publish_climate_state(false, true);
             break;
         }
@@ -767,6 +913,7 @@ static void run_climate_sequence(ClimateCmd cmd) {
             if (reported == 2U) {
                 s_session_running.store(false, std::memory_order_release);
                 s_car_climate.store(0U, std::memory_order_relaxed);
+                clear_handoff_snapshot_on_start_failure();
                 ESP_LOGW(TAG, "Remote climate START sequence ended without confirmation (0x2AD=%u)",
                          static_cast<unsigned>(reported));
                 publish_climate_state(false, true);
@@ -803,8 +950,213 @@ static void run_climate_sequence(ClimateCmd cmd) {
     }
 }
 
+static void persist_handoff_preferences_to_fs(const RemoteClimateHandoffConfig& cfg) {
+    const char* target_path = "/spiffs/preferences.json";
+    const char* tmp_path    = "/spiffs/preferences.json.rc.tmp";
+
+    cJSON* root = nullptr;
+    FILE* f = fopen(target_path, "r");
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        long sz = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (sz > 0 && sz <= 8192) {
+#if CONFIG_SPIRAM
+            char* buf = static_cast<char*>(heap_caps_malloc_prefer(
+                static_cast<size_t>(sz) + 1, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT));
+#else
+            char* buf = static_cast<char*>(malloc(static_cast<size_t>(sz) + 1));
+#endif
+            if (buf) {
+                size_t n = fread(buf, 1, static_cast<size_t>(sz), f);
+                buf[n] = '\0';
+                cJSON* parsed = cJSON_Parse(buf);
+                free(buf);
+                if (parsed && cJSON_IsObject(parsed)) {
+                    root = parsed;
+                } else if (parsed) {
+                    cJSON_Delete(parsed);
+                }
+            }
+        }
+        fclose(f);
+    }
+    if (!root) {
+        root = cJSON_CreateObject();
+    }
+    if (!root) return;
+
+    cJSON* ho = cJSON_CreateObject();
+    if (!ho) {
+        cJSON_Delete(root);
+        return;
+    }
+    cJSON_AddBoolToObject(ho, "enabled", cfg.enabled);
+    cJSON_AddBoolToObject(ho, "temperature", cfg.temperature);
+    cJSON_AddBoolToObject(ho, "steering_heat", cfg.steering_heat);
+    cJSON_AddBoolToObject(ho, "seats", cfg.seats);
+    cJSON_AddBoolToObject(ho, "rear_defrost", cfg.rear_defrost);
+    cJSON_AddBoolToObject(ho, "front_defrost", cfg.front_defrost);
+    if (cJSON_GetObjectItemCaseSensitive(root, "remote_climate_handoff")) {
+        cJSON_ReplaceItemInObjectCaseSensitive(root, "remote_climate_handoff", ho);
+    } else {
+        cJSON_AddItemToObject(root, "remote_climate_handoff", ho);
+    }
+
+    char* rendered = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!rendered) return;
+
+    const size_t len = strlen(rendered);
+    FILE* wf = fopen(tmp_path, "w");
+    if (!wf) {
+        free(rendered);
+        return;
+    }
+    const bool ok = (fwrite(rendered, 1, len, wf) == len) && (fflush(wf) == 0) && (fclose(wf) == 0);
+    free(rendered);
+    if (!ok || rename(tmp_path, target_path) != 0) {
+        remove(tmp_path);
+        ESP_LOGW(TAG, "Failed persisting remote_climate_handoff to preferences.json");
+    }
+}
+
+static void publish_handoff_state(const RemoteClimateHandoffConfig& cfg) {
+    char buf[160];
+    snprintf(buf, sizeof(buf),
+             "{\"enabled\":%s,\"temperature\":%s,\"steering_heat\":%s,\"seats\":%s,\"rear_defrost\":%s,\"front_defrost\":%s}",
+             cfg.enabled ? "true" : "false",
+             cfg.temperature ? "true" : "false",
+             cfg.steering_heat ? "true" : "false",
+             cfg.seats ? "true" : "false",
+             cfg.rear_defrost ? "true" : "false",
+             cfg.front_defrost ? "true" : "false");
+    mqtt_mgr_publish_entity_state("remote_climate_handoff", buf);
+    broadcast_ws_state("remote_climate_handoff", buf);
+}
+
+static void apply_remote_climate_handoff(const RemoteClimateHandoffSnapshot& snap,
+                                         const RemoteClimateHandoffConfig& cfg) {
+    int dispatched = 0;
+
+    // 1. Cabin Temperature (+ wake HVAC if currently Off + Sync zones)
+    if (cfg.temperature && snap.has_temp) {
+        bool hvac_off = false;
+        can_bus_t mcan_bus = CAN_BUS_0;
+        get_mcan_bus(&mcan_bus);
+        uint8_t f383[8] = {0}, f384[8] = {0};
+        uint8_t dlc = 0;
+        if (get_cached_can_frame(0x383U, f383, &dlc, mcan_bus, true) && dlc >= 5U && (f383[4] & 0x07U) == 0x02U) {
+            hvac_off = true;
+        } else if (get_cached_can_frame(0x384U, f384, &dlc, mcan_bus, true) && dlc >= 4U && (f384[3] & 0x0FU) == 0x00U) {
+            hvac_off = true;
+        }
+        if (hvac_off) {
+            if (queue_entity_command("climate_power", "Climate On (Auto)")) {
+                dispatched++;
+                vTaskDelay(pdMS_TO_TICKS(200));
+            }
+        }
+
+        const int temp_f = handoff_temp_c_to_cabin_f(snap.target_temp_c);
+        char temp_label[16];
+        snprintf(temp_label, sizeof(temp_label), "%d°F", temp_f);
+        if (queue_entity_command("climate_driver_temp", temp_label)) {
+            dispatched++;
+            vTaskDelay(pdMS_TO_TICKS(150));
+        }
+        if (queue_entity_command("climate_sync_toggle", "Sync Passenger to Driver")) {
+            dispatched++;
+            vTaskDelay(pdMS_TO_TICKS(150));
+        }
+    }
+
+    // 2. Front Windshield Defrost
+    if (cfg.front_defrost && (snap.options & HANDOFF_OPT_FRONT_DEFROST) != 0U) {
+        if (queue_entity_command("climate_front_defrost", "Front Defrost On")) {
+            dispatched++;
+            vTaskDelay(pdMS_TO_TICKS(150));
+        }
+    }
+
+    // 3. Rear Defrost & Heated Mirrors
+    if (cfg.rear_defrost && (snap.options & HANDOFF_OPT_REAR_DEFROST) != 0U) {
+        if (queue_entity_command("climate_rear_defrost", "Defroster & Mirrors On")) {
+            dispatched++;
+            vTaskDelay(pdMS_TO_TICKS(150));
+        }
+    }
+
+    // 4. Heated Steering Wheel
+    if (cfg.steering_heat && (snap.options & HANDOFF_OPT_STEERING_HEAT) != 0U) {
+        if (queue_entity_command("heated_steering_wheel_toggle", "Heated Steering Wheel On")) {
+            dispatched++;
+            vTaskDelay(pdMS_TO_TICKS(150));
+        }
+    }
+
+    // 5. Seat Comfort (front & rear)
+    if (cfg.seats) {
+        struct SeatDispatch {
+            const char* entity_id;
+            uint8_t     level;
+            bool        is_rear;
+        };
+        const SeatDispatch items[4] = {
+            { "drivers_seat_comfort",    static_cast<uint8_t>((snap.front_seats >> 4) & 0x0FU), false },
+            { "passengers_seat_comfort", static_cast<uint8_t>(snap.front_seats & 0x0FU),        false },
+            { "rear_left_seat_comfort",  static_cast<uint8_t>((snap.rear_seats >> 4) & 0x0FU),  true  },
+            { "rear_right_seat_comfort", static_cast<uint8_t>(snap.rear_seats & 0x0FU),         true  },
+        };
+        for (const auto& it : items) {
+            const char* label = handoff_seat_level_to_label(it.level, it.is_rear);
+            if (label && queue_entity_command(it.entity_id, label)) {
+                dispatched++;
+                vTaskDelay(pdMS_TO_TICKS(150));
+            }
+        }
+    }
+
+    if (dispatched > 0) {
+        ESP_LOGI(TAG, "Remote climate handoff applied on EV Ready (%d commands, source=%u, temp=%.1fC, opts=0x%02X, seats=0x%02X/0x%02X)",
+                 dispatched, static_cast<unsigned>(snap.source), snap.target_temp_c,
+                 static_cast<unsigned>(snap.options),
+                 static_cast<unsigned>(snap.front_seats),
+                 static_cast<unsigned>(snap.rear_seats));
+        track_popup_show_info("Remote Climate Applied");
+    }
+}
+
 static void handle_idle_monitoring(void) {
     const uint32_t now_ms = now_ms_u32();
+
+    // 0a. Persist any BLE/MQTT-updated handoff config safely on internal-DRAM REMOTE_CLIM task
+    if (s_handoff_persist_dirty.exchange(false, std::memory_order_acq_rel)) {
+        RemoteClimateHandoffConfig cfg_copy;
+        portENTER_CRITICAL(&s_handoff_mux);
+        cfg_copy = s_handoff_cfg;
+        portEXIT_CRITICAL(&s_handoff_mux);
+        persist_handoff_preferences_to_fs(cfg_copy);
+        publish_handoff_state(cfg_copy);
+    }
+
+    // 0b. Check pending Remote Climate -> Drive Start (EV Ready) handoff settle timer
+    if (s_handoff_pending_flag.load(std::memory_order_acquire)) {
+        RemoteClimateHandoffSnapshot snap_to_apply;
+        RemoteClimateHandoffConfig cfg_copy;
+        bool ready = false;
+        bool pending_left = false;
+        portENTER_CRITICAL(&s_handoff_mux);
+        cfg_copy = s_handoff_cfg;
+        ready = s_handoff_tracker.poll_ready_to_apply(now_ms, cfg_copy, snap_to_apply);
+        pending_left = s_handoff_tracker.pending_apply;
+        portEXIT_CRITICAL(&s_handoff_mux);
+        s_handoff_pending_flag.store(pending_left, std::memory_order_release);
+        if (ready) {
+            apply_remote_climate_handoff(snap_to_apply, cfg_copy);
+            return;
+        }
+    }
 
     // 1. Evaluate pending_stop TTL / reconnect auto-fire (when remote I-CAN relay was offline at STOP)
     if (s_pending_stop_active.load(std::memory_order_acquire)) {
@@ -841,8 +1193,14 @@ static void handle_idle_monitoring(void) {
         }
     }
 
-    // 2. If an autonomous session is running, check external shutdown via 0x2AD or auto-stop timer
+    // 2. If an autonomous session is running, check EV Ready takeover, external 0x2AD shutdown, or auto-stop timer
     if (s_session_running.load(std::memory_order_acquire)) {
+        if (s_handoff_ev_ready.load(std::memory_order_acquire)) {
+            s_session_running.store(false, std::memory_order_release);
+            ESP_LOGI(TAG, "Remote climate session handed over to driver (EV Ready); disarming auto-stop timer");
+            publish_climate_state(false, true);
+            return;
+        }
         if (s_car_climate.load(std::memory_order_relaxed) == 2U) {
             s_session_running.store(false, std::memory_order_release);
             s_car_climate.store(0U, std::memory_order_relaxed);
@@ -853,7 +1211,7 @@ static void handle_idle_monitoring(void) {
         const uint32_t dur = s_duration_sec.load(std::memory_order_relaxed);
         if (dur > 0U && (now_ms - s_start_time_ms.load(std::memory_order_relaxed)) >= (dur * 1000ULL)) {
             ESP_LOGI(TAG, "Remote climate session duration (%lu s) expired; triggering stop", (unsigned long)dur);
-            remote_climate_stop();
+            remote_climate_stop_internal(false);
         }
     }
 }
@@ -876,14 +1234,108 @@ static void remote_climate_task(void* pvParameters) {
             continue;
         }
 
-        if (s_session_running.load(std::memory_order_acquire) ||
+        if (s_handoff_pending_flag.load(std::memory_order_acquire)) {
+            // Post-EV-Ready settle window active: poll at 200 ms for prompt handoff dispatch
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(200));
+        } else if (s_session_running.load(std::memory_order_acquire) ||
             s_pending_stop_active.load(std::memory_order_acquire)) {
             // Active climate session or pending_stop TTL: poll at 1 Hz (instant notify on stop/ready)
             ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
         } else {
-            // Idle: sleep indefinitely until remote_climate_start/stop notifies this task
+            // Idle: sleep indefinitely until remote_climate_start/stop or EV Ready notifies this task
             ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         }
+    }
+}
+
+void remote_climate_load_preferences(void) {
+    RemoteClimateHandoffConfig cfg; // Defaults: enabled=false, temp/steer/seats/rear=true, front=false
+    FILE* f = fopen("/spiffs/preferences.json", "r");
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        long sz = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (sz > 0 && sz <= 8192) {
+#if CONFIG_SPIRAM
+            char* buf = static_cast<char*>(heap_caps_malloc_prefer(
+                static_cast<size_t>(sz) + 1, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT));
+#else
+            char* buf = static_cast<char*>(malloc(static_cast<size_t>(sz) + 1));
+#endif
+            if (buf) {
+                size_t n = fread(buf, 1, static_cast<size_t>(sz), f);
+                buf[n] = '\0';
+                cJSON* root = cJSON_Parse(buf);
+                free(buf);
+                if (root) {
+                    cJSON* ho = cJSON_GetObjectItemCaseSensitive(root, "remote_climate_handoff");
+                    if (cJSON_IsObject(ho)) {
+                        auto read_bool = [&](const char* key, bool def_val) -> bool {
+                            cJSON* it = cJSON_GetObjectItemCaseSensitive(ho, key);
+                            return cJSON_IsBool(it) ? cJSON_IsTrue(it) : def_val;
+                        };
+                        cfg.enabled       = read_bool("enabled", cfg.enabled);
+                        cfg.temperature   = read_bool("temperature", cfg.temperature);
+                        cfg.steering_heat = read_bool("steering_heat", cfg.steering_heat);
+                        cfg.seats         = read_bool("seats", cfg.seats);
+                        cfg.rear_defrost  = read_bool("rear_defrost", cfg.rear_defrost);
+                        cfg.front_defrost = read_bool("front_defrost", cfg.front_defrost);
+                    }
+                    cJSON_Delete(root);
+                }
+            }
+        }
+        fclose(f);
+    }
+
+    portENTER_CRITICAL(&s_handoff_mux);
+    s_handoff_cfg = cfg;
+    portEXIT_CRITICAL(&s_handoff_mux);
+
+    ESP_LOGI(TAG, "Remote climate handoff prefs: enabled=%d temp=%d steer=%d seats=%d rear=%d front=%d",
+             cfg.enabled ? 1 : 0, cfg.temperature ? 1 : 0, cfg.steering_heat ? 1 : 0,
+             cfg.seats ? 1 : 0, cfg.rear_defrost ? 1 : 0, cfg.front_defrost ? 1 : 0);
+}
+
+void remote_climate_get_handoff_config(remote_climate_handoff_cfg_t* out) {
+    if (!out) return;
+    RemoteClimateHandoffConfig cfg;
+    portENTER_CRITICAL(&s_handoff_mux);
+    cfg = s_handoff_cfg;
+    portEXIT_CRITICAL(&s_handoff_mux);
+    out->enabled       = cfg.enabled;
+    out->temperature   = cfg.temperature;
+    out->steering_heat = cfg.steering_heat;
+    out->seats         = cfg.seats;
+    out->rear_defrost  = cfg.rear_defrost;
+    out->front_defrost = cfg.front_defrost;
+}
+
+void remote_climate_set_handoff_config(const remote_climate_handoff_cfg_t* cfg, bool persist) {
+    if (!cfg) return;
+    RemoteClimateHandoffConfig next;
+    next.enabled       = cfg->enabled;
+    next.temperature   = cfg->temperature;
+    next.steering_heat = cfg->steering_heat;
+    next.seats         = cfg->seats;
+    next.rear_defrost  = cfg->rear_defrost;
+    next.front_defrost = cfg->front_defrost;
+
+    portENTER_CRITICAL(&s_handoff_mux);
+    s_handoff_cfg = next;
+    portEXIT_CRITICAL(&s_handoff_mux);
+
+    ESP_LOGI(TAG, "Updated remote climate handoff prefs: enabled=%d temp=%d steer=%d seats=%d rear=%d front=%d",
+             next.enabled ? 1 : 0, next.temperature ? 1 : 0, next.steering_heat ? 1 : 0,
+             next.seats ? 1 : 0, next.rear_defrost ? 1 : 0, next.front_defrost ? 1 : 0);
+
+    if (persist) {
+        s_handoff_persist_dirty.store(true, std::memory_order_release);
+        if (s_climate_task_handle) {
+            xTaskNotifyGive(s_climate_task_handle);
+        }
+    } else {
+        publish_handoff_state(next);
     }
 }
 
@@ -891,6 +1343,7 @@ void remote_climate_init(void) {
     if (!s_climate_mutex) {
         s_climate_mutex = xSemaphoreCreateMutex();
     }
+    remote_climate_load_preferences();
     if (!s_plan_entries) {
 #if CONFIG_SPIRAM
         s_plan_entries = static_cast<RelayPlanEntry*>(
@@ -984,6 +1437,12 @@ esp_err_t remote_climate_start_with_seats(float target_temp_c, uint16_t options,
     s_cmd.store(static_cast<uint8_t>(ClimateCmd::START), std::memory_order_release);
     s_requested.store(true, std::memory_order_release);
 
+    portENTER_CRITICAL(&s_handoff_mux);
+    s_handoff_tracker.on_cando_start(target_temp_c, clean_opts, front_seats, rear_seats);
+    portEXIT_CRITICAL(&s_handoff_mux);
+    s_handoff_pending_flag.store(false, std::memory_order_release);
+    s_handoff_oem_observing.store(false, std::memory_order_relaxed);
+
     if (s_climate_mutex) {
         xSemaphoreGive(s_climate_mutex);
     }
@@ -1022,6 +1481,18 @@ esp_err_t remote_climate_start(float target_temp_c, bool defrost, uint32_t durat
 }
 
 esp_err_t remote_climate_stop(void) {
+    return remote_climate_stop_internal(true);
+}
+
+static esp_err_t remote_climate_stop_internal(bool user_initiated) {
+    const uint32_t stop_now_ms = now_ms_u32();
+    portENTER_CRITICAL(&s_handoff_mux);
+    s_handoff_tracker.on_session_ended(stop_now_ms, user_initiated);
+    const bool pending_now = s_handoff_tracker.pending_apply;
+    portEXIT_CRITICAL(&s_handoff_mux);
+    s_handoff_pending_flag.store(pending_now, std::memory_order_release);
+    s_handoff_oem_observing.store(false, std::memory_order_relaxed);
+
     const BusEndpoint ican_ep = resolve_ican_endpoint();
     if (!is_ican_endpoint_ready(ican_ep)) {
         if (ican_ep.kind == BusEndpointKind::REMOTE && ican_ep.relay_id[0] != '\0') {

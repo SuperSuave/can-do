@@ -989,6 +989,20 @@ void can_engine_publish_cached_entity_states_to_mqtt(void) {
     const bool rc_active = remote_climate_is_active();
     mqtt_mgr_publish_entity_state("remote_climate", rc_active ? "ON" : "OFF");
     mqtt_mgr_publish_entity_state("remote_climate_tmu", rc_active ? "Remote Climate On" : "Remote Climate Off");
+    {
+        remote_climate_handoff_cfg_t ho = {};
+        remote_climate_get_handoff_config(&ho);
+        char ho_buf[160];
+        snprintf(ho_buf, sizeof(ho_buf),
+                 "{\"enabled\":%s,\"temperature\":%s,\"steering_heat\":%s,\"seats\":%s,\"rear_defrost\":%s,\"front_defrost\":%s}",
+                 ho.enabled ? "true" : "false",
+                 ho.temperature ? "true" : "false",
+                 ho.steering_heat ? "true" : "false",
+                 ho.seats ? "true" : "false",
+                 ho.rear_defrost ? "true" : "false",
+                 ho.front_defrost ? "true" : "false");
+        mqtt_mgr_publish_entity_state("remote_climate_handoff", ho_buf);
+    }
 
     const float vbat = vbat_sensor_get_last();
     if (std::isfinite(vbat) && vbat >= 5.0f && vbat <= 20.0f) {
@@ -3376,6 +3390,41 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
         return true;
     }
 
+    if (entity_id == "remote_climate_handoff") {
+        remote_climate_handoff_cfg_t cfg = {};
+        remote_climate_get_handoff_config(&cfg);
+        if (!command_label.empty() && command_label[0] == '{') {
+            cJSON* root = cJSON_Parse(command_label.c_str());
+            if (!root || !cJSON_IsObject(root)) {
+                if (root) cJSON_Delete(root);
+                return false;
+            }
+            auto read_bool = [&](const char* key, bool cur) -> bool {
+                cJSON* it = cJSON_GetObjectItemCaseSensitive(root, key);
+                return cJSON_IsBool(it) ? cJSON_IsTrue(it) : cur;
+            };
+            cfg.enabled       = read_bool("enabled", cfg.enabled);
+            cfg.temperature   = read_bool("temperature", cfg.temperature);
+            cfg.steering_heat = read_bool("steering_heat", cfg.steering_heat);
+            cfg.seats         = read_bool("seats", cfg.seats);
+            cfg.rear_defrost  = read_bool("rear_defrost", cfg.rear_defrost);
+            cfg.front_defrost = read_bool("front_defrost", cfg.front_defrost);
+            cJSON_Delete(root);
+        } else {
+            std::string c_lower = command_label;
+            std::transform(c_lower.begin(), c_lower.end(), c_lower.begin(), ::tolower);
+            if (c_lower == "on" || c_lower == "1" || c_lower == "true" || c_lower == "enable") {
+                cfg.enabled = true;
+            } else if (c_lower == "off" || c_lower == "0" || c_lower == "false" || c_lower == "disable") {
+                cfg.enabled = false;
+            } else {
+                return false;
+            }
+        }
+        remote_climate_set_handoff_config(&cfg, true);
+        return true;
+    }
+
     if (entity_id == "remote_climate" || entity_id == "remote_climate_tmu" || entity_id == "remote_climate_start_smart") {
         float temp_c = 22.0f;
         bool defrost = false;
@@ -3758,6 +3807,63 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
 
     if (!matched_opt && (command_label.empty() || cmd_lower == "press") && !entity.options.empty()) {
         matched_opt = &entity.options[0];
+    }
+
+    if (!matched_opt && entity.options.empty() &&
+        entity.action_can_id != 0 &&
+        entity.action_byte >= 0 && entity.action_byte < 8 &&
+        entity.range_max > entity.range_min &&
+        entity.range_raw_max > entity.range_raw_min) {
+        // Parse numeric value for param_range catalog entities (e.g. climate_driver_temp "72°F" / "22°C")
+        const char* p = command_label.c_str();
+        while (*p && !((*p >= '0' && *p <= '9') || *p == '-' || *p == '.')) ++p;
+        if (*p) {
+            char* endptr = nullptr;
+            float phys = strtof(p, &endptr);
+            if (endptr != p && std::isfinite(phys)) {
+                const bool has_c_unit = (cmd_lower.find("°c") != std::string::npos ||
+                                         cmd_lower.find(" c") != std::string::npos ||
+                                         (!cmd_lower.empty() && cmd_lower.back() == 'c'));
+                if (has_c_unit && entity.range_min >= 50) {
+                    phys = (phys * 9.0f / 5.0f) + 32.0f;
+                }
+                if (phys < static_cast<float>(entity.range_min)) phys = static_cast<float>(entity.range_min);
+                if (phys > static_cast<float>(entity.range_max)) phys = static_cast<float>(entity.range_max);
+                const float ratio = (phys - static_cast<float>(entity.range_min)) /
+                                    static_cast<float>(entity.range_max - entity.range_min);
+                const int raw_i = static_cast<int>(lroundf(
+                    static_cast<float>(entity.range_raw_min) +
+                    ratio * static_cast<float>(entity.range_raw_max - entity.range_raw_min)));
+                const uint8_t raw_byte = static_cast<uint8_t>(
+                    std::max<int>(entity.range_raw_min, std::min<int>(entity.range_raw_max, raw_i)));
+
+                PsramVector<ActionStep> range_steps;
+                ActionStep s1 = {};
+                s1.type = ActionType::TRANSMIT_FRAME;
+                s1.can_id = entity.action_can_id;
+                s1.bus = entity.action_bus;
+                s1.mask = static_cast<uint8_t>(1U << entity.action_byte);
+                s1.payload[entity.action_byte] = raw_byte;
+                s1.repeat = 3;
+                s1.delay_ms = entity.delay_ms ? entity.delay_ms : 20;
+                range_steps.push_back(s1);
+
+                // 0x4A0 HU_DATC_E_01 requires an explicit 0xFF release burst on the active byte
+                if (entity.action_can_id == 0x4A0U) {
+                    ActionStep s2 = s1;
+                    s2.payload[entity.action_byte] = 0xFFU;
+                    range_steps.push_back(s2);
+                }
+
+                bool ok = queue_action_steps(entity.action_can_id, s1.delay_ms, range_steps, entity.id);
+                if (ok) {
+                    ESP_LOGI(TAG, "Dispatched param_range '%s' = '%s' (0x%03lX D%d=0x%02X)",
+                             entity.id.c_str(), command_label.c_str(),
+                             (unsigned long)entity.action_can_id, entity.action_byte + 1, raw_byte);
+                }
+                return ok;
+            }
+        }
     }
 
     if (!matched_opt) {
@@ -4577,19 +4683,31 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
         }
     }
 
-    // Cabin Target Temperatures (0x380: D1-D2 CRC16, D3 counter, D4=Driver, D5=Passenger; D2/D3 legacy fallback)
+    // Cabin Target Temperatures (0x380: D1-D3 CRC16 + counter, D4/D5=Driver °C/°F, D6/D7=Passenger °C/°F; D2/D3 legacy fallback)
     if (identifier == 0x380 && data_length_code >= 4) {
+        const bool is_legacy_layout =
+            (data[0] == 0x00 && data[3] == 0x00 &&
+             (data_length_code < 5 || data[4] == 0x00) &&
+             (data_length_code < 6 || data[5] == 0x00) &&
+             (data_length_code < 7 || data[6] == 0x00));
         int rawD = -1, rawP = -1;
-        for (int idx : {3, 1}) {
-            if (data_length_code > idx && data[idx] >= 0x06 && data[idx] <= 0x1A) {
-                rawD = data[idx];
-                break;
+        if (is_legacy_layout) {
+            if (data[1] >= 0x06 && data[1] <= 0x1A) rawD = data[1];
+            if (data[2] >= 0x06 && data[2] <= 0x1A) rawP = data[2];
+        } else {
+            // Live E-GMP: D5 (data[4]) = Driver °F (raw = °F - 56), D4 (data[3]) = Driver °C
+            for (int idx : {4, 3}) {
+                if (data_length_code > idx && data[idx] >= 0x06 && data[idx] <= 0x1A) {
+                    rawD = data[idx];
+                    break;
+                }
             }
-        }
-        for (int idx : {4, 2}) {
-            if (data_length_code > idx && data[idx] >= 0x06 && data[idx] <= 0x1A) {
-                rawP = data[idx];
-                break;
+            // Live E-GMP: D7 (data[6]) = Passenger °F (raw = °F - 56), D6 (data[5]) = Passenger °C
+            for (int idx : {6, 5}) {
+                if (data_length_code > idx && data[idx] >= 0x06 && data[idx] <= 0x1A) {
+                    rawP = data[idx];
+                    break;
+                }
             }
         }
         if (rawD >= 0) {
@@ -4614,13 +4732,16 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
         }
     }
 
-    // HVAC Air Recirculation (0x31B Byte 4 [D5] Bit 6: mask 0x40)
-    if (identifier == 0x31B && data_length_code >= 5) {
-        int recirc_int = (data[4] & 0x40) ? 1 : 0;
-        static int s_last_recirc = -1;
-        if (recirc_int != s_last_recirc) {
-            s_last_recirc = recirc_int;
-            emit_live_entity_state("climate_recirc_on", recirc_int ? "ON" : "OFF");
+    // HVAC Air Recirculation (live-verified 0x384 Byte 7 [D8] mask 0x30: 0x10=Recirc, 0x20=Fresh)
+    if (identifier == 0x384 && data_length_code >= 8) {
+        const uint8_t recirc_bits = static_cast<uint8_t>(data[7] & 0x30U);
+        if (recirc_bits == 0x10U || recirc_bits == 0x20U) {
+            int recirc_int = (recirc_bits == 0x10U) ? 1 : 0;
+            static int s_last_recirc = -1;
+            if (recirc_int != s_last_recirc) {
+                s_last_recirc = recirc_int;
+                emit_live_entity_state("climate_recirc_on", recirc_int ? "ON" : "OFF");
+            }
         }
     }
 }
@@ -5157,6 +5278,10 @@ void can_rx_task(void* arg) {
                         }
                     }
 
+                    if (frame_remote_bus == LogicalBus::I_CAN && !rx_msg.extd && !rx_msg.rtr &&
+                        rx_msg.identifier == 0x39BU) {
+                        remote_climate_rx_hook(&rx_msg, CAN_BUS_COUNT);
+                    }
                     decode_remote_can_frame_entities(rx_msg.identifier, rx_msg.data, rx_msg.data_length_code, frame_remote_bus);
                 }
                 continue;
@@ -5294,7 +5419,6 @@ void can_rx_task(void* arg) {
                     case 0x226: // Shifter / Gear status
                     case 0x2AD: // Throttle & brake pedal
                     case 0x30E: // VCMS Live EV Charging Power (Byte 7 is rolling counter)
-                    case 0x380: // Climate cabin temperatures
                     case 0x31B: // Climate blower fan & airflow
                     case 0x476: // Center console & camera switch panel
                     case 0x448: // Steering wheel media & cruise controls
@@ -5307,6 +5431,7 @@ void can_rx_task(void* arg) {
                     case 0x30B: // VCMS_02_100ms_1 (charge type / plug state)
                     case 0x321: // VCMS_03_100ms_1 (scheduled departure / SoC)
                     case 0x326: // BMS_06_100ms_1 (charging active flag in D5)
+                    case 0x380: // DATC cabin target temperatures (D4/D5 Driver, D6/D7 Passenger)
                         mask_out[0] = 0x00;
                         mask_out[1] = 0x00;
                         mask_out[2] = 0x00;

@@ -459,6 +459,58 @@ class TestHaControlAndSync(unittest.TestCase):
         self.assertEqual(steps[1]["payload"], "00FF000000000000")
         self.assertEqual(kwargs.get("bus"), 0)
 
+    def test_live_verified_hvac_decoders_0x380_0x382_0x383_0x384(self):
+        """Climate & switches decode live EV6 0x380 D4/D5 & D6/D7, 0x382, 0x383 (incl. inverted Auto Defrost), 0x384, 0x3B0, 0x3B1."""
+        self.hass.config.units.temperature_unit = ha_const.UnitOfTemperature.FAHRENHEIT
+        drv = CanDoClimateEntity(self.coordinator, self.commands["climate_driver_temp"], self.hass)
+        pas = CanDoClimateEntity(self.coordinator, self.commands["climate_passenger_temp"], self.hass)
+
+        # 0x380: D1-D3 CRC+counter, D4/D5 Driver (71F = 0x0F), D6/D7 Passenger (74F = 0x12)
+        self.coordinator.can_states["0x380"] = [0xAB, 0xCD, 0x03, 0x0F, 0x0F, 0x12, 0x12, 0x00]
+        self.assertEqual(drv.native_target_temperature, 71.0)
+        self.assertEqual(pas.native_target_temperature, 74.0)
+
+        # 0x382: D4=0x05 Defrost, D7=0x01 A/C On
+        self.coordinator.can_states["0x382"] = [0x11, 0x22, 0x00, 0x05, 0x00, 0x04, 0x01, 0x00]
+        # 0x383: D4=0x10 Sync On, D5=0x09 (Climate On 0x01 | Front Defrost 0x08), D6=0x00 (Auto Defrost On - inverted!)
+        self.coordinator.can_states["0x383"] = [0x33, 0x44, 0x00, 0x10, 0x09, 0x00, 0x00, 0x00]
+        # 0x384: D4=0x0A Auto, D5=0x11 (Driver Only 0x10 | Heat 0x01), D8=0x12 (Recirc 0x10 | Auto Low 0x02)
+        self.coordinator.can_states["0x384"] = [0x55, 0x66, 0x00, 0x0A, 0x11, 0x00, 0x00, 0x12]
+        # 0x3B0: D4=0x04 Smart Vent On; 0x3B1: D7=0x20 After-Blow On
+        self.coordinator.can_states["0x3b0"] = [0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00]
+        self.coordinator.can_states["0x3b1"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x00]
+
+        attrs = drv.extra_state_attributes
+        self.assertEqual(attrs["airflow_direction"], "Windshield Defrost")
+        self.assertTrue(attrs["air_recirculation"])
+        self.assertTrue(attrs["ac_on"])
+        self.assertTrue(attrs["heat_on"])
+        self.assertTrue(attrs["sync_on"])
+        self.assertTrue(attrs["front_defrost"])
+        self.assertTrue(attrs["driver_only"])
+        self.assertEqual(attrs["auto_mode"], "Auto Low")
+
+        # Verify switches decode live RX properly (including inverted climate_auto_defrost)
+        self.assertTrue(CanDoSwitchEntity(self.coordinator, self.commands["climate_ac_toggle"]).is_on)
+        self.assertTrue(CanDoSwitchEntity(self.coordinator, self.commands["climate_heat_toggle"]).is_on)
+        self.assertTrue(CanDoSwitchEntity(self.coordinator, self.commands["climate_sync_toggle"]).is_on)
+        self.assertTrue(CanDoSwitchEntity(self.coordinator, self.commands["climate_recirc_on"]).is_on)
+        self.assertTrue(CanDoSwitchEntity(self.coordinator, self.commands["climate_front_defrost"]).is_on)
+        self.assertTrue(CanDoSwitchEntity(self.coordinator, self.commands["climate_power"]).is_on)
+        self.assertTrue(CanDoSwitchEntity(self.coordinator, self.commands["climate_smart_ventilation"]).is_on)
+        self.assertTrue(CanDoSwitchEntity(self.coordinator, self.commands["climate_auto_defrost"]).is_on)
+        self.assertTrue(CanDoSwitchEntity(self.coordinator, self.commands["climate_driver_only_toggle"]).is_on)
+        self.assertTrue(CanDoSwitchEntity(self.coordinator, self.commands["climate_after_blow"]).is_on)
+
+        # Flip inverted Auto Defrost to OFF (0x383 D6 & 0x0C == 0x04) & Recirc to Fresh (0x384 D8 & 0x30 == 0x20)
+        self.coordinator.can_states["0x383"] = [0x33, 0x44, 0x00, 0x00, 0x02, 0x04, 0x00, 0x00]
+        self.coordinator.can_states["0x384"] = [0x55, 0x66, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21]
+        self.assertFalse(CanDoSwitchEntity(self.coordinator, self.commands["climate_auto_defrost"]).is_on)
+        self.assertFalse(CanDoSwitchEntity(self.coordinator, self.commands["climate_recirc_on"]).is_on)
+        self.assertFalse(CanDoSwitchEntity(self.coordinator, self.commands["climate_power"]).is_on)
+        self.assertFalse(CanDoSwitchEntity(self.coordinator, self.commands["climate_front_defrost"]).is_on)
+        self.assertFalse(CanDoSwitchEntity(self.coordinator, self.commands["climate_driver_only_toggle"]).is_on)
+
     def test_light_single_color_dispatch_and_fallbacks(self):
         """Light entity must not double-blast raw 0x4AD when using async_send_entity_command, and reads direct entity fallbacks."""
         light_cmd = self.commands["ambient_light_colors"]

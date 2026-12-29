@@ -1,6 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_REMOTE_CLIMATE_HANDOFF,
+  normalizeRemoteClimateHandoff,
+} from '../types/settings';
+import {
   buildRemoteClimateStartPayload,
   buildRemoteClimateStopPayload,
   clampRemoteClimateTempC,
@@ -187,5 +191,28 @@ describe('remoteClimateConfig', () => {
     assert.equal(formatRemainingCountdown(65), '1:05');
     assert.equal(formatRemainingCountdown(0), '0:00');
     assert.equal(formatRemainingCountdown(-12), '0:00');
+  });
+
+  it('normalizes split remote climate handoff toggles with safe defaults', () => {
+    assert.deepEqual(normalizeRemoteClimateHandoff(undefined), DEFAULT_REMOTE_CLIMATE_HANDOFF);
+    assert.deepEqual(normalizeRemoteClimateHandoff(null), {
+      enabled: false,
+      temperature: true,
+      steering_heat: true,
+      seats: true,
+      rear_defrost: true,
+      front_defrost: false,
+    });
+    assert.deepEqual(
+      normalizeRemoteClimateHandoff({ enabled: true, temperature: false, front_defrost: true }),
+      {
+        enabled: true,
+        temperature: false,
+        steering_heat: true,
+        seats: true,
+        rear_defrost: true,
+        front_defrost: true,
+      }
+    );
   });
 });

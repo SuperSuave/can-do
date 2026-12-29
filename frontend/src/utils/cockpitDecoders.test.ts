@@ -9,8 +9,10 @@ import {
   decodeRearSeatEntityUpdate,
   decodeSeatComfortByte,
   decodeSeatLevel,
+  decodeAirflow382CanByte,
   decodeAirflowCanByte,
   decodeAirflowEntityState,
+  decodeDriverOnly384CanFrame,
   decodeDriverOnlyCanFrame,
   decodeOutdoorTempCanFrame,
   decodeAmbientCanFrame,
@@ -216,6 +218,22 @@ test('decodeChargePortCanFrame uses catalog 0x3AA Byte D5 (0x52=Open, 0x54=Close
     decodeChargePortCanFrame('3aa', [0x00, 0x00, 0x00, 0x00, 0x52, 0x00, 0x00, 0x00], chargePort.options, mappedId),
     true
   );
+});
+
+test('decodeAirflow382CanByte decodes live-verified 0x382 Byte D4 low nibble', () => {
+  assert.strictEqual(decodeAirflow382CanByte(0x00), null);
+  assert.strictEqual(decodeAirflow382CanByte(0x01), 'face');
+  assert.strictEqual(decodeAirflow382CanByte(0x02), 'face_feet');
+  assert.strictEqual(decodeAirflow382CanByte(0x03), 'feet');
+  assert.strictEqual(decodeAirflow382CanByte(0x04), 'defrost');
+  assert.strictEqual(decodeAirflow382CanByte(0x05), 'defrost');
+  assert.strictEqual(decodeAirflow382CanByte(0xF8), 'auto');
+});
+
+test('decodeDriverOnly384CanFrame decodes live-verified 0x384 Byte D5 mask 0x30', () => {
+  assert.strictEqual(decodeDriverOnly384CanFrame([0, 0, 0, 0]), null);
+  assert.strictEqual(decodeDriverOnly384CanFrame([0, 0, 0, 0, 0x11, 0, 0, 0]), true);
+  assert.strictEqual(decodeDriverOnly384CanFrame([0, 0, 0, 0, 0x01, 0, 0, 0]), false);
 });
 
 test('decodeAirflowCanByte decodes 0x31B Byte D4 nibble distribution', () => {

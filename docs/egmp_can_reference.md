@@ -482,17 +482,27 @@ While the vehicle is awake or driving, touchscreen target temperature adjustment
 ---
 
 
-### 5.4 Driver-Only Zone, Heat, A/C, Smart Ventilation & Defog Controls
+### 5.4 Live-Verified HVAC Controls & DATC Telemetry (`0x49F`, `0x41D`, `0x4A0`, `0x4A1` → `0x380`–`0x384`, `0x3B0`, `0x3B1`)
 
-* **Driver-Only Airflow & Cabin Heat (`0x41D`)**:
-  * **Driver-Only Toggle**: TX on **CAN ID `0x41D`** Byte `D5`: `0xFD` (On, 3x @ 25 ms) / `0xFC` (Off, 3x @ 25 ms) followed by `0xFF` release (3x @ 25 ms). Telemetry feedback on **CAN ID `0x465` (`Climate_Button_Status`)**, Byte `D7` (`0x04` = Driver-Only Active, `0x0C` = Inactive).
-  * **Heat Toggle**: TX on **CAN ID `0x41D`** Byte `D5`: `0xF7` (On, 3x @ 25 ms) / `0xF3` (Off, 3x @ 25 ms) followed by `0xFF` release (3x @ 25 ms).
-* **Direct Blower Speed, A/C, Smart Ventilation & Auto Defog (`0x49F`)**:
-  * **Direct Blower Speed**: TX on **CAN ID `0x49F`** Byte `D2[7:4]` (mask `0xF0`, idle `0xFF`, 3× cmd + 3× `FF` release @ 25 ms, no CRC/counter required): `0x0F` = Climate Off, `0x2F`–`0x9F` = Speeds 1–8 (`raw = speed + 1`; wakes climate from Off). Telemetry on **`0x384`** `D4[3:0]` (5 Hz) and **`0x31B`** `D4[3:0]` (1 Hz): `0x00` = Off, `0x02`–`0x09` = Speeds 1–8.
-  * **A/C Toggle**: TX on **CAN ID `0x49F`** Byte `D6`: `0x7F` (On, 3x @ 25 ms) / `0x3F` (Off, 3x @ 25 ms) followed by `0xFF` release (3x @ 25 ms).
-  * **Smart Ventilation**: TX on **CAN ID `0x49F`** Byte `D7`: `0xF7` (On, 3x @ 25 ms) / `0xF3` (Off, 3x @ 25 ms) followed by `0xFF` release (3x @ 25 ms).
-  * **Auto Defog**: TX on **CAN ID `0x49F`** Byte `D7`: `0xFD` (On, 3x @ 25 ms) / `0xFC` (Off, 3x @ 25 ms) followed by `0xFF` release (3x @ 25 ms).
-* **Rear Defogger & Heated Mirrors**: **CAN ID `0x4A1`**, Byte `D2[7:6]`: `0x7F` (On) / `0x3F` (Off) followed by `0xFF` release (3× @ 40 ms), with live telemetry feedback on **`0x414`** Byte `D8[1:0]` (`mask = 0x03`: `0x01` = On, `0x00` = Off).
+All `0x49F` and `0x41D` TX frames are all-`0xFF` idle (3× active @ 30–40 ms + 3× `FF FF FF FF FF FF FF FF` release).
+
+| Control | TX CAN ID & Active Byte | Live-Verified RX State | Notes |
+| :--- | :--- | :--- | :--- |
+| **Driver / Pass Target Temp** | `0x4A0` `D2`/`D8` (`raw = °F - 56`, `0x06..0x1A`); step `0x49F D1` (`0x7F` Drv+, `0xBF` Drv-, `0xDF` Pass+, `0xEF` Pass-) | **`0x380 D4/D5`** (Driver °C/°F) & **`D6/D7`** (Pass °C/°F) | `0x380 D1–D3` are CRC16 + alive counter (`0x0F` = 71 °F) |
+| **A/C Toggle** (`climate_ac_toggle`) | `0x49F D6`: `0x7F` On / `0x3F` Off | **`0x382 D7 & 0x03`**: `0x01` On / `0x00` Off | |
+| **Auto Mode + 3-Level Step** (`climate_auto_mode`) | `0x49F D5`: `0x7F` (On & cycles Low→Med→High) | **`0x384 D8 & 0x0F`**: `0x01` Off, `0x02` Low, `0x03` Med, `0x04` High (`0x382 D6 & 0x0C`: `0x04` On / `0x00` Off) | |
+| **Heat Toggle** (`climate_heat_toggle`) | `0x41D D5`: `0xF7` On / `0xF3` Off | **`0x384 D5 & 0x03`**: `0x01` On / `0x00` Off | |
+| **Sync Toggle** (`climate_sync_toggle`) | `0x4A0 D4`: `0x0B` On / `0x07` Off (rel `0xFF`) | **`0x383 D4 & 0x30`**: `0x10` On / `0x00` Off | |
+| **Air Recirculation** (`climate_recirc_on`) | `0x49F D5`: `0xF7` Recirc / `0xF3` Fresh | **`0x384 D8 & 0x30`**: `0x10` Recirc / `0x20` Fresh (also `0x382 D7 & 0x0C`: `0x04` / `0x08`) | Replaces non-changing `0x31B D5 & 0x40` |
+| **Front Windshield Defrost** (`climate_front_defrost`) | `0x49F D6`: `0xF7` On / `0xF3` Off | **`0x383 D5 & 0x18`**: `0x08` On / `0x00` Off (airflow mode `0x382 D4 & 0x0F = 0x05`) | |
+| **Climate Power** (`climate_power`) | `0x49F D5`: `0xDF` Off / `0x7F` Wake (Auto) | **`0x383 D5 & 0x07`**: `0x01` On / `0x02` Off (blower `0x384 D4 & 0x0F = 0x00`) | |
+| **Smart Ventilation** (`climate_smart_ventilation`) | `0x49F D7`: `0xF7` On / `0xF3` Off | **`0x3B0 D4 & 0x0C`**: `0x04` On / `0x00` Off | |
+| **Auto Defog** (`climate_auto_defrost`) | `0x49F D7`: `0xFD` On / `0xFC` Off | **`0x383 D6 & 0x0C`**: **`0x00` On / `0x04` Off** | **Inverted RX** on Gen 3 (`DatcBypassStatus.java`) |
+| **Driver-Only Zone** (`climate_driver_only_toggle`) | `0x41D D5`: `0xFD` On / `0xFC` Off | **`0x384 D5 & 0x30`**: `0x10` On / `0x00` Off | Replaces `0x465` (0 frames on EV6) |
+| **Airflow Direction** (`climate_airflow_direction`) | `0x49F D4`: `0x1F` Face, `0x2F` Face+Floor, `0x3F` Floor, `0x4F` Floor+Defrost (`D5=0x7F` Auto, `D6=0xF7` Defrost, `D5=0xDF` Off) | **`0x382 D4 & 0x0F`**: `0x00` Off, `0x01` Face, `0x02` Face+Floor, `0x03` Floor, `0x04` Floor+Defrost, `0x05` Defrost, `0x08` Auto | Replaces non-changing `0x31B D4 & 0xF0` |
+| **Direct Blower Speed & Step** (`climate_blower_speed_direct` / `climate_blower_step`) | `0x49F D2[7:4]`: `0x0F` Off, `0x2F..0x9F` Speeds 1–8; `0x49F D8`: `0xF7` +1 / `0xFB` -1 | **`0x384 D4 & 0x0F`**: `0x00` Off, `0x02..0x09` Speeds 1–8, `0x0A` Auto | |
+| **After-Blow USM** (`climate_after_blow`) | `0x41D D1`: `0xFE` On / `0xFD` Off | **`0x3B1 D7 & 0x30`**: `0x20` On / `0x10` Off | |
+| **Rear Defogger & Heated Mirrors** (`climate_rear_defrost`) | `0x4A1 D2[7:6]`: `0x7F` On / `0x3F` Off | **`0x414 D8 & 0x03`**: `0x01` On / `0x00` Off | |
 
 ---
 

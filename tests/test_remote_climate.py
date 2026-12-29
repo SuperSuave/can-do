@@ -1646,6 +1646,284 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertTrue(check_match(p_aaf_partial, {"D1": "0x01"}, mask_spec="0x03"))
         self.assertTrue(check_match(p_aaf_open, {"D1": "0x02"}, mask_spec="0x03"))
 
+    def test_live_verified_hvac_catalog_entries(self) -> None:
+        """Verify live-confirmed Bus 0 HVAC TX (0x49F/0x41D/0x4A0) and RX (0x380-0x384/0x3B0/0x3B1) entries."""
+        cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"
+        with open(cat_path, "r", encoding="utf-8") as f:
+            cat = json.load(f)
+
+        cmds = {c["id"]: c for c in cat.get("commands", [])}
+
+        # 0x380 target temperatures: D4/D5 Driver, D6/D7 Passenger (NOT D2/D3 CRC+counter)
+        self.assertEqual(cmds["climate_driver_temp"]["network"]["state_byte"], "D5")
+        self.assertEqual(cmds["climate_passenger_temp"]["network"]["state_byte"], "D7")
+
+        def assert_ff_steps(opt: dict, byte_key: str, val: str) -> None:
+            steps = opt["steps"]
+            self.assertEqual(len(steps), 2)
+            self.assertEqual(steps[0]["repeat"], 3)
+            self.assertEqual(steps[1]["repeat"], 3)
+            for k in [f"D{i}" for i in range(1, 9)]:
+                self.assertEqual(steps[0]["payload"][k], val if k == byte_key else "0xFF")
+                self.assertEqual(steps[1]["payload"][k], "0xFF")
+
+        # climate_ac_toggle: 0x49F D6 -> 0x382 D7 & 0x03
+        ac = cmds["climate_ac_toggle"]
+        self.assertEqual(ac["state_can_id"], "0x382")
+        ac_opts = {o["label"]: o for o in ac["options"]}
+        assert_ff_steps(ac_opts["A/C On"], "D6", "0x7F")
+        assert_ff_steps(ac_opts["A/C Off"], "D6", "0x3F")
+        self.assertTrue(check_match([0, 0, 0, 0, 0, 0, 0x01, 0], ac_opts["A/C On"]["match"], mask_spec="0x03"))
+        self.assertTrue(check_match([0, 0, 0, 0, 0, 0, 0x00, 0], ac_opts["A/C Off"]["match"], mask_spec="0x03"))
+
+        # climate_heat_toggle: 0x41D D5 -> 0x384 D5 & 0x03
+        heat = cmds["climate_heat_toggle"]
+        self.assertEqual(heat["state_can_id"], "0x384")
+        heat_opts = {o["label"]: o for o in heat["options"]}
+        assert_ff_steps(heat_opts["Heat On"], "D5", "0xF7")
+        assert_ff_steps(heat_opts["Heat Off"], "D5", "0xF3")
+        self.assertTrue(check_match([0, 0, 0, 0, 0x01, 0, 0, 0], heat_opts["Heat On"]["match"], mask_spec="0x03"))
+
+        # climate_sync_toggle: 0x4A0 D4 -> 0x383 D4 & 0x30
+        sync = cmds["climate_sync_toggle"]
+        self.assertEqual(sync["state_can_id"], "0x383")
+        sync_opts = {o["label"]: o for o in sync["options"]}
+        self.assertTrue(check_match([0, 0, 0, 0x10, 0, 0, 0, 0], sync_opts["Sync Passenger to Driver"]["match"], mask_spec="0x30"))
+        self.assertTrue(check_match([0, 0, 0, 0x00, 0, 0, 0, 0], sync_opts["Dual Split / Sync Off"]["match"], mask_spec="0x30"))
+
+        # climate_recirc_on: 0x49F D5 -> 0x384 D8 & 0x30 (0x10 Recirc, 0x20 Fresh)
+        recirc = cmds["climate_recirc_on"]
+        self.assertEqual(recirc["ha_metadata"]["domain"], "switch")
+        self.assertEqual(recirc["state_can_id"], "0x384")
+        recirc_opts = {o["label"]: o for o in recirc["options"]}
+        assert_ff_steps(recirc_opts["Recirculation On"], "D5", "0xF7")
+        assert_ff_steps(recirc_opts["Recirculation Off"], "D5", "0xF3")
+        self.assertTrue(check_match([0, 0, 0, 0, 0, 0, 0, 0x12], recirc_opts["Recirculation On"]["match"], mask_spec="0x30"))
+        self.assertTrue(check_match([0, 0, 0, 0, 0, 0, 0, 0x22], recirc_opts["Recirculation Off"]["match"], mask_spec="0x30"))
+
+        # climate_front_defrost: 0x49F D6 -> 0x383 D5 & 0x18
+        fdef = cmds["climate_front_defrost"]
+        self.assertEqual(fdef["state_can_id"], "0x383")
+        fdef_opts = {o["label"]: o for o in fdef["options"]}
+        assert_ff_steps(fdef_opts["Front Defrost On"], "D6", "0xF7")
+        assert_ff_steps(fdef_opts["Front Defrost Off"], "D6", "0xF3")
+        self.assertTrue(check_match([0, 0, 0, 0, 0x09, 0, 0, 0], fdef_opts["Front Defrost On"]["match"], mask_spec="0x18"))
+        self.assertTrue(check_match([0, 0, 0, 0, 0x01, 0, 0, 0], fdef_opts["Front Defrost Off"]["match"], mask_spec="0x18"))
+
+        # climate_power: 0x49F D5 -> 0x383 D5 & 0x07
+        cpwr = cmds["climate_power"]
+        self.assertEqual(cpwr["state_can_id"], "0x383")
+        cpwr_opts = {o["label"]: o for o in cpwr["options"]}
+        assert_ff_steps(cpwr_opts["Climate Off"], "D5", "0xDF")
+        assert_ff_steps(cpwr_opts["Climate On (Auto)"], "D5", "0x7F")
+        self.assertTrue(check_match([0, 0, 0, 0, 0x01, 0, 0, 0], cpwr_opts["Climate On (Auto)"]["match"], mask_spec="0x07"))
+        self.assertTrue(check_match([0, 0, 0, 0, 0x02, 0, 0, 0], cpwr_opts["Climate Off"]["match"], mask_spec="0x07"))
+
+        # climate_smart_ventilation: 0x49F D7 -> 0x3B0 D4 & 0x0C
+        sv = cmds["climate_smart_ventilation"]
+        self.assertEqual(sv["state_can_id"], "0x3B0")
+        sv_opts = {o["label"]: o for o in sv["options"]}
+        assert_ff_steps(sv_opts["Smart Ventilation On"], "D7", "0xF7")
+        assert_ff_steps(sv_opts["Smart Ventilation Off"], "D7", "0xF3")
+        self.assertTrue(check_match([0, 0, 0, 0x04, 0, 0, 0, 0], sv_opts["Smart Ventilation On"]["match"], mask_spec="0x0C"))
+
+        # climate_auto_defrost: 0x49F D7 -> INVERTED 0x383 D6 & 0x0C (0x00 On / 0x04 Off)
+        ad = cmds["climate_auto_defrost"]
+        self.assertEqual(ad["state_can_id"], "0x383")
+        ad_opts = {o["label"]: o for o in ad["options"]}
+        assert_ff_steps(ad_opts["Auto Defrost On"], "D7", "0xFD")
+        assert_ff_steps(ad_opts["Auto Defrost Off"], "D7", "0xFC")
+        self.assertTrue(check_match([0, 0, 0, 0, 0, 0x00, 0, 0], ad_opts["Auto Defrost On"]["match"], mask_spec="0x0C"))
+        self.assertTrue(check_match([0, 0, 0, 0, 0, 0x04, 0, 0], ad_opts["Auto Defrost Off"]["match"], mask_spec="0x0C"))
+
+        # climate_driver_only_toggle: 0x41D D5 -> 0x384 D5 & 0x30
+        do = cmds["climate_driver_only_toggle"]
+        self.assertEqual(do["state_can_id"], "0x384")
+        do_opts = {o["label"]: o for o in do["options"]}
+        assert_ff_steps(do_opts["Driver Only On"], "D5", "0xFD")
+        assert_ff_steps(do_opts["Driver Only Off"], "D5", "0xFC")
+        self.assertTrue(check_match([0, 0, 0, 0, 0x10, 0, 0, 0], do_opts["Driver Only On"]["match"], mask_spec="0x30"))
+
+        # climate_airflow_direction: 0x49F -> 0x382 D4 & 0x0F
+        af = cmds["climate_airflow_direction"]
+        self.assertEqual(af["state_can_id"], "0x382")
+        af_opts = {o["label"]: o for o in af["options"]}
+        self.assertEqual(af_opts["Auto"]["match"], {"D4": "0x08"})
+        self.assertEqual(af_opts["Windshield Defrost"]["match"], {"D4": "0x05"})
+        self.assertEqual(af_opts["Off"]["match"], {"D4": "0x00"})
+        assert_ff_steps(af_opts["Body / Face Vents"], "D4", "0x1F")
+
+        # climate_auto_mode, climate_temp_step, climate_blower_step, climate_after_blow
+        am = cmds["climate_auto_mode"]
+        self.assertEqual(am["state_can_id"], "0x384")
+        am_opts = {o["label"]: o for o in am["options"]}
+        self.assertEqual(am_opts["Off"]["match"], {"D8": "0x01"})
+        self.assertEqual(am_opts["Auto Low"]["match"], {"D8": "0x02"})
+        self.assertEqual(am_opts["Auto Medium"]["match"], {"D8": "0x03"})
+        self.assertEqual(am_opts["Auto High"]["match"], {"D8": "0x04"})
+
+        ts_opts = {o["label"]: o for o in cmds["climate_temp_step"]["options"]}
+        assert_ff_steps(ts_opts["Driver Temp Up"], "D1", "0x7F")
+        assert_ff_steps(ts_opts["Driver Temp Down"], "D1", "0xBF")
+        assert_ff_steps(ts_opts["Passenger Temp Up"], "D1", "0xDF")
+        assert_ff_steps(ts_opts["Passenger Temp Down"], "D1", "0xEF")
+
+        bs_opts = {o["label"]: o for o in cmds["climate_blower_step"]["options"]}
+        assert_ff_steps(bs_opts["Blower Speed Up (+1)"], "D8", "0xF7")
+        assert_ff_steps(bs_opts["Blower Speed Down (-1)"], "D8", "0xFB")
+
+        ab = cmds["climate_after_blow"]
+        self.assertEqual(ab["state_can_id"], "0x3B1")
+        ab_opts = {o["label"]: o for o in ab["options"]}
+        assert_ff_steps(ab_opts["After-Blow On"], "D1", "0xFE")
+        assert_ff_steps(ab_opts["After-Blow Off"], "D1", "0xFD")
+        self.assertTrue(check_match([0, 0, 0, 0, 0, 0, 0x20, 0], ab_opts["After-Blow On"]["match"], mask_spec="0x30"))
+        self.assertTrue(check_match([0, 0, 0, 0, 0, 0, 0x10, 0], ab_opts["After-Blow Off"]["match"], mask_spec="0x30"))
+
+    def test_remote_climate_handoff_wiring_and_state_machine(self) -> None:
+        """Verify Remote Climate -> Drive Start (EV Ready) handoff wiring, split toggles, and edge cases."""
+        root = Path(__file__).resolve().parent.parent
+        handoff_h = (root / "firmware" / "main" / "subsystems" / "remote_climate_handoff.h").read_text(encoding="utf-8")
+        rc_cpp = (root / "firmware" / "main" / "subsystems" / "remote_climate.cpp").read_text(encoding="utf-8")
+        api_cpp = (root / "firmware" / "main" / "net" / "api.cpp").read_text(encoding="utf-8")
+        engine_cpp = (root / "firmware" / "main" / "core" / "can_engine.cpp").read_text(encoding="utf-8")
+        parser_cpp = (root / "firmware" / "main" / "core" / "parser.cpp").read_text(encoding="utf-8")
+
+        # 1. Firmware wiring checks (Single Source of Truth via catalog queue_entity_command)
+        self.assertIn("GRACE_WINDOW_MS = 120000U", handoff_h)
+        self.assertIn("SETTLE_DELAY_MS = 2200U", handoff_h)
+        self.assertIn("remote_climate_load_preferences()", api_cpp)
+        self.assertIn('"remote_climate_handoff"', api_cpp)
+        self.assertIn('"remote_climate_handoff"', rc_cpp)
+        self.assertIn('queue_entity_command("climate_power", "Climate On (Auto)")', rc_cpp)
+        self.assertIn('queue_entity_command("climate_driver_temp", temp_label)', rc_cpp)
+        self.assertIn('queue_entity_command("climate_sync_toggle", "Sync Passenger to Driver")', rc_cpp)
+        self.assertIn('queue_entity_command("climate_front_defrost", "Front Defrost On")', rc_cpp)
+        self.assertIn('queue_entity_command("climate_rear_defrost", "Defroster & Mirrors On")', rc_cpp)
+        self.assertIn('queue_entity_command("heated_steering_wheel_toggle", "Heated Steering Wheel On")', rc_cpp)
+        self.assertIn('track_popup_show_info("Remote Climate Applied")', rc_cpp)
+        self.assertIn("start_in_flight", rc_cpp)
+        self.assertIn("remote_climate_set_handoff_config", rc_cpp)
+        self.assertIn('"remote_climate_handoff"', engine_cpp)
+        self.assertIn("rx_msg.identifier == 0x39BU", engine_cpp)
+        self.assertIn("action_byte", parser_cpp)
+        self.assertIn("range_raw_max", engine_cpp)
+        mobile_dash = (root / "mobile" / "src" / "components" / "Dashboard.tsx").read_text(encoding="utf-8")
+        self.assertIn("onUpdateRemoteClimateHandoff", mobile_dash)
+
+        # 2. Verify all catalog entities referenced by handoff exist with valid matching labels
+        cat = json.loads((root / "catalog" / "can_do_catalog.json").read_text(encoding="utf-8"))
+        cmds = {c["id"]: c for c in cat["commands"]}
+        expected_labels = {
+            "climate_power": {"Climate On (Auto)"},
+            "climate_sync_toggle": {"Sync Passenger to Driver"},
+            "climate_front_defrost": {"Front Defrost On"},
+            "climate_rear_defrost": {"Defroster & Mirrors On"},
+            "heated_steering_wheel_toggle": {"Heated Steering Wheel On"},
+            "drivers_seat_comfort": {"Off", "Low Cool", "Medium Cool", "High Cool", "Low Heat", "Medium Heat", "High Heat"},
+            "passengers_seat_comfort": {"Off", "Low Cool", "Medium Cool", "High Cool", "Low Heat", "Medium Heat", "High Heat"},
+            "rear_left_seat_comfort": {"Off", "Low Heat", "High Heat"},
+            "rear_right_seat_comfort": {"Off", "Low Heat", "High Heat"},
+        }
+        for cid, labels in expected_labels.items():
+            self.assertIn(cid, cmds)
+            cat_labels = {o["label"] for o in cmds[cid]["options"]}
+            self.assertTrue(labels.issubset(cat_labels), f"{cid} missing labels {labels - cat_labels}")
+
+        # 3. Behavioral mirror of RemoteClimateHandoffTracker state machine
+        def temp_c_to_cabin_f(temp_c: float) -> int:
+            f = round(temp_c) if temp_c > 40.0 else round((temp_c * 9.0 / 5.0) + 32.0)
+            return max(62, min(82, int(f)))
+
+        self.assertEqual(temp_c_to_cabin_f(14.0), 62)
+        self.assertEqual(temp_c_to_cabin_f(22.0), 72)
+        self.assertEqual(temp_c_to_cabin_f(32.0), 82)
+
+        class HandoffSim:
+            GRACE = 120000
+            SETTLE = 2200
+
+            def __init__(self):
+                self.valid = False
+                self.active = False
+                self.source = "none"
+                self.ended_at = 0
+                self.ev_ready = False
+                self.pending = False
+                self.apply_at = 0
+
+            def on_cando_start(self):
+                self.valid, self.active, self.source, self.ended_at, self.pending = True, True, "cando", 0, False
+
+            def on_session_ended(self, now_ms: int, explicit: bool):
+                if explicit:
+                    self.valid = self.active = self.pending = False
+                    self.source = "none"
+                    self.ended_at = 0
+                elif self.valid and self.active:
+                    self.active = False
+                    self.ended_at = now_ms or 1
+
+            def on_ev_ready(self, ready: bool, now_ms: int, enabled: bool) -> bool:
+                was = self.ev_ready
+                self.ev_ready = ready
+                if not ready:
+                    self.pending = False
+                    return False
+                if not was and ready and enabled and self.valid:
+                    eligible = self.active or (self.ended_at != 0 and (now_ms - self.ended_at) <= self.GRACE)
+                    if eligible:
+                        self.pending = True
+                        self.apply_at = now_ms + self.SETTLE
+                        return True
+                    self.valid = False
+                return False
+
+            def poll(self, now_ms: int, enabled: bool) -> bool:
+                if not self.pending:
+                    return False
+                if not self.ev_ready or not enabled or not self.valid:
+                    self.pending = False
+                    return False
+                if now_ms < self.apply_at:
+                    return False
+                self.pending = self.valid = self.active = False
+                return True
+
+        # Active start -> EV Ready -> settle 2.2s -> fires once
+        s = HandoffSim()
+        s.on_cando_start()
+        self.assertTrue(s.on_ev_ready(True, 10000, True))
+        self.assertFalse(s.poll(12100, True))
+        self.assertTrue(s.poll(12200, True))
+        self.assertFalse(s.poll(13000, True))
+
+        # Door-open / natural end within 120s grace -> still applies
+        s = HandoffSim()
+        s.on_cando_start()
+        s.on_session_ended(10000, explicit=False)
+        self.assertTrue(s.on_ev_ready(True, 90000, True))
+        self.assertTrue(s.poll(92200, True))
+
+        # Expired beyond 120s grace -> ignored
+        s = HandoffSim()
+        s.on_cando_start()
+        s.on_session_ended(10000, explicit=False)
+        self.assertFalse(s.on_ev_ready(True, 131000, True))
+
+        # Explicit user STOP -> cleared immediately even 5s later
+        s = HandoffSim()
+        s.on_cando_start()
+        s.on_session_ended(10000, explicit=True)
+        self.assertFalse(s.on_ev_ready(True, 15000, True))
+
+        # EV Ready drops during settle delay -> cancelled
+        s = HandoffSim()
+        s.on_cando_start()
+        self.assertTrue(s.on_ev_ready(True, 10000, True))
+        self.assertFalse(s.on_ev_ready(False, 11000, True))
+        self.assertFalse(s.poll(12500, True))
+
 
 if __name__ == "__main__":
     unittest.main()

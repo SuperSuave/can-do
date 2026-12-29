@@ -311,7 +311,23 @@ export function decodeChargePortCanFrame(
 }
 
 /**
- * Decodes HVAC vent airflow mode from 0x31B Byte D4 (high nibble).
+ * Decodes HVAC vent airflow mode from live-verified 0x382 Byte D4 low nibble (mask 0x0F).
+ * 0x01=Face, 0x02=Face+Floor, 0x03=Floor, 0x04=Floor+Defrost, 0x05=Defrost, 0x08=Auto (0x00=Off -> null).
+ */
+export function decodeAirflow382CanByte(d4Byte: number): CockpitAirflowMode | null {
+  switch (d4Byte & 0x0F) {
+    case 0x01: return 'face';
+    case 0x02: return 'face_feet';
+    case 0x03: return 'feet';
+    case 0x04: return 'defrost';
+    case 0x05: return 'defrost';
+    case 0x08: return 'auto';
+    default: return null;
+  }
+}
+
+/**
+ * Decodes HVAC vent airflow mode from legacy 0x31B Byte D4 (high nibble).
  */
 export function decodeAirflowCanByte(d4Byte: number): CockpitAirflowMode | null {
   const afRaw = d4Byte & 0xF0;
@@ -339,7 +355,18 @@ export function decodeAirflowEntityState(stateStr: string): CockpitAirflowMode |
 }
 
 /**
- * Decodes Driver-Only Climate Zone from 0x465 Byte D7.
+ * Decodes Driver-Only Climate Zone from live-verified 0x384 Byte D5 (mask 0x30: 0x10=On, 0x00=Off).
+ */
+export function decodeDriverOnly384CanFrame(bytes: number[]): boolean | null {
+  if (bytes.length < 5) return null;
+  const val = bytes[4] & 0x30;
+  if (val === 0x10) return true;
+  if (val === 0x00) return false;
+  return null;
+}
+
+/**
+ * Decodes Driver-Only Climate Zone from legacy 0x465 Byte D7.
  * 0x04 = Active / On, 0x0C = Inactive / Off.
  */
 export function decodeDriverOnlyCanFrame(bytes: number[]): boolean | null {
