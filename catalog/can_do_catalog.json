@@ -2961,7 +2961,7 @@
     {
       "id": "seatbelts_status",
       "ha_metadata": {
-        "name": "Seatbelts",
+        "name": "Driver Seatbelt",
         "domain": "binary_sensor",
         "icon": "mdi:seatbelt"
       },
@@ -2971,6 +2971,10 @@
       "category": "Doors, Access & Security",
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can",
+          "c_can"
+        ],
         "type": "can_rx",
         "state_can_id": "0x411"
       },
@@ -2979,9 +2983,10 @@
         "condition"
       ],
       "contributor": {
-        "name": "Electroniq Buttons Community",
-        "github": "",
-        "notes": "Decoded from E-GMP Body_Status frame 1041 (0x411) bit 42 (Byte D6 mask 0x04)"
+        "name": "Electroniq Buttons Community / SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 US Kia EV6 M-CAN (ICU_02_200ms 0x411, Bus 0 M-CAN & Bus 1 C-CAN): DRV_Seat_Belt at Byte D6[3:2] (mask 0x0C: 0x00=Unbuckled, 0x04=Buckled, 2/3=Err/Inv). Note: ICU defaults front buckles to 0x04 while ignition/ACU is off."
       },
       "options": [
         {
@@ -2989,7 +2994,7 @@
           "match": {
             "D6": "0x04"
           },
-          "mask": "0x04",
+          "mask": "0x0C",
           "default": true
         },
         {
@@ -2997,7 +3002,7 @@
           "match": {
             "D6": "0x00"
           },
-          "mask": "0x04"
+          "mask": "0x0C"
         }
       ],
       "subcategory": "Cabin Safety",
@@ -3016,6 +3021,10 @@
       "category": "Doors, Access & Security",
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can",
+          "c_can"
+        ],
         "type": "can_rx",
         "state_can_id": "0x411"
       },
@@ -3024,9 +3033,10 @@
         "condition"
       ],
       "contributor": {
-        "name": "Electroniq Buttons Community",
-        "github": "",
-        "notes": "Decoded from E-GMP Body_Status frame 1041 (0x411) bit 36 (Byte D5 mask 0x10)"
+        "name": "Electroniq Buttons Community / SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 US Kia EV6 M-CAN (ICU_02_200ms 0x411, Bus 0 M-CAN & Bus 1 C-CAN): PAS_Seat_Belt at Byte D5[5:4] (mask 0x30: 0x00=Unbuckled, 0x10=Buckled, 2/3=Err/Inv). Note: ICU defaults front buckles to 0x10 while ignition/ACU is off."
       },
       "options": [
         {
@@ -3034,7 +3044,7 @@
           "match": {
             "D5": "0x10"
           },
-          "mask": "0x10",
+          "mask": "0x30",
           "default": true
         },
         {
@@ -3042,11 +3052,582 @@
           "match": {
             "D5": "0x00"
           },
-          "mask": "0x10"
+          "mask": "0x30"
         }
       ],
       "subcategory": "Cabin Safety",
       "state_can_id": "0x411"
+    },
+    {
+      "id": "rear_left_seatbelt_status",
+      "ha_metadata": {
+        "name": "Rear Left Seatbelt",
+        "domain": "binary_sensor",
+        "icon": "mdi:seatbelt"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Doors, Access & Security",
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can",
+          "c_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x411"
+      },
+      "roles": [
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Decoded from E-GMP ICU_02_200ms (0x411, Bus 0 M-CAN & Bus 1 C-CAN): C_RLSeatBeltSw / Warn_RrLftStBltSwSta at Byte D7[7:6] (mask 0xC0: 0x00=Unbuckled, 0x40=Buckled, 2/3=Err/Inv). Pending live unbuckled transition verification (captured EV6 logs showed D7=0x44 with rear child seats buckled)."
+      },
+      "options": [
+        {
+          "label": "Rear Left Buckled",
+          "match": {
+            "D7": "0x40"
+          },
+          "mask": "0xC0",
+          "default": true
+        },
+        {
+          "label": "Rear Left Unbuckled",
+          "match": {
+            "D7": "0x00"
+          },
+          "mask": "0xC0"
+        }
+      ],
+      "subcategory": "Cabin Safety",
+      "state_can_id": "0x411"
+    },
+    {
+      "id": "rear_center_seatbelt_status",
+      "ha_metadata": {
+        "name": "Rear Center Seatbelt",
+        "domain": "binary_sensor",
+        "icon": "mdi:seatbelt"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Doors, Access & Security",
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can",
+          "c_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x411"
+      },
+      "roles": [
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Decoded from E-GMP ICU_02_200ms (0x411, Bus 0 M-CAN & Bus 1 C-CAN): C_RCSeatBeltSw / Warn_RrCtrStBltSwSta at Byte D7[3:2] (mask 0x0C: 0x00=Unbuckled, 0x04=Buckled, 2/3=Err/Inv). Pending live unbuckled transition verification (captured EV6 logs showed D7=0x44 with rear child seats buckled)."
+      },
+      "options": [
+        {
+          "label": "Rear Center Buckled",
+          "match": {
+            "D7": "0x04"
+          },
+          "mask": "0x0C",
+          "default": true
+        },
+        {
+          "label": "Rear Center Unbuckled",
+          "match": {
+            "D7": "0x00"
+          },
+          "mask": "0x0C"
+        }
+      ],
+      "subcategory": "Cabin Safety",
+      "state_can_id": "0x411"
+    },
+    {
+      "id": "rear_right_seatbelt_status",
+      "ha_metadata": {
+        "name": "Rear Right Seatbelt",
+        "domain": "binary_sensor",
+        "icon": "mdi:seatbelt"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Doors, Access & Security",
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can",
+          "c_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x411"
+      },
+      "roles": [
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Decoded from E-GMP ICU_02_200ms (0x411, Bus 0 M-CAN & Bus 1 C-CAN): C_RRSeatBeltSw / Warn_RrRtStBltSwSta at Byte D8[3:2] (mask 0x0C: 0x00=Unbuckled, 0x04=Buckled, 2/3=Err/Inv). Pending live unbuckled transition verification (captured EV6 logs showed D8=0x04 with rear child seats buckled)."
+      },
+      "options": [
+        {
+          "label": "Rear Right Buckled",
+          "match": {
+            "D8": "0x04"
+          },
+          "mask": "0x0C",
+          "default": true
+        },
+        {
+          "label": "Rear Right Unbuckled",
+          "match": {
+            "D8": "0x00"
+          },
+          "mask": "0x0C"
+        }
+      ],
+      "subcategory": "Cabin Safety",
+      "state_can_id": "0x411"
+    },
+    {
+      "id": "passenger_ods_occupancy",
+      "ha_metadata": {
+        "name": "Passenger Seat ODS Sensor",
+        "domain": "binary_sensor",
+        "icon": "mdi:seat-passenger"
+      },
+      "device_class": "occupancy",
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Doors, Access & Security",
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can",
+          "c_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x48B"
+      },
+      "roles": [
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 US Kia EV6 M-CAN & verified via HKMC CanCsm.get_CR_Wcs_ClassStat(): ODS_01_1000ms_1 (0x48B, Bus 0 M-CAN & Bus 1 C-CAN, DLC 8) Byte D5[7:0] (CR_Wcs_ClassStat). D5=0x02 is Occupied; D5=0x01 is Unoccupied/Empty (0x04 for 1 frame at ignition-on init). Active while ignition is on."
+      },
+      "options": [
+        {
+          "label": "Occupied",
+          "match": {
+            "D5": "0x02"
+          },
+          "mask": "0xFF",
+          "default": true
+        },
+        {
+          "label": "Unoccupied",
+          "match": {
+            "D5": "!0x02"
+          },
+          "mask": "0xFF"
+        }
+      ],
+      "subcategory": "Cabin Safety",
+      "state_can_id": "0x48B"
+    },
+    {
+      "id": "passenger_seat_occupancy",
+      "ha_metadata": {
+        "name": "Passenger Seat Occupancy",
+        "domain": "binary_sensor",
+        "icon": "mdi:seat-passenger"
+      },
+      "device_class": "occupancy",
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Doors, Access & Security",
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can",
+          "c_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x411"
+      },
+      "roles": [
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Decoded from E-GMP ICU_02_200ms (0x411, Bus 0 M-CAN & Bus 1 C-CAN): Warn_PassStOccSta at Byte D6[7:6] (mask 0xC0: 0x40=Occupied, 0x00=Unoccupied). Note: US EV6 uses ODS weight sensor 0x48B (passenger_ods_occupancy) and keeps 0x411 D6[7:6]=0x00; this signal applies on SBR-mat equipped markets/trims."
+      },
+      "options": [
+        {
+          "label": "Occupied",
+          "match": {
+            "D6": "0x40"
+          },
+          "mask": "0xC0",
+          "default": true
+        },
+        {
+          "label": "Unoccupied",
+          "match": {
+            "D6": "0x00"
+          },
+          "mask": "0xC0"
+        }
+      ],
+      "subcategory": "Cabin Safety",
+      "state_can_id": "0x411"
+    },
+    {
+      "id": "driver_seat_occupancy",
+      "ha_metadata": {
+        "name": "Driver Seat Occupancy",
+        "domain": "binary_sensor",
+        "icon": "mdi:car-seat"
+      },
+      "device_class": "occupancy",
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Doors, Access & Security",
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can",
+          "c_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x412"
+      },
+      "roles": [
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Decoded from E-GMP ICU_03_200ms (0x412, Bus 0 M-CAN & Bus 1 C-CAN): Warn_DrvStOccSta at Byte D3[4:2] (mask 0x1C: 0x04=Occupied, 0x00=Unoccupied). Note: US 2023 Kia EV6 does not populate D3[4:2] (remains 0x00 even while driving); applies on trims/markets equipped with a driver occupancy mat."
+      },
+      "options": [
+        {
+          "label": "Occupied",
+          "match": {
+            "D3": "0x04"
+          },
+          "mask": "0x1C",
+          "default": true
+        },
+        {
+          "label": "Unoccupied",
+          "match": {
+            "D3": "0x00"
+          },
+          "mask": "0x1C"
+        }
+      ],
+      "subcategory": "Cabin Safety",
+      "state_can_id": "0x412"
+    },
+    {
+      "id": "rear_left_seat_occupancy",
+      "ha_metadata": {
+        "name": "Rear Left Seat Occupancy",
+        "domain": "binary_sensor",
+        "icon": "mdi:car-seat"
+      },
+      "device_class": "occupancy",
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Doors, Access & Security",
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can",
+          "c_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x418"
+      },
+      "roles": [
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Decoded from E-GMP ICU_08_200ms (0x418, Bus 0 M-CAN & Bus 1 C-CAN, DLC 8): Warn_RrLftSBRMATSwSta at Byte D3[3:2] (mask 0x0C: 0x04=Occupied, 0x00=Unoccupied). Pending live verification on M-CAN (US EV6 logs showed D3=0x00 even with rear child seats installed)."
+      },
+      "options": [
+        {
+          "label": "Occupied",
+          "match": {
+            "D3": "0x04"
+          },
+          "mask": "0x0C",
+          "default": true
+        },
+        {
+          "label": "Unoccupied",
+          "match": {
+            "D3": "0x00"
+          },
+          "mask": "0x0C"
+        }
+      ],
+      "subcategory": "Cabin Safety",
+      "state_can_id": "0x418"
+    },
+    {
+      "id": "rear_right_seat_occupancy",
+      "ha_metadata": {
+        "name": "Rear Right Seat Occupancy",
+        "domain": "binary_sensor",
+        "icon": "mdi:car-seat"
+      },
+      "device_class": "occupancy",
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Doors, Access & Security",
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can",
+          "c_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x418"
+      },
+      "roles": [
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Decoded from E-GMP ICU_08_200ms (0x418, Bus 0 M-CAN & Bus 1 C-CAN, DLC 8): Warn_RrRhtSBRMATSwSta at Byte D3[5:4] (mask 0x30: 0x10=Occupied, 0x00=Unoccupied). Pending live verification on M-CAN (US EV6 logs showed D3=0x00 even with rear child seats installed)."
+      },
+      "options": [
+        {
+          "label": "Occupied",
+          "match": {
+            "D3": "0x10"
+          },
+          "mask": "0x30",
+          "default": true
+        },
+        {
+          "label": "Unoccupied",
+          "match": {
+            "D3": "0x00"
+          },
+          "mask": "0x30"
+        }
+      ],
+      "subcategory": "Cabin Safety",
+      "state_can_id": "0x418"
+    },
+    {
+      "id": "acu_driver_seatbelt_status",
+      "ha_metadata": {
+        "name": "Driver Seatbelt (ACU Direct)",
+        "domain": "binary_sensor",
+        "icon": "mdi:seatbelt"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Doors, Access & Security",
+      "network": {
+        "vehicle_bus": "c_can",
+        "rx_buses": [
+          "c_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x20B"
+      },
+      "roles": [
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Decoded from E-GMP ACU_01_100ms_1 (0x20B, Bus 1 C-CAN FD only, DLC 8): CF_DriBkl_Stat at Byte D5[7:6] (mask 0xC0: 0x00=Unbuckled, 0x40=Buckled, 2/3=Err/Inv). Requires C-CAN connection; M-CAN users should use seatbelts_status (0x411)."
+      },
+      "options": [
+        {
+          "label": "Driver Buckled",
+          "match": {
+            "D5": "0x40"
+          },
+          "mask": "0xC0",
+          "default": true
+        },
+        {
+          "label": "Driver Unbuckled",
+          "match": {
+            "D5": "0x00"
+          },
+          "mask": "0xC0"
+        }
+      ],
+      "subcategory": "Cabin Safety",
+      "state_can_id": "0x20B"
+    },
+    {
+      "id": "acu_passenger_seatbelt_status",
+      "ha_metadata": {
+        "name": "Passenger Seatbelt (ACU Direct)",
+        "domain": "binary_sensor",
+        "icon": "mdi:seatbelt"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Doors, Access & Security",
+      "network": {
+        "vehicle_bus": "c_can",
+        "rx_buses": [
+          "c_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x20B"
+      },
+      "roles": [
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Decoded from E-GMP ACU_01_100ms_1 (0x20B, Bus 1 C-CAN FD only, DLC 8): CF_PasBkl_Stat at Byte D5[5:4] (mask 0x30: 0x00=Unbuckled, 0x10=Buckled, 2/3=Err/Inv). Requires C-CAN connection; M-CAN users should use passenger_seatbelt_status (0x411)."
+      },
+      "options": [
+        {
+          "label": "Passenger Buckled",
+          "match": {
+            "D5": "0x10"
+          },
+          "mask": "0x30",
+          "default": true
+        },
+        {
+          "label": "Passenger Unbuckled",
+          "match": {
+            "D5": "0x00"
+          },
+          "mask": "0x30"
+        }
+      ],
+      "subcategory": "Cabin Safety",
+      "state_can_id": "0x20B"
+    },
+    {
+      "id": "rear_occupant_alert_dismiss",
+      "ha_metadata": {
+        "name": "Rear Occupant Alert Dismiss",
+        "domain": "button",
+        "icon": "mdi:bell-off-outline"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Doors, Access & Security",
+      "network": {
+        "bus": 0,
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_tx",
+        "action_can_id": "0x4F1",
+        "delay_ms": 100
+      },
+      "roles": [
+        "action"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Verified from EV6 MICOM TX signal 147 (0x4F1 Bus 0 M-CAN, BODY.Bcan.TE_TX_IL.HU_RrStRemindOffSetReq) & BCMService.requestRrStRemindOffSet(): sets Byte D2[3] (mask 0x08 -> 0xC8 preserving D2[7:6]=0xC0 idle baseline) for ~500 ms then resets to 0xC0. Pending live EV6 confirmation (note: awake Head Unit also broadcasts 0x4F1 periodically)."
+      },
+      "options": [
+        {
+          "label": "Dismiss Rear Occupant Alert",
+          "default": true,
+          "payload": {
+            "D1": "0x00",
+            "D2": "0xC8",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x00",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0xC8",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 5,
+              "delay_ms": 100
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0xC0",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "subcategory": "Cabin Safety",
+      "action_can_id": "0x4F1"
     },
     {
       "id": "trunk",

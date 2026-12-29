@@ -692,6 +692,44 @@ Vehicle user settings for welcome accessories and hands-free automatic trunk ope
 
 ---
 
+### 7.6 Seatbelt Buckles, Seat Occupancy & Rear Occupant Alert (`0x411` / `0x412` / `0x418` / `0x48B` / `0x20B` / `0x4F1`)
+
+E-GMP seatbelt buckle switches and seat occupancy telemetry originate from the **Integrated Central Control Unit (`ICU`)**, **Occupant Detection System (`ODS`)**, and **Airbag Control Unit (`ACU`)**, verified against `CanGEN3CsmEv.java`, `CanCsm.java`, EV6 MICOM RX/TX master tables, and 58 live 2023 US Kia EV6 CAN captures.
+
+#### A. All 5 Seatbelt Buckles & ICU Passenger Occupancy (`0x411` / `ICU_02_200ms`)
+Broadcast on **Bus 0 M-CAN** & **Bus 1 C-CAN** (DLC = 8 bytes).
+
+| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name | Decoded Values & Empirical EV6 Notes |
+| :---: | :---: | :---: | :---: | :--- | :--- |
+| `4` | `D5` | `[5:4]` | `0x30` | `PAS_Seat_Belt` | **Passenger Seatbelt** *(live-confirmed)*: `0x00`=Unbuckled, `0x10`=Buckled (`1`), `2/3`=Err/Inv. Defaults to `0x10` when IGN/ACU is off. |
+| `5` | `D6` | `[3:2]` | `0x0C` | `DRV_Seat_Belt` | **Driver Seatbelt** *(live-confirmed)*: `0x00`=Unbuckled, `0x04`=Buckled (`1`), `2/3`=Err/Inv. Defaults to `0x04` when IGN/ACU is off. |
+| `5` | `D6` | `[7:6]` | `0xC0` | `Warn_PassStOccSta` | **Passenger Seat Occupancy (ICU SBR)**: `0x00`=Unoccupied, `0x40`=Occupied (`1`). Remains `0x00` on US EV6 (which uses ODS `0x48B` instead). |
+| `6` | `D7` | `[7:6]` | `0xC0` | `C_RLSeatBeltSw` / `Warn_RrLftStBltSwSta` | **Rear Left Seatbelt**: `0x00`=Unbuckled, `0x40`=Buckled (`1`), `2/3`=Err/Inv. Pending live unbuckled transition verification (captured EV6 logs had rear child seats buckled, showing `D7=0x44`). |
+| `6` | `D7` | `[3:2]` | `0x0C` | `C_RCSeatBeltSw` / `Warn_RrCtrStBltSwSta` | **Rear Center Seatbelt**: `0x00`=Unbuckled, `0x04`=Buckled (`1`), `2/3`=Err/Inv. Pending live unbuckled transition verification (captured EV6 logs showed `D7=0x44`). |
+| `7` | `D8` | `[3:2]` | `0x0C` | `C_RRSeatBeltSw` / `Warn_RrRtStBltSwSta` | **Rear Right Seatbelt**: `0x00`=Unbuckled, `0x04`=Buckled (`1`), `2/3`=Err/Inv. Pending live unbuckled transition verification (captured EV6 logs had rear child seats buckled, showing `D8=0x04`). |
+
+#### B. Companion Seat Occupancy, Rear SBR Mats & Direct ACU Buckles (`0x48B` / `0x412` / `0x418` / `0x20B`)
+
+| CAN ID | Message | Bus (DLC) | 1-Based Byte (0-based) | Bits / Mask | Signal Name | Decoded Values & Empirical EV6 Notes |
+| :---: | :--- | :--- | :---: | :---: | :--- | :--- |
+| **`0x48B`** | `ODS_01_1000ms_1` | **M-CAN** & **C-CAN** (DLC 8) | **`D5`** (`Byte 4`) | `[7:0]` / `0xFF` | `CR_Wcs_ClassStat` | **Passenger ODS Weight Sensor** *(live-confirmed on US EV6 M-CAN & `CanCsm.get_CR_Wcs_ClassStat()`)*: **`0x02` = Occupied** (`== 2` in OEM code; observed 250× in occupied sessions), **`0x01` = Unoccupied / Empty** (observed 1,000+× in empty/solo driving logs), `0x04` = 1-frame ignition-on init (`D3=0x00`). Active when IGN is on. |
+| **`0x412`** | `ICU_03_200ms` | **M-CAN** & **C-CAN** (DLC 8) | **`D3`** (`Byte 2`) | `[4:2]` / `0x1C` | `Warn_DrvStOccSta` | **Driver Seat Occupancy**: `0x00`=Unoccupied, `0x04`=Occupied (`1`). Remains `0x00` on US 2023 EV6 (even while driving at 80 km/h); applies on trims/markets fitted with a driver occupancy mat. |
+| **`0x418`** | `ICU_08_200ms` | **M-CAN** & **C-CAN** (DLC 8) | **`D3`** (`Byte 2`) | `[3:2]` / `0x0C` | `Warn_RrLftSBRMATSwSta` | **Rear Left SBR Mat**: `0x00`=Unoccupied, `0x04`=Occupied (`1`). Pending live verification on M-CAN (`0x00` in US EV6 captures even with rear child seats installed). |
+| **`0x418`** | `ICU_08_200ms` | **M-CAN** & **C-CAN** (DLC 8) | **`D3`** (`Byte 2`) | `[5:4]` / `0x30` | `Warn_RrRhtSBRMATSwSta` | **Rear Right SBR Mat**: `0x00`=Unoccupied, `0x10`=Occupied (`1`). Pending live verification on M-CAN (`0x00` in US EV6 captures even with rear child seats installed). |
+| **`0x20B`** | `ACU_01_100ms_1` | **C-CAN FD only** (DLC 8) | **`D5`** (`Byte 4`) | `[7:6]` / `0xC0` | `CF_DriBkl_Stat` | **Direct ACU Driver Buckle**: `0x00`=Unbuckled, `0x40`=Buckled (`1`), `2/3`=Err/Inv. Absent on Bus 0 M-CAN. |
+| **`0x20B`** | `ACU_01_100ms_1` | **C-CAN FD only** (DLC 8) | **`D5`** (`Byte 4`) | `[5:4]` / `0x30` | `CF_PasBkl_Stat` | **Direct ACU Passenger Buckle**: `0x00`=Unbuckled, `0x10`=Buckled (`1`), `2/3`=Err/Inv. Absent on Bus 0 M-CAN. |
+
+#### C. Rear Occupant Alert (ROA) Dismiss TX (`0x4F1`) & Seatbelt TX Caveats
+* **No writable seatbelt TX controls exist** in EV6 MICOM TX tables (no chime mute, no SBR toggle, no pretensioner actuation).
+* **Closest writable control (`0x4F1`, Bus 0 M-CAN TX)**: `BODY.Bcan.TE_TX_IL.HU_RrStRemindOffSetReq` occupies **1-based `D2[3]`** (`0x08`, MICOM TX signal 147), alongside `EV_PHEV_IG3_CHANGE_C_REQ` (`D2[5:4]`, `0x30`) and `HU_TeleVehicleStatusReq` (`D2[7:6]`, `0xC0`). `BCMService.requestRrStRemindOffSet(true)` sets `D2[3]=1` for 500 ms then resets it to `0`:
+  * **Dismiss Pulse**: `00 C8 00 00 00 00 00 00` (5× @ 100 ms) → **Reset**: `00 C0 00 00 00 00 00 00` (3× @ 40 ms).
+  * *Pending live EV6 confirmation*: while the Head Unit is awake it periodically transmits `0x4F1` (`00 F0 00 00 00 00 00 00` / `00 C0 ...`) with `D2[3]=0`.
+* **Ignored / Non-Decoded IDs**:
+  * `APSB_01_10ms_1` (`0x156`) and `APSB_01_10ms_2` (`0x157`) are RX-only on C-CAN with no decoded bitfields in EV6 MICOM or Java telematics.
+  * Legacy descriptor `0x0D3` (*"Seat Belt Buckle & Occupant Classification"*) does **not** exist in verified Gen 3 E-GMP EV6 MICOM tables (`0x0D3` = 211 is an internal message index for `MCU_05_1000ms_4`). Use `0x411` / `0x48B` / `0x412` / `0x418` / `0x20B` instead.
+
+---
+
 ## 8. Ambient Mood Lighting (Native M-CAN 2-Stage Sequence on `0x4AD`)
 
 Ambient lighting in E-GMP vehicles (Kia EV6, Hyundai Ioniq 5/6, Genesis GV60) is commanded directly from the Head Unit MICOM over M-CAN via a verified **2-Stage State Machine**. The Mood Lamp Units require a latch/commit frame following the active color burst to commit the PWM color register into EEPROM/RAM.

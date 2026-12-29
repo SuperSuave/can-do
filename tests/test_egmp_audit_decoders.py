@@ -806,6 +806,125 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.coordinator.can_states["0x553"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF]
         self.assertTrue(smk.is_on)
 
+    def test_seatbelt_occupancy_and_roa_entities(self):
+        """Verify all 5 0x411 seatbelts, 0x48B/0x411/0x412/0x418 occupancy sensors, 0x20B ACU, and 0x4F1 ROA."""
+        from custom_components.can_do.can_utils import build_action_steps
+
+        # 1. All 5 seatbelts on 0x411 (ICU_02_200ms) — M-CAN & C-CAN, 2-bit masks
+        belt_ids = (
+            "seatbelts_status",
+            "passenger_seatbelt_status",
+            "rear_left_seatbelt_status",
+            "rear_center_seatbelt_status",
+            "rear_right_seatbelt_status",
+        )
+        belts = {cid: CanDoBinarySensorEntity(self.coordinator, self.commands_by_id[cid]) for cid in belt_ids}
+        for cid in belt_ids:
+            self.assertEqual(self.commands_by_id[cid]["network"]["rx_buses"], ["m_can", "c_can"])
+
+        # Real US EV6 driving start frame: both front unbuckled (D5=0x00, D6=0x00), rear default buckled (D7=0x44, D8=0x04)
+        self.coordinator.can_states["0x411"] = [0xCF, 0x51, 0x50, 0x50, 0x00, 0x00, 0x44, 0x04]
+        self.assertTrue(belts["seatbelts_status"].is_on)            # Driver Unbuckled
+        self.assertTrue(belts["passenger_seatbelt_status"].is_on)   # Passenger Unbuckled
+        self.assertFalse(belts["rear_left_seatbelt_status"].is_on)  # Rear Left Buckled
+        self.assertFalse(belts["rear_center_seatbelt_status"].is_on)
+        self.assertFalse(belts["rear_right_seatbelt_status"].is_on)
+
+        # Real US EV6 driving frame after driver buckles (D6=0x04)
+        self.coordinator.can_states["0x411"] = [0x1F, 0x61, 0x50, 0x50, 0x00, 0x04, 0x44, 0x04]
+        self.assertFalse(belts["seatbelts_status"].is_on)           # Driver Buckled
+        self.assertTrue(belts["passenger_seatbelt_status"].is_on)   # Passenger Unbuckled
+
+        # Rear seatbelts unbuckling individually (D7[7:6]=0, D7[3:2]=0, D8[3:2]=0)
+        self.coordinator.can_states["0x411"] = [0x00, 0x00, 0x00, 0x00, 0x10, 0x04, 0x04, 0x04]
+        self.assertTrue(belts["rear_left_seatbelt_status"].is_on)
+        self.assertFalse(belts["rear_center_seatbelt_status"].is_on)
+        self.assertFalse(belts["rear_right_seatbelt_status"].is_on)
+
+        self.coordinator.can_states["0x411"] = [0x00, 0x00, 0x00, 0x00, 0x10, 0x04, 0x40, 0x00]
+        self.assertFalse(belts["rear_left_seatbelt_status"].is_on)
+        self.assertTrue(belts["rear_center_seatbelt_status"].is_on)
+        self.assertTrue(belts["rear_right_seatbelt_status"].is_on)
+
+        # 2-bit masks reject Error/Invalid (raw 3: D6=0x0C, D5=0x30) rather than matching Buckled
+        drv_buckled_opt = self.commands_by_id["seatbelts_status"]["options"][0]
+        pas_buckled_opt = self.commands_by_id["passenger_seatbelt_status"]["options"][0]
+        from custom_components.can_do.can_utils import option_matches
+        err_frame = [0x00, 0x00, 0x00, 0x00, 0x30, 0x0C, 0xCC, 0x0C]
+        self.assertFalse(option_matches(err_frame, drv_buckled_opt, self.commands_by_id["seatbelts_status"]))
+        self.assertFalse(option_matches(err_frame, pas_buckled_opt, self.commands_by_id["passenger_seatbelt_status"]))
+
+        # 2. All 5 seat occupancy binary_sensors get OCCUPANCY device_class and Occupied/Unoccupied polarity
+        self.coordinator.can_states.pop("0x411", None)
+        occ_ids = (
+            "passenger_ods_occupancy",
+            "passenger_seat_occupancy",
+            "driver_seat_occupancy",
+            "rear_left_seat_occupancy",
+            "rear_right_seat_occupancy",
+        )
+        occs = {cid: CanDoBinarySensorEntity(self.coordinator, self.commands_by_id[cid]) for cid in occ_ids}
+        for cid, ent in occs.items():
+            self.assertEqual(ent._attr_device_class, BinarySensorDeviceClass.OCCUPANCY, f"{cid} device_class")
+            self.coordinator.can_states[cid] = "Occupied"
+            self.assertTrue(ent.is_on, f"{cid} direct Occupied")
+            self.coordinator.can_states[cid] = "Unoccupied"
+            self.assertFalse(ent.is_on, f"{cid} direct Unoccupied")
+            self.coordinator.can_states.pop(cid, None)
+
+        # Real EV6 0x48B ODS payloads (D5=0x04 init, D5=0x01 empty, D5=0x02 occupied)
+        self.coordinator.can_states["0x48b"] = [0x27, 0xB1, 0x00, 0xA5, 0x04, 0x00, 0x00, 0x00]
+        self.assertFalse(occs["passenger_ods_occupancy"].is_on)
+        self.coordinator.can_states["0x48b"] = [0xFD, 0x78, 0xD3, 0xA5, 0x01, 0x00, 0x00, 0x00]
+        self.assertFalse(occs["passenger_ods_occupancy"].is_on)
+        self.coordinator.can_states["0x48b"] = [0xF5, 0x6F, 0xCA, 0xA5, 0x02, 0x00, 0x00, 0x00]
+        self.assertTrue(occs["passenger_ods_occupancy"].is_on)
+
+        # 0x411 D6[7:6] Passenger Seat Occupancy (0x40 Occupied, 0x00 Unoccupied)
+        self.coordinator.can_states["0x411"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x44, 0x44, 0x04]
+        self.assertTrue(occs["passenger_seat_occupancy"].is_on)
+        self.coordinator.can_states["0x411"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x44, 0x04]
+        self.assertFalse(occs["passenger_seat_occupancy"].is_on)
+
+        # 0x412 D3[4:2] Driver Seat Occupancy (0x04 Occupied, 0x00 Unoccupied)
+        self.coordinator.can_states["0x412"] = [0x0F, 0x10, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]
+        self.assertFalse(occs["driver_seat_occupancy"].is_on)
+        self.coordinator.can_states["0x412"] = [0x0F, 0x10, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00]
+        self.assertTrue(occs["driver_seat_occupancy"].is_on)
+
+        # 0x418 D3[3:2] & D3[5:4] Rear SBR Mats (also valid with 5-byte DLC)
+        self.coordinator.can_states["0x418"] = [0x8F, 0x10, 0x04, 0x00, 0x10]
+        self.assertTrue(occs["rear_left_seat_occupancy"].is_on)
+        self.assertFalse(occs["rear_right_seat_occupancy"].is_on)
+        self.coordinator.can_states["0x418"] = [0x8F, 0x10, 0x10, 0x00, 0x10]
+        self.assertFalse(occs["rear_left_seat_occupancy"].is_on)
+        self.assertTrue(occs["rear_right_seat_occupancy"].is_on)
+
+        # 3. Direct ACU front buckles on 0x20B (C-CAN only)
+        acu_drv_cmd = self.commands_by_id["acu_driver_seatbelt_status"]
+        acu_pas_cmd = self.commands_by_id["acu_passenger_seatbelt_status"]
+        self.assertEqual(acu_drv_cmd["network"]["rx_buses"], ["c_can"])
+        self.assertEqual(acu_pas_cmd["network"]["rx_buses"], ["c_can"])
+        acu_drv = CanDoBinarySensorEntity(self.coordinator, acu_drv_cmd)
+        acu_pas = CanDoBinarySensorEntity(self.coordinator, acu_pas_cmd)
+        # Real EV6 0x20B unbuckled frame
+        self.coordinator.can_states["0x20b"] = [0xB1, 0xBF, 0xF4, 0x48, 0x00, 0x00, 0x00, 0x00]
+        self.assertTrue(acu_drv.is_on)
+        self.assertTrue(acu_pas.is_on)
+        self.coordinator.can_states["0x20b"] = [0xB1, 0xBF, 0xF4, 0x48, 0x50, 0x00, 0x00, 0x00]
+        self.assertFalse(acu_drv.is_on)
+        self.assertFalse(acu_pas.is_on)
+
+        # 4. Rear Occupant Alert Dismiss TX button on 0x4F1 (M-CAN)
+        roa_cmd = self.commands_by_id["rear_occupant_alert_dismiss"]
+        self.assertEqual(roa_cmd["ha_metadata"]["domain"], "button")
+        self.assertEqual(roa_cmd["network"]["tx_buses"], ["m_can"])
+        self.assertEqual(roa_cmd["network"]["action_can_id"], "0x4F1")
+        steps = build_action_steps(roa_cmd, roa_cmd["options"][0])
+        self.assertEqual(len(steps), 2)
+        self.assertEqual(steps[0], {"payload": "00C8000000000000", "repeat": 5, "delay_ms": 100})
+        self.assertEqual(steps[1], {"payload": "00C0000000000000", "repeat": 3, "delay_ms": 40})
+
 
 if __name__ == "__main__":
     unittest.main()

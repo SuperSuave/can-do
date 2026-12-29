@@ -23,11 +23,11 @@ from .entity import CanDoEntity
 _LOGGER = logging.getLogger(__name__)
 
 _BS_OFF_RE = re.compile(
-    r"\b(closed|shut|inactive|released|locked|off|no|false|disconnected|unplugged|not\s+plugged|not\s+charging|not\s+ready|normal|disabled?|buckled|asleep|standby|not\s+in\s+perimeter)\b",
+    r"\b(closed|shut|inactive|released|locked|off|no|false|disconnected|unplugged|not\s+plugged|not\s+charging|not\s+ready|normal|disabled?|buckled|unoccupied|empty|vacant|asleep|standby|not\s+in\s+perimeter)\b",
     re.IGNORECASE,
 )
 _BS_ON_RE = re.compile(
-    r"\b(open|opened|opening|active|touched|detected|unlocked|unbuckled|on|yes|true|pressed|charging|plugged|clamped|engaged|warning|fault|low|ready|tilted|windbreak|triggering|illuminated|proximity\s+zone)\b",
+    r"\b(open|opened|opening|active|touched|detected|occupied|unlocked|unbuckled|on|yes|true|pressed|charging|plugged|clamped|engaged|warning|fault|low|ready|tilted|windbreak|triggering|illuminated|proximity\s+zone)\b",
     re.IGNORECASE,
 )
 
@@ -198,13 +198,31 @@ class CanDoBinarySensorEntity(CanDoEntity, BinarySensorEntity):
         self._last_active_time: float = 0.0
 
     def _infer_device_class(self) -> BinarySensorDeviceClass | None:
-        """Infer device class from icon or entity identifier."""
+        """Infer device class from explicit catalog metadata or entity identifier."""
+        explicit = (
+            self.command.get("ha_metadata", {}).get("device_class")
+            or self.command.get("device_class")
+        )
+        if isinstance(explicit, str) and explicit.strip():
+            dc_map = {
+                "door": BinarySensorDeviceClass.DOOR,
+                "opening": BinarySensorDeviceClass.OPENING,
+                "occupancy": BinarySensorDeviceClass.OCCUPANCY,
+                "lock": BinarySensorDeviceClass.LOCK,
+                "window": BinarySensorDeviceClass.WINDOW,
+                "presence": BinarySensorDeviceClass.PRESENCE,
+                "connectivity": BinarySensorDeviceClass.CONNECTIVITY,
+            }
+            mapped = dc_map.get(explicit.strip().lower())
+            if mapped is not None:
+                return mapped
+
         cid = self.entity_id_str.lower()
         if "door" in cid:
             return BinarySensorDeviceClass.DOOR
         if "tailgate" in cid or "trunk" in cid:
             return BinarySensorDeviceClass.OPENING
-        if "touch" in cid or "hod" in cid:
+        if "touch" in cid or "hod" in cid or "occupancy" in cid or "ods" in cid:
             return BinarySensorDeviceClass.OCCUPANCY
         if "lock" in cid:
             return BinarySensorDeviceClass.LOCK
