@@ -2,6 +2,11 @@
   "version": "2026.12.28-r009",
   "files": [
     {
+      "name": "5z9XtKgD.js.gz",
+      "path": "/spiffs/www/5z9XtKgD.js.gz",
+      "size": 1581
+    },
+    {
       "name": "7ttHsnPm.js.gz",
       "path": "/spiffs/www/7ttHsnPm.js.gz",
       "size": 70265
@@ -12,24 +17,19 @@
       "size": 11299
     },
     {
+      "name": "BJVWBYZe.js.gz",
+      "path": "/spiffs/www/BJVWBYZe.js.gz",
+      "size": 63278
+    },
+    {
       "name": "BdQSyst-.js.gz",
       "path": "/spiffs/www/BdQSyst-.js.gz",
       "size": 3567
     },
     {
-      "name": "BrZiLVKX.js.gz",
-      "path": "/spiffs/www/BrZiLVKX.js.gz",
-      "size": 63278
-    },
-    {
-      "name": "CAUGdfVr.js.gz",
-      "path": "/spiffs/www/CAUGdfVr.js.gz",
-      "size": 20318
-    },
-    {
-      "name": "CGnh3tBo.js.gz",
-      "path": "/spiffs/www/CGnh3tBo.js.gz",
-      "size": 106960
+      "name": "CCkKx0E0.js.gz",
+      "path": "/spiffs/www/CCkKx0E0.js.gz",
+      "size": 57404
     },
     {
       "name": "CT2m5d7d.js.gz",
@@ -37,18 +37,23 @@
       "size": 61190
     },
     {
-      "name": "D-arJKH0.js.gz",
-      "path": "/spiffs/www/D-arJKH0.js.gz",
-      "size": 1582
-    },
-    {
       "name": "D1pQzcr9.js.gz",
       "path": "/spiffs/www/D1pQzcr9.js.gz",
       "size": 8354
     },
     {
-      "name": "DezeHiVm.js.gz",
-      "path": "/spiffs/www/DezeHiVm.js.gz",
+      "name": "DZdHYAi6.js.gz",
+      "path": "/spiffs/www/DZdHYAi6.js.gz",
+      "size": 106961
+    },
+    {
+      "name": "DZiynXFR.js.gz",
+      "path": "/spiffs/www/DZiynXFR.js.gz",
+      "size": 20320
+    },
+    {
+      "name": "NvdNA6WU.js.gz",
+      "path": "/spiffs/www/NvdNA6WU.js.gz",
       "size": 13805
     },
     {
@@ -62,19 +67,14 @@
       "size": 873
     },
     {
-      "name": "ZBQ9R_v1.js.gz",
-      "path": "/spiffs/www/ZBQ9R_v1.js.gz",
-      "size": 57403
+      "name": "index-BweK29.js.gz",
+      "path": "/spiffs/www/index-BweK29.js.gz",
+      "size": 56203
     },
     {
       "name": "index-D-tuDK.css.gz",
       "path": "/spiffs/www/index-D-tuDK.css.gz",
       "size": 63778
-    },
-    {
-      "name": "index-DkneKg.js.gz",
-      "path": "/spiffs/www/index-DkneKg.js.gz",
-      "size": 56199
     },
     {
       "name": "index.html",
@@ -84,7 +84,7 @@
     {
       "name": "index.html.gz",
       "path": "/spiffs/www/index.html.gz",
-      "size": 2355
+      "size": 2356
     },
     {
       "name": "logo.svg",
