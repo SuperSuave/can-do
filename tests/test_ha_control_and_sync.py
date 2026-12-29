@@ -206,7 +206,7 @@ if not hasattr(ha_cover, "CoverEntity"):
 
 ha_button = _ensure_mod("homeassistant.components.button")
 if not hasattr(ha_button, "ButtonEntity"):
-    class ButtonEntity:
+    class ButtonEntity(ha_entity.Entity):
         @property
         def name(self):
             return getattr(self, "_attr_name", "")
@@ -215,7 +215,7 @@ if not hasattr(ha_button, "ButtonEntity"):
 
 ha_switch = _ensure_mod("homeassistant.components.switch")
 if not hasattr(ha_switch, "SwitchEntity"):
-    class SwitchEntity:
+    class SwitchEntity(ha_entity.Entity):
         pass
 
     ha_switch.SwitchEntity = SwitchEntity
@@ -323,7 +323,11 @@ from custom_components.can_do.binary_sensor import (
     CanDoBleBeaconPresenceSensor,
     CanDoBleDeviceConnectedSensor,
 )
-from custom_components.can_do.button import CanDoButtonEntity
+from custom_components.can_do.button import (
+    CanDoAutomationButtonEntity,
+    CanDoButtonEntity,
+    async_setup_entry as button_async_setup_entry,
+)
 from custom_components.can_do.catalog_loader import get_vehicle_commands
 from custom_components.can_do.climate import CanDoClimateEntity
 from custom_components.can_do.coordinator import CanDoDataCoordinator
@@ -348,7 +352,11 @@ from custom_components.can_do.sensor import (
     CanDoBleLastButtonSensor,
     CanDoSensorEntity,
 )
-from custom_components.can_do.switch import CanDoSwitchEntity
+from custom_components.can_do.switch import (
+    CanDoAutomationSwitchEntity,
+    CanDoSwitchEntity,
+    async_setup_entry as switch_async_setup_entry,
+)
 
 
 def _run(coro):
@@ -817,6 +825,7 @@ class TestMultiDeviceIsolationAndLifecycle(unittest.TestCase):
                         "fleet/garages/cando/+/ble_beacon",
                         "fleet/garages/cando/+/ble_device",
                         "fleet/garages/cando/+/active_ids",
+                        "fleet/garages/cando/+/config/automations/state",
                     ],
                 )
                 mock_pub.assert_not_awaited()
@@ -834,6 +843,7 @@ class TestMultiDeviceIsolationAndLifecycle(unittest.TestCase):
                         "fleet/garages/cando/can-do/ble_beacon",
                         "fleet/garages/cando/can-do/ble_device",
                         "fleet/garages/cando/can-do/active_ids",
+                        "fleet/garages/cando/can-do/config/automations/state",
                     ],
                 )
                 mock_pub.assert_awaited_once()
@@ -1821,6 +1831,218 @@ class TestStateParsingAliasingAndCommands(unittest.TestCase):
         _rx_scalar("phone_latitude", "34.05270")
         self.assertAlmostEqual(tracker_scalar.latitude, 34.05270, places=5)
         self.assertEqual(loc_cb.call_count, calls_scalar + 1)
+
+    def test_edge_automations_dynamic_switches_and_run_buttons(self) -> None:
+        """Exposed ESP32 edge automations dynamically sync switch + run-button entities in native HA."""
+        async def _scenario():
+            setup_hass = MagicMock()
+            setup_hass.async_create_task = MagicMock(side_effect=lambda coro: coro.close())
+            entry = MagicMock()
+            entry.entry_id = "e_auto"
+            unsub_callbacks = []
+            entry.async_on_unload = unsub_callbacks.append
+            setup_hass.data = {"can_do": {"e_auto": self.coordinator}}
+
+            added_switches: list = []
+            added_buttons: list = []
+            await switch_async_setup_entry(setup_hass, entry, added_switches.extend)
+            await button_async_setup_entry(setup_hass, entry, added_buttons.extend)
+            self.assertEqual(len(unsub_callbacks), 2)
+
+            base_switch_count = len(added_switches)
+            base_button_count = len(added_buttons)
+
+            # Fake entity registry containing an orphaned automation switch/button and an unrelated catalog switch
+            class _FakeRegEntry:
+                def __init__(self, entity_id: str, domain: str, unique_id: str):
+                    self.entity_id = entity_id
+                    self.domain = domain
+                    self.unique_id = unique_id
+
+            reg_entries: dict[str, _FakeRegEntry] = {
+                "switch.can_do_orphan": _FakeRegEntry("switch.can_do_orphan", "switch", "ev6_automation_deleted_rule"),
+                "button.can_do_orphan_run": _FakeRegEntry("button.can_do_orphan_run", "button", "ev6_automation_deleted_rule_run"),
+                "switch.can_do_catalog": _FakeRegEntry("switch.can_do_catalog", "switch", "ev6_remote_climate"),
+            }
+
+            class _FakeEntityRegistry:
+                def async_get(self, eid: str):
+                    return reg_entries.get(eid)
+
+                def async_remove(self, eid: str):
+                    reg_entries.pop(eid, None)
+
+            fake_reg = _FakeEntityRegistry()
+            fake_er = types.ModuleType("homeassistant.helpers.entity_registry")
+            fake_er.async_get = lambda _hass: fake_reg
+            fake_er.async_entries_for_config_entry = lambda _reg, _eid: list(reg_entries.values())
+
+            def _rx_autos(payload: str, retain: bool = True, dev_id: str = "ev6"):
+                m = MagicMock()
+                m.topic = f"cando/{dev_id}/config/automations/state"
+                m.payload = payload
+                m.retain = retain
+                self.coordinator._handle_automations_message(m)
+
+            with patch.dict(sys.modules, {"homeassistant.helpers.entity_registry": fake_er}):
+                # 1. Retained snapshot creates switch + run button only for ha_expose != false, and prunes orphans
+                _rx_autos(
+                    json.dumps({
+                        "settings": {},
+                        "rules": [
+                            {
+                                "id": "Rule_WalkAway",
+                                "name": "Walk Away Lock",
+                                "enabled": True,
+                                "ha_expose": True,
+                                "ha_icon": "mdi:car-lock",
+                                "description": "Lock when key leaves",
+                                "category": "Security",
+                                "exec_mode": "one_shot",
+                            },
+                            {
+                                "id": "rule_hidden",
+                                "name": "Hidden Internal Rule",
+                                "enabled": True,
+                                "ha_expose": False,
+                            },
+                            {
+                                "id": "rule_default_expose",
+                                "name": "Default Exposed",
+                                "enabled": False,
+                            },
+                        ],
+                    }),
+                    retain=True,
+                )
+
+                auto_switches = [e for e in added_switches[base_switch_count:] if isinstance(e, CanDoAutomationSwitchEntity)]
+                auto_buttons = [e for e in added_buttons[base_button_count:] if isinstance(e, CanDoAutomationButtonEntity)]
+                self.assertEqual([e.rule_id for e in auto_switches], ["Rule_WalkAway", "rule_default_expose"])
+                self.assertEqual([e.rule_id for e in auto_buttons], ["Rule_WalkAway", "rule_default_expose"])
+
+                # Orphan automation entries pruned; catalog switch untouched
+                self.assertNotIn("switch.can_do_orphan", reg_entries)
+                self.assertNotIn("button.can_do_orphan_run", reg_entries)
+                self.assertIn("switch.can_do_catalog", reg_entries)
+
+                sw_walk, sw_def = auto_switches
+                btn_walk, _ = auto_buttons
+                self.assertEqual(sw_walk._attr_unique_id, "ev6_automation_Rule_WalkAway")
+                self.assertEqual(sw_walk._attr_name, "Walk Away Lock")
+                self.assertEqual(sw_walk._attr_icon, "mdi:car-lock")
+                self.assertTrue(sw_walk.is_on)
+                self.assertEqual(sw_walk.extra_state_attributes["rule_id"], "Rule_WalkAway")
+                self.assertEqual(sw_walk.extra_state_attributes["description"], "Lock when key leaves")
+                self.assertFalse(sw_def.is_on)
+                self.assertEqual(sw_def._attr_icon, "mdi:car-cog")
+
+                self.assertEqual(btn_walk._attr_unique_id, "ev6_automation_Rule_WalkAway_run")
+                self.assertEqual(btn_walk._attr_name, "Run Walk Away Lock")
+                self.assertEqual(btn_walk._attr_icon, "mdi:play")
+
+                # Register dynamic entities in fake registry + attach to hass
+                sw_walk.entity_id = "switch.can_do_walk_away_lock"
+                sw_def.entity_id = "switch.can_do_default_exposed"
+                btn_walk.entity_id = "button.can_do_run_walk_away_lock"
+                reg_entries[sw_walk.entity_id] = _FakeRegEntry(sw_walk.entity_id, "switch", sw_walk._attr_unique_id)
+                reg_entries[sw_def.entity_id] = _FakeRegEntry(sw_def.entity_id, "switch", sw_def._attr_unique_id)
+                reg_entries[btn_walk.entity_id] = _FakeRegEntry(btn_walk.entity_id, "button", btn_walk._attr_unique_id)
+                sw_walk.async_write_ha_state = MagicMock()
+                btn_walk.async_write_ha_state = MagicMock()
+                await sw_walk.async_added_to_hass()
+                await btn_walk.async_added_to_hass()
+
+                # 2. Toggling switch & pressing run button publish to cando/ev6/set/<exact rule_id>
+                with patch("custom_components.can_do.coordinator.mqtt.async_publish", new_callable=AsyncMock) as mock_pub:
+                    await sw_walk.async_turn_off()
+                    self.assertFalse(sw_walk.is_on)
+                    mock_pub.assert_awaited_once_with(self.hass, "cando/ev6/set/Rule_WalkAway", "OFF", qos=1)
+
+                    mock_pub.reset_mock()
+                    await sw_walk.async_turn_on()
+                    self.assertTrue(sw_walk.is_on)
+                    mock_pub.assert_awaited_once_with(self.hass, "cando/ev6/set/Rule_WalkAway", "ON", qos=1)
+
+                    mock_pub.reset_mock()
+                    await btn_walk.async_press()
+                    mock_pub.assert_awaited_once_with(self.hass, "cando/ev6/set/Rule_WalkAway", "trigger", qos=1)
+
+                # 3. Live state/<rule_id> message updates switch state without waiting for full automations.json
+                state_msg = MagicMock()
+                state_msg.topic = "cando/ev6/state/Rule_WalkAway"
+                state_msg.payload = "OFF"
+                state_msg.retain = False
+                self.coordinator._handle_can_state_message(state_msg)
+                self.assertFalse(sw_walk.is_on)
+
+                # 4. Malformed JSON does not wipe exposed automations
+                _rx_autos("{not-json", retain=False)
+                self.assertIn("Rule_WalkAway", self.coordinator.exposed_automations)
+
+                # 5. Live save updates name/icon/enabled in place and unexposes removed rule
+                _rx_autos(
+                    json.dumps([
+                        {
+                            "id": "Rule_WalkAway",
+                            "name": "Auto Lock Walk Away",
+                            "enabled": True,
+                            "ha_expose": True,
+                            "ha_icon": "mdi:lock-check",
+                        },
+                        {
+                            "id": "rule_default_expose",
+                            "name": "Default Exposed",
+                            "enabled": False,
+                            "ha_expose": False,
+                        },
+                    ]),
+                    retain=False,
+                )
+                self.assertEqual(len(added_switches) - base_switch_count, 2)  # No duplicates
+                self.assertEqual(sw_walk._attr_name, "Auto Lock Walk Away")
+                self.assertEqual(sw_walk._attr_icon, "mdi:lock-check")
+                self.assertTrue(sw_walk.is_on)
+                self.assertEqual(btn_walk._attr_name, "Run Auto Lock Walk Away")
+                self.assertNotIn(sw_def.entity_id, reg_entries)
+                self.assertIn(sw_walk.entity_id, reg_entries)
+
+                await sw_walk.async_will_remove_from_hass()
+                await btn_walk.async_will_remove_from_hass()
+
+            for unsub in unsub_callbacks:
+                unsub()
+
+        _run(_scenario())
+
+        # 6. Auto device_id ignores retained automations from offline ghost device and replays bound device
+        coord_auto = CanDoDataCoordinator(
+            self.hass,
+            {"device_id": "auto", "vehicle_id": "kia_ev6", "base_topic": "cando"},
+        )
+        coord_auto.hass.async_create_task = MagicMock(side_effect=lambda coro: coro.close())
+
+        ghost_auto = MagicMock()
+        ghost_auto.topic = "cando/ghost-old/config/automations/state"
+        ghost_auto.payload = json.dumps({"rules": [{"id": "ghost_rule", "name": "Ghost", "ha_expose": True}]})
+        ghost_auto.retain = True
+        coord_auto._handle_automations_message(ghost_auto)
+        self.assertIsNone(coord_auto.active_device_id)
+        self.assertEqual(coord_auto.exposed_automations, {})
+
+        live_auto = MagicMock()
+        live_auto.topic = "cando/real-ev6/config/automations/state"
+        live_auto.payload = json.dumps({"automations": [{"id": "real_rule", "name": "Real", "ha_expose": True}]})
+        live_auto.retain = True
+        coord_auto._handle_automations_message(live_auto)
+        self.assertIsNone(coord_auto.active_device_id)
+
+        online_msg = MagicMock()
+        online_msg.topic = "cando/real-ev6/status"
+        online_msg.payload = "online"
+        coord_auto._handle_status_message(online_msg)
+        self.assertEqual(coord_auto.active_device_id, "real-ev6")
+        self.assertEqual(list(coord_auto.exposed_automations.keys()), ["real_rule"])
 
 
 if __name__ == "__main__":

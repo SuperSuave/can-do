@@ -3277,6 +3277,7 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
     {
         std::string matched_rule_id, matched_rule_name, matched_state;
         bool matched_rule = false;
+        bool enabled_changed = false;
         bool trigger_manual = false;
         CanBurstCmd* pending_manual_cmd = nullptr;
         {
@@ -3289,9 +3290,11 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
                     std::string cmd_lower = command_label;
                     std::transform(cmd_lower.begin(), cmd_lower.end(), cmd_lower.begin(), ::tolower);
                     if (cmd_lower == "off" || cmd_lower == "0" || cmd_lower == "false" || cmd_lower == "disable") {
+                        enabled_changed = rule.enabled;
                         rule.enabled = false;
                         matched_state = "OFF";
                     } else if (cmd_lower == "on" || cmd_lower == "1" || cmd_lower == "true" || cmd_lower == "enable") {
+                        enabled_changed = !rule.enabled;
                         rule.enabled = true;
                         matched_state = "ON";
                     } else {
@@ -3318,6 +3321,9 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
             parser_rebuild_trigger_mitm_rules();
             mqtt_mgr_publish_entity_state(matched_rule_id, matched_state);
             broadcast_ws_state(matched_rule_id, matched_state);
+            if (enabled_changed) {
+                mqtt_mgr_on_automation_enabled_changed();
+            }
             ESP_LOGI(TAG, "Automation rule '%s' %s via entity command", matched_rule_id.c_str(), matched_state == "ON" ? "enabled" : "disabled");
             return true;
         }

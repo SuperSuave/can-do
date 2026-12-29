@@ -46,6 +46,7 @@ static constexpr const char* MQTT_CONFIG_TMP_FILE = "/spiffs/mqtt.json.tmp";
 static constexpr const char* MQTT_AUTOMATIONS_STAGE_FILE = "/spiffs/automations.json.mqtt.stage";
 static constexpr const char* MQTT_AUTOMATIONS_PENDING_FILE = "/spiffs/automations.json.mqtt.pending";
 static constexpr const char* MQTT_AUTOMATIONS_WORK_FILE = "/spiffs/automations.json.mqtt.work";
+static constexpr const char* MQTT_AUTOMATIONS_ENABLED_TMP_FILE = "/spiffs/automations.json.en.tmp";
 #if CONFIG_SPIRAM
 static constexpr size_t kMaxMqttAutomationsBytes = 256 * 1024;
 #else
@@ -70,6 +71,7 @@ static std::mutex s_auto_reload_mutex;
 static bool s_auto_reload_task_running = false;
 static bool s_auto_reload_pending = false;
 static std::atomic<bool> s_auto_parse_tmp_pending{false};
+static std::atomic<bool> s_auto_persist_enabled_pending{false};
 static std::atomic<bool> s_monitored_ids_persist_pending{false};
 static PsramUnorderedSet<std::string> s_exposed_auto_ids;
 static std::string s_lwt_topic;
@@ -80,6 +82,7 @@ static void mqtt_mgr_start(void);
 static void mqtt_mgr_stop(void);
 static void mqtt_mgr_publish_discovery(void);
 static void mqtt_mgr_clear_discovery(void);
+static void publish_exposed_automation_states(void);
 
 static bool parse_valid_can_id(const cJSON* item, uint32_t& out_id) {
     if (!item) return false;
@@ -968,6 +971,7 @@ static void run_post_connect_sync_pass(MqttSetCmd* cmd_buf) {
         // 2. Publish automations state and re-assert online status (recovers from stale cellular LWT races)
         if (!s_mqtt_connected.load(std::memory_order_relaxed) || is_superseded()) continue;
         publish_automations_json_state();
+        publish_exposed_automation_states();
         {
             char status_topic[64];
             snprintf(status_topic, sizeof(status_topic), "%s/%s/status", MQTT_BASE_TOPIC, DEVICE_ID.c_str());
@@ -2214,6 +2218,126 @@ static PsramVector<AutomationRule> snapshot_automations_for_mqtt(void) {
     return global_automations;
 }
 
+struct AutomationEnabledSnapshot {
+    std::string id;
+    bool ha_expose = false;
+    bool enabled = true;
+};
+
+static PsramVector<AutomationEnabledSnapshot> snapshot_automation_states_for_mqtt(void) {
+    PsramVector<AutomationEnabledSnapshot> out;
+    std::lock_guard<std::mutex> lock(g_automations_mutex);
+    out.reserve(global_automations.size());
+    for (const auto& rule : global_automations) {
+        if (!rule.id.empty()) {
+            out.push_back({rule.id, rule.ha_expose, rule.enabled});
+        }
+    }
+    return out;
+}
+
+static void publish_exposed_automation_states(void) {
+    if (!global_mqtt_client || !s_mqtt_connected.load(std::memory_order_relaxed)) return;
+    PsramVector<AutomationEnabledSnapshot> states = snapshot_automation_states_for_mqtt();
+    for (const auto& st : states) {
+        if (!global_mqtt_client || !s_mqtt_connected.load(std::memory_order_relaxed)) break;
+        if (st.ha_expose && !st.id.empty()) {
+            std::string state_topic = std::string(MQTT_BASE_TOPIC) + "/" + DEVICE_ID + "/state/" + st.id;
+            mqtt_enqueue_nonblocking(state_topic.c_str(), st.enabled ? "ON" : "OFF", st.enabled ? 2 : 3, 0, 1);
+        }
+    }
+}
+
+static bool persist_automation_enabled_to_fs(void) {
+    PsramVector<AutomationEnabledSnapshot> states = snapshot_automation_states_for_mqtt();
+    if (states.empty()) return false;
+
+    PsramUnorderedMap<std::string, bool> enabled_by_id;
+    enabled_by_id.reserve(states.size());
+    for (const auto& st : states) {
+        enabled_by_id[st.id] = st.enabled;
+    }
+
+    std::lock_guard<std::mutex> file_lock(g_automations_file_mutex);
+    struct stat st_info;
+    if (stat("/spiffs/automations.json", &st_info) != 0 || st_info.st_size <= 0 ||
+        static_cast<size_t>(st_info.st_size) > kMaxMqttAutomationsBytes) {
+        return false;
+    }
+
+    const size_t file_size = static_cast<size_t>(st_info.st_size);
+    FILE* f = fopen("/spiffs/automations.json", "r");
+    if (!f) return false;
+
+    char* buf = alloc_mqtt_pub_buf(file_size + 1);
+    if (!buf) {
+        fclose(f);
+        return false;
+    }
+    size_t nread = fread(buf, 1, file_size, f);
+    bool read_err = (ferror(f) != 0);
+    fclose(f);
+    if (read_err || nread != file_size) {
+        free(buf);
+        return false;
+    }
+    buf[file_size] = '\0';
+
+    cJSON* root = cJSON_Parse(buf);
+    free(buf);
+    if (!root) return false;
+
+    cJSON* rules_array = nullptr;
+    if (cJSON_IsArray(root)) {
+        rules_array = root;
+    } else if (cJSON_IsObject(root)) {
+        rules_array = cJSON_GetObjectItemCaseSensitive(root, "rules");
+        if (!rules_array) {
+            rules_array = cJSON_GetObjectItemCaseSensitive(root, "automations");
+        }
+    }
+
+    bool dirty = false;
+    if (cJSON_IsArray(rules_array)) {
+        cJSON* rule_obj = nullptr;
+        cJSON_ArrayForEach(rule_obj, rules_array) {
+            if (!cJSON_IsObject(rule_obj)) continue;
+            cJSON* id_item = cJSON_GetObjectItemCaseSensitive(rule_obj, "id");
+            if (!cJSON_IsString(id_item) || !id_item->valuestring) continue;
+            auto it = enabled_by_id.find(id_item->valuestring);
+            if (it == enabled_by_id.end()) continue;
+
+            cJSON* en_item = cJSON_GetObjectItemCaseSensitive(rule_obj, "enabled");
+            bool file_enabled = cJSON_IsBool(en_item) ? cJSON_IsTrue(en_item) : true;
+            if (!cJSON_IsBool(en_item) || file_enabled != it->second) {
+                cJSON* new_en = cJSON_CreateBool(it->second);
+                if (new_en) {
+                    if (en_item) {
+                        cJSON_ReplaceItemInObjectCaseSensitive(rule_obj, "enabled", new_en);
+                    } else {
+                        cJSON_AddItemToObject(rule_obj, "enabled", new_en);
+                    }
+                    dirty = true;
+                }
+            }
+        }
+    }
+
+    bool ok = false;
+    if (dirty) {
+        char* rendered = cJSON_PrintUnformatted(root);
+        if (rendered) {
+            ok = atomic_write_text_file("/spiffs/automations.json", MQTT_AUTOMATIONS_ENABLED_TMP_FILE, rendered, strlen(rendered));
+            free(rendered);
+            if (ok) {
+                ESP_LOGI(TAG, "Persisted automation enabled state(s) to /spiffs/automations.json");
+            }
+        }
+    }
+    cJSON_Delete(root);
+    return dirty && ok;
+}
+
 static void refresh_automation_discovery_locked_check(void) {
     bool disco_en = false;
     PsramUnorderedSet<std::string> prev_exposed;
@@ -2403,8 +2527,13 @@ static void mqtt_auto_reload_task(void* arg) {
             }
         }
 
+        if (s_auto_persist_enabled_pending.exchange(false, std::memory_order_acq_rel) && !claimed_pending) {
+            persist_automation_enabled_to_fs();
+        }
+
         if (s_mqtt_connected.load(std::memory_order_relaxed)) {
             publish_automations_json_state();
+            publish_exposed_automation_states();
             refresh_automation_discovery_locked_check();
         }
     }
@@ -2413,6 +2542,7 @@ static void mqtt_auto_reload_task(void* arg) {
 
 void mqtt_mgr_on_automations_reloaded(void) {
     if (!s_auto_parse_tmp_pending.load(std::memory_order_acquire) &&
+        !s_auto_persist_enabled_pending.load(std::memory_order_acquire) &&
         !s_mqtt_connected.load(std::memory_order_relaxed)) {
         return;
     }
@@ -2434,6 +2564,11 @@ void mqtt_mgr_on_automations_reloaded(void) {
             s_auto_reload_task_running = false;
         }
     }
+}
+
+void mqtt_mgr_on_automation_enabled_changed(void) {
+    s_auto_persist_enabled_pending.store(true, std::memory_order_release);
+    mqtt_mgr_on_automations_reloaded();
 }
 
 static void mqtt_mgr_publish_discovery(void) {

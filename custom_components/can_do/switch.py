@@ -6,6 +6,7 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .can_utils import (
@@ -18,9 +19,13 @@ from .can_utils import (
     resolve_effective_mask,
 )
 from .catalog_loader import check_match
-from .const import DOMAIN
+from .const import DOMAIN, VERSION
 from .coordinator import CanDoDataCoordinator
-from .entity import CanDoEntity
+from .entity import (
+    CanDoEntity,
+    prune_stale_automation_entities,
+    remove_dynamic_entity,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,6 +42,40 @@ async def async_setup_entry(
             entities.append(CanDoSwitchEntity(coordinator, cmd))
 
     async_add_entities(entities)
+
+    auto_switches: dict[str, CanDoAutomationSwitchEntity] = {}
+    unique_id_prefix = f"{coordinator.device_id}_automation_"
+
+    def _sync_automations() -> None:
+        exposed = coordinator.exposed_automations
+        new_entities: list[SwitchEntity] = []
+        for rule_id, rule in exposed.items():
+            existing = auto_switches.get(rule_id)
+            if existing is None:
+                ent = CanDoAutomationSwitchEntity(coordinator, rule)
+                auto_switches[rule_id] = ent
+                new_entities.append(ent)
+            else:
+                existing.update_rule(rule)
+
+        for removed_id in list(auto_switches):
+            if removed_id not in exposed:
+                removed_ent = auto_switches.pop(removed_id)
+                remove_dynamic_entity(hass, removed_ent)
+
+        if new_entities:
+            async_add_entities(new_entities)
+
+        if coordinator.has_automations_snapshot:
+            valid_uids = {f"{unique_id_prefix}{rid}" for rid in exposed}
+            prune_stale_automation_entities(
+                hass, entry.entry_id, "switch", unique_id_prefix, valid_uids
+            )
+
+    _sync_automations()
+    unsub = coordinator.register_automation_listener(_sync_automations)
+    if hasattr(entry, "async_on_unload"):
+        entry.async_on_unload(unsub)
 
 
 class CanDoSwitchEntity(CanDoEntity, SwitchEntity):
@@ -131,3 +170,121 @@ class CanDoSwitchEntity(CanDoEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the switch off."""
         await self._async_set_switch_state(False)
+
+
+class CanDoAutomationSwitchEntity(SwitchEntity):
+    """Switch entity enabling or disabling an ESP32 edge automation rule."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+
+    def __init__(self, coordinator: CanDoDataCoordinator, rule: dict[str, Any]) -> None:
+        """Initialize edge automation toggle switch."""
+        self.coordinator = coordinator
+        self.rule_id: str = rule["id"]
+        self._rule: dict[str, Any] = dict(rule)
+        self._attr_unique_id = f"{coordinator.device_id}_automation_{self.rule_id}"
+        self._attr_name = self._rule["name"]
+        self._attr_icon = self._rule.get("ha_icon") or "mdi:car-cog"
+        self._unsub = None
+        self._added: bool = False
+        self._last_snapshot: Any = object()
+
+    @property
+    def available(self) -> bool:
+        """Return True when the ESP32 bridge is online."""
+        return self.coordinator.available
+
+    @property
+    def is_on(self) -> bool:
+        """Return True if the edge automation rule is currently enabled."""
+        direct = self.coordinator.get_can_state(self.rule_id)
+        if isinstance(direct, bool):
+            return direct
+        if isinstance(direct, (int, float)):
+            return bool(direct != 0)
+        if isinstance(direct, str):
+            ds = direct.strip().upper()
+            if ds in ("OFF", "FALSE", "0", "DISABLED", "DISABLE"):
+                return False
+            if ds in ("ON", "TRUE", "1", "ENABLED", "ENABLE"):
+                return True
+        return bool(self._rule.get("enabled", True))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return diagnostic metadata for the automation rule."""
+        attrs: dict[str, Any] = {
+            "rule_id": self.rule_id,
+            "source": "edge_automation",
+        }
+        for key in ("description", "category", "exec_mode"):
+            if key in self._rule:
+                attrs[key] = self._rule[key]
+        return attrs
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Attach automation switch to the CAN Do bridge device."""
+        parent_id = self.coordinator.effective_device_id
+        return DeviceInfo(
+            identifiers={(DOMAIN, parent_id)},
+            name=f"CAN Do Bridge ({parent_id})",
+            manufacturer="CAN Do",
+            model="ESP32 Bridge",
+            sw_version=VERSION,
+        )
+
+    def _snapshot(self) -> Any:
+        return (
+            self.available,
+            self.is_on,
+            self._attr_name,
+            self._attr_icon,
+            self.extra_state_attributes,
+        )
+
+    def update_rule(self, rule: dict[str, Any]) -> None:
+        """Apply updated metadata from automations.json."""
+        self._rule = dict(rule)
+        self._attr_name = self._rule["name"]
+        self._attr_icon = self._rule.get("ha_icon") or "mdi:car-cog"
+        self._handle_update()
+
+    def _handle_update(self) -> None:
+        snapshot = self._snapshot()
+        if snapshot != self._last_snapshot:
+            self._last_snapshot = snapshot
+            if self._added:
+                self.async_write_ha_state()
+
+    async def async_added_to_hass(self) -> None:
+        """Register state and availability listener when added to HA."""
+        await super().async_added_to_hass()
+        self._added = True
+        self._unsub = self.coordinator.register_listener(self.rule_id, self._handle_update)
+        self._handle_update()
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Clean up listener on removal."""
+        self._added = False
+        if self._unsub:
+            self._unsub()
+            self._unsub = None
+        await super().async_will_remove_from_hass()
+
+    async def _async_set_enabled(self, enabled: bool) -> None:
+        payload = "ON" if enabled else "OFF"
+        await self.coordinator.async_send_entity_command(self.rule_id, payload)
+        self._rule["enabled"] = enabled
+        self.coordinator.set_optimistic_state(self.rule_id, payload)
+        self._last_snapshot = self._snapshot()
+        self.async_write_ha_state()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Enable the edge automation rule."""
+        await self._async_set_enabled(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Disable the edge automation rule."""
+        await self._async_set_enabled(False)

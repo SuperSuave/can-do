@@ -265,3 +265,56 @@ class CanDoEntity(Entity):
                 attrs = None
 
         return (self.available, state_val, attrs)
+
+
+def remove_dynamic_entity(hass: Any, entity: Any) -> None:
+    """Remove a dynamic entity from Home Assistant and its entity registry."""
+    entity_id = getattr(entity, "entity_id", None)
+    removed_via_registry = False
+    if entity_id:
+        try:
+            from homeassistant.helpers import entity_registry as er
+
+            ent_reg = er.async_get(hass)
+            if ent_reg is not None and ent_reg.async_get(entity_id) is not None:
+                ent_reg.async_remove(entity_id)
+                removed_via_registry = True
+        except Exception:
+            pass
+    if not removed_via_registry and hasattr(entity, "async_remove"):
+        coro = entity.async_remove(force_remove=True)
+        if hasattr(hass, "async_create_task"):
+            hass.async_create_task(coro)
+        elif hasattr(coro, "close"):
+            coro.close()
+
+
+def prune_stale_automation_entities(
+    hass: Any,
+    entry_id: str,
+    entity_domain: str,
+    unique_id_prefix: str,
+    valid_unique_ids: set[str],
+    unique_id_suffix: str = "",
+) -> None:
+    """Remove orphaned dynamic automation entities from HA's entity registry."""
+    try:
+        from homeassistant.helpers import entity_registry as er
+
+        ent_reg = er.async_get(hass)
+        if ent_reg is None:
+            return
+        entries = er.async_entries_for_config_entry(ent_reg, entry_id)
+    except Exception:
+        return
+
+    for reg_entry in list(entries):
+        if getattr(reg_entry, "domain", None) != entity_domain:
+            continue
+        uid = getattr(reg_entry, "unique_id", None) or ""
+        if not uid.startswith(unique_id_prefix):
+            continue
+        if unique_id_suffix and not uid.endswith(unique_id_suffix):
+            continue
+        if uid not in valid_unique_ids:
+            ent_reg.async_remove(reg_entry.entity_id)

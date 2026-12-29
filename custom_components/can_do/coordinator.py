@@ -88,6 +88,12 @@ class CanDoDataCoordinator:
         self._has_atomic_location: bool = False
         self._location_listeners: list[Callable[[], None]] = []
 
+        # Exposed edge automations from ESP32 automations.json (config/automations/state)
+        self.exposed_automations: dict[str, dict[str, Any]] = {}
+        self.has_automations_snapshot: bool = False
+        self._automation_listeners: list[Callable[[], None]] = []
+        self._pending_automations_by_device: dict[str, tuple[list[Any], bool]] = {}
+
         self.enabled_categories: list[str] | None = entry_data.get(CONF_ENABLED_CATEGORIES)
         self.filter_active_ids: bool = entry_data.get(CONF_FILTER_ACTIVE_IDS, DEFAULT_FILTER_ACTIVE_IDS)
         self.active_can_ids: set[str] = set()
@@ -170,6 +176,11 @@ class CanDoDataCoordinator:
         return self._sub_topic("active_ids")
 
     @property
+    def automations_state_topic(self) -> str:
+        """Return MQTT retained automations.json state topic."""
+        return self._sub_topic("config/automations/state")
+
+    @property
     def climate_topic(self) -> str:
         """Return MQTT remote climate set topic."""
         return self._device_topic("set/remote_climate")
@@ -194,6 +205,7 @@ class CanDoDataCoordinator:
             (self.ble_beacon_topic, self._handle_ble_beacon_message),
             (self.ble_device_topic, self._handle_ble_device_message),
             (self.active_ids_topic, self._handle_active_ids_message),
+            (self.automations_state_topic, self._handle_automations_message),
         )
         try:
             for topic, handler in subscriptions:
@@ -239,6 +251,10 @@ class CanDoDataCoordinator:
             self.active_device_id = dev_id
             _LOGGER.info("CAN Do coordinator bound to active device ID '%s'", dev_id)
             self._schedule_publish_monitored_ids()
+            pending_auto = self._pending_automations_by_device.pop(dev_id, None)
+            self._pending_automations_by_device.clear()
+            if pending_auto is not None:
+                self._apply_automations_rules(pending_auto[0], is_retained=pending_auto[1])
         return True
 
     async def async_publish_monitored_ids(self) -> None:
@@ -309,6 +325,126 @@ class CanDoDataCoordinator:
             return True
         norm = normalize_can_id(can_id)
         return norm in self.active_can_ids
+
+    @staticmethod
+    def _extract_automation_rules(data: Any) -> list[Any] | None:
+        """Extract raw rule list from automations.json root array or wrapper object."""
+        if isinstance(data, list):
+            return data
+        if isinstance(data, dict):
+            rules = data.get("rules")
+            if isinstance(rules, list):
+                return rules
+            autos = data.get("automations")
+            if isinstance(autos, list):
+                return autos
+        return None
+
+    @callback
+    def _handle_automations_message(self, msg: mqtt.ReceiveMessage) -> None:
+        """Handle retained or live ESP32 automations.json snapshots."""
+        parsed = self._split_device_topic(msg.topic)
+        if not parsed or parsed[1] != "config/automations/state":
+            return
+
+        dev_id = parsed[0]
+        raw_payload = msg.payload.strip() if isinstance(msg.payload, str) else ""
+        if not raw_payload:
+            return
+        try:
+            data = json.loads(raw_payload)
+        except (json.JSONDecodeError, TypeError, ValueError) as ex:
+            _LOGGER.debug("Failed parsing automations state from %s: %s", msg.topic, ex)
+            return
+
+        rules_list = self._extract_automation_rules(data)
+        if rules_list is None:
+            return
+
+        raw_retain = getattr(msg, "retain", False)
+        is_retained = raw_retain is True or (isinstance(raw_retain, int) and bool(raw_retain))
+
+        # Avoid binding auto-discovery to an offline ghost device from its retained automations topic
+        if not self.active_device_id and self.device_id in ("auto", "*", "") and is_retained:
+            self._pending_automations_by_device[dev_id] = (rules_list, True)
+            return
+
+        if not self._bind_device_id(dev_id):
+            return
+
+        self._apply_automations_rules(rules_list, is_retained=is_retained)
+
+    def _apply_automations_rules(self, rules_list: list[Any], *, is_retained: bool) -> None:
+        """Update exposed automation rule snapshots and notify platform listeners."""
+        next_exposed: dict[str, dict[str, Any]] = {}
+        for item in rules_list:
+            if not isinstance(item, dict):
+                continue
+            raw_id = item.get("id")
+            if not isinstance(raw_id, str):
+                continue
+            rule_id = raw_id.strip()
+            if not rule_id:
+                continue
+
+            ha_expose = item.get("ha_expose", True)
+            if not isinstance(ha_expose, bool):
+                ha_expose = bool(ha_expose)
+            if not ha_expose:
+                continue
+
+            raw_name = item.get("name")
+            name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else rule_id
+            raw_enabled = item.get("enabled", True)
+            enabled = bool(raw_enabled) if raw_enabled is not None else True
+            raw_icon = item.get("ha_icon")
+            ha_icon = raw_icon.strip() if isinstance(raw_icon, str) and raw_icon.strip() else "mdi:car-cog"
+
+            entry: dict[str, Any] = {
+                "id": rule_id,
+                "name": name,
+                "enabled": enabled,
+                "ha_icon": ha_icon,
+            }
+            for opt_key in ("description", "category", "exec_mode"):
+                opt_val = item.get(opt_key)
+                if isinstance(opt_val, str) and opt_val.strip():
+                    entry[opt_key] = opt_val.strip()
+            next_exposed[rule_id] = entry
+
+            norm_id = normalize_can_id(rule_id)
+            state_str = "ON" if enabled else "OFF"
+            if not is_retained:
+                self.can_states[norm_id] = state_str
+                self._record_state_seq(rule_id, False)
+            elif norm_id not in self.can_states:
+                self.can_states[norm_id] = state_str
+                self._record_state_seq(rule_id, True)
+
+        changed = (not self.has_automations_snapshot) or (next_exposed != self.exposed_automations)
+        self.exposed_automations = next_exposed
+        self.has_automations_snapshot = True
+        if changed or not is_retained:
+            self._notify_automation_listeners()
+
+    def register_automation_listener(self, callback_fn: Callable[[], None]) -> Callable[[], None]:
+        """Register callback invoked when exposed edge automations change."""
+        if callback_fn not in self._automation_listeners:
+            self._automation_listeners.append(callback_fn)
+
+        def remove_listener() -> None:
+            if callback_fn in self._automation_listeners:
+                self._automation_listeners.remove(callback_fn)
+
+        return remove_listener
+
+    def _notify_automation_listeners(self) -> None:
+        """Notify registered platforms of updated exposed automation definitions."""
+        for listener in list(self._automation_listeners):
+            try:
+                listener()
+            except Exception as err:
+                _LOGGER.exception("Error in automation listener: %s", err)
 
     @callback
     def _handle_can_state_message(self, msg: mqtt.ReceiveMessage) -> None:

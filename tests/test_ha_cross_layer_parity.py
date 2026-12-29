@@ -286,6 +286,29 @@ class TestHaCrossLayerParity(unittest.TestCase):
         self.assertIsNotNone(dt_fn)
         self.assertNotIn('"state_topic"', dt_fn.group(1))
 
+    def test_edge_automation_ha_exposure_cross_layer_parity(self):
+        """Native HA automation exposure stays aligned with firmware MQTT state sync and flash persistence."""
+        can_engine_src = (FIRMWARE_MAIN_DIR / "core" / "can_engine.cpp").read_text(encoding="utf-8")
+        # Toggling an automation via MQTT/entity command must persist enabled state asynchronously
+        self.assertIn("mqtt_mgr_on_automation_enabled_changed();", can_engine_src)
+        self.assertIn("void mqtt_mgr_on_automation_enabled_changed(void)", self.mqtt_mgr_src)
+        self.assertIn("persist_automation_enabled_to_fs()", self.mqtt_mgr_src)
+        self.assertIn("publish_exposed_automation_states();", self.mqtt_mgr_src)
+
+        # Post-connect sync must publish both automations.json and exposed rule states unconditionally
+        sync_fn = re.search(
+            r"static\s+void\s+run_post_connect_sync_pass\s*\([^)]*\)\s*\{(.*?)\n\}",
+            self.mqtt_mgr_src,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(sync_fn)
+        self.assertIn("publish_automations_json_state();", sync_fn.group(1))
+        self.assertIn("publish_exposed_automation_states();", sync_fn.group(1))
+
+        # Native HA coordinator must subscribe to config/automations/state
+        coord_src = (HA_DIR / "coordinator.py").read_text(encoding="utf-8")
+        self.assertIn('self._sub_topic("config/automations/state")', coord_src)
+
 
 if __name__ == "__main__":
     unittest.main()
