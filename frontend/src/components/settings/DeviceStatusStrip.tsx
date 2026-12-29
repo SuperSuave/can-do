@@ -12,7 +12,11 @@ import {
   RefreshCw,
   RotateCcw,
 } from 'lucide-react';
-import type { PowerGateStatus, SystemStatusSnapshot } from '../../utils/systemStatus';
+import {
+  getTimeSyncSourceLabel,
+  type PowerGateStatus,
+  type SystemStatusSnapshot,
+} from '../../utils/systemStatus';
 import { getTimezoneLabel } from '../../utils/timezone';
 
 export interface DeviceStatusStripProps {
@@ -244,7 +248,7 @@ export const DeviceStatusStrip: React.FC<DeviceStatusStripProps> = ({
             className="inline-flex items-center gap-1 hover:text-foreground transition cursor-pointer"
             title={
               status?.time_synced
-                ? `Synchronized (${status?.ntp_server || 'pool.ntp.org'})\nTimezone: ${getTimezoneLabel(status?.timezone || timezone)}\nClick to re-sync from browser`
+                ? `Synchronized via ${getTimeSyncSourceLabel(status)}\nTimezone: ${getTimezoneLabel(status?.timezone || timezone)}\nClick to re-sync from browser`
                 : `Timezone: ${getTimezoneLabel(status?.timezone || timezone)}\nClick to sync clock from browser`
             }
           >

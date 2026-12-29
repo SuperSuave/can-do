@@ -483,21 +483,29 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.assertIsNone(fresh_fl.native_value)
 
     def test_epb_binary_sensor_decoding(self):
-        """Test CanDoBinarySensorEntity decoding for EPB 0x1F1 frame (E-GMP)."""
+        """Test EPB 0x1F1 mechanical state sensor and BRAKE indicator lamp decoding (E-GMP)."""
         epb_cmd = resolve_variant(self.commands_by_id["electric_parking_brake_status"], "kia_ev6")
-        epb_sensor = CanDoBinarySensorEntity(self.coordinator, epb_cmd)
+        epb_sensor = CanDoSensorEntity(self.coordinator, epb_cmd)
+        lamp_cmd = resolve_variant(self.commands_by_id["epb_indicator_lamp"], "kia_ev6")
+        lamp_sensor = CanDoBinarySensorEntity(self.coordinator, lamp_cmd)
 
-        # Real E-GMP vehicle log clamped frame from Logs/charging.csv: [0xFD, 0xEF, 0x6B, 0x01, 0x00, 0x00, 0x28, 0x00]
+        # Real E-GMP vehicle log clamped frame from Logs/charging.csv: D7 & 0x1C = 0x08 (Applied), D4 & 0x0F = 0x01 (lamp On)
         self.coordinator.can_states["0x1f1"] = [0xFD, 0xEF, 0x6B, 0x01, 0x00, 0x00, 0x28, 0x00]
-        self.assertTrue(epb_sensor.is_on)
+        self.assertEqual(epb_sensor.native_value, "Applied / Clamped")
+        self.assertTrue(lamp_sensor.is_on)
 
-        # Alternate clamped: D4 = 0x10
-        self.coordinator.can_states["0x1f1"] = [0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00]
-        self.assertTrue(epb_sensor.is_on)
+        # Released: D7 & 0x1C = 0x04, lamp Off
+        self.coordinator.can_states["0x1f1"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x24, 0x00]
+        self.assertEqual(epb_sensor.native_value, "Released")
+        self.assertFalse(lamp_sensor.is_on)
 
-        # Released: D4 = 0x00
-        self.coordinator.can_states["0x1f1"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        self.assertFalse(epb_sensor.is_on)
+        # Applying: D7 & 0x1C = 0x0C
+        self.coordinator.can_states["0x1f1"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2C, 0x00]
+        self.assertEqual(epb_sensor.native_value, "Applying")
+
+        # Releasing: D7 & 0x1C = 0x10
+        self.coordinator.can_states["0x1f1"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x30, 0x00]
+        self.assertEqual(epb_sensor.native_value, "Releasing")
 
     def test_remaining_charge_time_catalog_variants_and_decoding(self):
         """Verify remaining charge times resolve to 0x327/0x25C/0x328 on E-GMP."""
@@ -771,12 +779,15 @@ class TestEgmpAuditDecoders(unittest.TestCase):
 
     def test_network_state_mask_fallback_entities(self):
         """Verify HA sensor and binary_sensor entities honor network.state_mask fallback when option.mask is absent."""
-        # PDW front (D2 & 0x07) and rear (D2 & 0x38) sharing byte D2 with upper noise bits
-        front_pdw = CanDoSensorEntity(self.coordinator, self.commands_by_id["pdw_sensor_front_center"])
-        rear_pdw = CanDoSensorEntity(self.coordinator, self.commands_by_id["pdw_sensor_rear_center"])
-        self.coordinator.can_states["0x436"] = [0x00, 0xDA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]  # 0xC0 noise | 0x18 rear Z3 | 0x02 front Z2
-        self.assertEqual(front_pdw.native_value, "Zone 2 (Mid ~60cm)")
-        self.assertEqual(rear_pdw.native_value, "Zone 3 (Close ~30cm / Critical)")
+        # PDW front_left (D6 & 0x07) and front_center (D6 & 0x38) sharing byte D6 with upper noise bits
+        front_left = CanDoSensorEntity(self.coordinator, self.commands_by_id["pdw_sensor_front_left"])
+        front_center = CanDoSensorEntity(self.coordinator, self.commands_by_id["pdw_sensor_front_center"])
+        rear_center = CanDoSensorEntity(self.coordinator, self.commands_by_id["pdw_sensor_rear_center"])
+        # D6 = 0xDA: 0xC0 noise | 0x18 front_center Zone 3 | 0x02 front_left Zone 2; D8 = 0x0B: rear_center Zone 3 | rear_right Zone 1
+        self.coordinator.can_states["0x166"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0xDA, 0x00, 0x0B]
+        self.assertEqual(front_left.native_value, "Zone 2 (Medium / Yellow)")
+        self.assertEqual(front_center.native_value, "Zone 3 (Close / Red)")
+        self.assertEqual(rear_center.native_value, "Zone 3 (Close / Red)")
 
         # Trunk / Tailgate cover (0x3A6 D5 PTGM closed / opening / open / closing)
         trunk = CanDoCoverEntity(self.coordinator, self.commands_by_id["trunk"])
@@ -924,6 +935,99 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.assertEqual(len(steps), 2)
         self.assertEqual(steps[0], {"payload": "00C8000000000000", "repeat": 5, "delay_ms": 100})
         self.assertEqual(steps[1], {"payload": "00C0000000000000", "repeat": 3, "delay_ms": 40})
+
+    def test_vehicle_clock_0x4f0_and_day_of_week_0x4eb_decoders(self):
+        """Verify 0x4F0 (HU_CLOCK_PE_02) and 0x4EB (EV_HU_GW_P_05_C) decoders against live EV6 captures."""
+        clock_ids = (
+            "vehicle_day_of_week",
+            "vehicle_clock_hour",
+            "vehicle_clock_minute",
+            "vehicle_gps_time_sync",
+            "vehicle_gps_clock_status",
+            "vehicle_clock_time_format",
+            "vehicle_calendar_year",
+            "vehicle_calendar_month",
+            "vehicle_calendar_day",
+            "vehicle_clock_am_pm",
+        )
+        sensors = {cid: CanDoSensorEntity(self.coordinator, self.commands_by_id[cid]) for cid in clock_ids}
+
+        # Live EV6 capture #1: 4A 0B 21 0F 70 1A 12 01 -> 2026-12-18 11:33:15 AM (GPS Auto-Time, GPS Available, 12h)
+        self.coordinator.can_states["0x4f0"] = [0x4A, 0x0B, 0x21, 0x0F, 0x70, 0x1A, 0x12, 0x01]
+        self.assertEqual(sensors["vehicle_gps_time_sync"].native_value, "GPS Auto-Time")
+        self.assertEqual(sensors["vehicle_gps_clock_status"].native_value, "GPS Available")
+        self.assertEqual(sensors["vehicle_clock_time_format"].native_value, "12-Hour")
+        self.assertEqual(sensors["vehicle_clock_hour"].native_value, 11)
+        self.assertEqual(sensors["vehicle_clock_minute"].native_value, 33)
+        self.assertEqual(sensors["vehicle_calendar_month"].native_value, "December")
+        self.assertEqual(sensors["vehicle_calendar_year"].native_value, 2026)
+        self.assertEqual(sensors["vehicle_calendar_day"].native_value, 18)
+        self.assertEqual(sensors["vehicle_clock_am_pm"].native_value, "AM")
+        attrs_4f0 = sensors["vehicle_clock_hour"].extra_state_attributes
+        self.assertTrue(attrs_4f0["gps_available"])
+        self.assertEqual(attrs_4f0["vehicle_date"], "2026-12-18")
+        self.assertEqual(attrs_4f0["vehicle_time"], "11:33")
+
+        # Cache last valid values via _handle_can_update before testing invalid sentinels
+        for cid in ("vehicle_clock_hour", "vehicle_clock_minute", "vehicle_calendar_year", "vehicle_calendar_day"):
+            sensors[cid]._handle_can_update()
+
+        # Live EV6 capture #2: 4A 0F 24 01 70 1A 13 02 -> 2026-12-19 15:36:01 PM
+        self.coordinator.can_states["0x4f0"] = [0x4A, 0x0F, 0x24, 0x01, 0x70, 0x1A, 0x13, 0x02]
+        self.assertEqual(sensors["vehicle_clock_hour"].native_value, 15)
+        self.assertEqual(sensors["vehicle_clock_minute"].native_value, 36)
+        self.assertEqual(sensors["vehicle_calendar_year"].native_value, 2026)
+        self.assertEqual(sensors["vehicle_calendar_month"].native_value, "December")
+        self.assertEqual(sensors["vehicle_calendar_day"].native_value, 19)
+        self.assertEqual(sensors["vehicle_clock_am_pm"].native_value, "PM")
+        for cid in ("vehicle_clock_hour", "vehicle_clock_minute", "vehicle_calendar_year", "vehicle_calendar_day"):
+            sensors[cid]._handle_can_update()
+
+        # Alternate D1 bits (24-Hour=0x80, GPS Unavailable=0x10, Manual=0x01 -> 0x91), Jan (0x04), century 21xx (0x80)
+        self.coordinator.can_states["0x4f0"] = [0x91, 0x00, 0x05, 0x00, 0x84, 0x05, 0x01, 0x00]
+        self.assertEqual(sensors["vehicle_gps_time_sync"].native_value, "Manual / User Time")
+        self.assertEqual(sensors["vehicle_gps_clock_status"].native_value, "GPS Unavailable")
+        self.assertEqual(sensors["vehicle_clock_time_format"].native_value, "24-Hour")
+        self.assertEqual(sensors["vehicle_clock_hour"].native_value, 0)
+        self.assertEqual(sensors["vehicle_clock_minute"].native_value, 5)
+        self.assertEqual(sensors["vehicle_calendar_month"].native_value, "January")
+        self.assertEqual(sensors["vehicle_calendar_year"].native_value, 2105)
+        self.assertEqual(sensors["vehicle_calendar_day"].native_value, 1)
+        self.assertEqual(sensors["vehicle_clock_am_pm"].native_value, "24h / N/A")
+        self.assertFalse(sensors["vehicle_clock_hour"].extra_state_attributes["gps_available"])
+
+        # Invalid sentinels (0xFF on D2/D3/D6/D7, century 0xC0 on D5) must retain last valid value rather than 255
+        self.coordinator.can_states["0x4f0"] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFC, 0xFF, 0xFF, 0x03]
+        self.assertEqual(sensors["vehicle_gps_time_sync"].native_value, "Invalid")
+        self.assertEqual(sensors["vehicle_gps_clock_status"].native_value, "Invalid")
+        self.assertEqual(sensors["vehicle_clock_time_format"].native_value, "Invalid")
+        self.assertEqual(sensors["vehicle_clock_am_pm"].native_value, "Invalid")
+        self.assertEqual(sensors["vehicle_clock_hour"].native_value, 15)
+        self.assertEqual(sensors["vehicle_clock_minute"].native_value, 36)
+        self.assertEqual(sensors["vehicle_calendar_year"].native_value, 2026)
+        self.assertEqual(sensors["vehicle_calendar_day"].native_value, 19)
+
+        # Live EV6 capture on 0x4EB: 04 58 21 0F 80 00 00 00 -> Friday, 11:33:15, Ready/Valid
+        self.coordinator.can_states["0x4eb"] = [0x04, 0x58, 0x21, 0x0F, 0x80, 0x00, 0x00, 0x00]
+        self.assertEqual(sensors["vehicle_day_of_week"].native_value, "Friday")
+        attrs_4eb = sensors["vehicle_day_of_week"].extra_state_attributes
+        self.assertTrue(attrs_4eb["time_valid"])
+        self.assertEqual(attrs_4eb["ev_schedule_time"], "11:33")
+
+        # Verify all 7 non-sequential one-hot Day-of-Week bits on 0x4EB D1[6:0]
+        expected_days = (
+            (0x01, "Sunday"),
+            (0x40, "Monday"),
+            (0x20, "Tuesday"),
+            (0x10, "Wednesday"),
+            (0x08, "Thursday"),
+            (0x04, "Friday"),
+            (0x02, "Saturday"),
+        )
+        for bit_val, day_name in expected_days:
+            # Set unused bit 7 (0x80) to prove mask 0x7F ignores it cleanly
+            self.coordinator.can_states["0x4eb"] = [bit_val | 0x80, 0x58, 0x21, 0x0F, 0x80, 0x00, 0x00, 0x00]
+            self.assertEqual(sensors["vehicle_day_of_week"].native_value, day_name)
 
 
 if __name__ == "__main__":

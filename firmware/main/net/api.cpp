@@ -3067,10 +3067,16 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
         cJSON_AddNullToObject(root, "nvs_hmac_key_slot");
     }
 
-    // Device system time & NTP synchronization status
+    // Device system time & synchronization status (Vehicle GPS CAN 0x4F0, NTP, HTTP, or RTC restore)
     time_t now = time(nullptr);
-    bool time_synced = (sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) || (now >= 1704067200);
+    const bool sntp_done = (sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED);
+    bool time_synced = sntp_done || (now >= 1704067200);
+    TimeSyncSource time_src = can_engine_get_time_sync_source();
+    if (time_src == TimeSyncSource::NONE && sntp_done) {
+        time_src = TimeSyncSource::NTP;
+    }
     cJSON_AddBoolToObject(root, "time_synced", time_synced);
+    cJSON_AddStringToObject(root, "time_source", can_engine_time_sync_source_str(time_src));
     cJSON_AddNumberToObject(root, "epoch_time", (double)now);
     cJSON_AddStringToObject(root, "ntp_server", "pool.ntp.org");
     cJSON_AddStringToObject(root, "timezone", timezone_mgr_get_id());
@@ -3317,6 +3323,7 @@ static esp_err_t api_system_set_time_handler(httpd_req_t *req) {
             tv.tv_usec = 0;
             settimeofday(&tv, nullptr);
             rtc_clock_anchor_update((uint64_t)epoch_sec);
+            can_engine_set_time_sync_source(TimeSyncSource::HTTP);
             char strftime_buf[64];
             timezone_mgr_format_local(epoch_sec, strftime_buf, sizeof(strftime_buf));
             ESP_LOGI(TAG, "Device clock synchronized via HTTP: %s (%s)", strftime_buf, timezone_mgr_get_id());

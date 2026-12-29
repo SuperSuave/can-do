@@ -100,9 +100,37 @@ struct RtcCanStateCache {
 
 extern std::atomic<bool> g_state_restored_from_rtc;
 
+enum class TimeSyncSource : uint8_t {
+    NONE    = 0,
+    RTC     = 1,
+    HTTP    = 2,
+    NTP     = 3,
+    CAN_GPS = 4,
+};
+
+struct VehicleClockFrame {
+    uint8_t  time_setting = 0; // D1[1:0]: 0=Unset, 1=Manual, 2=GPS Auto-Time, 3=Invalid
+    uint8_t  hu_status    = 0; // D1[5:2]: 1=Booting, 2=GPS Available, 3=Setting, 4=GPS Unavail, 15=Invalid
+    uint8_t  time_format  = 0; // D1[7:6]: 0=Unknown, 1=12h, 2=24h, 3=Invalid
+    uint8_t  am_pm        = 0; // D8[1:0]: 0=24h/NA, 1=AM, 2=PM, 3=Invalid
+    uint16_t year         = 0; // 1900..2199 when valid
+    uint8_t  month        = 0; // 1..12 when valid
+    uint8_t  day          = 0; // 1..31 when valid
+    uint8_t  hour         = 0; // 0..23 when valid
+    uint8_t  minute       = 0; // 0..59 when valid
+    uint8_t  second       = 0; // 0..59 when valid
+    bool     date_valid   = false;
+    bool     time_valid   = false;
+    bool     gps_available = false;
+};
+
 void rtc_can_state_save(void);
 bool rtc_can_state_restore(void);
 void rtc_clock_anchor_update(uint64_t epoch_sec);
+void can_engine_set_time_sync_source(TimeSyncSource source);
+TimeSyncSource can_engine_get_time_sync_source(void);
+const char* can_engine_time_sync_source_str(TimeSyncSource source);
+bool decode_vehicle_clock_4f0(const uint8_t* data, uint8_t dlc, VehicleClockFrame* out);
 void can_engine_hydrate_from_mqtt(const std::string& entity_id, const std::string& state);
 
 // Phone location (pushed from the mobile app over BLE, LAN HTTP, or MQTT)
@@ -120,7 +148,7 @@ bool can_engine_update_phone_location(double lat, double lon, float accuracy_m =
 bool can_engine_get_phone_location(double* lat, double* lon, float* accuracy_m = nullptr);
 bool can_engine_get_phone_location_snapshot(PhoneLocationSnapshot* out);
 double can_engine_distance_to_phone_location_m(double lat, double lon);
-void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t data_length_code, uint8_t frame_bus = CAN_BUS_0);
+void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t data_length_code, uint8_t frame_bus = CAN_BUS_0, bool allow_clock_sync = true);
 
 // Active CAN ID discovery tracking
 void can_engine_record_active_id(uint32_t can_id);

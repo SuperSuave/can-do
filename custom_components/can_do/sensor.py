@@ -601,6 +601,64 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                 return direct_psi
             return None
 
+        # E-GMP Head-Unit Clock & Calendar numeric fields (0x4F0 HU_CLOCK_PE_02: D2 hour, D3 min, D5[7:6]+D6 year, D7 day)
+        if cid in (
+            "vehicle_clock_hour",
+            "vehicle_clock_minute",
+            "vehicle_calendar_year",
+            "vehicle_calendar_day",
+        ):
+            bounds = {
+                "vehicle_clock_hour": (0, 23),
+                "vehicle_clock_minute": (0, 59),
+                "vehicle_calendar_year": (1900, 2199),
+                "vehicle_calendar_day": (1, 31),
+            }
+            lo, hi = bounds[cid]
+
+            def _parse_direct_int(raw_val: Any) -> int | None:
+                if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool) and math.isfinite(raw_val):
+                    v = round(float(raw_val))
+                    return int(v) if lo <= v <= hi else None
+                if isinstance(raw_val, str):
+                    m = re.search(r"-?\d+", raw_val)
+                    if m:
+                        try:
+                            v = int(m.group(0))
+                            return v if lo <= v <= hi else None
+                        except ValueError:
+                            return None
+                return None
+
+            direct_int = _parse_direct_int(direct_entity_val)
+            if direct_int is not None and self.coordinator.prefer_direct_state(
+                self.entity_id_str, self.state_can_id or "0x4f0"
+            ):
+                return direct_int
+
+            p_4f0 = self.coordinator.get_can_payload(self.state_can_id or "0x4f0")
+            if isinstance(p_4f0, list):
+                decoded_clk: int | None = None
+                if cid == "vehicle_clock_hour" and len(p_4f0) >= 2 and p_4f0[1] <= 23:
+                    decoded_clk = int(p_4f0[1])
+                elif cid == "vehicle_clock_minute" and len(p_4f0) >= 3 and p_4f0[2] <= 59:
+                    decoded_clk = int(p_4f0[2])
+                elif cid == "vehicle_calendar_year" and len(p_4f0) >= 6:
+                    century = (p_4f0[4] >> 6) & 0x03
+                    year_mod = p_4f0[5]
+                    if century <= 2 and year_mod <= 99:
+                        decoded_clk = 1900 + century * 100 + year_mod
+                elif cid == "vehicle_calendar_day" and len(p_4f0) >= 7 and 1 <= p_4f0[6] <= 31:
+                    decoded_clk = int(p_4f0[6])
+                if decoded_clk is not None:
+                    return decoded_clk
+
+            if self._last_native_val is not None:
+                return self._last_native_val
+            if direct_int is not None:
+                return direct_int
+            return None
+
         if (
             self.coordinator.prefer_direct_state(self.entity_id_str, self.state_can_id)
             and isinstance(direct_entity_val, (int, float))
@@ -1100,6 +1158,26 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                         attrs["route_distance"] = route_dis
                     if remain_min != 0x3FF:
                         attrs["remaining_minutes"] = remain_min
+                elif self.state_can_id.lower() == "0x4f0" and len(payload) >= 7:
+                    hu_status = (payload[0] >> 2) & 0x0F
+                    attrs["gps_available"] = hu_status == 2
+                    century = (payload[4] >> 6) & 0x03
+                    month = (payload[4] >> 2) & 0x0F
+                    year_mod = payload[5]
+                    day = payload[6]
+                    hour = payload[1]
+                    minute = payload[2]
+                    if century <= 2 and year_mod <= 99 and 1 <= month <= 12 and 1 <= day <= 31:
+                        full_year = 1900 + century * 100 + year_mod
+                        attrs["vehicle_date"] = f"{full_year:04d}-{month:02d}-{day:02d}"
+                    if hour <= 23 and minute <= 59:
+                        attrs["vehicle_time"] = f"{hour:02d}:{minute:02d}"
+                elif self.state_can_id.lower() == "0x4eb" and len(payload) >= 5:
+                    attrs["time_valid"] = bool(payload[4] & 0x80)
+                    ev_hour = payload[1] >> 3
+                    ev_min = payload[2]
+                    if ev_hour <= 23 and ev_min <= 59:
+                        attrs["ev_schedule_time"] = f"{ev_hour:02d}:{ev_min:02d}"
 
         if cid == "bms_cell_extremes_voltage" and "max_cell_voltage_v" not in attrs:
             p_2fb = self.coordinator.get_can_payload("0x2fb")

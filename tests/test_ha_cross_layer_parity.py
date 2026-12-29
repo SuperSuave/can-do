@@ -355,3 +355,38 @@ class TestLiveEv6SignalRegressions(unittest.TestCase):
         self.assertIn("case 0x3A1:", can_engine_src)
         for cid in ("tpms_pressure_fl", "tpms_pressure_fr", "tpms_pressure_rl", "tpms_pressure_rr"):
             self.assertIn(f'"{cid}"', can_engine_src)
+
+    def test_vehicle_clock_0x4f0_and_0x4eb_cross_layer_parity(self):
+        """0x4F0/0x4EB clock entities, non-overlapping masks, and firmware GPS clock sync stay aligned."""
+        expected_specs = {
+            "vehicle_day_of_week": ("0x4eb", "D1", "0x7F"),
+            "vehicle_clock_hour": ("0x4f0", "D2", "0xFF"),
+            "vehicle_clock_minute": ("0x4f0", "D3", "0xFF"),
+            "vehicle_gps_time_sync": ("0x4f0", "D1", "0x03"),
+            "vehicle_gps_clock_status": ("0x4f0", "D1", "0x3C"),
+            "vehicle_clock_time_format": ("0x4f0", "D1", "0xC0"),
+            "vehicle_calendar_year": ("0x4f0", "D6", "0xFF"),
+            "vehicle_calendar_month": ("0x4f0", "D5", "0x3C"),
+            "vehicle_calendar_day": ("0x4f0", "D7", "0xFF"),
+            "vehicle_clock_am_pm": ("0x4f0", "D8", "0x03"),
+        }
+        for cid, (can_id, byte_key, mask) in expected_specs.items():
+            self.assertIn(cid, self.by_id)
+            cmd = self.by_id[cid]
+            self.assertEqual(cmd["state_can_id"].lower(), can_id)
+            self.assertEqual(cmd["network"]["state_byte"], byte_key)
+            self.assertEqual(cmd["network"]["state_mask"].upper(), mask.upper())
+            self.assertEqual(cmd["network"]["rx_buses"], ["m_can"])
+            self.assertEqual(cmd["ha_metadata"]["domain"], "sensor")
+            self.assertNotIn("action", cmd.get("roles", []))
+
+        can_engine_src = (FIRMWARE_MAIN_DIR / "core" / "can_engine.cpp").read_text(encoding="utf-8")
+        api_src = (FIRMWARE_MAIN_DIR / "net" / "api.cpp").read_text(encoding="utf-8")
+        self.assertIn("case 0x4EB:", can_engine_src)
+        self.assertIn("case 0x4F0:", can_engine_src)
+        self.assertIn("decode_vehicle_clock_4f0", can_engine_src)
+        self.assertIn("process_vehicle_clock_4f0", can_engine_src)
+        self.assertIn("TimeSyncSource::CAN_GPS", can_engine_src)
+        self.assertIn('"time_source"', api_src)
+        for cid in ("vehicle_clock_hour", "vehicle_clock_minute", "vehicle_calendar_year", "vehicle_calendar_day"):
+            self.assertIn(f'"{cid}"', can_engine_src)

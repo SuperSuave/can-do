@@ -349,16 +349,16 @@ class TestOptionMatchesMaskFallback(unittest.TestCase):
         catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
         by_id = {c["id"]: c for c in catalog.get("commands", [])}
 
-        # pdw_sensor_front_center (0x436 D2 mask 0x07) & pdw_sensor_rear_center (D2 mask 0x38)
-        # Combined D2 = 0xCB (bits 7:6=11 noise, bits 5:3=001 rear Zone 1 [0x08], bits 2:0=011 front Zone 3 [0x03])
-        pdw_frame = [0x00, 0xCB, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        front_cmd = by_id["pdw_sensor_front_center"]
+        # pdw_sensor_front_left (0x166 D6 mask 0x07) & pdw_sensor_front_center (D6 mask 0x38)
+        # Combined D6 = 0xCB (bits 7:6=11 noise, bits 5:3=001 front_center Zone 1 [0x08], bits 2:0=011 front_left Zone 3 [0x03])
+        pdw_frame = [0x00, 0x00, 0x00, 0x00, 0x00, 0xCB, 0x00, 0x00]
+        front_cmd = by_id["pdw_sensor_front_left"]
         front_matched = [o["label"] for o in front_cmd["options"] if option_matches(pdw_frame, o, front_cmd)]
-        self.assertEqual(front_matched, ["Zone 3 (Close ~30cm / Critical)"])
+        self.assertEqual(front_matched, ["Zone 3 (Close / Red)"])
 
-        rear_cmd = by_id["pdw_sensor_rear_center"]
-        rear_matched = [o["label"] for o in rear_cmd["options"] if option_matches(pdw_frame, o, rear_cmd)]
-        self.assertEqual(rear_matched, ["Zone 1 (Far ~100cm)"])
+        center_cmd = by_id["pdw_sensor_front_center"]
+        center_matched = [o["label"] for o in center_cmd["options"] if option_matches(pdw_frame, o, center_cmd)]
+        self.assertEqual(center_matched, ["Zone 1 (Far / Green)"])
 
         # trunk (0x3A6 D5 PTGM states: Closed=0x0C, Opening=0x4C, Open=0x34, Closing=0x44, Latching=0x14)
         trunk_cmd = by_id["trunk"]

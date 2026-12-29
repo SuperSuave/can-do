@@ -1406,6 +1406,72 @@ void can_engine_get_bus_probe(can_bus_t bus, BusProbeSnapshot* out_snap) {
     }
 }
 
+static std::atomic<uint8_t> s_time_sync_source{static_cast<uint8_t>(TimeSyncSource::NONE)};
+
+void can_engine_set_time_sync_source(TimeSyncSource source) {
+    s_time_sync_source.store(static_cast<uint8_t>(source), std::memory_order_relaxed);
+}
+
+TimeSyncSource can_engine_get_time_sync_source(void) {
+    return static_cast<TimeSyncSource>(s_time_sync_source.load(std::memory_order_relaxed));
+}
+
+const char* can_engine_time_sync_source_str(TimeSyncSource source) {
+    switch (source) {
+        case TimeSyncSource::CAN_GPS: return "can_gps";
+        case TimeSyncSource::NTP:     return "ntp";
+        case TimeSyncSource::HTTP:    return "http";
+        case TimeSyncSource::RTC:     return "rtc";
+        case TimeSyncSource::NONE:
+        default:                      return "none";
+    }
+}
+
+static uint8_t days_in_calendar_month(uint16_t year, uint8_t month) {
+    static constexpr uint8_t kDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (month < 1 || month > 12) return 0;
+    uint8_t d = kDays[month - 1];
+    if (month == 2 && ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0))) {
+        d = 29;
+    }
+    return d;
+}
+
+bool decode_vehicle_clock_4f0(const uint8_t* data, uint8_t dlc, VehicleClockFrame* out) {
+    if (!data || !out || dlc < 7) return false;
+    *out = {};
+    out->time_setting = static_cast<uint8_t>(data[0] & 0x03U);
+    out->hu_status    = static_cast<uint8_t>((data[0] >> 2U) & 0x0FU);
+    out->time_format  = static_cast<uint8_t>((data[0] >> 6U) & 0x03U);
+    out->am_pm        = (dlc >= 8) ? static_cast<uint8_t>(data[7] & 0x03U) : 0U;
+
+    const uint8_t hour     = data[1];
+    const uint8_t minute   = data[2];
+    const uint8_t second   = data[3];
+    const uint8_t month    = static_cast<uint8_t>((data[4] >> 2U) & 0x0FU);
+    const uint8_t century  = static_cast<uint8_t>((data[4] >> 6U) & 0x03U);
+    const uint8_t year_mod = data[5];
+    const uint8_t day      = data[6];
+
+    out->hour   = hour;
+    out->minute = minute;
+    out->second = second;
+    out->month  = month;
+    out->day    = day;
+
+    if (century <= 2U && year_mod <= 99U) {
+        out->year = static_cast<uint16_t>(1900U + static_cast<uint16_t>(century) * 100U + year_mod);
+    }
+
+    out->time_valid = (hour <= 23U && minute <= 59U && second <= 59U);
+    if (out->year >= 1900U && out->year <= 2199U && month >= 1U && month <= 12U) {
+        const uint8_t max_day = days_in_calendar_month(out->year, month);
+        out->date_valid = (day >= 1U && day <= max_day);
+    }
+    out->gps_available = (out->hu_status == 2U);
+    return true;
+}
+
 void rtc_clock_anchor_update(uint64_t epoch_sec) {
     if (epoch_sec < 1704067200) return; // Must be >= Jan 1, 2024
     std::lock_guard<std::mutex> lock(s_cache_mutex);
@@ -1507,6 +1573,9 @@ bool rtc_can_state_restore(void) {
         time_t restore_time = (time_t)s_rtc_can_cache.wall_time_epoch_at_sync;
         struct timeval tv = { .tv_sec = restore_time, .tv_usec = 0 };
         settimeofday(&tv, nullptr);
+        if (can_engine_get_time_sync_source() == TimeSyncSource::NONE) {
+            can_engine_set_time_sync_source(TimeSyncSource::RTC);
+        }
         char strftime_buf[64];
         timezone_mgr_format_local(restore_time, strftime_buf, sizeof(strftime_buf));
         ESP_LOGI(TAG, "Restored device clock from RTC memory: %s (%s)", strftime_buf, timezone_mgr_get_id());
@@ -1538,10 +1607,11 @@ bool rtc_can_state_restore(void) {
              (unsigned long)count, diag_reset_reason_str(reason));
 
     // 3. Decode restored frames into catalog entities and live UI state
+    // Do not sync system clock from stale RTC-cached 0x4F0 frames.
     for (uint32_t i = 0; i < count; ++i) {
         const auto& entry = s_rtc_can_cache.frames[i];
         if (entry.bus >= CAN_BUS_COUNT) continue;
-        decode_can_frame_entities(entry.can_id, entry.data, entry.dlc, entry.bus);
+        decode_can_frame_entities(entry.can_id, entry.data, entry.dlc, entry.bus, false);
     }
 
     return true;
@@ -4115,11 +4185,109 @@ static void flush_pending_live_entity_states(uint32_t now_ms) {
     }
 }
 
+// Process E-GMP Head-Unit Clock & Calendar frame (0x4F0 HU_CLOCK_PE_02, ~1 Hz on M-CAN):
+// 1) Emits numeric param_range entities (hour/minute/year/day) only on change, rejecting 0xFF/invalid sentinels.
+// 2) Continuously aligns ESP32 system clock whenever HU_Status == 2 (GPS Available) and time setting is valid,
+//    keeping offline time_condition & time_schedule automations aligned to Head-Unit local time without Wi-Fi/NTP.
+static void process_vehicle_clock_4f0(const uint8_t* data, uint8_t dlc, uint32_t now_ms, bool allow_clock_sync) {
+    VehicleClockFrame clk = {};
+    if (!decode_vehicle_clock_4f0(data, dlc, &clk)) return;
+
+    static int s_last_hour = -1;
+    static int s_last_min  = -1;
+    static int s_last_year = -1;
+    static int s_last_day  = -1;
+
+    if (clk.hour <= 23U && static_cast<int>(clk.hour) != s_last_hour) {
+        s_last_hour = static_cast<int>(clk.hour);
+        char buf[8];
+        snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(clk.hour));
+        emit_live_entity_state_throttled("vehicle_clock_hour", buf, now_ms, 250);
+    }
+    if (clk.minute <= 59U && static_cast<int>(clk.minute) != s_last_min) {
+        s_last_min = static_cast<int>(clk.minute);
+        char buf[8];
+        snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(clk.minute));
+        emit_live_entity_state_throttled("vehicle_clock_minute", buf, now_ms, 250);
+    }
+    if (clk.year >= 1900U && clk.year <= 2199U && static_cast<int>(clk.year) != s_last_year) {
+        s_last_year = static_cast<int>(clk.year);
+        char buf[8];
+        snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(clk.year));
+        emit_live_entity_state_throttled("vehicle_calendar_year", buf, now_ms, 250);
+    }
+    if (clk.day >= 1U && clk.day <= 31U && static_cast<int>(clk.day) != s_last_day) {
+        s_last_day = static_cast<int>(clk.day);
+        char buf[8];
+        snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(clk.day));
+        emit_live_entity_state_throttled("vehicle_calendar_day", buf, now_ms, 250);
+    }
+
+    if (!allow_clock_sync) return;
+
+    // Require GPS Available (HU_Status == 2), valid time setting (1=Manual or 2=GPS Auto-Time),
+    // and valid calendar date/time >= 2024 before updating the ESP32 system clock.
+    if (!clk.gps_available ||
+        (clk.time_setting != 2U && clk.time_setting != 1U) ||
+        !clk.date_valid || !clk.time_valid ||
+        clk.year < 2024U || clk.year > 2099U) {
+        return;
+    }
+
+    struct tm local_tm = {};
+    local_tm.tm_year  = static_cast<int>(clk.year) - 1900;
+    local_tm.tm_mon   = static_cast<int>(clk.month) - 1;
+    local_tm.tm_mday  = static_cast<int>(clk.day);
+    local_tm.tm_hour  = static_cast<int>(clk.hour);
+    local_tm.tm_min   = static_cast<int>(clk.minute);
+    local_tm.tm_sec   = static_cast<int>(clk.second);
+    local_tm.tm_isdst = -1; // Resolve active DST from configured POSIX TZ
+
+    time_t target_epoch = mktime(&local_tm);
+    if (target_epoch < 1704067200) return; // Sanity guard (>= 2024-01-01)
+
+    time_t now = time(nullptr);
+    const bool clock_unsynced = (now < 1704067200);
+    const int64_t diff_signed = static_cast<int64_t>(target_epoch) - static_cast<int64_t>(now);
+    const int64_t drift_sec = clock_unsynced ? 999999LL : (diff_signed < 0 ? -diff_signed : diff_signed);
+
+    static uint32_t s_last_can_clock_step_ms = 0;
+    static uint32_t s_last_can_clock_anchor_ms = 0;
+
+    // Apply immediately when unsynced; when already synced, step only on >= 2s drift
+    // (1s resolution jitter guard) and rate-limit steps to at most once every 5s.
+    if (clock_unsynced ||
+        (drift_sec >= 2LL && (s_last_can_clock_step_ms == 0 || (now_ms - s_last_can_clock_step_ms) >= 5000U))) {
+        struct timeval tv = {};
+        tv.tv_sec = target_epoch;
+        tv.tv_usec = 0;
+        settimeofday(&tv, nullptr);
+        rtc_clock_anchor_update(static_cast<uint64_t>(target_epoch));
+        can_engine_set_time_sync_source(TimeSyncSource::CAN_GPS);
+        s_last_can_clock_step_ms = now_ms;
+        s_last_can_clock_anchor_ms = now_ms;
+
+        char strftime_buf[64];
+        timezone_mgr_format_local(target_epoch, strftime_buf, sizeof(strftime_buf));
+        ESP_LOGI(TAG, "Device clock synchronized via Vehicle GPS CAN (0x4F0): %s (%s, drift=%llds, mode=%u)",
+                 strftime_buf, timezone_mgr_get_id(), (long long)drift_sec, (unsigned)clk.time_setting);
+        broadcast_ws_state("system_time", strftime_buf);
+    } else if (s_last_can_clock_anchor_ms == 0 || (now_ms - s_last_can_clock_anchor_ms) >= 60000U) {
+        s_last_can_clock_anchor_ms = now_ms;
+        rtc_clock_anchor_update(static_cast<uint64_t>(target_epoch));
+        const TimeSyncSource cur_src = can_engine_get_time_sync_source();
+        if (cur_src == TimeSyncSource::NONE || cur_src == TimeSyncSource::RTC) {
+            can_engine_set_time_sync_source(TimeSyncSource::CAN_GPS);
+        }
+    }
+}
+
 static void decode_remote_can_frame_entities(uint32_t identifier,
                                              const uint8_t* data,
                                              uint8_t data_length_code,
                                              LogicalBus remote_bus) {
     if (!data || data_length_code == 0 || remote_bus == LogicalBus::NONE) return;
+    const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
     struct PendingEntityUpdate {
         std::string id;
         std::string mqtt_payload;
@@ -4166,9 +4334,13 @@ static void decode_remote_can_frame_entities(uint32_t identifier,
         mqtt_mgr_publish_entity_state(u.id, u.mqtt_payload);
         broadcast_ws_state(u.id, u.ws_label);
     }
+
+    if (remote_bus == LogicalBus::M_CAN && identifier == 0x4F0 && data_length_code >= 7) {
+        process_vehicle_clock_4f0(data, data_length_code, now_ms, true);
+    }
 }
 
-void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t data_length_code, uint8_t frame_bus) {
+void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t data_length_code, uint8_t frame_bus, bool allow_clock_sync) {
     if (!data || data_length_code == 0) return;
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
     // 3. Match against catalog entities for state updates (O(1) indexed lookup)
@@ -4216,7 +4388,12 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
             }
         };
         match_bucket(make_bus_can_key(frame_bus, identifier));
-        if (!is_multi_bus_active() && frame_bus == CAN_BUS_0 &&
+        if (can_is_mitm_bridge_active() &&
+            frame_bus == static_cast<uint8_t>(can_get_mitm_module_bus())) {
+            // Inline MITM mode: Head Unit TX frames (0x4F0, 0x4EB, 0x4D8, etc.) arrive on the
+            // module bus while M-CAN catalog entries are indexed under the vehicle bus port.
+            match_bucket(make_bus_can_key(static_cast<uint8_t>(can_get_mitm_vehicle_bus()), identifier));
+        } else if (!is_multi_bus_active() && frame_bus == CAN_BUS_0 &&
             parser_get_can_topology().can1 == LogicalBus::NONE) {
             match_bucket(make_bus_can_key(CAN_BUS_1, identifier));
         }
@@ -4231,6 +4408,12 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
     const uint8_t mcan_port = resolve_logical_bus_port(LogicalBus::M_CAN, parser_get_can_topology());
     const bool is_mcan_hu_port = can_is_mitm_bridge_active() &&
                                  (frame_bus == static_cast<uint8_t>(can_get_mitm_module_bus()));
+
+    // Vehicle Head-Unit Clock & Calendar (0x4F0 HU_CLOCK_PE_02, ~1 Hz from Head Unit on M-CAN)
+    if (identifier == 0x4F0 && data_length_code >= 7 &&
+        ((mcan_port < CAN_BUS_COUNT && frame_bus == mcan_port) || is_mcan_hu_port)) {
+        process_vehicle_clock_4f0(data, data_length_code, now_ms, allow_clock_sync);
+    }
 
     // Navigation Charger Preconditioning Route Status (0x4ED, 200 ms cyclic from Head Unit):
     // D6[7:0] + D7[2:0] = 11-bit routeDis (0x7FF = no route)
@@ -5460,6 +5643,12 @@ void can_rx_task(void* arg) {
                         mask_out[1] = 0x00;
                         mask_out[2] = 0x00;
                         break;
+                    // E-GMP Head-Unit clock frames carry a 1 Hz seconds counter in Byte 3 (D4):
+                    // masking D4 prevents 1 Hz MQTT raw-frame spam while still publishing on minute/date/status changes.
+                    case 0x4EB: // EV_HU_GW_P_05_C (Day of Week D1, Hour D2, Min D3, Sec D4, Valid D5)
+                    case 0x4F0: // HU_CLOCK_PE_02 (Status/Sync D1, Hour D2, Min D3, Sec D4, Month/Yr/Day D5-D7, AM/PM D8)
+                        mask_out[3] = 0x00;
+                        break;
                     default:
                         break;
                 }
@@ -5480,7 +5669,7 @@ void can_rx_task(void* arg) {
             // Publish state change to MQTT if this CAN ID is monitored and actual payload data changed
             if (mqtt_mgr_is_monitored_id(rx_msg.identifier)) {
                 bool allow_mqtt_pub = true;
-                if (is_multi_bus_active()) {
+                if (!can_is_mitm_bridge_active() && is_multi_bus_active()) {
                     bool cat_has_bus0 = false;
                     bool cat_has_bus1 = false;
                     {

@@ -13781,7 +13781,74 @@
     {
       "id": "electric_parking_brake_status",
       "ha_metadata": {
-        "name": "Electric Parking Brake (EPB) & Auto-Hold",
+        "name": "Electric Parking Brake (EPB) State",
+        "domain": "sensor",
+        "icon": "mdi:car-brake-parking"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Braking & Pedals",
+      "roles": [
+        "sensor",
+        "state",
+        "condition",
+        "trigger"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Firmware- and live-verified E-GMP EPB mechanical state on 0x1F1 (EPB_01_50ms_1, Bus 0 M-CAN, 50 ms) Byte D7[4:2] (0-based D6[4:2], mask 0x1C, MICOM sig[741] -> SYS_PARKING_BRAKE_STATUS_M / mEPBStatus): 0x04=Released, 0x08=Applied/Clamped, 0x0C=Applying, 0x10=Releasing. Remains valid even when IGN is OFF (unlike the D4:0x0F indicator lamp). No head-unit CAN TX control exists."
+      },
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x1F1",
+        "state_byte": "D7",
+        "state_mask": "0x1C"
+      },
+      "options": [
+        {
+          "label": "Released",
+          "match": {
+            "D7": "0x04"
+          },
+          "mask": "0x1C"
+        },
+        {
+          "label": "Applied / Clamped",
+          "match": {
+            "D7": "0x08"
+          },
+          "mask": "0x1C",
+          "default": true
+        },
+        {
+          "label": "Applying",
+          "match": {
+            "D7": "0x0C"
+          },
+          "mask": "0x1C"
+        },
+        {
+          "label": "Releasing",
+          "match": {
+            "D7": "0x10"
+          },
+          "mask": "0x1C"
+        }
+      ],
+      "state_can_id": "0x1F1"
+    },
+    {
+      "id": "epb_indicator_lamp",
+      "ha_metadata": {
+        "name": "EPB Brake Indicator Lamp",
         "domain": "binary_sensor",
         "icon": "mdi:car-brake-parking"
       },
@@ -13789,176 +13856,174 @@
         "all_egmp"
       ],
       "category": "Vehicle State & Telematics",
-      "subcategory": "Driving Dynamics",
+      "subcategory": "Braking & Pedals",
       "roles": [
         "sensor",
+        "state",
         "condition",
         "trigger"
       ],
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Electric Parking Brake status decoded from Gen 3 EPB_01 frame 0x1F1 Byte D4 bits 4:7 (EPB_F_LAMP). Legacy Gen 2 uses EPB frame 0x490."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-verified red BRAKE cluster indicator lamp on 0x1F1 (EPB_01_50ms_1, Bus 0 M-CAN, 50 ms) Byte D4[3:0] (0-based D3[3:0], mask 0x0F): 0x01=On (clamped + IGN ON), 0x00=Off (also drops to 0x00 when IGN is OFF while mechanical state on D7:0x1C remains Applied)."
       },
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
         "type": "can_rx",
-        "state_can_id": "0x1F1"
+        "state_can_id": "0x1F1",
+        "state_byte": "D4",
+        "state_mask": "0x0F"
       },
       "options": [
         {
-          "label": "Parking Brake Clamped / Engaged",
+          "label": "Off",
           "match": {
-            "D4": "0x01"
+            "D4": "0x00"
           },
           "mask": "0x0F",
           "default": true
         },
         {
-          "label": "Parking Brake Clamped (Alternate)",
+          "label": "On (BRAKE Indicator Illuminated)",
+          "match": {
+            "D4": "0x01"
+          },
+          "mask": "0x0F"
+        }
+      ],
+      "state_can_id": "0x1F1"
+    },
+    {
+      "id": "epb_fault_lamp",
+      "ha_metadata": {
+        "name": "EPB Fault Warning Lamp",
+        "domain": "binary_sensor",
+        "device_class": "problem",
+        "icon": "mdi:car-brake-alert"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Braking & Pedals",
+      "roles": [
+        "sensor",
+        "state",
+        "condition",
+        "trigger"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Verified from CanGEN3CsmEv.parseEPB_01_50ms_1(): EPB_F_LAMP on 0x1F1 (EPB_01_50ms_1, Bus 0 M-CAN, 50 ms) Byte D4[7:4] (0-based D3[7:4], mask 0xF0): 0x00=Normal/Off, 0x10=Fault Warning Active, 0x20=Fault Warning Blinking."
+      },
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x1F1",
+        "state_byte": "D4",
+        "state_mask": "0xF0"
+      },
+      "options": [
+        {
+          "label": "Normal / Off",
+          "match": {
+            "D4": "0x00"
+          },
+          "mask": "0xF0",
+          "default": true
+        },
+        {
+          "label": "Fault Warning Active",
           "match": {
             "D4": "0x10"
           },
           "mask": "0xF0"
         },
         {
-          "label": "Parking Brake Released",
+          "label": "Fault Warning Blinking",
           "match": {
-            "D4": "0x00"
+            "D4": "0x20"
           },
-          "mask": "0x0F"
+          "mask": "0xF0"
         }
       ],
-      "state_can_id": "0x1F1",
-      "variants": [
-        {
-          "targets": [
-            "all_egmp",
-            "hi5_limited",
-            "hi5_sel",
-            "hi5_se",
-            "hi5_n",
-            "hi5_ultimate",
-            "hi5_premium",
-            "hi5_advance",
-            "ev6_gtline",
-            "ev6_wind",
-            "ev6_gt",
-            "ev6_light",
-            "ev6_gtline_s",
-            "ev6_air",
-            "hi6_limited",
-            "hi6_sel",
-            "hi6_se",
-            "hi6_ultimate",
-            "hi6_premium",
-            "gv60_performance",
-            "gv60_advanced",
-            "gv60_standard",
-            "gv60_premium",
-            "gv60_sport",
-            "hyundai_ioniq5",
-            "hyundai_ioniq6",
-            "kia_ev6",
-            "genesis_gv60"
-          ],
-          "network": {
-            "bus": 0,
-            "type": "can_rx",
-            "state_can_id": "0x1F1"
-          },
-          "options": [
-            {
-              "label": "Parking Brake Clamped / Engaged",
-              "match": {
-                "D4": "0x01"
-              },
-              "mask": "0x0F",
-              "default": true
-            },
-            {
-              "label": "Parking Brake Clamped (Alternate)",
-              "match": {
-                "D4": "0x10"
-              },
-              "mask": "0xF0"
-            },
-            {
-              "label": "Parking Brake Released",
-              "match": {
-                "D4": "0x00"
-              },
-              "mask": "0x0F"
-            }
-          ]
-        }
-      ]
+      "state_can_id": "0x1F1"
     },
     {
       "id": "parking_sensor_beeper",
       "ha_metadata": {
-        "name": "Parking Assist Sensor Beeper Alert",
+        "name": "Parking Distance Warning (PDW) System State",
         "domain": "sensor",
         "icon": "mdi:volume-vibrate"
       },
       "tags": [
         "all_egmp"
       ],
-      "category": "Cockpit & Controls",
-      "subcategory": "Cluster OSD Popups",
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Cameras & Vision",
       "roles": [
         "sensor",
-        "trigger"
+        "state",
+        "trigger",
+        "condition"
       ],
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Parking Assist ultrasonic sensor beeper frequency and pulse repetition rate command frame 0x436 (PAS11) for obstacle proximity alert zones."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "E-GMP PDW active state on 0x166 (ADAS_PRK_20_20ms_1, Bus 0 M-CAN, 20 ms) Byte D4[2:0] (0-based D3[2:0], mask 0x07, MICOM sig[862]). Live-confirmed 0x00 (Standby/Inactive, D4=0x48) -> 0x01 (Active/Monitoring, D4=0x49) when entering Reverse and during front-center PDW alerts. Replaces non-existent legacy Gen 2A 0x436 PAS11; for per-zone ultrasonic proximity levels (0-3), use the 6 pdw_sensor_* entities on 0x166 D6..D8."
       },
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
         "type": "can_rx",
-        "state_can_id": "0x436"
+        "state_can_id": "0x166",
+        "state_byte": "D4",
+        "state_mask": "0x07"
       },
       "options": [
         {
-          "label": "No Obstacle Detected",
+          "label": "Standby / Inactive",
           "match": {
-            "D1": "0x00"
+            "D4": "0x00"
           },
-          "mask": "0x0F",
+          "mask": "0x07",
           "default": true
         },
         {
-          "label": "Zone 1 (Far - Slow Beep)",
+          "label": "Active / Monitoring",
           "match": {
-            "D1": "0x01"
+            "D4": "0x01"
           },
-          "mask": "0x0F"
+          "mask": "0x07"
         },
         {
-          "label": "Zone 2 (Medium - Fast Beep)",
+          "label": "Warning Active (Level 2)",
           "match": {
-            "D1": "0x02"
+            "D4": "0x02"
           },
-          "mask": "0x0F"
+          "mask": "0x07"
         },
         {
-          "label": "Zone 3 (Close - Rapid Beep)",
+          "label": "Critical Alert (Level 3)",
           "match": {
-            "D1": "0x03"
+            "D4": "0x03"
           },
-          "mask": "0x0F"
-        },
-        {
-          "label": "Zone 4 (Critical Stop - Continuous Tone)",
-          "match": {
-            "D1": "0x04"
-          },
-          "mask": "0x0F"
+          "mask": "0x07"
         }
       ],
-      "state_can_id": "0x436"
+      "state_can_id": "0x166"
     },
     {
       "id": "rspa_smart_parking_ctrl",
@@ -18309,47 +18374,65 @@
       "subcategory": "Braking & Pedals",
       "roles": [
         "sensor",
-        "state"
+        "state",
+        "trigger",
+        "condition"
       ],
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
         "type": "can_rx",
-        "state_can_id": "0x47F",
-        "state_byte": "D1",
-        "state_mask": "0x03"
+        "state_can_id": "0x064",
+        "state_byte": "D4",
+        "state_mask": "0x70"
       },
       "options": [
         {
           "label": "Auto Hold Off",
           "match": {
-            "D1": "0x00"
-          }
+            "D4": "0x00"
+          },
+          "mask": "0x70",
+          "default": true
         },
         {
           "label": "Standby (White Lamp)",
           "match": {
-            "D1": "0x01"
-          }
+            "D4": "0x10"
+          },
+          "mask": "0x70"
         },
         {
           "label": "Active / Holding (Green Lamp)",
           "match": {
-            "D1": "0x02"
-          }
+            "D4": "0x20"
+          },
+          "mask": "0x70"
         },
         {
           "label": "System Fault (Amber Lamp)",
           "match": {
-            "D1": "0x03"
-          }
+            "D4": "0x30"
+          },
+          "mask": "0x70"
+        },
+        {
+          "label": "Active Blinking (Green)",
+          "match": {
+            "D4": "0x40"
+          },
+          "mask": "0x70"
         }
       ],
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Electronic Stability Control (ESC / 0x47F) AVH_STAT Auto Vehicle Hold operational state broadcast on Byte 0 (D1) bits 0-1."
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Firmware-verified E-GMP Auto-Hold (AVH) status on 0x064 (ESC_01_10ms_4, Bus 0 M-CAN, 10 ms) Byte D4[6:4] (0-based D3[6:4], mask 0x70, MICOM sig[966] -> FUN_0006411c -> SYS_INTERFACE_STATUS_M id/si_auto_hold). 0x20 (raw 2) is firmware-proven Active Holding (Green); 0x00 (raw 0) is live-confirmed Off across 22 EV6 logs; 0x10/0x30/0x40 follow the standard 3-bit Hyundai AVH_LAMP enum. Replaces broken legacy Gen 2A 0x47F ESP11. No head-unit CAN TX control exists."
       },
-      "state_can_id": "0x47F"
+      "state_can_id": "0x064"
     },
     {
       "id": "master_cylinder_brake_pressure",
@@ -18589,6 +18672,86 @@
       "state_can_id": "0x477"
     },
     {
+      "id": "pdw_sensor_front_left",
+      "ha_metadata": {
+        "name": "Front Left Parking Sensor Distance Zone",
+        "domain": "sensor",
+        "icon": "mdi:radar"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Cameras & Vision",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x166",
+        "state_byte": "D6",
+        "state_mask": "0x07"
+      },
+      "options": [
+        {
+          "label": "Clear (No Obstacle)",
+          "match": {
+            "D6": "0x00"
+          },
+          "mask": "0x07",
+          "default": true
+        },
+        {
+          "label": "Zone 1 (Far / Green)",
+          "match": {
+            "D6": "0x01"
+          },
+          "mask": "0x07"
+        },
+        {
+          "label": "Zone 2 (Medium / Yellow)",
+          "match": {
+            "D6": "0x02"
+          },
+          "mask": "0x07"
+        },
+        {
+          "label": "Zone 3 (Close / Red)",
+          "match": {
+            "D6": "0x03"
+          },
+          "mask": "0x07"
+        },
+        {
+          "label": "Sensor Fault",
+          "match": {
+            "D6": "0x04"
+          },
+          "mask": "0x07"
+        },
+        {
+          "label": "Sensor Error",
+          "match": {
+            "D6": "0x07"
+          },
+          "mask": "0x07"
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Firmware-verified E-GMP PDW ultrasonic zone on 0x166 (ADAS_PRK_20_20ms_1, Bus 0 M-CAN, 20 ms) Byte D6[2:0] (0-based D5[2:0], mask 0x07, MICOM sig[864] -> SYS_VEHICLE_WARNING type 9). 3-bit levels verified from rearcamera/custom/H.java: 0=Clear, 1=Far/Green, 2=Medium/Yellow, 3=Close/Red, 4/7=Sensor Fault/Error."
+      },
+      "state_can_id": "0x166"
+    },
+    {
       "id": "pdw_sensor_front_center",
       "ha_metadata": {
         "name": "Front Center Parking Sensor Distance Zone",
@@ -18602,47 +18765,231 @@
       "subcategory": "Cameras & Vision",
       "roles": [
         "sensor",
-        "state"
+        "state",
+        "trigger",
+        "condition"
       ],
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
         "type": "can_rx",
-        "state_can_id": "0x436",
-        "state_byte": "D2",
+        "state_can_id": "0x166",
+        "state_byte": "D6",
+        "state_mask": "0x38"
+      },
+      "options": [
+        {
+          "label": "Clear (No Obstacle)",
+          "match": {
+            "D6": "0x00"
+          },
+          "mask": "0x38",
+          "default": true
+        },
+        {
+          "label": "Zone 1 (Far / Green)",
+          "match": {
+            "D6": "0x08"
+          },
+          "mask": "0x38"
+        },
+        {
+          "label": "Zone 2 (Medium / Yellow)",
+          "match": {
+            "D6": "0x10"
+          },
+          "mask": "0x38"
+        },
+        {
+          "label": "Zone 3 (Close / Red)",
+          "match": {
+            "D6": "0x18"
+          },
+          "mask": "0x38"
+        },
+        {
+          "label": "Sensor Fault",
+          "match": {
+            "D6": "0x20"
+          },
+          "mask": "0x38"
+        },
+        {
+          "label": "Sensor Error",
+          "match": {
+            "D6": "0x38"
+          },
+          "mask": "0x38"
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Firmware-verified E-GMP PDW ultrasonic zone on 0x166 (ADAS_PRK_20_20ms_1, Bus 0 M-CAN, 20 ms) Byte D6[5:3] (0-based D5[5:3], mask 0x38, MICOM sig[865] -> SYS_VEHICLE_WARNING type 10). 3-bit levels verified from rearcamera/custom/H.java: 0=Clear, 1=Far/Green, 2=Medium/Yellow, 3=Close/Red, 4/7=Sensor Fault/Error. Live-confirmed in ev6-7-7-26_logs_2.csv (D6=0x08 -> Level 1). Replaces legacy Gen 2A 0x436 PAS11."
+      },
+      "state_can_id": "0x166"
+    },
+    {
+      "id": "pdw_sensor_front_right",
+      "ha_metadata": {
+        "name": "Front Right Parking Sensor Distance Zone",
+        "domain": "sensor",
+        "icon": "mdi:radar"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Cameras & Vision",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x166",
+        "state_byte": "D7",
         "state_mask": "0x07"
       },
       "options": [
         {
           "label": "Clear (No Obstacle)",
           "match": {
-            "D2": "0x00"
-          }
+            "D7": "0x00"
+          },
+          "mask": "0x07",
+          "default": true
         },
         {
-          "label": "Zone 1 (Far ~100cm)",
+          "label": "Zone 1 (Far / Green)",
           "match": {
-            "D2": "0x01"
-          }
+            "D7": "0x01"
+          },
+          "mask": "0x07"
         },
         {
-          "label": "Zone 2 (Mid ~60cm)",
+          "label": "Zone 2 (Medium / Yellow)",
           "match": {
-            "D2": "0x02"
-          }
+            "D7": "0x02"
+          },
+          "mask": "0x07"
         },
         {
-          "label": "Zone 3 (Close ~30cm / Critical)",
+          "label": "Zone 3 (Close / Red)",
           "match": {
-            "D2": "0x03"
-          }
+            "D7": "0x03"
+          },
+          "mask": "0x07"
+        },
+        {
+          "label": "Sensor Fault",
+          "match": {
+            "D7": "0x04"
+          },
+          "mask": "0x07"
+        },
+        {
+          "label": "Sensor Error",
+          "match": {
+            "D7": "0x07"
+          },
+          "mask": "0x07"
         }
       ],
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "PDW/PAS ultrasonic sensor CF_Gway_PASDisplayFCTR on 0x436 (D2 bits 2:0) indicating obstacle proximity."
+        "notes": "Firmware-verified E-GMP PDW ultrasonic zone on 0x166 (ADAS_PRK_20_20ms_1, Bus 0 M-CAN, 20 ms) Byte D7[2:0] (0-based D6[2:0], mask 0x07, MICOM sig[866] -> SYS_VEHICLE_WARNING type 11). 3-bit levels verified from rearcamera/custom/H.java: 0=Clear, 1=Far/Green, 2=Medium/Yellow, 3=Close/Red, 4/7=Sensor Fault/Error."
       },
-      "state_can_id": "0x436"
+      "state_can_id": "0x166"
+    },
+    {
+      "id": "pdw_sensor_rear_left",
+      "ha_metadata": {
+        "name": "Rear Left Parking Sensor Distance Zone",
+        "domain": "sensor",
+        "icon": "mdi:radar"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Cameras & Vision",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x166",
+        "state_byte": "D7",
+        "state_mask": "0x38"
+      },
+      "options": [
+        {
+          "label": "Clear (No Obstacle)",
+          "match": {
+            "D7": "0x00"
+          },
+          "mask": "0x38",
+          "default": true
+        },
+        {
+          "label": "Zone 1 (Far / Green)",
+          "match": {
+            "D7": "0x08"
+          },
+          "mask": "0x38"
+        },
+        {
+          "label": "Zone 2 (Medium / Yellow)",
+          "match": {
+            "D7": "0x10"
+          },
+          "mask": "0x38"
+        },
+        {
+          "label": "Zone 3 (Close / Red)",
+          "match": {
+            "D7": "0x18"
+          },
+          "mask": "0x38"
+        },
+        {
+          "label": "Sensor Fault",
+          "match": {
+            "D7": "0x20"
+          },
+          "mask": "0x38"
+        },
+        {
+          "label": "Sensor Error",
+          "match": {
+            "D7": "0x38"
+          },
+          "mask": "0x38"
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Firmware-verified E-GMP PDW ultrasonic zone on 0x166 (ADAS_PRK_20_20ms_1, Bus 0 M-CAN, 20 ms) Byte D7[5:3] (0-based D6[5:3], mask 0x38, MICOM sig[867] -> SYS_VEHICLE_WARNING type 12). 3-bit levels verified from rearcamera/custom/H.java: 0=Clear, 1=Far/Green, 2=Medium/Yellow, 3=Close/Red, 4/7=Sensor Fault/Error."
+      },
+      "state_can_id": "0x166"
     },
     {
       "id": "pdw_sensor_rear_center",
@@ -18658,47 +19005,1151 @@
       "subcategory": "Cameras & Vision",
       "roles": [
         "sensor",
-        "state"
+        "state",
+        "trigger",
+        "condition"
       ],
       "network": {
         "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
         "type": "can_rx",
-        "state_can_id": "0x436",
-        "state_byte": "D2",
+        "state_can_id": "0x166",
+        "state_byte": "D8",
+        "state_mask": "0x07"
+      },
+      "options": [
+        {
+          "label": "Clear (No Obstacle)",
+          "match": {
+            "D8": "0x00"
+          },
+          "mask": "0x07",
+          "default": true
+        },
+        {
+          "label": "Zone 1 (Far / Green)",
+          "match": {
+            "D8": "0x01"
+          },
+          "mask": "0x07"
+        },
+        {
+          "label": "Zone 2 (Medium / Yellow)",
+          "match": {
+            "D8": "0x02"
+          },
+          "mask": "0x07"
+        },
+        {
+          "label": "Zone 3 (Close / Red)",
+          "match": {
+            "D8": "0x03"
+          },
+          "mask": "0x07"
+        },
+        {
+          "label": "Sensor Fault",
+          "match": {
+            "D8": "0x04"
+          },
+          "mask": "0x07"
+        },
+        {
+          "label": "Sensor Error",
+          "match": {
+            "D8": "0x07"
+          },
+          "mask": "0x07"
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Firmware-verified E-GMP PDW ultrasonic zone on 0x166 (ADAS_PRK_20_20ms_1, Bus 0 M-CAN, 20 ms) Byte D8[2:0] (0-based D7[2:0], mask 0x07, MICOM sig[868] -> SYS_VEHICLE_WARNING type 13). 3-bit levels verified from rearcamera/custom/H.java: 0=Clear, 1=Far/Green, 2=Medium/Yellow, 3=Close/Red, 4/7=Sensor Fault/Error. Replaces legacy Gen 2A 0x436 PAS11."
+      },
+      "state_can_id": "0x166"
+    },
+    {
+      "id": "pdw_sensor_rear_right",
+      "ha_metadata": {
+        "name": "Rear Right Parking Sensor Distance Zone",
+        "domain": "sensor",
+        "icon": "mdi:radar"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Cameras & Vision",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x166",
+        "state_byte": "D8",
         "state_mask": "0x38"
       },
       "options": [
         {
           "label": "Clear (No Obstacle)",
           "match": {
-            "D2": "0x00"
-          }
+            "D8": "0x00"
+          },
+          "mask": "0x38",
+          "default": true
         },
         {
-          "label": "Zone 1 (Far ~100cm)",
+          "label": "Zone 1 (Far / Green)",
           "match": {
-            "D2": "0x08"
-          }
+            "D8": "0x08"
+          },
+          "mask": "0x38"
         },
         {
-          "label": "Zone 2 (Mid ~60cm)",
+          "label": "Zone 2 (Medium / Yellow)",
           "match": {
-            "D2": "0x10"
-          }
+            "D8": "0x10"
+          },
+          "mask": "0x38"
         },
         {
-          "label": "Zone 3 (Close ~30cm / Critical)",
+          "label": "Zone 3 (Close / Red)",
           "match": {
-            "D2": "0x18"
-          }
+            "D8": "0x18"
+          },
+          "mask": "0x38"
+        },
+        {
+          "label": "Sensor Fault",
+          "match": {
+            "D8": "0x20"
+          },
+          "mask": "0x38"
+        },
+        {
+          "label": "Sensor Error",
+          "match": {
+            "D8": "0x38"
+          },
+          "mask": "0x38"
         }
       ],
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "PDW/PAS ultrasonic sensor CF_Gway_PASDisplayRCTR on 0x436 (D2 bits 5:3) indicating obstacle proximity."
+        "notes": "Firmware-verified E-GMP PDW ultrasonic zone on 0x166 (ADAS_PRK_20_20ms_1, Bus 0 M-CAN, 20 ms) Byte D8[5:3] (0-based D7[5:3], mask 0x38, MICOM sig[869] -> SYS_VEHICLE_WARNING type 14). 3-bit levels verified from rearcamera/custom/H.java: 0=Clear, 1=Far/Green, 2=Medium/Yellow, 3=Close/Red, 4/7=Sensor Fault/Error."
       },
-      "state_can_id": "0x436"
+      "state_can_id": "0x166"
+    },
+    {
+      "id": "pdw_hardware_option",
+      "ha_metadata": {
+        "name": "PDW Ultrasonic Hardware Option",
+        "domain": "sensor",
+        "icon": "mdi:car-info"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Cameras & Vision",
+      "roles": [
+        "sensor",
+        "state",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x172",
+        "state_byte": "D1",
+        "state_mask": "0x1C"
+      },
+      "options": [
+        {
+          "label": "Default / Not Equipped",
+          "match": {
+            "D1": "0x00"
+          },
+          "mask": "0x1C"
+        },
+        {
+          "label": "RPAS (Rear Sensors Only)",
+          "match": {
+            "D1": "0x04"
+          },
+          "mask": "0x1C"
+        },
+        {
+          "label": "PAS (Front + Rear Sensors)",
+          "match": {
+            "D1": "0x08"
+          },
+          "mask": "0x1C",
+          "default": true
+        },
+        {
+          "label": "FSR (Front + Side + Rear)",
+          "match": {
+            "D1": "0x0C"
+          },
+          "mask": "0x1C"
+        },
+        {
+          "label": "RPASF (Rear + Side Sensors)",
+          "match": {
+            "D1": "0x10"
+          },
+          "mask": "0x1C"
+        },
+        {
+          "label": "PASF (Front + Side + Rear Full)",
+          "match": {
+            "D1": "0x14"
+          },
+          "mask": "0x1C"
+        },
+        {
+          "label": "Invalid",
+          "match": {
+            "D1": "0x18"
+          },
+          "mask": "0x1C"
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Firmware- and live-verified PDW hardware trim option (PDWSupport) on 0x172 (ADAS_PRK_10_20ms_2, Bus 0 M-CAN) Byte D1[4:2] (0-based D0[4:2], mask 0x1C, MICOM sig[835] -> RvmConstants.java). Live EV6 reports D1=0x48 -> 0x08 (PAS)."
+      },
+      "state_can_id": "0x172"
+    },
+    {
+      "id": "pca_system_status",
+      "ha_metadata": {
+        "name": "Parking Collision-Avoidance Assist (PCA) Status",
+        "domain": "sensor",
+        "icon": "mdi:shield-car"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "ADAS & Safety",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x171",
+        "state_byte": "D4",
+        "state_mask": "0x70"
+      },
+      "options": [
+        {
+          "label": "Normal",
+          "match": {
+            "D4": "0x00"
+          },
+          "mask": "0x70",
+          "default": true
+        },
+        {
+          "label": "ESC Fault",
+          "match": {
+            "D4": "0x10"
+          },
+          "mask": "0x70"
+        },
+        {
+          "label": "Off",
+          "match": {
+            "D4": "0x20"
+          },
+          "mask": "0x70"
+        },
+        {
+          "label": "Sensor Blocked / Error",
+          "match": {
+            "D4": "0x30"
+          },
+          "mask": "0x70"
+        },
+        {
+          "label": "PCA Unit Fault",
+          "match": {
+            "D4": "0x40"
+          },
+          "mask": "0x70"
+        },
+        {
+          "label": "PCA System Fault",
+          "match": {
+            "D4": "0x70"
+          },
+          "mask": "0x70"
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Firmware-verified PCA live equipment/fault status on 0x171 (ADAS_PRK_10_20ms_1, Bus 0 M-CAN) Byte D4[6:4] (0-based D3[6:4], mask 0x70, MICOM sig[838] -> SYS_VEHICLE_WARNING type 16)."
+      },
+      "state_can_id": "0x171"
+    },
+    {
+      "id": "pca_intervention_level",
+      "ha_metadata": {
+        "name": "Parking Collision-Avoidance Assist (PCA) Intervention",
+        "domain": "sensor",
+        "icon": "mdi:car-brake-alert"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "ADAS & Safety",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x171",
+        "state_byte": "D5",
+        "state_mask": "0x07"
+      },
+      "options": [
+        {
+          "label": "Inactive",
+          "match": {
+            "D5": "0x00"
+          },
+          "mask": "0x07",
+          "default": true
+        },
+        {
+          "label": "Standby / Ready",
+          "match": {
+            "D5": "0x01"
+          },
+          "mask": "0x07"
+        },
+        {
+          "label": "Warning",
+          "match": {
+            "D5": "0x02"
+          },
+          "mask": "0x07"
+        },
+        {
+          "label": "Active Braking",
+          "match": {
+            "D5": "0x03"
+          },
+          "mask": "0x07"
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Firmware- and live-verified PCA live intervention level on 0x171 (ADAS_PRK_10_20ms_1, Bus 0 M-CAN) Byte D5[2:0] (0-based D4[2:0], mask 0x07, MICOM sig[839] -> SYS_VEHICLE_WARNING type 17): 0=Inactive, 1=Standby/Ready (live-observed while reversing), 2=Warning, 3=Active Braking."
+      },
+      "state_can_id": "0x171"
+    },
+    {
+      "id": "adas_prk_option_info",
+      "ha_metadata": {
+        "name": "ADAS Parking Controller Option",
+        "domain": "sensor",
+        "icon": "mdi:parking"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "ADAS & Safety",
+      "roles": [
+        "sensor",
+        "state"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x167",
+        "state_byte": "D7",
+        "state_mask": "0x0F"
+      },
+      "options": [
+        {
+          "label": "None / Default",
+          "match": {
+            "D7": "0x00"
+          },
+          "mask": "0x0F"
+        },
+        {
+          "label": "Option 1 (Basic)",
+          "match": {
+            "D7": "0x01"
+          },
+          "mask": "0x0F"
+        },
+        {
+          "label": "Option 2 (PDW + PCA Equipped)",
+          "match": {
+            "D7": "0x02"
+          },
+          "mask": "0x0F",
+          "default": true
+        },
+        {
+          "label": "Option 3 (Full / RSPA)",
+          "match": {
+            "D7": "0x03"
+          },
+          "mask": "0x0F"
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Firmware- and live-verified ADAS_PRK option info on 0x167 (ADAS_PRK_20_20ms_2, Bus 0 M-CAN) Byte D7[3:0] (0-based D6[3:0], mask 0x0F, MICOM sig[861] -> FUN_00066d3a 0x817C). Live EV6 reports 0x02."
+      },
+      "state_can_id": "0x167"
+    },
+    {
+      "id": "pdw_auto_on",
+      "ha_metadata": {
+        "name": "Parking Distance Warning (PDW) Auto-On",
+        "domain": "switch",
+        "icon": "mdi:radar"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Cockpit & Controls",
+      "subcategory": "Convenience Features",
+      "roles": [
+        "action",
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x172",
+        "state_byte": "D1",
+        "state_mask": "0x60",
+        "action_can_id": "0x4A8",
+        "delay_ms": 40
+      },
+      "options": [
+        {
+          "label": "Off",
+          "match": {
+            "D1": "0x20"
+          },
+          "mask": "0x60",
+          "payload": {
+            "D1": "0x00",
+            "D2": "0x00",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x10",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x10",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "On",
+          "match": {
+            "D1": "0x40"
+          },
+          "mask": "0x60",
+          "default": true,
+          "payload": {
+            "D1": "0x00",
+            "D2": "0x00",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x20",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x20",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Firmware-verified USM.Safety.PARKINGDISTANCEWARNING: RX state on 0x172 (ADAS_PRK_10_20ms_2) Byte D1[6:5] (mask 0x60, MICOM sig[836], live-confirmed D1=0x48 -> 0x40 On); TX pulse on 0x4A8 (USM Safety, ROM idle 00 00 00 00 00 00 00 00) Byte D7[5:4] (mask 0x30, MICOM sig[594] FUN_00069bee case 0x15: 0x10=Off, 0x20=On, then idle 0x00)."
+      },
+      "state_can_id": "0x172",
+      "action_can_id": "0x4A8"
+    },
+    {
+      "id": "parking_safety_mode",
+      "ha_metadata": {
+        "name": "Parking Safety (PCA) Mode",
+        "domain": "select",
+        "icon": "mdi:shield-car"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Cockpit & Controls",
+      "subcategory": "Convenience Features",
+      "roles": [
+        "action",
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x171",
+        "state_byte": "D4",
+        "state_mask": "0x07",
+        "action_can_id": "0x4A8",
+        "delay_ms": 40
+      },
+      "options": [
+        {
+          "label": "Off",
+          "match": {
+            "D4": "0x01"
+          },
+          "mask": "0x07",
+          "payload": {
+            "D1": "0x00",
+            "D2": "0x00",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x20",
+            "D6": "0x00",
+            "D7": "0x00",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x20",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Rear Warning Only",
+          "match": {
+            "D4": "0x02"
+          },
+          "mask": "0x07",
+          "payload": {
+            "D1": "0x00",
+            "D2": "0x00",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x40",
+            "D6": "0x00",
+            "D7": "0x00",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x40",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Rear Active Assist",
+          "match": {
+            "D4": "0x03"
+          },
+          "mask": "0x07",
+          "default": true,
+          "payload": {
+            "D1": "0x00",
+            "D2": "0x00",
+            "D3": "0x00",
+            "D4": "0x00",
+            "D5": "0x60",
+            "D6": "0x00",
+            "D7": "0x00",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x60",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x00",
+                "D3": "0x00",
+                "D4": "0x00",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Firmware-verified USM.Safety.PARKINGSAFETY: RX state on 0x171 (ADAS_PRK_10_20ms_1) Byte D4[2:0] (mask 0x07, MICOM sig[837], live-confirmed D4=0x03 -> Rear Active Assist); TX pulse on 0x4A8 (USM Safety, ROM idle 00 00 00 00 00 00 00 00) Byte D5[7:5] (mask 0xE0, MICOM sig[589] FUN_00069bee case 0x16: 0x20=Off, 0x40=Rear Warning Only, 0x60=Rear Active Assist, then idle 0x00)."
+      },
+      "state_can_id": "0x171",
+      "action_can_id": "0x4A8"
+    },
+    {
+      "id": "svm_auto_on",
+      "ha_metadata": {
+        "name": "Surround View Monitor (SVM) Auto-On",
+        "domain": "switch",
+        "icon": "mdi:video-switch"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Cockpit & Controls",
+      "subcategory": "Convenience Features",
+      "roles": [
+        "action",
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x477",
+        "state_byte": "D5",
+        "state_mask": "0xC0",
+        "action_can_id": "0x4AD",
+        "delay_ms": 40
+      },
+      "options": [
+        {
+          "label": "Off",
+          "match": {
+            "D5": "0x40"
+          },
+          "mask": "0xC0",
+          "payload": {
+            "D1": "0x00",
+            "D2": "0x02",
+            "D3": "0x08",
+            "D4": "0x20",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x40",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x02",
+                "D3": "0x08",
+                "D4": "0x20",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x40",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x02",
+                "D3": "0x08",
+                "D4": "0x20",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "On",
+          "match": {
+            "D5": "0x80"
+          },
+          "mask": "0xC0",
+          "default": true,
+          "payload": {
+            "D1": "0x00",
+            "D2": "0x02",
+            "D3": "0x08",
+            "D4": "0x20",
+            "D5": "0x00",
+            "D6": "0x00",
+            "D7": "0x80",
+            "D8": "0x00"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x02",
+                "D3": "0x08",
+                "D4": "0x20",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x80",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0x00",
+                "D2": "0x02",
+                "D3": "0x08",
+                "D4": "0x20",
+                "D5": "0x00",
+                "D6": "0x00",
+                "D7": "0x00",
+                "D8": "0x00"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Firmware-verified USM.Safety.SVMAUTOONOFF: RX state on 0x477 (SVM_02_600ms) Byte D5[7:6] (mask 0xC0, MICOM sig[159], live-confirmed D5=0xB3 -> 0x80 On); TX pulse on 0x4AD Byte D7[7:6] (mask 0xC0, MICOM sig[513] FUN_00069bee case 0x18: 0x40=Off, 0x80=On). Preserves ROM & live-verified 0x4AD idle 00 02 08 20 00 00 00 00 (10-bit RGB no-op latch 0x200) so ambient lighting is unaffected."
+      },
+      "state_can_id": "0x477",
+      "action_can_id": "0x4AD"
+    },
+    {
+      "id": "svm_pdw_osd_overlay",
+      "ha_metadata": {
+        "name": "SVM Guidelines & PDW OSD Overlay",
+        "domain": "select",
+        "icon": "mdi:layers-triple"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Cockpit & Controls",
+      "subcategory": "Convenience Features",
+      "roles": [
+        "action",
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "tx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx_tx",
+        "state_can_id": "0x477",
+        "state_byte": "D5",
+        "state_mask": "0x0F",
+        "action_can_id": "0x4D9",
+        "delay_ms": 40
+      },
+      "options": [
+        {
+          "label": "Off (No Overlays)",
+          "match": {
+            "D5": "0x00"
+          },
+          "mask": "0x0F",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0x7F",
+            "D6": "0xFE",
+            "D7": "0x0F",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x7F",
+                "D6": "0xFE",
+                "D7": "0x0F",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x7F",
+                "D6": "0xFE",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Guidelines Only",
+          "match": {
+            "D5": "0x01"
+          },
+          "mask": "0x0F",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0x7F",
+            "D6": "0xFE",
+            "D7": "0x1F",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x7F",
+                "D6": "0xFE",
+                "D7": "0x1F",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x7F",
+                "D6": "0xFE",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "PDW OSD Only",
+          "match": {
+            "D5": "0x02"
+          },
+          "mask": "0x0F",
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0x7F",
+            "D6": "0xFE",
+            "D7": "0x2F",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x7F",
+                "D6": "0xFE",
+                "D7": "0x2F",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x7F",
+                "D6": "0xFE",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        },
+        {
+          "label": "Guidelines + PDW OSD",
+          "match": {
+            "D5": "0x03"
+          },
+          "mask": "0x0F",
+          "default": true,
+          "payload": {
+            "D1": "0xFF",
+            "D2": "0xFF",
+            "D3": "0xFF",
+            "D4": "0xFF",
+            "D5": "0x7F",
+            "D6": "0xFE",
+            "D7": "0x3F",
+            "D8": "0xFF"
+          },
+          "steps": [
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x7F",
+                "D6": "0xFE",
+                "D7": "0x3F",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            },
+            {
+              "payload": {
+                "D1": "0xFF",
+                "D2": "0xFF",
+                "D3": "0xFF",
+                "D4": "0xFF",
+                "D5": "0x7F",
+                "D6": "0xFE",
+                "D7": "0xFF",
+                "D8": "0xFF"
+              },
+              "repeat": 3,
+              "delay_ms": 40
+            }
+          ]
+        }
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Firmware-verified AVM_Option / HU_AVM_Option (PgsService.requestOption): bit 0 = dynamic steering guidelines, bit 1 = PDW OSD overlay. RX state on 0x477 (SVM_02_600ms) Byte D5[3:0] (mask 0x0F, MICOM sig[157], live-confirmed D5=0xB3/0x33 -> 0x03 Both On); TX on 0x4D9 Byte D7[7:4] (mask 0xF0, MICOM sig[291] FUN_0004f320 case 10) preserving ROM-verified 0x4D9 idle baseline FF FF FF FF 7F FE FF FF so untouched camera fields stay 0xF/no-op."
+      },
+      "state_can_id": "0x477",
+      "action_can_id": "0x4D9"
     },
     {
       "id": "ac_charging_current_limit",
@@ -20035,6 +21486,657 @@
       ],
       "action_can_id": "0x41D",
       "state_can_id": "0x3B1"
+    },
+    {
+      "id": "vehicle_day_of_week",
+      "ha_metadata": {
+        "name": "Vehicle Day of Week",
+        "domain": "sensor",
+        "icon": "mdi:calendar-today"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Clock & GPS Time",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (EV_HU_GW_P_05_C 0x4EB, 200 ms cyclic, HEVService.sendCurrentTimeData): Day of week is a non-sequential 7-bit one-hot mask in Byte D1[6:0] (mask 0x7F: 0x01=Sun, 0x40=Mon, 0x20=Tue, 0x10=Wed, 0x08=Thu, 0x04=Fri, 0x02=Sat)."
+      },
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x4EB",
+        "state_byte": "D1",
+        "state_mask": "0x7F"
+      },
+      "options": [
+        {
+          "label": "Sunday",
+          "match": {
+            "D1": "0x01"
+          },
+          "mask": "0x7F"
+        },
+        {
+          "label": "Monday",
+          "match": {
+            "D1": "0x40"
+          },
+          "mask": "0x7F"
+        },
+        {
+          "label": "Tuesday",
+          "match": {
+            "D1": "0x20"
+          },
+          "mask": "0x7F"
+        },
+        {
+          "label": "Wednesday",
+          "match": {
+            "D1": "0x10"
+          },
+          "mask": "0x7F"
+        },
+        {
+          "label": "Thursday",
+          "match": {
+            "D1": "0x08"
+          },
+          "mask": "0x7F"
+        },
+        {
+          "label": "Friday",
+          "match": {
+            "D1": "0x04"
+          },
+          "mask": "0x7F"
+        },
+        {
+          "label": "Saturday",
+          "match": {
+            "D1": "0x02"
+          },
+          "mask": "0x7F"
+        }
+      ],
+      "state_can_id": "0x4EB"
+    },
+    {
+      "id": "vehicle_clock_hour",
+      "ha_metadata": {
+        "name": "Vehicle Clock Hour",
+        "domain": "sensor",
+        "icon": "mdi:clock-outline"
+      },
+      "type": "param_range",
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Clock & GPS Time",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0, ~1 Hz): HU_DisplayHour in Byte D2 (0..23 in 24-hour format regardless of 12h/24h display setting; 0xFF=Invalid). Reflects Head Unit local timezone + DST."
+      },
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x4F0",
+        "state_byte": "D2",
+        "state_mask": "0xFF",
+        "factor": 1,
+        "offset": 0,
+        "min": 0,
+        "max": 23,
+        "step": 1
+      },
+      "state_can_id": "0x4F0"
+    },
+    {
+      "id": "vehicle_clock_minute",
+      "ha_metadata": {
+        "name": "Vehicle Clock Minute",
+        "domain": "sensor",
+        "icon": "mdi:clock-outline"
+      },
+      "type": "param_range",
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Clock & GPS Time",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0, ~1 Hz): HU_DisplayMinute in Byte D3 (0..59; 0xFF=Invalid)."
+      },
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x4F0",
+        "state_byte": "D3",
+        "state_mask": "0xFF",
+        "factor": 1,
+        "offset": 0,
+        "min": 0,
+        "max": 59,
+        "step": 1
+      },
+      "state_can_id": "0x4F0"
+    },
+    {
+      "id": "vehicle_gps_time_sync",
+      "ha_metadata": {
+        "name": "Vehicle GPS Time Sync Mode",
+        "domain": "sensor",
+        "icon": "mdi:satellite-variant"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Clock & GPS Time",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0): HU_TimeSetting in Byte D1[1:0] (mask 0x03: 0x00=Not Set, 0x01=Manual / User Time, 0x02=GPS Auto-Time, 0x03=Invalid)."
+      },
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x4F0",
+        "state_byte": "D1",
+        "state_mask": "0x03"
+      },
+      "options": [
+        {
+          "label": "Not Set",
+          "match": {
+            "D1": "0x00"
+          },
+          "mask": "0x03"
+        },
+        {
+          "label": "Manual / User Time",
+          "match": {
+            "D1": "0x01"
+          },
+          "mask": "0x03"
+        },
+        {
+          "label": "GPS Auto-Time",
+          "match": {
+            "D1": "0x02"
+          },
+          "mask": "0x03",
+          "default": true
+        },
+        {
+          "label": "Invalid",
+          "match": {
+            "D1": "0x03"
+          },
+          "mask": "0x03"
+        }
+      ],
+      "state_can_id": "0x4F0"
+    },
+    {
+      "id": "vehicle_gps_clock_status",
+      "ha_metadata": {
+        "name": "Vehicle GPS Clock Status",
+        "domain": "sensor",
+        "icon": "mdi:crosshairs-gps"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Clock & GPS Time",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0): HU_Status in Byte D1[5:2] (mask 0x3C: 0x04=Booting Head Unit, 0x08=GPS Available, 0x0C=Setting Mode, 0x10=GPS Unavailable, 0x3C=Invalid)."
+      },
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x4F0",
+        "state_byte": "D1",
+        "state_mask": "0x3C"
+      },
+      "options": [
+        {
+          "label": "Booting Head Unit",
+          "match": {
+            "D1": "0x04"
+          },
+          "mask": "0x3C"
+        },
+        {
+          "label": "GPS Available",
+          "match": {
+            "D1": "0x08"
+          },
+          "mask": "0x3C",
+          "default": true
+        },
+        {
+          "label": "Setting Mode",
+          "match": {
+            "D1": "0x0C"
+          },
+          "mask": "0x3C"
+        },
+        {
+          "label": "GPS Unavailable",
+          "match": {
+            "D1": "0x10"
+          },
+          "mask": "0x3C"
+        },
+        {
+          "label": "Invalid",
+          "match": {
+            "D1": "0x3C"
+          },
+          "mask": "0x3C"
+        }
+      ],
+      "state_can_id": "0x4F0"
+    },
+    {
+      "id": "vehicle_clock_time_format",
+      "ha_metadata": {
+        "name": "Vehicle Clock Time Format",
+        "domain": "sensor",
+        "icon": "mdi:clock-digital"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Clock & GPS Time",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0): HU_TimeFormat in Byte D1[7:6] (mask 0xC0: 0x00=Unknown, 0x40=12-Hour, 0x80=24-Hour, 0xC0=Invalid)."
+      },
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x4F0",
+        "state_byte": "D1",
+        "state_mask": "0xC0"
+      },
+      "options": [
+        {
+          "label": "Unknown",
+          "match": {
+            "D1": "0x00"
+          },
+          "mask": "0xC0"
+        },
+        {
+          "label": "12-Hour",
+          "match": {
+            "D1": "0x40"
+          },
+          "mask": "0xC0",
+          "default": true
+        },
+        {
+          "label": "24-Hour",
+          "match": {
+            "D1": "0x80"
+          },
+          "mask": "0xC0"
+        },
+        {
+          "label": "Invalid",
+          "match": {
+            "D1": "0xC0"
+          },
+          "mask": "0xC0"
+        }
+      ],
+      "state_can_id": "0x4F0"
+    },
+    {
+      "id": "vehicle_calendar_year",
+      "ha_metadata": {
+        "name": "Vehicle Calendar Year",
+        "domain": "sensor",
+        "icon": "mdi:calendar"
+      },
+      "type": "param_range",
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Clock & GPS Time",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0): HU_DisplayYear2 in Byte D6 (0..99 = year % 100; 0xFF=Invalid) combined with HU_DisplayYear1 century in Byte D5[7:6] (0x00=19xx, 0x40=20xx, 0x80=21xx, 0xC0=Invalid)."
+      },
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x4F0",
+        "state_byte": "D6",
+        "state_mask": "0xFF",
+        "factor": 1,
+        "offset": 2000,
+        "min": 2000,
+        "max": 2099,
+        "step": 1
+      },
+      "state_can_id": "0x4F0"
+    },
+    {
+      "id": "vehicle_calendar_month",
+      "ha_metadata": {
+        "name": "Vehicle Calendar Month",
+        "domain": "sensor",
+        "icon": "mdi:calendar-month"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Clock & GPS Time",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0): HU_DisplayMonth in Byte D5[5:2] (mask 0x3C: 0x04=Jan through 0x30=Dec; 0x3C=Invalid)."
+      },
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x4F0",
+        "state_byte": "D5",
+        "state_mask": "0x3C"
+      },
+      "options": [
+        {
+          "label": "January",
+          "match": {
+            "D5": "0x04"
+          },
+          "mask": "0x3C"
+        },
+        {
+          "label": "February",
+          "match": {
+            "D5": "0x08"
+          },
+          "mask": "0x3C"
+        },
+        {
+          "label": "March",
+          "match": {
+            "D5": "0x0C"
+          },
+          "mask": "0x3C"
+        },
+        {
+          "label": "April",
+          "match": {
+            "D5": "0x10"
+          },
+          "mask": "0x3C"
+        },
+        {
+          "label": "May",
+          "match": {
+            "D5": "0x14"
+          },
+          "mask": "0x3C"
+        },
+        {
+          "label": "June",
+          "match": {
+            "D5": "0x18"
+          },
+          "mask": "0x3C"
+        },
+        {
+          "label": "July",
+          "match": {
+            "D5": "0x1C"
+          },
+          "mask": "0x3C"
+        },
+        {
+          "label": "August",
+          "match": {
+            "D5": "0x20"
+          },
+          "mask": "0x3C"
+        },
+        {
+          "label": "September",
+          "match": {
+            "D5": "0x24"
+          },
+          "mask": "0x3C"
+        },
+        {
+          "label": "October",
+          "match": {
+            "D5": "0x28"
+          },
+          "mask": "0x3C"
+        },
+        {
+          "label": "November",
+          "match": {
+            "D5": "0x2C"
+          },
+          "mask": "0x3C"
+        },
+        {
+          "label": "December",
+          "match": {
+            "D5": "0x30"
+          },
+          "mask": "0x3C"
+        }
+      ],
+      "state_can_id": "0x4F0"
+    },
+    {
+      "id": "vehicle_calendar_day",
+      "ha_metadata": {
+        "name": "Vehicle Calendar Day",
+        "domain": "sensor",
+        "icon": "mdi:calendar-today"
+      },
+      "type": "param_range",
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Clock & GPS Time",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0): HU_DisplayDay in Byte D7 (1..31; 0xFF=Invalid)."
+      },
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x4F0",
+        "state_byte": "D7",
+        "state_mask": "0xFF",
+        "factor": 1,
+        "offset": 0,
+        "min": 1,
+        "max": 31,
+        "step": 1
+      },
+      "state_can_id": "0x4F0"
+    },
+    {
+      "id": "vehicle_clock_am_pm",
+      "ha_metadata": {
+        "name": "Vehicle Clock AM/PM",
+        "domain": "sensor",
+        "icon": "mdi:clock-outline"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Clock & GPS Time",
+      "roles": [
+        "sensor",
+        "state",
+        "trigger",
+        "condition"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "tested_vehicle": "Kia EV6 GT-Line (US)",
+        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0): HU_AM_PM_INFO in Byte D8[1:0] (mask 0x03: 0x00=24h / N/A, 0x01=AM, 0x02=PM, 0x03=Invalid)."
+      },
+      "network": {
+        "bus": 0,
+        "rx_buses": [
+          "m_can"
+        ],
+        "type": "can_rx",
+        "state_can_id": "0x4F0",
+        "state_byte": "D8",
+        "state_mask": "0x03"
+      },
+      "options": [
+        {
+          "label": "24h / N/A",
+          "match": {
+            "D8": "0x00"
+          },
+          "mask": "0x03"
+        },
+        {
+          "label": "AM",
+          "match": {
+            "D8": "0x01"
+          },
+          "mask": "0x03"
+        },
+        {
+          "label": "PM",
+          "match": {
+            "D8": "0x02"
+          },
+          "mask": "0x03"
+        },
+        {
+          "label": "Invalid",
+          "match": {
+            "D8": "0x03"
+          },
+          "mask": "0x03"
+        }
+      ],
+      "state_can_id": "0x4F0"
     }
   ],
   "automations": [

@@ -127,6 +127,7 @@ static bool s_sntp_initialized = false;
 static void time_sync_notification_cb(struct timeval *tv) {
     time_t now = tv->tv_sec;
     rtc_clock_anchor_update((uint64_t)now);
+    can_engine_set_time_sync_source(TimeSyncSource::NTP);
     char strftime_buf[64];
     timezone_mgr_format_local(now, strftime_buf, sizeof(strftime_buf));
     ESP_LOGI(TAG, "Time synchronized via NTP: %s (%s)", strftime_buf, timezone_mgr_get_id());

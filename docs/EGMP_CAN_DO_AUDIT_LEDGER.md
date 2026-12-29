@@ -150,8 +150,8 @@ This document constitutes an exhaustive technical audit of all **154 entities** 
 | 101 | **`telematics_remote_door_locks`** | `lock` | `0x587` | 0x587 | - | 3 options | 0 pkts | VERIFIED_EGMP_CANFD |
 | 102 | **`telematics_remote_tailgate`** | `cover` | `0x3A6` | 0x3A6 | PTGM_01_200ms | 2 options | 2,423 pkts | VERIFIED_GEN3_NATIVE |
 | 103 | **`infotainment_user_preferences`** | `sensor` | `0x542` | 0x542 | - | 3 options | 0 pkts | CUSTOM_OR_UNCONFIRMED |
-| 104 | **`electric_parking_brake_status`** | `binary_sensor` | `0x490` | **0x1F1** | - | 3 options | 0 pkts | **UPGRADED (Gen3 0x1F1 D4)** |
-| 105 | **`parking_sensor_beeper`** | `sensor` | `0x436` | 0x436 | - | 5 options | 0 pkts | LEGACY_GEN2A (PAS11) |
+| 104 | **`electric_parking_brake_status`** | `sensor` | `0x490` | **0x1F1** | - | D7 (mask 0x1C), 4 options | 0 pkts | **UPGRADED (Gen3 0x1F1 D7 mechanical state)** |
+| 105 | **`parking_sensor_beeper`** | `sensor` | `0x436` | **0x166** | - | D4 (mask 0x07), 2 options | 0 pkts | **UPGRADED (Gen3 0x166 D4)** |
 | 106 | **`rspa_smart_parking_ctrl`** | `sensor` | `0x38C` | 0x38C | CLU_03_200ms_2 | 4 options | 0 pkts | VERIFIED_GEN3_NATIVE |
 | 107 | **`audio_quiet_mode`** | `switch` | `0x60C` | 0x60C | AMP_HU_PE_01 | 2 options | 568 pkts | VERIFIED_GEN3_NATIVE |
 | 108 | **`audio_kids_music_mode`** | `switch` | `0x60C` | 0x60C | AMP_HU_PE_01 | 2 options | 568 pkts | VERIFIED_GEN3_NATIVE |
@@ -191,14 +191,14 @@ This document constitutes an exhaustive technical audit of all **154 entities** 
 | 142 | **`esc_wheel_speed_fl`** | `sensor` | `0x4B0` | 0x4B0 | - | - | 0 pkts | VERIFIED_EGMP_CANFD |
 | 143 | **`ptgm_tailgate_status`** | `sensor` | `0x3A6` | 0x3A6 | PTGM_01_200ms | D1 (mask 0x0F) | 2,423 pkts | VERIFIED_GEN3_NATIVE |
 | 144 | **`smart_key_proximity_welcome`** | `binary_sensor` | `0x553` | 0x553 | - | D8 (mask 0x01) | 0 pkts | LEGACY_GEN2A (CGW2) |
-| 145 | **`auto_hold_status`** | `sensor` | `0x47F` | 0x47F | - | D1 (mask 0x03) | 612 pkts | LEGACY_GEN2A (ESP11) |
+| 145 | **`auto_hold_status`** | `sensor` | `0x47F` | **0x064** | - | D4 (mask 0x70), 5 options | 612 pkts | **UPGRADED (Gen3 0x064 D4 AVH_LAMP)** |
 | 146 | **`master_cylinder_brake_pressure`** | `sensor` | `0x220` | 0x220 | - | - | 0 pkts | LEGACY_GEN2A (ESP12) |
 | 147 | **`lfa_steering_status`** | `sensor` | `0x203` | 0x203 | - | D4 (mask 0x0F) | 0 pkts | VERIFIED_EGMP_CANFD |
 | 148 | **`blind_spot_warning_left`** | `sensor` | `0x1BA` | 0x1BA | - | D4 (mask 0x03) | 0 pkts | CUSTOM_OR_UNCONFIRMED |
 | 149 | **`blind_spot_warning_right`** | `sensor` | `0x1BA` | 0x1BA | - | D5 (mask 0x03) | 0 pkts | CUSTOM_OR_UNCONFIRMED |
 | 150 | **`svm_camera_view_status`** | `sensor` | `0x477` | 0x477 | SVM_02_600ms | D1 (mask 0xFF) | 1,528 pkts | VERIFIED_GEN3_NATIVE |
-| 151 | **`pdw_sensor_front_center`** | `sensor` | `0x436` | 0x436 | - | D2 (mask 0x07) | 0 pkts | LEGACY_GEN2A (PAS11) |
-| 152 | **`pdw_sensor_rear_center`** | `sensor` | `0x436` | 0x436 | - | D2 (mask 0x38) | 0 pkts | LEGACY_GEN2A (PAS11) |
+| 151 | **`pdw_sensor_front_center`** | `sensor` | `0x436` | **0x166** | - | D6 (mask 0x38) | 0 pkts | **UPGRADED (Gen3 0x166 D6)** |
+| 152 | **`pdw_sensor_rear_center`** | `sensor` | `0x436` | **0x166** | - | D8 (mask 0x07) | 0 pkts | **UPGRADED (Gen3 0x166 D8)** |
 | 153 | **`ac_charging_current_limit`** | `select` | `0x578` | 0x578 | - | D3 (mask 0x03) | 0 pkts | LEGACY_GEN2A (EV_CP5) |
 | 154 | **`power_mirrors`** | `cover` | `0x410` | 0x410 | ICU_10_200ms | DEPRECATED (No TX actuator; telemetry is USM auto-fold setting `cgw_welcome_mirror_light`) | 2,436 pkts | UNLINKED_USM_ONLY |
 
@@ -269,9 +269,10 @@ This document constitutes an exhaustive technical audit of all **154 entities** 
     ```java
     this.mCanCSM_DB.EPB_F_LAMP = (byte) ((convertCanFrame[4] >> 4) & 15);
     ```
+  * MICOM firmware `sig[741]` (`0x1F1` D6[4:2], mask `0x1C`) drives `SYS_PARKING_BRAKE_STATUS_M` (`0x8129`) and `mEPBStatus`: `0x04`=Released, `0x08`=Applied/Clamped, `0x0C`=Applying, `0x10`=Releasing.
 * **Empirical Log Verification**:
-  * Real vehicle captures in `Logs/charging.csv` and `Logs/ev6-7-7-26.csv` record `0x1F1` payload `[0xFD, 0xEF, 0x6B, 0x01, 0x00, 0x00, 0x28, 0x00]` when clamped, where Byte D4 is `0x01` (`mask: 0x0F`), while alternate firmware variants broadcast `0x10` (`mask: 0xF0`), and released state broadcasts `0x00`.
-* **Remediation**: Added `all_egmp` variant with CAN ID `0x1F1` Byte D4 supporting both `0x01` (`mask: 0x0F`) and alternate `0x10` (`mask: 0xF0`) clamped patterns, and `0x00` released pattern. Retained `0x490` in `all_gen2` variant.
+  * Real vehicle captures in `Logs/charging.csv` and `Logs/ev6-7-7-26.csv` record `0x1F1` payload `[0xFD, 0xEF, 0x6B, 0x01, 0x00, 0x00, 0x28, 0x00]` when clamped (`D7 & 0x1C = 0x08`, `D4 & 0x0F = 0x01`).
+* **Remediation**: `electric_parking_brake_status` now decodes mechanical state on `0x1F1` D7 (mask `0x1C`, 4 states, remains valid when IGN is OFF). Added `epb_indicator_lamp` (`0x1F1` D4 mask `0x0F`) and `epb_fault_lamp` (`0x1F1` D4 mask `0xF0`) binary sensors. Retained `0x490` in legacy handling. Auto-Hold now uses `0x064` D4 (mask `0x70`), and PDW uses `0x166` (`D6..D8`, D4 active bit) plus `0x171`/`0x172`/`0x167`/`0x477` telemetry and `0x4A8`/`0x4AD`/`0x4D9` USM TX.
 
 ---
 

@@ -51,6 +51,7 @@ export interface SystemStatusSnapshot {
   psram_free_heap?: number;
   uptime_sec?: number;
   time_synced?: boolean;
+  time_source?: 'can_gps' | 'ntp' | 'http' | 'rtc' | 'none' | string;
   system_time?: string;
   epoch_time?: number;
   ntp_server?: string;
@@ -109,6 +110,23 @@ export function getPowerTierLabel(tier: PowerTierNormalized): string {
       return 'Standby';
     default:
       return 'Active';
+  }
+}
+
+export function getTimeSyncSourceLabel(
+  status?: Pick<SystemStatusSnapshot, 'time_source' | 'ntp_server'> | null
+): string {
+  switch ((status?.time_source || '').toLowerCase()) {
+    case 'can_gps':
+      return 'Vehicle GPS (0x4F0)';
+    case 'ntp':
+      return `NTP (${status?.ntp_server || 'pool.ntp.org'})`;
+    case 'http':
+      return 'Browser / Manual';
+    case 'rtc':
+      return 'RTC Memory';
+    default:
+      return status?.ntp_server || 'pool.ntp.org';
   }
 }
 

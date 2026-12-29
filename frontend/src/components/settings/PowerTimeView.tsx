@@ -8,7 +8,11 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import type { UserPreferences } from '../../types/settings';
-import type { PowerGateStatus, SystemStatusSnapshot } from '../../utils/systemStatus';
+import {
+  getTimeSyncSourceLabel,
+  type PowerGateStatus,
+  type SystemStatusSnapshot,
+} from '../../utils/systemStatus';
 import { STANDARD_TIMEZONES, getTimezoneLabel, normalizeTimezoneId } from '../../utils/timezone';
 
 export interface PowerTimeViewProps {
@@ -342,6 +346,12 @@ export const PowerTimeView: React.FC<PowerTimeViewProps> = ({
             </div>
             <div className="text-[11px] text-muted">
               Time zone: <span className="text-foreground font-medium">{getTimezoneLabel(effectiveTimezone)}</span>
+              {status?.time_synced && status?.time_source && status.time_source !== 'none' && (
+                <>
+                  {' · '}
+                  Source: <span className="text-foreground font-medium">{getTimeSyncSourceLabel(status)}</span>
+                </>
+              )}
             </div>
           </div>
         </div>

@@ -212,6 +212,8 @@ class CanDoBinarySensorEntity(CanDoEntity, BinarySensorEntity):
                 "window": BinarySensorDeviceClass.WINDOW,
                 "presence": BinarySensorDeviceClass.PRESENCE,
                 "connectivity": BinarySensorDeviceClass.CONNECTIVITY,
+                "problem": getattr(BinarySensorDeviceClass, "PROBLEM", "problem"),
+                "safety": getattr(BinarySensorDeviceClass, "SAFETY", "safety"),
             }
             mapped = dc_map.get(explicit.strip().lower())
             if mapped is not None:

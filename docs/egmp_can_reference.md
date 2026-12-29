@@ -23,12 +23,15 @@ This document provides a comprehensive technical reference for the CAN bus signa
 16. [Navigation & Head-Up Display Turn-by-Turn Guidance (`0x4CC` / `0x4E8` / `0x63E` / `0x640` / `0x642` & AR-HUD ADASIS v2.3)](#16-navigation--head-up-display-turn-by-turn-guidance-0x4cc--0x4e8--0x63e--0x640--0x642--ar-hud-adasis-v23)
 17. [Unified Diagnostic Services (UDS) & Firmware Flashing (`0x7DF` / `0x7EC` / `0x7E4`)](#17-unified-diagnostic-services-uds--firmware-flashing-0x7df--0x7ec--0x7e4)
 18. [Tire Pressure Monitoring System (TPMS) & Wheel Speed Dynamics (`0x3A1` / `0x3A2` / `0x4B0` / `0x4B1`)](#18-tire-pressure-monitoring-system-tpms--wheel-speed-dynamics-0x3a1--0x3a2--0x4b0--0x4b1)
-19. [Electronic Parking Brake (EPB), Auto Hold & Braking Dynamics (`0x490` / `0x47F` / `0x220` / `0x412`)](#19-electronic-parking-brake-epb-auto-hold--braking-dynamics-0x490--0x47f--0x220--0x412)
+19. [Electronic Parking Brake (EPB), Auto Hold & Braking Dynamics (`0x1F1` / `0x064` / `0x220` / `0x412`)](#19-electronic-parking-brake-epb-auto-hold--braking-dynamics-0x1f1--0x064--0x220--0x412)
 20. [Advanced Driver Assistance Systems (ADAS), Smart Cruise & Smart Summon (`0x16B` / `0x16D` / `0x4D8` / `0x420` / `0x421` / `0x38D` / `0x203`)](#20-advanced-driver-assistance-systems-adas-smart-cruise--smart-summon-0x16b--0x16d--0x4d8--0x420--0x421--0x38d--0x203)
 21. [Blind-Spot Collision-Avoidance Assist (BCA), Rear Cross-Traffic & Safe Exit Assist (`0x1BA` / `0x391` / `0x393`)](#21-blind-spot-collision-avoidance-assist-bca-rear-cross-traffic--safe-exit-assist-0x1ba--0x391--0x393)
-22. [Surround View Monitor (SVM), Parking Distance Warning (PDW) & Camera Video Multiplexing (`0x476` / `0x477` / `0x436` / `0x434`)](#22-surround-view-monitor-svm-parking-distance-warning-pdw--camera-video-multiplexing-0x476--0x477--0x436--0x434)
-23. [Vehicle-to-Load (V2L) & Bi-Directional Power Export (`0x578` / `0x5D0` / `0x598` / `0x4F0`)](#23-vehicle-to-load-v2l--bi-directional-power-export-0x578--0x5d0--0x598--0x4f0)
+22. [Surround View Monitor (SVM), Parking Distance Warning (PDW) & PCA (`0x166` / `0x167` / `0x171` / `0x172` / `0x476` / `0x477` / `0x4A8` / `0x4AD` / `0x4D9`)](#22-surround-view-monitor-svm-parking-distance-warning-pdw--pca-0x166--0x167--0x171--0x172--0x476--0x477--0x4a8--0x4ad--0x4d9)
+23. [Vehicle-to-Load (V2L) & Bi-Directional Power Export (`0x578` / `0x5D0` / `0x598` / `0x0C7` / `0x30E`)](#23-vehicle-to-load-v2l--bi-directional-power-export-0x578--0x5d0--0x598--0x0c7--0x30e)
 24. [Active Air Flaps (AAF) & Thermal Aerodynamics (`0x584`)](#24-active-air-flaps-aaf--thermal-aerodynamics-0x584)
+25. [Remote Charge Start via Kia Connect (`remote_charge_start.csv`)](#25-remote-charge-start-via-kia-connect-observed-remote_charge_startcsv)
+26. [Driver Profile Switching & Telemetry (`0x434` / `0x4D8`)](#26-driver-profile-switching--telemetry-0x434--0x4d8-on-bus-0-m-can)
+27. [Vehicle Clock, Calendar & GPS Time Sync (`0x4F0` / `0x4EB`)](#27-vehicle-clock-calendar--gps-time-sync-0x4f0--0x4eb-on-bus-0-m-can)
 
 ---
 
@@ -1798,58 +1801,55 @@ The multi-frame ISO-TP response returns an array containing pressure and tempera
   * Raw temperature byte = `0x4B` ($75$ decimal): $75 - 55 = 20^\circ\text{C}$ ($68^\circ\text{F}$).
 ---
 
-## 19. Electronic Parking Brake (EPB), Auto Hold & Braking Dynamics (`0x490` / `0x47F` / `0x220` / `0x412`)
+## 19. Electronic Parking Brake (EPB), Auto Hold & Braking Dynamics (`0x1F1` / `0x064` / `0x220` / `0x412`)
 
-The E-GMP braking system integrates traditional friction braking, high-voltage regenerative deceleration, automated standstill vehicle hold, and electric motorized rear caliper clamping. Telemetry spans the Electronic Parking Brake module (`EPB`), Electronic Stability Control / Integrated Electronic Brake (`ESC` / `IEB`), and Body Control Module (`BCM`).
+The E-GMP braking system integrates traditional friction braking, high-voltage regenerative deceleration, automated standstill vehicle hold (`AVH`), and electric motorized rear caliper clamping (`EPB`). Telemetry spans the Electronic Parking Brake module (`EPB_01_50ms_1` on `0x1F1`), Electronic Stability Control / Integrated Electronic Brake (`ESC_01_10ms_4` on `0x064`), and Body Control Module (`BCM` / `ICU`).
 
----
-
-### 19.1 Electronic Parking Brake Module (`0x490` / `EPB11`)
-
-Broadcast periodically at 10 ms (100 Hz) to 20 ms (50 Hz). DLC = 7 or 8 bytes. Transmitting node: **EPB Module**.
-Handled directly in the Head Unit MICOM firmware at assembly offset `0x0417A1` (`mov 0x490, rX`):
-
-#### Byte 0 (`D1`) Bitfield Layout
-
-| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name | Values & Functional Description |
-| :---: | :---: | :---: | :---: | :--- | :--- |
-| `0` | `D1` | [1:0] | `0x03` | `EPB_I_LAMP` | Parking Brake Indicator Lamp:<br>`0x00`: Released (Park brake disengaged, indicator off)<br>`0x01`: Clamped / Engaged (Solid red "PARK" / brake lamp ON)<br>`0x02`: Transitioning / Blinking (Motor clamping or releasing in progress)<br>`0x03`: State invalid / error |
-| `0` | `D1` | [2] | `0x04` | `EPB_F_LAMP` | EPB Fault / Warning Lamp:<br>`0`: Normal operation<br>`1`: System Malfunction (Amber EPB warning light ON) |
-| `0` | `D1` | [3] | `0x08` | `EPB_ALARM` | Acoustic Alert Request:<br>`0`: Silent<br>`1`: Chime / Warning buzzer active |
-| `1` | `D2` | [1:0] | `0x03` | `EPB_SwitchStatus` | Physical Console EPB Switch:<br>`0x00`: Neutral / Idle<br>`0x01`: Pulled UP (Manual apply command)<br>`0x02`: Pushed DOWN (Manual release command) |
-
-#### Verified Frame Examples (`0x490`)
-* **Parking Brake Released (Driving Normally)**:
-  `[00 00 00 00 00 00 00 00]`
-* **Parking Brake Clamped / Engaged (`0x01` in `D1`)**:
-  `[01 00 00 00 00 00 00 00]`
-* **Parking Brake Clamping/Releasing Transition (`0x02` in `D1`)**:
-  `[02 00 00 00 00 00 00 00]`
-* **EPB System Fault Lamp Active (`0x04` in `D1`)**:
-  `[04 00 00 00 00 00 00 00]`
+> [!IMPORTANT]
+> On **Gen 3 E-GMP**, legacy Gen 2A IDs `0x490` (`EPB11`), `0x47F` (`ESP11`), and `0x507` (`TCS15`) do **not** carry EPB or Auto-Hold telemetry (on EV6 Bus 0 M-CAN, `0x47F` carries unrelated `FF FF ...` / touch-strip data and produces permanent false faults if decoded as `ESP11`). Neither EPB nor Auto-Hold has a head-unit CAN TX / USM toggle in EV6 MICOM firmware — both are physical-switch / chassis-ECU controlled.
 
 ---
 
-### 19.2 Automatic Vehicle Hold (`0x47F` / `ESP11`)
+### 19.1 Electronic Parking Brake Module (`0x1F1` / `EPB_01_50ms_1`)
 
-Broadcast periodically at 10 ms (100 Hz). DLC = 6 bytes. Transmitting node: **ESC Module**.
-Auto Hold allows the driver to release the physical brake pedal at a complete stop while maintaining hydraulic line pressure until the accelerator pedal is depressed.
+Broadcast periodically at 50 ms (20 Hz) on **Bus 0 M-CAN**. DLC = 8 bytes. Transmitting node: **EPB / IEB Module**.
+Verified end-to-end in EV6 MICOM (`dec_micom_sw.bin`: `sig[741]` → `FUN_0004b384` → `FUN_00064026` `SYS_PARKING_BRAKE_STATUS_M` / `FUN_000645aa` `mEPBStatus`), `CanGEN3CsmEv.parseEPB_01_50ms_1()`, and live 2023 Kia EV6 logs (`charging.csv`, `ev6-7-7-26.csv`, `ev6-7-7-26_logs_2.csv`):
 
-#### Byte 0 (`D1`) Bitfield Layout
-
-| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name | Values & Functional Description |
+| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name | Values & Empirical EV6 Description |
 | :---: | :---: | :---: | :---: | :--- | :--- |
-| `0` | `D1` | [1:0] | `0x03` | `AVH_STAT` | Auto Vehicle Hold Operational State:<br>`0x00`: Auto Hold OFF (System deactivated by driver)<br>`0x01`: Auto Hold STANDBY (White indicator on cluster - system armed, vehicle moving or brake not firmly latched)<br>`0x02`: Auto Hold ACTIVE / HOLDING (Green indicator on cluster - standstill hydraulic brake pressure locked at 0 km/h)<br>`0x03`: Auto Hold FAULT / Warning (Amber indicator on cluster) |
+| `3` | `D4` | [3:0] | `0x0F` | `EPB_I_LAMP` | Red BRAKE Cluster Indicator Lamp:<br>`0x00`: Off (also drops to `0x00` when IGN is OFF while parked/charging)<br>`0x01`: On (Clamped + IGN ON) |
+| `3` | `D4` | [7:4] | `0xF0` | `EPB_F_LAMP` | EPB Fault Warning Lamp (`CanGEN3CsmEv`: `(convertCanFrame[4] >> 4) & 0x0F`):<br>`0x00`: Normal / Off<br>`0x10`: Fault Warning Active<br>`0x20`: Fault Warning Blinking |
+| `6` | `D7` | [4:2] | `0x1C` | `EPB_STATUS` | **Mechanical Caliper State** *(firmware + live-confirmed; remains accurate even with IGN OFF)*:<br>`0x04` (raw `1`, byte `0x24`): **Released**<br>`0x08` (raw `2`, byte `0x28`): **Applied / Clamped**<br>`0x0C` (raw `3`, byte `0x2C`): **Applying**<br>`0x10` (raw `4`, byte `0x30`): **Releasing** |
 
-#### Verified Frame Examples (`0x47F`)
-* **Auto Hold Deactivated**:
-  `[00 00 00 00 00 00]`
-* **Auto Hold Standby (Armed / White Dash Lamp)**:
-  `[01 00 00 00 00 00]`
-* **Auto Hold Active (Braking Locked / Green Dash Lamp)**:
-  `[02 00 00 00 00 00]`
-* **Auto Hold System Malfunction (Amber Dash Lamp)**:
-  `[03 00 00 00 00 00]`
+#### Verified Live EV6 Frame Examples (`0x1F1`)
+* **Parking Brake Released (Driving)**:
+  `[AB CB 50 00 00 00 24 00]` (`D4 = 0x00`, `D7 & 0x1C = 0x04`)
+* **Parking Brake Applied / Clamped (IGN ON)**:
+  `[FD EF 6B 01 00 00 28 00]` (`D4 & 0x0F = 0x01`, `D7 & 0x1C = 0x08`)
+* **Parking Brake Applied / Clamped (IGN OFF while Charging)**:
+  `[.. .. .. 00 00 00 28 00]` (`D4 = 0x00` lamp off, `D7 & 0x1C = 0x08` stays clamped)
+
+---
+
+### 19.2 Automatic Vehicle Hold (`0x064` / `ESC_01_10ms_4`)
+
+Broadcast periodically at 10 ms (100 Hz) on **Bus 0 M-CAN**. DLC = 8 bytes. Transmitting node: **ESC / IEB Module**.
+Verified end-to-end in EV6 MICOM (`sig[966]` `0x3C6` → `FUN_0004b384` `uRam40016cb5` → `FUN_0006411c` [`== 2` sets `DAT_40005acb = 1`] → `FUN_00065cfc` `SYS_INTERFACE_STATUS_M` `0x813D` `data[22]` → `VehicleInterface.java` `id/si_auto_hold` in `HKMC_EngineerMode.apk`) and 22 live Kia EV6 logs.
+
+| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name | Values & Empirical EV6 Description |
+| :---: | :---: | :---: | :---: | :--- | :--- |
+| `0` | `D1` | [7:0] | `0xFF` | `ESC_StandstillAck` | **Observed SCC Standstill / Self-Test Byte** *(distinct from AVH)*: flips `0x00 → 0x01` ~75 ms after SCC `0x1A3` sets `StopReq = 1` at a standstill; briefly pulses `0x04` during IGN-ON self-test. |
+| `3` | `D4` | [6:4] | `0x70` | `AVH_LAMP` / `AVH_STAT` | **Auto Vehicle Hold Operational State**:<br>`0x00` (raw `0`): **Auto Hold Off** *(live-confirmed across 22 EV6 logs: `D4 = 0x04`)*<br>`0x10` (raw `1`): **Standby (White Lamp)** *(standard 3-bit Hyundai `AVH_LAMP` enum)*<br>`0x20` (raw `2`): **Active / Holding (Green Lamp)** *(firmware-proven in `FUN_0006411c`)*<br>`0x30` (raw `3`): **System Fault (Amber Lamp)**<br>`0x40` (raw `4`): **Active Blinking (Green)** |
+
+#### Verified Frame Examples (`0x064`)
+* **Auto Hold Off (Live EV6 Idle/Driving)**:
+  `[00 00 00 04 FF FA 00 00]` (`D4 & 0x70 = 0x00`)
+* **Auto Hold Standby (White Lamp)**:
+  `[00 00 00 14 FF FA 00 00]` (`D4 & 0x70 = 0x10`)
+* **Auto Hold Active / Holding (Green Lamp — Firmware-Proven)**:
+  `[00 00 00 24 FF FA 00 00]` (`D4 & 0x70 = 0x20`)
+* **Auto Hold Fault (Amber Lamp)**:
+  `[00 00 00 34 FF FA 00 00]` (`D4 & 0x70 = 0x30`)
 
 ---
 
@@ -2028,9 +2028,12 @@ Broadcast periodically at 50 ms (20 Hz). DLC = 24 bytes (CAN-FD) or 8 bytes (C-C
   `[00 00 00 01 01 00 00 00 ...]`
 ---
 
-## 22. Surround View Monitor (SVM), Parking Distance Warning (PDW) & Camera Video Multiplexing (`0x476` / `0x477` / `0x436` / `0x434`)
+## 22. Surround View Monitor (SVM), Parking Distance Warning (PDW) & PCA (`0x166` / `0x167` / `0x171` / `0x172` / `0x476` / `0x477` / `0x4A8` / `0x4AD` / `0x4D9`)
 
-The E-GMP 360° Surround View Monitor (SVM) and Parking Distance Warning (PDW / PAS) architecture coordinates 4 wide-angle mega-pixel cameras (front grille, tailgate, left/right exterior mirrors) and 8-12 ultrasonic distance transceivers through dedicated image processing and parking assistance ECUs.
+The E-GMP 360° Surround View Monitor (`SVM`), Parking Distance Warning (`PDW`), and Parking Collision-Avoidance Assist (`PCA`) architecture coordinates 4 wide-angle cameras and 8–12 ultrasonic transceivers through the **ADAS Parking Controller (`ADAS_PRK`)** and **Surround View ECU (`SVM`)** on **Bus 0 M-CAN**.
+
+> [!IMPORTANT]
+> On **Gen 3 E-GMP**, legacy Gen 2A `0x436` (`PAS11`) has **0 packets on Bus 0 M-CAN** (Gen 2 fallback `0x3E5`/`0x3E6` is also legacy-only). All 6 live ultrasonic proximity zones are broadcast on **`0x166`** (`ADAS_PRK_20_20ms_1`), with PCA and PDW configuration telemetry on **`0x171`**, **`0x172`**, **`0x167`**, and **`0x477`**, and writable USM / camera settings on **`0x4A8`**, **`0x4AD`**, and **`0x4D9`**.
 
 ---
 
@@ -2039,69 +2042,87 @@ The E-GMP 360° Surround View Monitor (SVM) and Parking Distance Warning (PDW / 
 1. **Hardware Video Multiplexer Switching**:
    - In the Mobis STD5W Head Unit MICOM (`dec_micom_sw.bin`), gear status from Bus 0 M-CAN `0x036` (`VCU_GearPosSta`, `D5 & 0x0F == 0x07` for `R`) or the physical cockpit "View" button (`0x4A2` / `0x448`) triggers the camera controller:
      - `0x0FF338`: `DrvGpio_Camera_Pwr on` (energizes camera and SVM sensor power supply rail).
-     - `0x0C82CA`: `SET CAMERA` (instructs the video multiplexer hardware to switch the display stream from Linux application framebuffer to the low-latency analog/LVDS camera feed with trajectory guideline overlays).
-2. **Surround View Camera Control (`0x476`)**:
-   - Broadcast from the Head Unit / Central Gateway to the SVM ECU requesting camera power and view perspectives.
-3. **Surround View Camera Status (`0x477`)**:
-   - Broadcast from the Surround View Camera ECU to report active perspective (Rear, Front, Top-Down 360°, Curb / Side View) and dynamic trajectory guideline status.
-4. **Parking Distance Warning / Ultrasonic Sensors (`0x436`, `PAS11`)**:
-   - Consolidated ultrasonic distance zone readings and acoustic beep frequency stages across Front Left, Front Center, Front Right, Rear Left, Rear Center, and Rear Right bumper sensors.
+     - `0x0C82CA`: `SET CAMERA` (instructs the video multiplexer hardware to switch the display stream to the low-latency camera feed with guideline and PDW OSD overlays).
+2. **Surround View Camera Control (`0x476`) & Option Control (`0x4D9`)**:
+   - `0x476` requests camera power and view perspectives; `0x4D9` (`HU_AVM_Option`, `sig[291]`, `FUN_0004f320` case `10`) controls steering guidelines & PDW OSD overlays.
+3. **Surround View Camera Status (`0x477`, `SVM_02_600ms`)**:
+   - Reports active view perspective (`D1`), guidelines/angle (`D2`), **SVM Auto-On state** (`D5[7:6]`), and **AVM Option overlay flags** (`D5[3:0]`).
+4. **Live 6-Zone Ultrasonic Distance Warnings (`0x166`, `ADAS_PRK_20_20ms_1`)**:
+   - Broadcast at 20 ms (50 Hz) on Bus 0 M-CAN. Verified end-to-end through `CanRxInd_0x166` → `FUN_0004b384` (`DAT_40016cba..cbf`) → `FUN_0006e6ce` (`SYS_VEHICLE_WARNING_M` `0x8134`, types `9..14`) → `PgsService.java` → `rearcamera/custom/H.java`.
 
 ---
 
 ### 22.2 Message Specifications: Surround View Camera (`0x476` & `0x477`)
 
-Broadcast periodically at 50 ms (20 Hz). DLC = 8 bytes.
+DLC = 8 bytes, Bus 0 M-CAN.
 
 #### Camera Control (`0x476` / `1142` dec)
 
 | 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name | Values & Functional Description |
 | :---: | :---: | :---: | :--- | :--- |
-| `D1` | [0] | `0x01` | `SVC_PowerReq` | Camera System Power Request:<br>`0x00`: Off / Standby<br>`0x01`: Active / Camera Energized |
-| `D3` | [7:0] | `0xFF` | `SVC_ViewModeCmd` | Requested View Perspective:<br>`0x42`: Rear Camera Feed + 360° Top View<br>`0x52`: Front Camera Feed + 360° Top View |
-| `D8` | [7:0] | `0xFF` | `SVC_AliveCnt` | Rolling Counter / Checksum flag (`0x03`) |
+| `D1` | [0] | `0x01` | `SVC_PowerReq` | Camera System Power Request (`0x00`=Off/Standby, `0x01`=Active) |
+| `D3` | [7:0] | `0xFF` | `SVC_ViewModeCmd` | Requested View Perspective (`0x42`=Rear + 360° Top View, `0x52`=Front + 360° Top View) |
+| `D8` | [7:0] | `0xFF` | `SVC_AliveCnt` | Rolling Counter / Flag (`0x03`) |
 
-#### Camera Status (`0x477` / `1143` dec)
+#### Camera Status (`0x477` / `SVM_02_600ms` / `1143` dec)
 
-| 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name | Values & Functional Description |
-| :---: | :---: | :---: | :--- | :--- |
-| `D1` | [7:0] | `0xFF` | `SVC_ActiveViewStatus` | Active Camera Perspective:<br>`0x00`: Camera System Off / Standby<br>`0x41`: Rear Camera Active (Reverse Feed + 360° Top View)<br>`0x42`: Front Camera Active (Forward Feed + 360° Top View) |
-| `D2` | [7:0] | `0xFF` | `SVC_GuidelineStatus` | Trajectory Guidelines & Angle:<br>`0x00`: Standby / Off<br>`0x01`: Standard Angle View<br>`0x3D`: Wide Angle View with Dynamic Steering Trajectory Guidelines |
-| `D3` | [7:0] | `0xFF` | `SVC_ModeByte3` | Operating Mode (`0x20` normal operation) |
-| `D4` | [7:0] | `0xFF` | `SVC_ModeByte4` | System Ready Flag (`0x01` ready) |
-| `D5-D8` | [31:0] | `0xFF` | `SVC_DiagBytes` | Calibration & Diagnostic Signature (`B3 11 0C 04`) |
+| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name | Values & Functional Description |
+| :---: | :---: | :---: | :---: | :--- | :--- |
+| `0` | `D1` | [7:0] | `0xFF` | `SVC_ActiveViewStatus` | Active Camera Perspective: `0x00`=Standby/Off, `0x41`=Rear + 360°, `0x42`=Front + 360° |
+| `1` | `D2` | [7:0] | `0xFF` | `SVC_GuidelineStatus` | Trajectory Angle: `0x00`=Standby, `0x01`=Standard, `0x3D`=Wide + Dynamic Guidelines |
+| `4` | `D5` | [3:0] | `0x0F` | `AVM_Option` (`sig[157]`) | **Overlay Flags** (`PgsService.java`): bit 0 (`0x01`)=Steering Guidelines, **bit 1 (`0x02`)=PDW OSD** (`0x00`=Both Off, `0x01`=Guidelines Only, `0x02`=PDW OSD Only, `0x03`=Both On; live EV6 `D5=0xB3`/`0x33` → `0x03`; sleep sentinel `0x0F`) |
+| `4` | `D5` | [7:6] | `0xC0` | `USM.Safety.SVMAUTOONOFF` (`sig[159]`) | **SVM Auto-On State**: `0x40` (`1`)=Off, `0x80` (`2`)=On *(live EV6 `D5=0xB3` → `0x80` On)* |
 
 ---
 
-### 22.3 Message Specifications: Parking Distance Warning Ultrasonic Sensors (`0x436`, `PAS11`)
+### 22.3 Message Specifications: Live 6-Zone Ultrasonic PDW (`0x166`, `ADAS_PRK_20_20ms_1`)
 
-Broadcast periodically at 100 ms (10 Hz). DLC = 8 bytes. Transmitting node: **PDW / PAS ECU (`1078` dec)**.
+Broadcast periodically at 20 ms (50 Hz) on **Bus 0 M-CAN**. DLC = 8 bytes. Transmitting node: **`ADAS_PRK` (`358` dec)**.
 
-| 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name | Values & Functional Description |
-| :---: | :---: | :---: | :--- | :--- |
-| `D1` | [2:0] | `0x07` | `CF_Gway_PASDisplayFLH` | Front Left Sensor Distance Zone (`0`=Clear, `1`=Far ~100cm, `2`=Mid ~60cm, `3`=Close ~30cm) |
-| `D1` | [5:3] | `0x38` | `CF_Gway_PASDisplayFRH` | Front Right Sensor Distance Zone (`0`=Clear, `1`=Far, `2`=Mid, `3`=Close) |
-| `D1` | [7:6] | `0xC0` | `CF_Gway_PASRsound` | Rear Acoustic Chime Frequency: `0`=Silent, `1`=Slow Beep, `2`=Fast Beep, `3`=Continuous Tone |
-| `D2` | [2:0] | `0x07` | `CF_Gway_PASDisplayFCTR` | Front Center Sensor Distance Zone (`0`=Clear, `1`=Far, `2`=Mid, `3`=Close) |
-| `D2` | [5:3] | `0x38` | `CF_Gway_PASDisplayRCTR` | Rear Center Sensor Distance Zone (`0`=Clear, `1`=Far, `2`=Mid, `3`=Close) |
-| `D2` | [7:6] | `0xC0` | `CF_Gway_PASFsound` | Front Acoustic Chime Frequency: `0`=Silent, `1`=Slow Beep, `2`=Fast Beep, `3`=Continuous Tone |
-| `D3` | [2:0] | `0x07` | `CF_Gway_PASDisplayRLH` | Rear Left Sensor Distance Zone (`0`=Clear, `1`=Far, `2`=Mid, `3`=Close) |
-| `D3` | [5:3] | `0x38` | `CF_Gway_PASDisplayRRH` | Rear Right Sensor Distance Zone (`0`=Clear, `1`=Far, `2`=Mid, `3`=Close) |
-| `D4` | [1:0] | `0x03` | `CF_Gway_PASSystemOn` | PDW System State: `0`=Off, `1`=Active / Monitoring, `2`=Fault / Sensor Blocked |
+| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bits | Bitmask | MICOM Signal | Zone / Signal | Values & Verification |
+| :---: | :---: | :---: | :---: | :---: | :--- | :--- |
+| `3` | `D4` | [2:0] | `0x07` | `sig[862]` | `PDW_SystemState` | Live-confirmed `0x00` (`D4=0x48`) Standby → `0x01` (`D4=0x49`) Active/Monitoring when entering Reverse and during live FCTR alerts |
+| `5` | `D6` | [2:0] | `0x07` | `sig[864]` | **Front Left (`PDWFL`)** | `SYS_VEHICLE_WARNING` type `9` |
+| `5` | `D6` | [5:3] | `0x38` | `sig[865]` | **Front Center (`PDWFCTR`)** | `SYS_VEHICLE_WARNING` type `10` *(live-confirmed `D6=0x08` Level 1 in `ev6-7-7-26_logs_2.csv`)* |
+| `6` | `D7` | [2:0] | `0x07` | `sig[866]` | **Front Right (`PDWFR`)** | `SYS_VEHICLE_WARNING` type `11` |
+| `6` | `D7` | [5:3] | `0x38` | `sig[867]` | **Rear Left (`PDWRL`)** | `SYS_VEHICLE_WARNING` type `12` |
+| `7` | `D8` | [2:0] | `0x07` | `sig[868]` | **Rear Center (`PDWRCTR`)** | `SYS_VEHICLE_WARNING` type `13` |
+| `7` | `D8` | [5:3] | `0x38` | `sig[869]` | **Rear Right (`PDWRR`)** | `SYS_VEHICLE_WARNING` type `14` |
 
-#### Verified Frame Examples
-* **Surround View Standby (Driving Forward > 15 km/h)**:
-  `0x476`: `00 00 52 00 00 00 00 03`
-  `0x477`: `00 00 78 00 30 00 30 00`
-* **Reverse Engaged (`GEAR = R`), Rear Camera + 360° Top View Active with Guidelines**:
-  `0x476`: `01 00 42 00 00 00 00 03`
-  `0x477`: `41 3D 20 01 B3 11 0C 04`
-* **Cockpit "View" Button Pressed, Front Camera + 360° Top View Active**:
-  `0x476`: `01 00 52 00 00 00 00 03`
-  `0x477`: `42 3D 20 01 B3 11 0C 04`
+**3-Bit Zone Encoding** (verified from `rearcamera/custom/H.java`):
+* `0` = Clear / No Obstacle (`0x00`)
+* `1` = Zone 1 — Far / Green (`0x01` unshifted / `0x08` shifted `[5:3]`)
+* `2` = Zone 2 — Medium / Yellow (`0x02` / `0x10`)
+* `3` = Zone 3 — Close / Red, blinking (`0x03` / `0x18`)
+* `4` / `7` = Sensor Fault / Error (`0x04`,`0x07` / `0x20`,`0x38`)
+
 ---
 
-## 23. Vehicle-to-Load (V2L) & Bi-Directional Power Export (`0x578` / `0x5D0` / `0x598` / `0x4F0`)
+### 22.4 PCA, PDW Option Telemetry (`0x171` / `0x172` / `0x167`) & Writable USM / Camera TX (`0x4A8` / `0x4AD` / `0x4D9`)
+
+All frames below are **Bus 0 M-CAN**, DLC = 8 bytes. TX idle baselines are directly verified from `IlTxDefaultInitValue` (`0x109AC8`) in `dec_micom_sw.bin`.
+
+| Feature | Dir | CAN ID (Frame) | 1-Based Byte:Mask (0-based) | MICOM Proof & Verified Values / TX Sequences |
+| :--- | :---: | :--- | :---: | :--- |
+| **PDW Hardware Option (`PDWSupport`)** | RX | **`0x172`** (`ADAS_PRK_10_20ms_2`) | `D1:0x1C` (`D0[4:2]`) | `sig[835]` → `RvmConstants.java`: `0x00`=Default, `0x04`=RPAS, `0x08`=PAS *(live EV6 `D1=0x48`)*, `0x0C`=FSR, `0x10`=RPASF, `0x14`=PASF, `0x18`=Invalid |
+| **PDW Auto-On** | RX / **TX** | **`0x172`** / **`0x4A8`** | `D1:0x60` / `D7:0x30` | RX `sig[836]`: `0x20`=Off, `0x40`=On *(live EV6 `D1=0x48` → On; BCM R-value companion on `0x432` `D8:0x38`, `sig[272]`)*.<br>**TX `0x4A8`** (`sig[594]`, `FUN_00069bee` case `0x15`, ROM idle `00 00 00 00 00 00 00 00`): Off=`00 00 00 00 00 00 10 00`, On=`00 00 00 00 00 00 20 00` (3× @ 40 ms → 3× idle) |
+| **Parking Safety / PCA Mode** | RX / **TX** | **`0x171`** / **`0x4A8`** | `D4:0x07` / `D5:0xE0` | RX `sig[837]`: `0x01`=Off, `0x02`=Rear Warning Only, `0x03`=Rear Active Assist *(live EV6 `D4=0x03`)*.<br>**TX `0x4A8`** (`sig[589]`, `FUN_00069bee` case `0x16`, ROM idle `00 00 00 00 00 00 00 00`): Off=`... 20 00 00 00`, Warn=`... 40 00 00 00`, Active=`... 60 00 00 00` (3× @ 40 ms → 3× idle) |
+| **PCA Live Equip / Fault Status** | RX | **`0x171`** (`ADAS_PRK_10_20ms_1`) | `D4:0x70` (`D3[6:4]`) | `sig[838]` → `SYS_VEHICLE_WARNING` type `16`: `0x00`=Normal, `0x10`=ESC Fault, `0x20`=Off, `0x30`=Sensor Blocked/Error, `0x40`/`0x70`=PCA Fault |
+| **PCA Live Intervention Level** | RX | **`0x171`** (`ADAS_PRK_10_20ms_1`) | `D5:0x07` (`D4[2:0]`) | `sig[839]` → `SYS_VEHICLE_WARNING` type `17`: `0x00`=Inactive, `0x01`=Standby/Ready *(live in Reverse)*, `0x02`=Warning, `0x03`=Active Braking |
+| **ADAS_PRK Option Info** | RX | **`0x167`** (`ADAS_PRK_20_20ms_2`) | `D7:0x0F` (`D6[3:0]`) | `sig[861]` → `FUN_00066d3a` (`0x817C`). Live EV6: `0x02` |
+| **SVM Auto-On** | RX / **TX** | **`0x477`** / **`0x4AD`** | `D5:0xC0` / `D7:0xC0` | RX `sig[159]`: `0x40`=Off, `0x80`=On *(live EV6 `D5=0xB3` → On)*.<br>**TX `0x4AD`** (`sig[513]`, `FUN_00069bee` case `0x18`, **ROM & live idle `00 02 08 20 00 00 00 00`** preserving ambient lighting `0x200` RGB no-op latch): Off=`00 02 08 20 00 00 40 00`, On=`00 02 08 20 00 00 80 00` (3× @ 40 ms → 3× idle) |
+| **SVM Guidelines & PDW OSD Overlay** | RX / **TX** | **`0x477`** / **`0x4D9`** | `D5:0x0F` / `D7:0xF0` | RX `sig[157]`: bit 0 = Guidelines, bit 1 = PDW OSD (`0x00`..`0x03`, live EV6 `0x03`).<br>**TX `0x4D9`** (`sig[291]` `HU_AVM_Option`, `FUN_0004f320` case `10`, **ROM idle `FF FF FF FF 7F FE FF FF`** keeping untouched camera nibbles at `0xF`/no-op): `0F`=Off, `1F`=Guidelines Only, `2F`=PDW OSD Only, `3F`=Both On in `D7` (3× @ 40 ms → 3× idle) |
+
+#### Verified Live EV6 Frame Examples
+* **PDW Idle (`0x166`)**: `[FE 6B 1F 48 00 00 00 00]` (`D4 & 0x07 = 0x00`, all 6 zones `Clear`)
+* **PDW Active in Reverse (`0x166`)**: `[DB A5 0A 49 00 00 00 00]` (`D4 & 0x07 = 0x01`, all 6 zones `Clear`)
+* **PDW Live Front-Center Alert Level 1 (`0x166`)**: `[F9 D4 9B 49 00 08 00 00]` (`D4 & 0x07 = 0x01`, `D6 & 0x38 = 0x08` FCTR Zone 1)
+* **PCA Rear Active Assist Ready (`0x171`)**: `[6A 60 1A 03 00 00 04 01]` (`D4 & 0x07 = 0x03`, `D4 & 0x70 = 0x00`, `D5 & 0x07 = 0x00`)
+* **PDW PAS Equipped + Auto-On Enabled (`0x172`)**: `[48 00 00 00 00 00 00 00]` (`D1 & 0x1C = 0x08`, `D1 & 0x60 = 0x40`)
+* **Surround View Rear Active + Guidelines & PDW OSD On + SVM Auto-On (`0x477`)**: `[41 3D 20 01 B3 11 0C 04]` (`D1 = 0x41`, `D5 & 0xC0 = 0x80`, `D5 & 0x0F = 0x03`)
+---
+
+## 23. Vehicle-to-Load (V2L) & Bi-Directional Power Export (`0x578` / `0x5D0` / `0x598` / `0x0C7` / `0x30E`)
 
 E-GMP vehicles feature an Integrated Charging Control Unit (ICCU) capable of bidirectional AC power export (Vehicle-to-Load / V2L) up to 3.6 kW (230V / 16A in Europe/Asia or 120V / 15A–20A in North America). V2L powers an internal cabin 120V/230V AC socket under the rear seat and an external charging-port V2L adapter plug.
 
@@ -2255,3 +2276,49 @@ Broadcast by the Head Unit on Bus 0 M-CAN (`SetProfileIDRvalue(userId + 1)`):
 | `5` | `D6` | Bits 0–3 | `0x0F` | `0x01`: **Guest**, `0x02`: **Driver 1**, `0x03`: **Driver 2** |
 
 * Live EV6 Bus 0 example: `41 10 F0 F0 40 F2 FE 3C` (`D6 = 0xF2` → `D6 & 0x0F = 0x02` = **Driver 1**).
+
+---
+
+## 27. Vehicle Clock, Calendar & GPS Time Sync (`0x4F0` / `0x4EB` on Bus 0 M-CAN)
+
+Verified from Gen5W STD5W MICOM (`FUN_0004ad9e` `case 0x33`, `FUN_0004e478`, `FUN_000758b8` `case 9`), Android `IGExtClock` / `DATCService` / `DVRSService` / `HEVService.sendCurrentTimeData()`, and live 2023 US Kia EV6 M-CAN captures. Both frames carry the Head Unit's **local timezone + DST** (`Calendar.getInstance()`), synchronized from GPS when `GPS_AUTO_TIME == 1`.
+
+### 27.1 Full Calendar Date, Time & GPS Sync (`0x4F0` `HU_CLOCK_PE_02`, Bus 0 M-CAN, DLC = 8)
+
+* **Direction / Cadence**: Head-Unit TX (`TX[79]`, RAM `0x40015AA2`), **~1 Hz** (event-driven on second tick). No CRC or rolling counter.
+* **Live EV6 Captures**:
+  * `4A 0B 21 0F 70 1A 12 01` → **2026-12-18 11:33:15 AM** (GPS Auto-Time, GPS Available, 12h)
+  * `4A 0F 24 01 70 1A 13 02` → **2026-12-19 15:36:01 / 3:36:01 PM** (GPS Auto-Time, GPS Available, 12h)
+
+| 0-Indexed Byte | 1-Based (`can-do`) | Bits | Mask | Official Signal | Encoding & Exact Values |
+| :---: | :---: | :---: | :---: | :--- | :--- |
+| `0` | `D1` | `[1:0]` | `0x03` | `HU_TimeSetting` | `0x00`=Not Set / No Real Time, `0x01`=Manual / User Time, **`0x02`=GPS Auto-Time**, `0x03`=Invalid |
+| `0` | `D1` | `[5:2]` | `0x3C` | `HU_Status` | `0x04`=Booting HU, **`0x08`=GPS Available**, `0x0C`=Setting Mode, `0x10`=GPS Unavailable, `0x3C`=Invalid |
+| `0` | `D1` | `[7:6]` | `0xC0` | `HU_TimeFormat` | `0x00`=Unknown, **`0x40`=12-Hour**, `0x80`=24-Hour, `0xC0`=Invalid |
+| `1` | `D2` | `[7:0]` | `0xFF` | `HU_DisplayHour` | `0..23` (`0x00..0x17`, always 24-hour even in 12h mode; `0xFF`=Invalid) |
+| `2` | `D3` | `[7:0]` | `0xFF` | `HU_DisplayMinute` | `0..59` (`0x00..0x3B`; `0xFF`=Invalid) |
+| `3` | `D4` | `[7:0]` | `0xFF` | `HU_DisplaySecond` | `0..59` (`0x00..0x3B`, ticks every 1.00 s; `0xFF`=Invalid) |
+| `4` | `D5` | `[5:2]` | `0x3C` | `HU_DisplayMonth` | `1..12` (`(D5 >> 2) & 0x0F`, `0x04`=Jan .. `0x30`=Dec; `0x3C`=Invalid) |
+| `4` | `D5` | `[7:6]` | `0xC0` | `HU_DisplayYear1` | Century: `0x00`=19xx, **`0x40`=20xx**, `0x80`=21xx, `0xC0`=Invalid |
+| `5` | `D6` | `[7:0]` | `0xFF` | `HU_DisplayYear2` | `0..99` (`year % 100`, e.g. `0x1A`=26 → `2026`; `0xFF`=Invalid) |
+| `6` | `D7` | `[7:0]` | `0xFF` | `HU_DisplayDay` | `1..31` (`0x01..0x1F`, e.g. `0x12`=18; `0xFF`=Invalid) |
+| `7` | `D8` | `[1:0]` | `0x03` | `HU_AM_PM_INFO` | `0x00`=24h / N/A, **`0x01`=AM**, **`0x02`=PM**, `0x03`=Invalid |
+| `7` | `D8` | `[7:2]` | `0xFC` | `HU_ClockInfo` / `HU_ComRefresh` / `HU_ETDReq` | Analog-clock handshake bits (`0` steady-state on EV6; `D8[5:4]` briefly strobed `3→0` in MICOM `case 0x33`) |
+
+> [!NOTE]
+> **CAN Do Offline Clock Sync**: The ESP32 firmware (`process_vehicle_clock_4f0` in `can_engine.cpp`) continuously synchronizes its local clock via `mktime()` + `settimeofday()` whenever `0x4F0` reports `HU_Status == 2` (`GPS Available`) with a valid date/time and non-invalid `HU_TimeSetting`, keeping offline `time_condition` and `time_schedule` automations accurate without Wi-Fi/NTP. Byte `D4` (seconds) is masked out of raw MQTT frame diffing so `state/0x4F0` publishes cleanly on minute/date/status transitions rather than at 1 Hz.
+
+### 27.2 EV Schedule Clock & Day-of-Week (`0x4EB` `EV_HU_GW_P_05_C`, Bus 0 M-CAN, DLC = 8)
+
+* **Direction / Cadence**: Head-Unit TX (`TX[84]`, RAM `0x40016388`), **cyclic 200 ms (5 Hz)** (seconds update at 1 Hz). No CRC or rolling counter.
+* **Live EV6 Capture** (exact same instant as `0x4F0` above):
+  * `04 58 21 0F 80 00 00 00` → **Friday** (`0x04`), **11:33:15** (`0x58 >> 3 = 11`, `0x21 = 33`, `0x0F = 15`), **Ready/Valid** (`0x80`).
+
+| 0-Indexed Byte | 1-Based (`can-do`) | Bits | Mask | Field | Encoding & Exact Values |
+| :---: | :---: | :---: | :---: | :--- | :--- |
+| `0` | `D1` | `[6:0]` | `0x7F` | **Day of Week** *(non-sequential one-hot)* | `0x01`=**Sunday**, `0x40`=**Monday**, `0x20`=**Tuesday**, `0x10`=**Wednesday**, `0x08`=**Thursday**, `0x04`=**Friday**, `0x02`=**Saturday** |
+| `1` | `D2` | `[7:3]` | `0xF8` | **Current Hour** (`0..23`) | `(hour & 0x1F) << 3` → decode as `D2 >> 3` |
+| `2` | `D3` | `[7:0]` | `0xFF` | **Current Minute** (`0..59`) | Direct integer (`0x21` = 33) |
+| `3` | `D4` | `[7:0]` | `0xFF` | **Current Second** (`0..59`) | Direct integer (`0x0F` = 15) |
+| `4` | `D5` | `[7]` | `0x80` | **Time Valid / TMU Ready Flag** | `0x80`=Valid / Ready, `0x00`=Not Ready *(patched `\|= 0x80` by `remote_climate.cpp` during inline MITM remote climate)* |
+| `5..7` | `D6..D8` | — | — | Unused | Always `0x00 0x00 0x00` |
