@@ -266,6 +266,97 @@ inline uint8_t handoff_decode_rear_seat_rx(uint8_t d1) {
     }
 }
 
+// Check whether a live seat status byte (0x496/0x49C front, 0x438/0x453 rear)
+// already matches the requested HANDOFF_SEAT_* target level.
+inline bool handoff_seat_rx_matches_level(uint8_t d1, uint8_t target_level, bool is_rear) {
+    if (target_level == HANDOFF_SEAT_NONE) {
+        return true;
+    }
+    if (is_rear) {
+        if (target_level == HANDOFF_SEAT_OFF) return d1 == 0x11U;
+        const uint8_t actual = handoff_decode_rear_seat_rx(d1);
+        if (target_level == HANDOFF_SEAT_HEAT_MED) {
+            return actual == HANDOFF_SEAT_HEAT_HIGH;
+        }
+        return actual == target_level;
+    }
+    if (target_level == HANDOFF_SEAT_OFF) return d1 == 0x16U;
+    return handoff_decode_front_seat_rx(d1) == target_level;
+}
+
+// Post-START confirmation tracker for remote climate seat comfort.
+// Waits until 0x2AD confirms remote climate ON (up to CONFIRM_TIMEOUT_MS),
+// then waits SETTLE_MS before applying any requested seats that didn't latch
+// during the in-sequence 0x4A2 burst. Cancels immediately on STOP / 0x2AD OFF / EV Ready.
+struct PostStartSeatTracker {
+    static constexpr uint32_t CONFIRM_TIMEOUT_MS = 10000U; // Max wait for 0x2AD ON after START sequence
+    static constexpr uint32_t SETTLE_MS          = 1500U;  // Post-confirmation settle before applying seats
+
+    bool     pending      = false;
+    bool     confirmed    = false;
+    uint8_t  front_seats  = 0U;
+    uint8_t  rear_seats   = 0U;
+    uint32_t armed_at_ms  = 0U;
+    uint32_t apply_at_ms  = 0U;
+
+    void clear() {
+        pending     = false;
+        confirmed   = false;
+        front_seats = 0U;
+        rear_seats  = 0U;
+        armed_at_ms = 0U;
+        apply_at_ms = 0U;
+    }
+
+    bool arm(uint32_t now_ms, uint8_t front, uint8_t rear, bool already_confirmed) {
+        clear();
+        if (front == 0U && rear == 0U) {
+            return false;
+        }
+        pending     = true;
+        confirmed   = already_confirmed;
+        front_seats = front;
+        rear_seats  = rear;
+        armed_at_ms = now_ms;
+        apply_at_ms = already_confirmed ? (now_ms + SETTLE_MS) : 0U;
+        return true;
+    }
+
+    void on_climate_confirmed(uint32_t now_ms) {
+        if (pending && !confirmed) {
+            confirmed   = true;
+            apply_at_ms = now_ms + SETTLE_MS;
+        }
+    }
+
+    bool poll_ready(uint32_t now_ms,
+                    bool session_running,
+                    bool ev_ready,
+                    uint8_t& out_front,
+                    uint8_t& out_rear) {
+        if (!pending) {
+            return false;
+        }
+        if (!session_running || ev_ready) {
+            clear();
+            return false;
+        }
+        if (!confirmed) {
+            if (static_cast<uint32_t>(now_ms - armed_at_ms) >= CONFIRM_TIMEOUT_MS) {
+                clear();
+            }
+            return false;
+        }
+        if (static_cast<int32_t>(now_ms - apply_at_ms) < 0) {
+            return false;
+        }
+        out_front = front_seats;
+        out_rear  = rear_seats;
+        clear();
+        return true;
+    }
+};
+
 // Map HANDOFF_SEAT_* level to exact catalog option label. Returns nullptr when untouched/unsupported.
 inline const char* handoff_seat_level_to_label(uint8_t level, bool is_rear) {
     if (is_rear) {

@@ -91,7 +91,9 @@ static_assert(HANDOFF_SEAT_HEAT_HIGH    == REMOTE_CLIMATE_SEAT_HEAT_HIGH,    "Ha
 static portMUX_TYPE                s_handoff_mux = portMUX_INITIALIZER_UNLOCKED;
 static RemoteClimateHandoffConfig  s_handoff_cfg;
 static RemoteClimateHandoffTracker s_handoff_tracker;
+static PostStartSeatTracker        s_post_start_seats;
 static std::atomic<bool>           s_handoff_pending_flag{false};
+static std::atomic<bool>           s_post_start_seats_pending{false};
 static std::atomic<bool>           s_handoff_oem_observing{false};
 static std::atomic<bool>           s_handoff_ev_ready{false};
 static std::atomic<bool>           s_handoff_persist_dirty{false};
@@ -486,19 +488,28 @@ void remote_climate_rx_hook(const twai_message_t* msg, can_bus_t rx_bus) {
                 is_sequence_active() &&
                 (static_cast<ClimateCmd>(s_cmd.load(std::memory_order_acquire)) == ClimateCmd::START);
             bool oem_obs = false;
+            bool seats_pending = false;
+            bool wake_for_seats = false;
             portENTER_CRITICAL(&s_handoff_mux);
             if (state == 1U) {
                 s_handoff_tracker.on_oem_remote_active(s_handoff_tracker.ev_ready);
+                const bool was_unconfirmed = s_post_start_seats.pending && !s_post_start_seats.confirmed;
+                s_post_start_seats.on_climate_confirmed(now_ms);
+                wake_for_seats = was_unconfirmed && s_post_start_seats.confirmed;
             } else if (state == 2U && !start_in_flight) {
                 // Ignore pre-activation 0x2AD OFF frames while a START burst is still spinning up HVAC
                 s_handoff_tracker.on_session_ended(now_ms, false);
+                s_post_start_seats.clear();
             }
+            seats_pending = s_post_start_seats.pending;
             oem_obs = s_handoff_tracker.snap.valid &&
                       s_handoff_tracker.snap.active &&
                       s_handoff_tracker.snap.source == RemoteClimateSource::OEM_PASSIVE;
             portEXIT_CRITICAL(&s_handoff_mux);
+            s_post_start_seats_pending.store(seats_pending, std::memory_order_release);
             s_handoff_oem_observing.store(oem_obs, std::memory_order_relaxed);
-            if (state == 2U && s_pending_stop_active.load(std::memory_order_relaxed) && s_climate_task_handle) {
+            if ((wake_for_seats || (state == 2U && s_pending_stop_active.load(std::memory_order_relaxed))) &&
+                s_climate_task_handle) {
                 xTaskNotifyGive(s_climate_task_handle);
             }
         }
@@ -936,6 +947,19 @@ static void run_climate_sequence(ClimateCmd cmd) {
             } else {
                 s_session_running.store(true, std::memory_order_release);
                 s_start_time_ms.store(finish_ms, std::memory_order_relaxed);
+                const uint8_t req_front = s_front_seats.load(std::memory_order_relaxed);
+                const uint8_t req_rear  = s_rear_seats.load(std::memory_order_relaxed);
+                if (req_front != 0U || req_rear != 0U) {
+                    bool armed = false;
+                    portENTER_CRITICAL(&s_handoff_mux);
+                    armed = s_post_start_seats.arm(finish_ms, req_front, req_rear, reported == 1U);
+                    portEXIT_CRITICAL(&s_handoff_mux);
+                    s_post_start_seats_pending.store(armed, std::memory_order_release);
+                    ESP_LOGI(TAG, "Armed post-confirmation seat comfort apply (0x2AD=%u, seats=0x%02X/0x%02X)",
+                             static_cast<unsigned>(reported),
+                             static_cast<unsigned>(req_front),
+                             static_cast<unsigned>(req_rear));
+                }
                 ESP_LOGI(TAG, "Remote climate START sequence complete (0x2AD=%u)", static_cast<unsigned>(reported));
                 publish_climate_state(true, true);
             }
@@ -1143,6 +1167,49 @@ static void apply_remote_climate_handoff(const RemoteClimateHandoffSnapshot& sna
     }
 }
 
+static void apply_post_start_seat_comfort(uint8_t front_seats, uint8_t rear_seats) {
+    can_bus_t mcan_bus = CAN_BUS_0;
+    get_mcan_bus(&mcan_bus);
+
+    struct SeatTarget {
+        const char* entity_id;
+        uint32_t    rx_can_id;
+        uint8_t     level;
+        bool        is_rear;
+    };
+    const SeatTarget targets[4] = {
+        { "drivers_seat_comfort",    0x496U, static_cast<uint8_t>((front_seats >> 4) & 0x0FU), false },
+        { "passengers_seat_comfort", 0x49CU, static_cast<uint8_t>(front_seats & 0x0FU),        false },
+        { "rear_left_seat_comfort",  0x438U, static_cast<uint8_t>((rear_seats >> 4) & 0x0FU),  true  },
+        { "rear_right_seat_comfort", 0x453U, static_cast<uint8_t>(rear_seats & 0x0FU),         true  },
+    };
+
+    int dispatched = 0;
+    int skipped_latched = 0;
+    for (const auto& t : targets) {
+        const char* label = handoff_seat_level_to_label(t.level, t.is_rear);
+        if (!label) {
+            continue;
+        }
+        uint8_t rx_data[8] = {0};
+        uint8_t rx_dlc = 0;
+        if (get_cached_can_frame(t.rx_can_id, rx_data, &rx_dlc, mcan_bus, true) &&
+            rx_dlc >= 1U &&
+            handoff_seat_rx_matches_level(rx_data[0], t.level, t.is_rear)) {
+            skipped_latched++;
+            continue;
+        }
+        if (queue_entity_command(t.entity_id, label)) {
+            dispatched++;
+            vTaskDelay(pdMS_TO_TICKS(150));
+        }
+    }
+
+    ESP_LOGI(TAG, "Post-confirmation remote climate seats complete (%d dispatched, %d already latched, seats=0x%02X/0x%02X)",
+             dispatched, skipped_latched,
+             static_cast<unsigned>(front_seats), static_cast<unsigned>(rear_seats));
+}
+
 static void handle_idle_monitoring(void) {
     const uint32_t now_ms = now_ms_u32();
 
@@ -1170,6 +1237,25 @@ static void handle_idle_monitoring(void) {
         s_handoff_pending_flag.store(pending_left, std::memory_order_release);
         if (ready) {
             apply_remote_climate_handoff(snap_to_apply, cfg_copy);
+            return;
+        }
+    }
+
+    // 0c. Check pending post-0x2AD-confirmation seat comfort apply
+    if (s_post_start_seats_pending.load(std::memory_order_acquire)) {
+        const bool running = s_session_running.load(std::memory_order_acquire);
+        const bool ev_ready = s_handoff_ev_ready.load(std::memory_order_acquire);
+        uint8_t front_to_apply = 0U;
+        uint8_t rear_to_apply = 0U;
+        bool ready = false;
+        bool pending_left = false;
+        portENTER_CRITICAL(&s_handoff_mux);
+        ready = s_post_start_seats.poll_ready(now_ms, running, ev_ready, front_to_apply, rear_to_apply);
+        pending_left = s_post_start_seats.pending;
+        portEXIT_CRITICAL(&s_handoff_mux);
+        s_post_start_seats_pending.store(pending_left, std::memory_order_release);
+        if (ready) {
+            apply_post_start_seat_comfort(front_to_apply, rear_to_apply);
             return;
         }
     }
@@ -1251,8 +1337,9 @@ static void remote_climate_task(void* pvParameters) {
             continue;
         }
 
-        if (s_handoff_pending_flag.load(std::memory_order_acquire)) {
-            // Post-EV-Ready settle window active: poll at 200 ms for prompt handoff dispatch
+        if (s_handoff_pending_flag.load(std::memory_order_acquire) ||
+            s_post_start_seats_pending.load(std::memory_order_acquire)) {
+            // Post-EV-Ready or post-START confirmation settle window active: poll at 200 ms
             ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(200));
         } else if (s_session_running.load(std::memory_order_acquire) ||
             s_pending_stop_active.load(std::memory_order_acquire)) {
@@ -1456,8 +1543,10 @@ esp_err_t remote_climate_start_with_seats(float target_temp_c, uint16_t options,
 
     portENTER_CRITICAL(&s_handoff_mux);
     s_handoff_tracker.on_cando_start(target_temp_c, clean_opts, front_seats, rear_seats);
+    s_post_start_seats.clear();
     portEXIT_CRITICAL(&s_handoff_mux);
     s_handoff_pending_flag.store(false, std::memory_order_release);
+    s_post_start_seats_pending.store(false, std::memory_order_release);
     s_handoff_oem_observing.store(false, std::memory_order_relaxed);
 
     if (s_climate_mutex) {
@@ -1502,9 +1591,11 @@ esp_err_t remote_climate_stop(void) {
     const uint32_t stop_now_ms = now_ms_u32();
     portENTER_CRITICAL(&s_handoff_mux);
     s_handoff_tracker.on_session_ended(stop_now_ms, user_initiated);
+    s_post_start_seats.clear();
     const bool pending_now = s_handoff_tracker.pending_apply;
     portEXIT_CRITICAL(&s_handoff_mux);
     s_handoff_pending_flag.store(pending_now, std::memory_order_release);
+    s_post_start_seats_pending.store(false, std::memory_order_release);
     s_handoff_oem_observing.store(false, std::memory_order_relaxed);
 
     const BusEndpoint ican_ep = resolve_ican_endpoint();

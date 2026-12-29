@@ -1924,6 +1924,82 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertFalse(s.on_ev_ready(False, 11000, True))
         self.assertFalse(s.poll(12500, True))
 
+        # 4. Post-0x2AD-confirmation seat apply wiring & timing
+        self.assertIn("struct PostStartSeatTracker", handoff_h)
+        self.assertIn("CONFIRM_TIMEOUT_MS = 10000U", handoff_h)
+        self.assertIn("SETTLE_MS          = 1500U", handoff_h)
+        self.assertIn("handoff_seat_rx_matches_level", handoff_h)
+        self.assertIn("apply_post_start_seat_comfort(", rc_cpp)
+        self.assertIn("s_post_start_seats.arm(finish_ms, req_front, req_rear, reported == 1U)", rc_cpp)
+        self.assertIn("s_post_start_seats.on_climate_confirmed(now_ms)", rc_cpp)
+
+        class PostSeatSim:
+            TIMEOUT = 10000
+            SETTLE = 1500
+
+            def __init__(self):
+                self.pending = False
+                self.confirmed = False
+                self.armed_at = 0
+                self.apply_at = 0
+
+            def arm(self, now_ms: int, has_seats: bool, already_confirmed: bool) -> bool:
+                self.pending = has_seats
+                self.confirmed = already_confirmed if has_seats else False
+                self.armed_at = now_ms
+                self.apply_at = (now_ms + self.SETTLE) if (has_seats and already_confirmed) else 0
+                return self.pending
+
+            def on_confirmed(self, now_ms: int):
+                if self.pending and not self.confirmed:
+                    self.confirmed = True
+                    self.apply_at = now_ms + self.SETTLE
+
+            def poll(self, now_ms: int, running: bool, ev_ready: bool) -> bool:
+                if not self.pending:
+                    return False
+                if not running or ev_ready:
+                    self.pending = False
+                    return False
+                if not self.confirmed:
+                    if (now_ms - self.armed_at) >= self.TIMEOUT:
+                        self.pending = False
+                    return False
+                if now_ms < self.apply_at:
+                    return False
+                self.pending = False
+                return True
+
+        # Already confirmed at START end -> waits 1.5s then fires once
+        ps = PostSeatSim()
+        self.assertTrue(ps.arm(10000, True, already_confirmed=True))
+        self.assertFalse(ps.poll(11400, True, False))
+        self.assertTrue(ps.poll(11500, True, False))
+        self.assertFalse(ps.poll(12000, True, False))
+
+        # Unconfirmed at START end -> waits for 0x2AD ON, then +1.5s
+        ps = PostSeatSim()
+        self.assertTrue(ps.arm(10000, True, already_confirmed=False))
+        self.assertFalse(ps.poll(13000, True, False))
+        ps.on_confirmed(13000)
+        self.assertFalse(ps.poll(14400, True, False))
+        self.assertTrue(ps.poll(14500, True, False))
+
+        # Never confirmed -> expires at 10s without firing
+        ps = PostSeatSim()
+        self.assertTrue(ps.arm(10000, True, already_confirmed=False))
+        self.assertFalse(ps.poll(20000, True, False))
+        self.assertFalse(ps.pending)
+
+        # Cancelled on STOP or EV Ready
+        ps = PostSeatSim()
+        self.assertTrue(ps.arm(10000, True, already_confirmed=True))
+        self.assertFalse(ps.poll(12000, running=False, ev_ready=False))
+        self.assertFalse(ps.pending)
+        self.assertTrue(ps.arm(10000, True, already_confirmed=True))
+        self.assertFalse(ps.poll(12000, running=True, ev_ready=True))
+        self.assertFalse(ps.pending)
+
 
 if __name__ == "__main__":
     unittest.main()

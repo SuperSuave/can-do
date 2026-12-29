@@ -10,8 +10,11 @@ import {
   clampRemoteClimateTempC,
   classifyRemoteClimateRelease,
   computeRemoteClimateHoldProgress,
+  cycleRemoteClimateSeatCool,
+  cycleRemoteClimateSeatHeat,
   DEFAULT_REMOTE_CLIMATE_SETTINGS,
   formatRemainingCountdown,
+  formatRemoteClimateSeatLevel,
   formatRemoteClimateSummary,
   formatRemoteClimateTemp,
   loadRemoteClimateSettings,
@@ -21,6 +24,7 @@ import {
   REMOTE_CLIMATE_RING_DELAY_MS,
   REMOTE_CLIMATE_STORAGE_KEY,
   REMOTE_CLIMATE_TAP_MAX_MS,
+  sanitizeRemoteClimateSeatLevel,
   sanitizeRemoteClimateSettings,
   saveRemoteClimateSettings,
   stepRemoteClimateTempC,
@@ -214,5 +218,89 @@ describe('remoteClimateConfig', () => {
         front_defrost: true,
       }
     );
+  });
+
+  it('cycles, sanitizes, formats, and serializes remote climate seat comfort options', () => {
+    // Front heat cycles High -> Med -> Low -> Off; switching from cool jumps to High
+    assert.equal(cycleRemoteClimateSeatHeat('none', false), 'heat_high');
+    assert.equal(cycleRemoteClimateSeatHeat('heat_high', false), 'heat_med');
+    assert.equal(cycleRemoteClimateSeatHeat('heat_med', false), 'heat_low');
+    assert.equal(cycleRemoteClimateSeatHeat('heat_low', false), 'none');
+    assert.equal(cycleRemoteClimateSeatHeat('cool_med', false), 'heat_high');
+
+    // Front cool cycles High -> Med -> Low -> Off; switching from heat jumps to High
+    assert.equal(cycleRemoteClimateSeatCool('none'), 'cool_high');
+    assert.equal(cycleRemoteClimateSeatCool('cool_high'), 'cool_med');
+    assert.equal(cycleRemoteClimateSeatCool('cool_med'), 'cool_low');
+    assert.equal(cycleRemoteClimateSeatCool('cool_low'), 'none');
+    assert.equal(cycleRemoteClimateSeatCool('heat_high'), 'cool_high');
+
+    // Rear heat is 2-stage High -> Low -> Off; rear cool is stripped
+    assert.equal(cycleRemoteClimateSeatHeat('none', true), 'heat_high');
+    assert.equal(cycleRemoteClimateSeatHeat('heat_high', true), 'heat_low');
+    assert.equal(cycleRemoteClimateSeatHeat('heat_low', true), 'none');
+    assert.equal(sanitizeRemoteClimateSeatLevel('cool_high', { isRear: true }), 'none');
+    assert.equal(sanitizeRemoteClimateSeatLevel('heat_med', { isRear: true }), 'heat_high');
+    assert.equal(sanitizeRemoteClimateSeatLevel('heat_high', { hasHeatedSeats: false }), 'none');
+    assert.equal(sanitizeRemoteClimateSeatLevel('cool_high', { hasVentilatedSeats: false }), 'none');
+
+    assert.equal(formatRemoteClimateSeatLevel('heat_high', false), 'Heat 3');
+    assert.equal(formatRemoteClimateSeatLevel('cool_low', false), 'Cool 1');
+    assert.equal(formatRemoteClimateSeatLevel('heat_high', true), 'High');
+    assert.equal(formatRemoteClimateSeatLevel('none', false), 'Off');
+
+    // Start JSON payload emits exact firmware keys (driver_seat / passenger_seat / rear_left_seat / rear_right_seat)
+    const withSeats = {
+      tempC: 23,
+      frontDefrost: false,
+      rearDefrost: false,
+      steeringHeat: true,
+      driverSeat: 'heat_high' as const,
+      passengerSeat: 'cool_med' as const,
+      rearLeftSeat: 'heat_low' as const,
+      rearRightSeat: 'none' as const,
+      durationMinutes: 15,
+    };
+    const parsed = JSON.parse(
+      buildRemoteClimateStartPayload(withSeats, {
+        hasHeatedWheel: true,
+        hasHeatedSeats: true,
+        hasVentilatedSeats: true,
+      })
+    );
+    assert.deepEqual(parsed, {
+      action: 'start',
+      temp: 23,
+      defrost: false,
+      rear_defrost: false,
+      steering_heat: true,
+      driver_seat: 'heat_high',
+      passenger_seat: 'cool_med',
+      rear_left_seat: 'heat_low',
+      duration: 900,
+    });
+    assert.equal('rear_right_seat' in parsed, false);
+
+    // Stripping ventilated seats removes passenger cool_med while keeping heated seats
+    const noVentParsed = JSON.parse(
+      buildRemoteClimateStartPayload(withSeats, {
+        hasHeatedWheel: true,
+        hasHeatedSeats: true,
+        hasVentilatedSeats: false,
+      })
+    );
+    assert.equal('passenger_seat' in noVentParsed, false);
+    assert.equal(noVentParsed.driver_seat, 'heat_high');
+
+    // Summary & preset matching reflect configured seats
+    assert.equal(
+      formatRemoteClimateSummary(withSeats, 'F', {
+        hasHeatedWheel: true,
+        hasHeatedSeats: true,
+        hasVentilatedSeats: true,
+      }),
+      '73°F · Wheel · Seats'
+    );
+    assert.equal(matchesRemoteClimatePreset(withSeats, REMOTE_CLIMATE_PRESETS[1].settings), false);
   });
 });

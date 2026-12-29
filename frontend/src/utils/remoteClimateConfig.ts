@@ -1,9 +1,29 @@
+export type RemoteClimateSeatLevel =
+  | 'none'
+  | 'heat_low'
+  | 'heat_med'
+  | 'heat_high'
+  | 'cool_low'
+  | 'cool_med'
+  | 'cool_high';
+
+export interface RemoteClimateFeatureOpts {
+  hasHeatedWheel?: boolean;
+  hasHeatedSeats?: boolean;
+  hasVentilatedSeats?: boolean;
+}
+
 export interface RemoteClimateSettings {
   /** Target cabin temperature in Celsius (14.0..32.0 in 0.5°C steps; firmware encodes 2*T - 28). */
   tempC: number;
   frontDefrost: boolean;
   rearDefrost: boolean;
   steeringHeat: boolean;
+  /** Optional seat comfort targets sent on M-CAN 0x4A2 D5/D6 at remote climate start. */
+  driverSeat?: RemoteClimateSeatLevel;
+  passengerSeat?: RemoteClimateSeatLevel;
+  rearLeftSeat?: RemoteClimateSeatLevel;
+  rearRightSeat?: RemoteClimateSeatLevel;
   /** Auto-stop duration in minutes (10 | 15 | 20 | 30). */
   durationMinutes: number;
 }
@@ -66,6 +86,96 @@ export const REMOTE_CLIMATE_PRESETS: readonly RemoteClimatePreset[] = [
 ];
 
 const VALID_DURATIONS = new Set<number>(REMOTE_CLIMATE_DURATIONS);
+const VALID_FRONT_SEAT_LEVELS = new Set<RemoteClimateSeatLevel>([
+  'none',
+  'heat_low',
+  'heat_med',
+  'heat_high',
+  'cool_low',
+  'cool_med',
+  'cool_high',
+]);
+
+export function sanitizeRemoteClimateSeatLevel(
+  raw: unknown,
+  opts?: { isRear?: boolean; hasHeatedSeats?: boolean; hasVentilatedSeats?: boolean }
+): RemoteClimateSeatLevel {
+  if (typeof raw !== 'string') return 'none';
+  const norm = raw.trim().toLowerCase() as RemoteClimateSeatLevel;
+  if (!VALID_FRONT_SEAT_LEVELS.has(norm) || norm === 'none') return 'none';
+
+  const isHeat = norm.startsWith('heat_');
+  const isCool = norm.startsWith('cool_');
+
+  if (isHeat && opts?.hasHeatedSeats === false) return 'none';
+  if (isCool && (opts?.isRear || opts?.hasVentilatedSeats === false)) return 'none';
+  if (opts?.isRear && norm === 'heat_med') return 'heat_high';
+  return norm;
+}
+
+export function cycleRemoteClimateSeatHeat(
+  current: RemoteClimateSeatLevel | undefined,
+  isRear = false
+): RemoteClimateSeatLevel {
+  if (isRear) {
+    switch (current) {
+      case 'heat_high':
+      case 'heat_med':
+        return 'heat_low';
+      case 'heat_low':
+        return 'none';
+      default:
+        return 'heat_high';
+    }
+  }
+  switch (current) {
+    case 'heat_high':
+      return 'heat_med';
+    case 'heat_med':
+      return 'heat_low';
+    case 'heat_low':
+      return 'none';
+    default:
+      return 'heat_high';
+  }
+}
+
+export function cycleRemoteClimateSeatCool(
+  current: RemoteClimateSeatLevel | undefined
+): RemoteClimateSeatLevel {
+  switch (current) {
+    case 'cool_high':
+      return 'cool_med';
+    case 'cool_med':
+      return 'cool_low';
+    case 'cool_low':
+      return 'none';
+    default:
+      return 'cool_high';
+  }
+}
+
+export function formatRemoteClimateSeatLevel(
+  level: RemoteClimateSeatLevel | undefined,
+  isRear = false
+): string {
+  switch (level) {
+    case 'heat_high':
+      return isRear ? 'High' : 'Heat 3';
+    case 'heat_med':
+      return isRear ? 'High' : 'Heat 2';
+    case 'heat_low':
+      return isRear ? 'Low' : 'Heat 1';
+    case 'cool_high':
+      return 'Cool 3';
+    case 'cool_med':
+      return 'Cool 2';
+    case 'cool_low':
+      return 'Cool 1';
+    default:
+      return 'Off';
+  }
+}
 
 export function clampRemoteClimateTempC(tempC: number): number {
   if (!Number.isFinite(tempC)) return DEFAULT_REMOTE_CLIMATE_SETTINGS.tempC;
@@ -75,7 +185,7 @@ export function clampRemoteClimateTempC(tempC: number): number {
 
 export function sanitizeRemoteClimateSettings(
   raw: Partial<RemoteClimateSettings> | null | undefined,
-  opts?: { hasHeatedWheel?: boolean }
+  opts?: RemoteClimateFeatureOpts
 ): RemoteClimateSettings {
   const src = raw && typeof raw === 'object' ? raw : {};
   const tempC = clampRemoteClimateTempC(
@@ -86,11 +196,34 @@ export function sanitizeRemoteClimateSettings(
       ? src.durationMinutes
       : DEFAULT_REMOTE_CLIMATE_SETTINGS.durationMinutes;
 
+  const driverSeat = sanitizeRemoteClimateSeatLevel(src.driverSeat, {
+    isRear: false,
+    hasHeatedSeats: opts?.hasHeatedSeats,
+    hasVentilatedSeats: opts?.hasVentilatedSeats,
+  });
+  const passengerSeat = sanitizeRemoteClimateSeatLevel(src.passengerSeat, {
+    isRear: false,
+    hasHeatedSeats: opts?.hasHeatedSeats,
+    hasVentilatedSeats: opts?.hasVentilatedSeats,
+  });
+  const rearLeftSeat = sanitizeRemoteClimateSeatLevel(src.rearLeftSeat, {
+    isRear: true,
+    hasHeatedSeats: opts?.hasHeatedSeats,
+  });
+  const rearRightSeat = sanitizeRemoteClimateSeatLevel(src.rearRightSeat, {
+    isRear: true,
+    hasHeatedSeats: opts?.hasHeatedSeats,
+  });
+
   return {
     tempC,
     frontDefrost: Boolean(src.frontDefrost),
     rearDefrost: Boolean(src.rearDefrost),
     steeringHeat: opts?.hasHeatedWheel === false ? false : Boolean(src.steeringHeat),
+    ...(driverSeat !== 'none' ? { driverSeat } : {}),
+    ...(passengerSeat !== 'none' ? { passengerSeat } : {}),
+    ...(rearLeftSeat !== 'none' ? { rearLeftSeat } : {}),
+    ...(rearRightSeat !== 'none' ? { rearRightSeat } : {}),
     durationMinutes,
   };
 }
@@ -145,17 +278,22 @@ export function stepRemoteClimateTempC(tempC: number, delta: -1 | 1, unit: 'F' |
 
 export function buildRemoteClimateStartPayload(
   settings: RemoteClimateSettings,
-  opts?: { hasHeatedWheel?: boolean }
+  opts?: RemoteClimateFeatureOpts
 ): string {
   const clean = sanitizeRemoteClimateSettings(settings, opts);
-  return JSON.stringify({
+  const payload: Record<string, unknown> = {
     action: 'start',
     temp: clean.tempC,
     defrost: clean.frontDefrost,
     rear_defrost: clean.rearDefrost,
     steering_heat: clean.steeringHeat,
     duration: clean.durationMinutes * 60,
-  });
+  };
+  if (clean.driverSeat && clean.driverSeat !== 'none') payload.driver_seat = clean.driverSeat;
+  if (clean.passengerSeat && clean.passengerSeat !== 'none') payload.passenger_seat = clean.passengerSeat;
+  if (clean.rearLeftSeat && clean.rearLeftSeat !== 'none') payload.rear_left_seat = clean.rearLeftSeat;
+  if (clean.rearRightSeat && clean.rearRightSeat !== 'none') payload.rear_right_seat = clean.rearRightSeat;
+  return JSON.stringify(payload);
 }
 
 export function buildRemoteClimateStopPayload(): string {
@@ -165,7 +303,7 @@ export function buildRemoteClimateStopPayload(): string {
 export function formatRemoteClimateSummary(
   settings: RemoteClimateSettings,
   unit: 'F' | 'C',
-  opts?: { hasHeatedWheel?: boolean }
+  opts?: RemoteClimateFeatureOpts
 ): string {
   const clean = sanitizeRemoteClimateSettings(settings, opts);
   const tempLabel = formatRemoteClimateTemp(clean.tempC, unit);
@@ -178,6 +316,14 @@ export function formatRemoteClimateSummary(
   if (clean.steeringHeat) {
     extras.push('Wheel');
   }
+  const hasAnySeat =
+    Boolean(clean.driverSeat && clean.driverSeat !== 'none') ||
+    Boolean(clean.passengerSeat && clean.passengerSeat !== 'none') ||
+    Boolean(clean.rearLeftSeat && clean.rearLeftSeat !== 'none') ||
+    Boolean(clean.rearRightSeat && clean.rearRightSeat !== 'none');
+  if (hasAnySeat) {
+    extras.push('Seats');
+  }
   if (extras.length === 0) {
     return `${tempLabel} · ${clean.durationMinutes}m`;
   }
@@ -187,7 +333,7 @@ export function formatRemoteClimateSummary(
 export function matchesRemoteClimatePreset(
   current: RemoteClimateSettings,
   preset: RemoteClimateSettings,
-  opts?: { hasHeatedWheel?: boolean }
+  opts?: RemoteClimateFeatureOpts
 ): boolean {
   const a = sanitizeRemoteClimateSettings(current, opts);
   const b = sanitizeRemoteClimateSettings(preset, opts);
@@ -196,6 +342,10 @@ export function matchesRemoteClimatePreset(
     a.frontDefrost === b.frontDefrost &&
     a.rearDefrost === b.rearDefrost &&
     a.steeringHeat === b.steeringHeat &&
+    (a.driverSeat ?? 'none') === (b.driverSeat ?? 'none') &&
+    (a.passengerSeat ?? 'none') === (b.passengerSeat ?? 'none') &&
+    (a.rearLeftSeat ?? 'none') === (b.rearLeftSeat ?? 'none') &&
+    (a.rearRightSeat ?? 'none') === (b.rearRightSeat ?? 'none') &&
     a.durationMinutes === b.durationMinutes
   );
 }
