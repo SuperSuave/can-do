@@ -50,12 +50,6 @@ extern "C" {
 // media type and transport when possible, otherwise fall back to Apps (0x02).
 void track_popup_init(void);
 
-// Pin this media type instead of the default Apps (0x02) fallback when no media
-// is playing, or the playing type has no known channel.
-// It must use the fallback's Apps channel; anything else is refused. Popups
-// already under way keep the type they started with.
-bool track_popup_set_fallback_media_type(uint8_t media_type);
-
 // Returns true when live 0x660/0x661 M-CAN telemetry indicates an enabled HUD
 // (Standard or AR mode) with AV Info content selection turned on.
 bool track_popup_hud_is_available(void);

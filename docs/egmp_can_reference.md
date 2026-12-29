@@ -24,7 +24,7 @@ This document provides a comprehensive technical reference for the CAN bus signa
 17. [Unified Diagnostic Services (UDS) & Firmware Flashing (`0x7DF` / `0x7EC` / `0x7E4`)](#17-unified-diagnostic-services-uds--firmware-flashing-0x7df--0x7ec--0x7e4)
 18. [Tire Pressure Monitoring System (TPMS) & Wheel Speed Dynamics (`0x593` / `0x4B0` / `0x4B1`)](#18-tire-pressure-monitoring-system-tpms--wheel-speed-dynamics-0x593--0x4b0--0x4b1)
 19. [Electronic Parking Brake (EPB), Auto Hold & Braking Dynamics (`0x490` / `0x47F` / `0x220` / `0x412`)](#19-electronic-parking-brake-epb-auto-hold--braking-dynamics-0x490--0x47f--0x220--0x412)
-20. [Advanced Driver Assistance Systems (ADAS), Smart Cruise & Smart Summon (`0x38C` / `0x420` / `0x421` / `0x38D` / `0x203`)](#20-advanced-driver-assistance-systems-adas-smart-cruise--smart-summon-0x38c--0x420--0x421--0x38d--0x203)
+20. [Advanced Driver Assistance Systems (ADAS), Smart Cruise & Smart Summon (`0x16B` / `0x16D` / `0x4D8` / `0x420` / `0x421` / `0x38D` / `0x203`)](#20-advanced-driver-assistance-systems-adas-smart-cruise--smart-summon-0x16b--0x16d--0x4d8--0x420--0x421--0x38d--0x203)
 21. [Blind-Spot Collision-Avoidance Assist (BCA), Rear Cross-Traffic & Safe Exit Assist (`0x1BA` / `0x391` / `0x393`)](#21-blind-spot-collision-avoidance-assist-bca-rear-cross-traffic--safe-exit-assist-0x1ba--0x391--0x393)
 22. [Surround View Monitor (SVM), Parking Distance Warning (PDW) & Camera Video Multiplexing (`0x476` / `0x477` / `0x436` / `0x434`)](#22-surround-view-monitor-svm-parking-distance-warning-pdw--camera-video-multiplexing-0x476--0x477--0x436--0x434)
 23. [Vehicle-to-Load (V2L) & Bi-Directional Power Export (`0x578` / `0x5D0` / `0x598` / `0x4F0`)](#23-vehicle-to-load-v2l--bi-directional-power-export-0x578--0x5d0--0x598--0x4f0)
@@ -240,34 +240,37 @@ E-GMP's 800V high-voltage battery architecture integrates the Battery Management
 
 ### 4.1 Manual & Navigation Battery Preconditioning (`0x0C7` / `0x25D` / `0x4ED` / `0x2AD`)
 
-To achieve peak 800V DC fast-charging speeds (up to 240 kW), the traction battery cells must be preheated to $\ge 21^\circ\text{C}$ ($70^\circ\text{F}$). Firmware implements the upstream `L1Z3/wicant-i-precondition` HSM at a **40 ms tick cadence** on M-CAN:
+To achieve peak 800V DC fast-charging speeds (up to 240 kW), the traction battery cells must be preheated to $\ge 21^\circ\text{C}$ ($70^\circ\text{F}$). Firmware implements a streamlined native CAN Do HSM (`firmware/main/subsystems/precondition.c`, using `track_popup` cluster/HUD toasts instead of `0x4E8`/`0x4CC` distance-countdown hijacking) at a **40 ms tick cadence** on M-CAN:
 
-1. **Head Unit / BMU Control Frame (`0x0C7`, M-CAN, DLC: 8, 40 ms cadence)**:
-   * **Enable Battery Conditioning Mode** (sent automatically before Start whenever `0x25D`/`0x09425A03` has not confirmed `0x80`):
-     * Phase 1 (3 ticks @ 40 ms): `00 00 00 F0 07 00 00 00`
-     * Phase 2 (3 ticks @ 40 ms): `00 00 00 E0 07 00 00 00`
-     * Followed by `WAIT_CONDITIONING_MODE` (up to 2 s confirmation wait on `0x25D` `D6 & 0x80`, then mandatory **3 s settle** before transmitting the Start burst).
-   * **Preconditioning Start Burst**:
-     * Phase 1 (3 ticks @ 40 ms): `00 00 00 40 03 00 00 00`
-     * Phase 2 (3 ticks @ 40 ms): `00 00 00 E0 07 00 00 00`
-   * **Preconditioning Stop Burst**:
-     * Phase 1 (3 ticks @ 40 ms): `00 00 00 00 00 00 00 00`
-     * Phase 2 (3 ticks @ 40 ms): `00 00 00 E0 07 00 00 00`
-   * **Utility Mode Passthrough**: `00 00 80 E0 07 00 00 00` (`D3=0x80, D4=0xE0, D5=0x07`) is always passed through MITM forwarding and cancels active preconditioning without sending a stop burst.
+1. **Head Unit / BMU Control Frame (`0x0C7`, M-CAN, DLC: 8, event-driven)**:
+   * Pure event-driven TX from MICOM (`IL handle 0x5A`, RAM `0x40016B10`); `HEVService` resets preconditioning command bits back to release (`D4[4:3]=0`, `D4[7:5]=7`, `D5[2:0]=7`) after 120 ms. No CRC or rolling counter.
+   * **Preconditioning Bitfields**:
+     * `D4[4:3]` (`0x18`, `HU_EV_BATTERY_CONDITIONING_C`): `0` = Release/Idle, `1` (`0x08`) = Disable, `2` (`0x10`) = Enable.
+     * `D4[7:5]` (`0xE0`, `EVStationFlag`): `0` (`0x00`) = Cancel/None, `2` (`0x40`) = Fast charger set, `7` (`0xE0`) = Invalid/Release.
+     * `D5[2:0]` (`0x07`, `EVStationType`): `0` (`0x00`) = Cancel/None, `3` (`0x03`) = DC Fast Charger, `7` (`0x07`) = Invalid/Release.
+   * **Sibling EV Settings Sharing `0x0C7`**: `D1[2:0]` (`V2LModeSet`), `D1[5:3]` (`V2GModeSet`), `D2` (`V2XDischrgLimSocValSet`), `D3[5:0]` (`PnCSetReq` / `USM EcoVehicle`), `D3[7:6]` (`EV_HU_UTILMODESETREQ_C`, `0x80` = Utility Mode ON), `D4[2:0]` (`EV_HU_CHGINCURRSET_C`, AC charge current limit), `D5[4:3]` (`EV_HU_MAXPOWERMODESET_C`), `D6[5:0]` (`EV_HU_QCKCHRGCUSTOMSET_C`).
+   * **Two-Phase Command Bursts (`send_0c7_burst`, 3 ticks Phase 1 + 3 ticks Phase 2 @ 40 ms)**:
+     * **Enable Battery Conditioning Mode** (sent automatically before Start whenever `0x25D`/`0x09425A03` has not confirmed `0x80`): `00 00 00 F0 07 00 00 00` → `00 00 00 E0 07 00 00 00`, followed by `WAIT_CONDITIONING_MODE` (up to 2 s confirmation wait on `0x25D` `D6 & 0x80`, then mandatory **3 s settle**).
+     * **Preconditioning Start Burst**: `00 00 00 40 03 00 00 00` → `00 00 00 E0 07 00 00 00`.
+     * **Preconditioning Stop Burst**: `00 00 00 00 00 00 00 00` → `00 00 00 E0 07 00 00 00`.
+   * **In-Place MITM Bit-Masking**: While `S_REQUESTED` is active (outside Utility Mode), `precondition_fwd_hook()` masks only the preconditioning fields to release (`D4 = (D4 & 0x07) | 0xE0`, `D5 = (D5 & 0xF8) | 0x07`) instead of dropping the whole `0x0C7` frame, preserving all sibling head-unit and catalog EV Settings commands and release frames. Utility Mode is detected via `(D3 & 0xC0) == 0x80` and cancels/pauses preconditioning without sending a stop burst.
 
 2. **Battery Conditioning Mode & Heater Power (`0x25D`, Ioniq 6 CCU-hub 29-bit `0x09425A03`)**:
-   * Byte 5 (`D6`), Bit 7 (`mask = 0x80`): Latched EV Settings Battery Conditioning Mode (`0x80` = Enabled, `0x40` = Disabled).
-   * Byte 2 (`D3`): Battery Heater Power (`0.1 kW` per count; `0x00` idle, `0x32`–`0x35` = `5.0–5.3 kW` while heating).
+   * Byte 5 (`D6[7:6]`, `mask = 0xC0`): Latched EV Settings Battery Conditioning Mode (`0x80` = Enabled, `0x40` = Disabled).
+   * Byte 2 (`D3`): Battery Heater Power (`0.1 kW` per count; `0x00` idle, `0x32`–`0x35` = `5.0–5.3 kW` while heating); Byte 3 (`D4`): heater energy sum (Wh).
 
-3. **Infotainment Navigation Preconditioning Status (`0x4ED` / `AVN_Precond_Status`)**:
-   * Broadcast by the Head Unit when a DC fast charger is set as destination; overridden in MITM while `S_REQUESTED` is active (`D6=0x10`, `D7=0xA0`, `D8=0x00`) to prevent the Head Unit from cancelling an active session.
+3. **Infotainment Navigation Preconditioning Route Status (`0x4ED`, 200 ms cyclic from Head Unit)**:
+   * `IL handle 0x1C`, RAM `0x40016398`, ROM init / idle no-route payload: **`00 00 00 00 00 FF FF 1F`**.
+   * `D6[7:0]` + `D7[2:0]` (`NAVI_PRECOND_ROUTEDIS_C`): **11-bit Intel LE** route distance (`0..2046`; **`0x7FF` (2047)** = no route).
+   * `D7[7:3]` + `D8[4:0]` (`NAVI_PRECOND_REMAINTIME_C`): **10-bit Intel LE** remaining minutes (`0..1022`; **`0x3FF` (1023)** = no route).
+   * While `S_REQUESTED` is active, `precondition_fwd_hook()` rewrites `D6..D8` in-place to **`10 A0 00`** (`routeDis = 16`, `remainMin = 20 min`) so the Head Unit's cyclic `FF FF 1F` ("no route") does not cancel preconditioning.
 
 4. **Telemetry Feedback (`0x2AD` on Ioniq 5/EV6, 29-bit `0x0A82AA03` on Ioniq 6)**:
-   * Broadcast by BMU at 100 ms; Byte 1 (`D2` in 1-based indexing), Mask `0x1F` (EV6 sets bit 6 `0x40` → `0x41`/`0x45`/`0x55`):
+   * Broadcast by VCU/BMU at 100 ms; Byte 1 (`D2` in 1-based indexing), Mask `0x1F` (some EV6 trims set bit 6 `0x40` → `0x41`/`0x45`/`0x55`, while live US EV6 GT-Line reports `0x01` with bit 6 clear; do not rely on bit 6 for model detection):
      * `0x01`: **Preconditioning Off / Idle** (Coolant heater disabled)
-     * `0x05`: **Starting / Handshake** (Circulation pump & PTC handshake; 70 s timeout on Ioniq 5/EV6, **90 s** on Ioniq 6)
-     * `0x15`: **Active / Heating Running** (High-voltage PTC coolant heater energized; `0x15` on Ioniq 5/6, `0x55` on EV6)
-   * **Cluster Popup Fallback Media Type**: On Ioniq 6 (`0x0A82AA03`), `track_popup` switches its fallback `0x4CE` media type from `0x04` ("Sounds of Nature") to `0x02` ("Apps", same `0x6E0`/`0x6BE` ISO-TP channel) so cluster toast notifications render text properly.
+     * `0x05`: **Starting / Handshake** (Circulation pump & PTC handshake; 70 s timeout on Ioniq 5/EV6, **90 s** on Ioniq 6 detected via `0x0A82AA03`)
+     * `0x15`: **Active / Heating Running** (High-voltage PTC coolant heater energized; `D2[5:4]` drives the dash coil indicator)
+   * **Cluster Popup Fallback Media Type**: `track_popup` defaults its media-off fallback `0x4CE` media type to `0x02` ("Apps", paired with `0x6E0`/`0x6BE` and HUD `0x677`/`0x684`) across all E-GMP vehicles (EV6, Ioniq 5, and Ioniq 6).
    * **Cutoffs & Pack Telemetry**: Pack min/max temperature on `0x152` (`0x05415002` on Ioniq 6; `D1`=min °C, `D2`=max °C, cutoff $\ge 21^\circ\text{C}$) and HV SoC on `0x2FC` (`0x0BC2FA02` on Ioniq 6; `D8 * 0.5%`, cutoff $< 20\%$).
 
 ---
@@ -1827,34 +1830,47 @@ Broadcast periodically at 100 ms (10 Hz). DLC = 8 bytes. Transmitting node: **BC
 | `6` | `D7` | [2] | `0x04` | `CF_Bcm_BrakePedalSw` | Primary Brake Light Switch:<br>`0x00`: Released (Driver foot off brake)<br>`0x04`: Depressed / Pressed (Foot on brake pedal, brake lights active) |
 ---
 
-## 20. Advanced Driver Assistance Systems (ADAS), Smart Cruise & Smart Summon (`0x38C` / `0x420` / `0x421` / `0x38D` / `0x203`)
+## 20. Advanced Driver Assistance Systems (ADAS), Smart Cruise & Smart Summon (`0x16B` / `0x16D` / `0x4D8` / `0x420` / `0x421` / `0x38D` / `0x203`)
 
 The E-GMP ADAS suite coordinates radar sensors, forward cameras, ultrasonic perimeter transceivers, and steering/braking actuators across high-speed CAN networks.
 
 ---
 
-### 20.1 Remote Smart Parking Assist / Smart Summon (`0x38C` / `RSPA11`)
+### 20.1 Remote Smart Parking Assist / Smart Summon (`0x16B` / `0x16D` RX & `0x4D8` HMI TX)
 
-Broadcast periodically at 20 ms (50 Hz). DLC = 8 bytes. Transmitting node: **ADAS Parking Controller (`ADAS_PRK`) / Smart Key Unit**.
-Handled directly in the Head Unit MICOM firmware at offset `0x041961` (`7D 8C 03`):
+> [!IMPORTANT]
+> On **Gen 3 E-GMP**, legacy Gen 2A `RSPA1` (`0x38C`) was reassigned to **`CLU_03_200ms_2`** (Instrument Cluster Display on Bus 1 C-CAN; 0 frames on Bus 0 M-CAN). Real E-GMP RSPA telemetry is broadcast on Bus 0 M-CAN by the **ADAS Parking Controller (`ADAS_PRK`)** on **`0x16B`** (`ADAS_PRK_21_20ms_1`) and **`0x16D`** (`ADAS_PRK_21_20ms_3`), while the Head Unit (`MID_RSPA = 0x13`, MICOM `FUN_00081c3c`) only transmits touchscreen HMI selections/cancel on **`0x4D8`**. Actual remote forward/reverse crawl commands originate from encrypted Smart Key Fob RF → IBU/SMK → `ADAS_PRK` → MDPS/IEB/VCU and **cannot be injected on Bus 0 M-CAN**.
 
-#### Payload Layout
+#### RX Master Status Frame: `0x16B` (`ADAS_PRK_21_20ms_1`, Bus 0 M-CAN, DLC=8)
+Live EV6 Bus 0 idle baseline: `5F 91 48 01 01 00 00 00` (`D1..D2` = CRC-16, `D3` = Alive Counter).
 
-| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name | Values & Functional Description |
+| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name (`RspaConstants.Info`) | Values & Functional Description |
 | :---: | :---: | :---: | :---: | :--- | :--- |
-| `0` | `D1` | [3:0] | `0x0F` | `RSPA_DriveRequest` | Remote Motion Command / State:<br>`0x00`: RSPA Idle / Disengaged<br>`0x01`: Remote Forward Drive Request (vehicle crawls forward at $\le 2	ext{--}3	ext{ km/h}$)<br>`0x02`: Remote Reverse Drive Request (vehicle crawls backward at $\le 2	ext{--}3	ext{ km/h}$)<br>`0x0F`: Emergency Halt / Obstacle Abort (calipers instantly clamped) |
-| `1` | `D2` | [7:0] | `0xFF` | `RSPA_TargetSpeed` | Commanded target crawling velocity ($0.1	ext{ km/h}$ resolution, typically $2.5	ext{ km/h}$) |
-| `2` | `D3` | [7:0] | `0xFF` | `RSPA_DistanceRemaining`| Distance to target parking envelope endpoint ($0.01	ext{ m}$ resolution) |
+| `0..1` | `D1..D2` | [7:0] | `0xFF` | `CRC16` | 16-bit frame checksum |
+| `2` | `D3` | [7:0] | `0xFF` | `AliveCounter` | Rolling counter |
+| `3` | `D4` | [1:0] | `0x03` | `RSPA_AvnDis` | `0`=Init, `1`=No Display *(idle)*, `2`=RSPA Display Active, `3`=Invalid |
+| `3` | `D4` | [3:2] | `0x0C` | `RSPA_AvnModDis` | `0`=Default *(idle)*, `1`=Parking Mode, `2`=Exit Mode, `3`=Invalid |
+| `3` | `D4` | [6:4] | `0x70` | `RSPA_AvnModNumDis` | `0`=Default *(idle)*, `1`=2-Mode, `2`=4-Mode, `3`=6-Mode, `4`=8-Mode, `7`=Invalid |
+| `4` | `D5` | [1:0] | `0x03` | `RSPA_AvnSubViewDis` | `0`=Default, `1`=No Display *(idle)*, `2`=Replaced Image Display, `3`=Invalid |
+| `4..6` | `D5[7:2]`, `D6`, `D7[1:0]` | 2-bit each | `0x03`..`0xC0` | `RSPA_AvnMod*Dis` | Parking/exit mode button enables: `D5[3:2]` ADL, `D5[5:4]` PDFL, `D5[7:6]` PL, `D6[1:0]` PDRL, `D6[3:2]` PDRR, `D6[5:4]` PR, `D6[7:6]` PDFR, `D7[1:0]` ADR (`0`=Default, `1`=Disabled, `2`=Enabled, `3`=Invalid) |
+| `7` | **`D8`** | [7:0] | `0xFF` | **`RSPA_AvnHmiDis`** | **Master RSPA Operating State**:<br>`0x00` (0): Idle / None<br>`0x01` (1): Select Operating Mode<br>`0x02` (2): Smart Parking Active<br>`0x03` (3): Remote Parking Active<br>`0x04` (4): Parking Completed<br>`0x05` (5): Smart Pull Out Active<br>`0x06` (6): Pull Out Completed<br>`0x0B` (11): Check RSPA / Fault<br>`0x10..0x1B` (16–27): Paused (Tailgate/Range/Hold Button/Doors/Trunk/RCCW/Seatbelt/Brake/Surroundings)<br>`0x07..0x0A`, `0x1C..0x31`, `0x8A..0x92`: Cancelled / Blocked (Over Speed, Narrow Space, Cancel Input, EPB/Pedal, Hood Open, USS Blockage, Steep Slope)<br>`0x80` (128): Searching (Drive Forwards)<br>`0x81` (129): Searching Completed<br>`0x82` (130): Select Parking Mode<br>`0x83` (131): Checking Space<br>`0x84` (132): Select Pull Out Mode<br>`0x85` (133): Remote Moving Info<br>`0x86` (134): **Under Remote Control (Summon Active)**<br>`0x87` (135): Remote Moving Completed |
 
-#### Verified Frame Examples (`0x38C`)
-* **RSPA Idle / Normal Driving**:
-  `[00 00 00 00 00 00 00 00]`
-* **Remote Forward Summon Crawl (`0x01` in `D1`)**:
-  `[01 19 00 00 00 00 00 00]` ($19	ext{ hex} = 25	ext{ dec} = 2.5	ext{ km/h}$)
-* **Remote Reverse Summon Crawl (`0x02` in `D1`)**:
-  `[02 19 00 00 00 00 00 00]`
-* **Emergency Halt / Obstacle Triggered (`0x0F` in `D1`)**:
-  `[0F 00 00 00 00 00 00 00]`
+#### RX Detected Slot Types: `0x16D` (`ADAS_PRK_21_20ms_3`, Bus 0 M-CAN, DLC=8)
+Live EV6 Bus 0 idle baseline: `00 00 00 00 10 00 00 00`. Each 3-bit slot field uses `ModeTypDis` (`0`=Init, `1`=Not Found, `2`=Rev Perpendicular, `3`=Rev Parallel, `4`=Rev Diagonal, `5`=Fwd Diagonal, `7`=Invalid):
+* `D7[6:4]` (`0x70`): Upper Left slot type (monitored in `CanRxInd_0x16D_h197`)
+* `D7[7]` + `D8[1:0]` (`D7:0x80, D8:0x03`): Lower Left slot type (3-bit Intel LE)
+* `D8[4:2]` (`0x1C`): `RSPA_UppRtTypDis` (Upper Right slot type)
+* `D8[7:5]` (`0xE0`): `RSPA_LwrRtTypDis` (Lower Right slot type)
+
+#### Head-Unit RSPA HMI TX Controls: `0x4D8` (Bus 0 M-CAN, DLC=8, 200 ms cyclic + event-on-change)
+Shared with `HazardFromHUSVM` (`D6[5:4]`). Live EV6 Bus 0 idle baseline: `41 10 F0 F0 40 F2 FE 3C`.
+
+| 0-Indexed Byte | 1-Based Byte (`can-do`) | Bits | Bitmask | Signal Name (`RspaConstants.RspaControl`) | Values & Live Idle |
+| :---: | :---: | :---: | :---: | :--- | :--- |
+| `2` | `D3` | [7:4] | `0xF0` | `AVN_RSPA_ModeSelect` | `0`=None, `2`=Upper Left, `4`=Lower Left, `6`=Upper Right, `8`=Lower Right, `0xF`=Invalid *(idle `D3=0xF0`)* |
+| `3` | `D4` | [3:2] | `0x0C` | `AVN_RSPA_CancelInput` | `0`=Default *(idle `D4=0xF0`)*, `1`=No Input, `2`=Cancel Input (`0x08`), `3`=Invalid |
+| `3` | `D4` | [7:4] | `0xF0` | `AVN_RSPA_ModeSetStat` | `0`=None, `1`=Rear Diag L, `2`=Front L / Exit Rear L, `3`=Side L / Exit Side Front L, `4`=Rear L / Exit Front L, `5`=Rear R / Exit Front R, `6`=Side R / Exit Side Front R, `7`=Front R / Exit Rear R, `8`=Front Diag R, `0xF`=Invalid *(idle `D4=0xF0`)* |
+| `4` | `D5` | [7:6] | `0xC0` | `AVN_RSPA_Disp_Rdy` | `0`=Impossible to Display, `1` (`0x40`)=Possible to Display *(idle `D5=0x40`)*, `2`=Reserved, `3`=Invalid |
 
 ---
 

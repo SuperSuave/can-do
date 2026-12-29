@@ -738,7 +738,18 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
         if not isinstance(payload, list):
             return self._last_native_val
 
-        # 1. Specialized Numeric Decoders
+        # 1. Specialized Decoders
+        # 1.0 Navigation Charger Preconditioning Route Status (0x4ED, 200 ms cyclic from HU):
+        # D6[7:0]+D7[2:0] = 11-bit routeDis (0x7FF=no route), D7[7:3]+D8[4:0] = 10-bit remainMin (0x3FF=no route)
+        if cid == "navigation_precond_status" or (self.state_can_id and self.state_can_id.lower() == "0x4ed"):
+            if len(payload) >= 8:
+                route_dis = payload[5] | ((payload[6] & 0x07) << 8)
+                remain_min = ((payload[6] >> 3) & 0x1F) | ((payload[7] & 0x1F) << 5)
+                if route_dis != 0x7FF or remain_min != 0x3FF:
+                    return "Charger Route Active"
+                return "No Charger Route"
+            return self._last_native_val
+
         # 1A. V2L Minimum Discharge Limit (0x151 Byte D7: factor 0.5 %)
         if cid == "v2l_minimum_charge_limit" or ("v2l" in cid and "limit" in cid) or (self.state_can_id and self.state_can_id.lower() == "0x151"):
             if isinstance(payload, list):
@@ -1025,6 +1036,13 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                     t_max = payload[1] if payload[1] < 128 else payload[1] - 256
                     attrs["min_temp_c"] = t_min
                     attrs["max_temp_c"] = t_max
+                elif self.state_can_id.lower() == "0x4ed" and len(payload) >= 8:
+                    route_dis = payload[5] | ((payload[6] & 0x07) << 8)
+                    remain_min = ((payload[6] >> 3) & 0x1F) | ((payload[7] & 0x1F) << 5)
+                    if route_dis != 0x7FF:
+                        attrs["route_distance"] = route_dis
+                    if remain_min != 0x3FF:
+                        attrs["remaining_minutes"] = remain_min
 
         if cid == "bms_cell_extremes_voltage" and "max_cell_voltage_v" not in attrs:
             p_2fb = self.coordinator.get_can_payload("0x2fb")

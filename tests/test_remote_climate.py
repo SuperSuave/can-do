@@ -1492,16 +1492,20 @@ class TestRemoteClimate(unittest.TestCase):
 
         cmds = {c["id"]: c for c in cat.get("commands", [])}
 
-        # 1. 0x38C RSPA Smart Summon
+        # 1. 0x16B ADAS_PRK_21_20ms_1 (Gen 3 E-GMP RSPA HMI Status, D8 = RSPA_AvnHmiDis)
         self.assertIn("rspa_smart_parking_ctrl", cmds)
-        p_rspa_idle = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        p_rspa_fwd = [0x01, 0x19, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        p_rspa_rev = [0x02, 0x19, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        p_rspa_halt = [0x0F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        self.assertTrue(check_match(p_rspa_idle, {"D1": "0x00"}, mask_spec="0x0F"))
-        self.assertTrue(check_match(p_rspa_fwd, {"D1": "0x01"}, mask_spec="0x0F"))
-        self.assertTrue(check_match(p_rspa_rev, {"D1": "0x02"}, mask_spec="0x0F"))
-        self.assertTrue(check_match(p_rspa_halt, {"D1": "0x0F"}, mask_spec="0x0F"))
+        rspa = cmds["rspa_smart_parking_ctrl"]
+        self.assertEqual(rspa["network"]["type"], "can_rx")
+        self.assertEqual(rspa["network"]["state_can_id"], "0x16B")
+        self.assertNotIn("action_can_id", rspa)
+        p_rspa_idle = [0x5F, 0x91, 0x48, 0x01, 0x01, 0x00, 0x00, 0x00]
+        p_rspa_smart = [0x5F, 0x91, 0x49, 0x02, 0x01, 0x00, 0x00, 0x02]
+        p_rspa_remote = [0x5F, 0x91, 0x4A, 0x02, 0x01, 0x00, 0x00, 0x03]
+        p_rspa_summon = [0x5F, 0x91, 0x4B, 0x02, 0x01, 0x00, 0x00, 0x86]
+        self.assertTrue(check_match(p_rspa_idle, {"D8": "0x00"}, mask_spec="0xFF"))
+        self.assertTrue(check_match(p_rspa_smart, {"D8": "0x02"}, mask_spec="0xFF"))
+        self.assertTrue(check_match(p_rspa_remote, {"D8": "0x03"}, mask_spec="0xFF"))
+        self.assertTrue(check_match(p_rspa_summon, {"D8": "0x86"}, mask_spec="0xFF"))
 
         # 2. 0x420 Smart Cruise Control Stop & Go Hold
         self.assertIn("scc_cruise_status", cmds)

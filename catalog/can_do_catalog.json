@@ -6198,7 +6198,7 @@
       "contributor": {
         "name": "Electroniq Buttons Community",
         "github": "",
-        "notes": "Consolidated preconditioning operational modes"
+        "notes": "Consolidated E-GMP preconditioning operational modes (HSM masks 0x0C7 preconditioning bits in-place, rewrites 0x4ED route distance/ETA to 16/20 min, and auto-enables 0x25D conditioning mode with 3 s settle)"
       },
       "options": [
         {
@@ -10614,7 +10614,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "AVN Navigation Preconditioning Status frame 0x4ED (1261): distance to fast charger (Bytes D6-D7) and preconditioning activation request flag (Byte D8)."
+        "notes": "AVN Navigation Preconditioning Status frame 0x4ED (1261, 200 ms cyclic): 11-bit routeDis in D6[7:0]+D7[2:0] (0x7FF=no route) and 10-bit remainMin in D7[7:3]+D8[4:0] (0x3FF=no route). Idle/no-route payload is 00 00 00 00 00 FF FF 1F."
       },
       "network": {
         "bus": 0,
@@ -10623,19 +10623,25 @@
       },
       "options": [
         {
-          "label": "Preconditioning Active",
+          "label": "Charger Route Active",
           "match": {
-            "D8": "0x01"
+            "D8": "!0x1F"
           },
-          "mask": "0x0F",
-          "default": true
+          "mask": "0x1F"
         },
         {
-          "label": "Preconditioning Inactive",
+          "label": "No Charger Route",
           "match": {
-            "D8": "0x00"
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0x1F"
           },
-          "mask": "0x0F"
+          "mask": {
+            "D6": "0xFF",
+            "D7": "0xFF",
+            "D8": "0x1F"
+          },
+          "default": true
         }
       ],
       "subcategory": "Preconditioning",
@@ -13003,52 +13009,135 @@
       "subcategory": "Driving Dynamics",
       "roles": [
         "sensor",
-        "action"
+        "state",
+        "trigger"
       ],
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Remote Smart Parking Assist (RSPA1 / 0x38C) key fob / smartphone remote parking command: Forward/Reverse drive direction request, target crawl velocity, and emergency halt."
+        "notes": "Firmware-verified Gen 3 E-GMP RSPA telemetry on Bus 0 M-CAN (ADAS_PRK_21_20ms_1 / 0x16B, live idle 5F 91 48 01 01 00 00 00): D1-D2=CRC-16, D3=Alive Counter, D4[1:0]=RSPA_AvnDis (1=No Display, 2=Active), D4[3:2]=RSPA_AvnModDis (1=Park, 2=Exit), D4[6:4]=RSPA_AvnModNumDis, D5[1:0]=RSPA_AvnSubViewDis, D5[7:2]+D6+D7[1:0]=mode button enables, D8=RSPA_AvnHmiDis master state. Detected slot types are on 0x16D (ADAS_PRK_21_20ms_3) D7-D8. Head-unit touchscreen RSPA HMI controls TX on 0x4D8 (D3[7:4]=ModeSelect, D4[3:2]=CancelInput, D4[7:4]=ModeSetStat, D5[7:6]=Disp_Rdy); remote drive actuation is key-fob/ADAS_PRK only and cannot be injected on Bus 0. Legacy Gen 2 0x38C is CLU_03_200ms_2 on E-GMP Bus 1."
       },
       "network": {
         "bus": 0,
-        "type": "can_rx_tx",
-        "state_can_id": "0x38C",
-        "action_can_id": "0x38C"
+        "type": "can_rx",
+        "state_can_id": "0x16B"
       },
       "options": [
         {
           "label": "RSPA Idle / Inactive",
           "match": {
-            "D1": "0x00"
+            "D8": "0x00"
           },
-          "mask": "0x0F",
+          "mask": "0xFF",
           "default": true
         },
         {
-          "label": "RSPA Remote Drive Forward",
+          "label": "Select Operating Mode",
           "match": {
-            "D1": "0x01"
+            "D8": "0x01"
           },
-          "mask": "0x0F"
+          "mask": "0xFF"
         },
         {
-          "label": "RSPA Remote Drive Reverse",
+          "label": "Smart Parking Active",
           "match": {
-            "D1": "0x02"
+            "D8": "0x02"
           },
-          "mask": "0x0F"
+          "mask": "0xFF"
         },
         {
-          "label": "RSPA Emergency Halt",
+          "label": "Remote Parking Active",
           "match": {
-            "D1": "0x0F"
+            "D8": "0x03"
           },
-          "mask": "0x0F"
+          "mask": "0xFF"
+        },
+        {
+          "label": "Parking Completed",
+          "match": {
+            "D8": "0x04"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Smart Pull Out Active",
+          "match": {
+            "D8": "0x05"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Pull Out Completed",
+          "match": {
+            "D8": "0x06"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "RSPA Fault / Check System",
+          "match": {
+            "D8": "0x0B"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Searching for Parking Space",
+          "match": {
+            "D8": "0x80"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Parking Space Found",
+          "match": {
+            "D8": "0x81"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Select Parking Mode",
+          "match": {
+            "D8": "0x82"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Checking Space",
+          "match": {
+            "D8": "0x83"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Select Pull Out Mode",
+          "match": {
+            "D8": "0x84"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Remote Moving Info",
+          "match": {
+            "D8": "0x85"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Under Remote Control (Summon Active)",
+          "match": {
+            "D8": "0x86"
+          },
+          "mask": "0xFF"
+        },
+        {
+          "label": "Remote Moving Completed",
+          "match": {
+            "D8": "0x87"
+          },
+          "mask": "0xFF"
         }
       ],
-      "action_can_id": "0x38C",
-      "state_can_id": "0x38C"
+      "state_can_id": "0x16B"
     },
     {
       "id": "audio_quiet_mode",

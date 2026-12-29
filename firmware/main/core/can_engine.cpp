@@ -4078,6 +4078,9 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
                 if (is_ambient_entity_id(entity.id) && ambient_anim_is_active()) {
                     continue;
                 }
+                if (entity.id == "navigation_precond_status") {
+                    continue;
+                }
 
                 for (const auto& opt : entity.options) {
                     if (is_match(data, opt, data_length_code)) {
@@ -4114,6 +4117,31 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
 
     // 4. Real-time Live Cockpit Telemetry Decoders (continuous numeric formulas & non-catalog bitfields)
     const uint8_t mcan_port = resolve_logical_bus_port(LogicalBus::M_CAN, parser_get_can_topology());
+    const bool is_mcan_hu_port = can_is_mitm_bridge_active() &&
+                                 (frame_bus == static_cast<uint8_t>(can_get_mitm_module_bus()));
+
+    // Navigation Charger Preconditioning Route Status (0x4ED, 200 ms cyclic from Head Unit):
+    // D6[7:0] + D7[2:0] = 11-bit routeDis (0x7FF = no route)
+    // D7[7:3] + D8[4:0] = 10-bit remainMin (0x3FF = no route)
+    // Idle / no-route payload: 00 00 00 00 00 FF FF 1F
+    if (identifier == 0x4ED && data_length_code >= 8 &&
+        ((mcan_port < CAN_BUS_COUNT && frame_bus == mcan_port) || is_mcan_hu_port)) {
+        uint16_t route_dis = static_cast<uint16_t>(data[5]) |
+                             (static_cast<uint16_t>(data[6] & 0x07U) << 8U);
+        uint16_t remain_min = static_cast<uint16_t>((data[6] >> 3U) & 0x1FU) |
+                              (static_cast<uint16_t>(data[7] & 0x1FU) << 5U);
+        bool route_active = (route_dis != 0x7FFU || remain_min != 0x3FFU);
+        static int s_last_4ed_route_active = -1;
+        int state_val = route_active ? 1 : 0;
+        if (state_val != s_last_4ed_route_active) {
+            s_last_4ed_route_active = state_val;
+            emit_live_entity_state_throttled(
+                "navigation_precond_status",
+                route_active ? "Charger Route Active" : "No Charger Route",
+                now_ms, 100);
+        }
+    }
+
     if (mcan_port >= CAN_BUS_COUNT || frame_bus != mcan_port) return;
 
     // Road Speed (0x1AC Byte 0 = kph, or 0x0A2 Wheel Speed 16-bit LE * 0.03125, or 0x1A0 ESC Speed)

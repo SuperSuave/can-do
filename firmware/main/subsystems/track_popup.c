@@ -38,8 +38,6 @@
 // ("Sounds of Nature"): works consistently across EV6, Ioniq 5, and Ioniq 6,
 // avoids spoofing "Sounds of Nature", and pairs with 0x6E0/0x677/0x684.
 #define TRACK_POPUP_FALLBACK_MEDIA_TYPE 0x02U
-#define TRACK_POPUP_FALLBACK_ISOTP_TX_ID 0x6E0U
-#define TRACK_POPUP_FALLBACK_ISOTP_FLOW_CONTROL_ID 0x6BEU
 
 // Live HUD ECU telemetry frames on M-CAN (HUD -> HU)
 #define TRACK_POPUP_HUD_STATUS_FRAME_ID 0x660U
@@ -284,9 +282,6 @@ typedef struct {
 static track_popup_t popup;
 static trigger_ctx_t trigger_ctx;  // owned by TRIGGER state
 static sending_ctx_t sending_ctx;  // owned by SENDING state
-// Set from the CAN task and read when a popup picks its strategy; relaxed is
-// enough because nothing else is published with it.
-static _Atomic uint8_t fallback_media_type = TRACK_POPUP_FALLBACK_MEDIA_TYPE;
 
 // Live HUD telemetry observed on M-CAN (0x660 status + 0x661 mode)
 static _Atomic int64_t s_hud_660_seen_us = 0;
@@ -719,8 +714,7 @@ static void select_fallback_strategy(track_popup_t *service) {
     const track_popup_transport_t fallback = media_transports[MEDIA_TRANSPORT_APPS];
     set_active_transport(service, &fallback);
     service->media_type_owned = true;
-    service->owned_media_type =
-        atomic_load_explicit(&fallback_media_type, memory_order_relaxed);
+    service->owned_media_type = TRACK_POPUP_FALLBACK_MEDIA_TYPE;
     service->active_media_type = service->owned_media_type;
     trigger_ctx.strategy_selected = true;
     ESP_LOGI(TAG, "fallback media type 0x%02X (OpState=0x%02X) with CLU 0x%03X/0x%03X, HUD 0x%03X/0x%03X",
@@ -1119,22 +1113,6 @@ static const sm_state_t S_HOLD = {
 };
 
 // ********************* public API *********************
-
-bool track_popup_set_fallback_media_type(uint8_t media_type) {
-    // the fallback always sends on its fixed channel, so only types that the
-    // head unit also routes there fit
-    track_popup_transport_t transport;
-    if (is_media_off_type(media_type)
-            || !transport_for_media_type(media_type, &transport)
-            || transport.tx_id != TRACK_POPUP_FALLBACK_ISOTP_TX_ID
-            || transport.flow_control_id
-                    != TRACK_POPUP_FALLBACK_ISOTP_FLOW_CONTROL_ID) {
-        ESP_LOGW(TAG, "media type 0x%02X can't be the fallback", media_type);
-        return false;
-    }
-    atomic_store_explicit(&fallback_media_type, media_type, memory_order_relaxed);
-    return true;
-}
 
 bool track_popup_hud_is_available(void) {
     return hud_is_av_available_at(esp_timer_get_time());
