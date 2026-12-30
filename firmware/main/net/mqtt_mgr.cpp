@@ -5,6 +5,7 @@
 #include "track_popup.h"
 #include "hud_nav.h"
 #include "power_mgr.h"
+#include "uds_engine.h"
 #include "cred_store.h"
 #include "cJSON.h"
 #include "esp_log.h"
@@ -421,6 +422,13 @@ static void publish_status_info(void) {
     if (!root) return;
     cJSON_AddStringToObject(root, "fw", (desc && desc->version[0] != '\0') ? desc->version : "unknown");
     cJSON_AddStringToObject(root, "cat_ver", parser_get_catalog_version().c_str());
+    bool min_12v_gate_enabled = true;
+    float min_12v_gate_voltage = 12.2f;
+    uds_engine_get_12v_gate_config(&min_12v_gate_enabled, &min_12v_gate_voltage);
+    const float low_vbat_cutoff = power_mgr_get_low_vbat_cutoff();
+    cJSON_AddBoolToObject(root, "min_12v_gate_enabled", min_12v_gate_enabled);
+    cJSON_AddNumberToObject(root, "min_12v_gate_voltage", std::round(static_cast<double>(min_12v_gate_voltage) * 100.0) / 100.0);
+    cJSON_AddNumberToObject(root, "low_vbat_cutoff_volts", std::round(static_cast<double>(low_vbat_cutoff) * 100.0) / 100.0);
     cJSON_AddStringToObject(root, "can0", logical_bus_to_str(topo.can0));
     cJSON_AddStringToObject(root, "can1", logical_bus_to_str(topo.can1));
     cJSON_AddBoolToObject(root, "mitm_bridge_enabled", g_mitm_bridge_enabled.load(std::memory_order_relaxed));

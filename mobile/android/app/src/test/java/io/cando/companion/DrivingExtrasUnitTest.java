@@ -110,6 +110,14 @@ public class DrivingExtrasUnitTest {
         assertTrue(NavNotificationParser.isIdlePlaceholderText("Driving with Google Maps", ""));
         assertTrue(NavNotificationParser.isIdlePlaceholderText("Starting navigation…", ""));
         assertFalse(NavNotificationParser.isIdlePlaceholderText("Head toward Calle Cataldo", ""));
+        assertFalse(NavNotificationParser.isIdlePlaceholderText("Rerouting", ""));
+        assertFalse(NavNotificationParser.isIdlePlaceholderText("Searching for GPS…", ""));
+
+        assertTrue(NavNotificationParser.isTransientStatusText("Rerouting", ""));
+        assertTrue(NavNotificationParser.isTransientStatusText("Recalculating", ""));
+        assertTrue(NavNotificationParser.isTransientStatusText("Searching for GPS…", ""));
+        assertFalse(NavNotificationParser.isTransientStatusText("Driving with Google Maps", ""));
+        assertFalse(NavNotificationParser.isTransientStatusText("Head toward Calle Cataldo", ""));
     }
 
     @Test

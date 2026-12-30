@@ -3,6 +3,7 @@ import test from 'node:test';
 import { normalizeCanTopology } from '@frontend/types/settings';
 import { getCommandAvailability, isBusConnected } from '@frontend/utils/busTopology';
 import { computeQuickDockVisibility } from '@frontend/utils/apertureControls';
+import { evaluatePowerGateStatus } from '@frontend/utils/systemStatus';
 import type { Command } from '@frontend/types/catalog';
 import type { CatalogSummaryEntity } from '../ble/protocol';
 import {
@@ -10,6 +11,8 @@ import {
   buildCanTopologyFromDeviceInfo,
   buildCatalogFromSummary,
   buildMitmBridgeEnabledFromDeviceInfo,
+  getVbatHealth,
+  resolveDevice12vGateConfig,
 } from './dashboardConfig';
 
 const SUMMARY: CatalogSummaryEntity[] = [
@@ -209,4 +212,100 @@ test('MITM M-CAN + Relay I-CAN device info unlocks Remote Climate button and MIT
     buildMitmBridgeEnabledFromDeviceInfo({ can0: 'm_can', can1: 'm_can' }),
     false
   );
+});
+
+test('resolveDevice12vGateConfig respects device cut-off settings, disabled state, and older firmware defaults', () => {
+  // Older firmware omitting fields falls back to firmware defaults (enabled, 12.2V / 11.5V)
+  assert.deepEqual(resolveDevice12vGateConfig({}), {
+    min12vGateEnabled: true,
+    min12vGateVoltage: 12.2,
+    lowVbatCutoffVolts: 11.5,
+  });
+
+  // Custom enabled cut-off from device
+  assert.deepEqual(
+    resolveDevice12vGateConfig({
+      min_12v_gate_enabled: true,
+      min_12v_gate_voltage: 11.8,
+      low_vbat_cutoff_volts: 11.2,
+    }),
+    {
+      min12vGateEnabled: true,
+      min12vGateVoltage: 11.8,
+      lowVbatCutoffVolts: 11.2,
+    }
+  );
+
+  // Explicitly disabled on device -> zero deep-sleep cutoff and gate disabled
+  assert.deepEqual(
+    resolveDevice12vGateConfig({
+      min_12v_gate_enabled: false,
+      min_12v_gate_voltage: 12.2,
+      low_vbat_cutoff_volts: 11.5,
+    }),
+    {
+      min12vGateEnabled: false,
+      min12vGateVoltage: 12.2,
+      lowVbatCutoffVolts: 0,
+    }
+  );
+
+  // Older firmware reporting low_vbat_cutoff_volts === 0 without explicit boolean implies disabled
+  assert.deepEqual(resolveDevice12vGateConfig({ low_vbat_cutoff_volts: 0 }), {
+    min12vGateEnabled: false,
+    min12vGateVoltage: 12.2,
+    lowVbatCutoffVolts: 0,
+  });
+});
+
+test('getVbatHealth and evaluatePowerGateStatus honor device 12V cut-off settings instead of static 12.2V', () => {
+  // Custom lower cut-off (11.8V): 12.0V is NOT gated
+  const lowerCfg = resolveDevice12vGateConfig({
+    min_12v_gate_enabled: true,
+    min_12v_gate_voltage: 11.8,
+    low_vbat_cutoff_volts: 11.2,
+  });
+  const at12v = getVbatHealth(12.0, lowerCfg);
+  assert.equal(at12v.gateWarning, undefined);
+  const gateAt12v = evaluatePowerGateStatus(
+    { vbat_volts: 12.0, power_tier: 'active', low_vbat_cutoff_volts: lowerCfg.lowVbatCutoffVolts },
+    lowerCfg.min12vGateVoltage,
+    null,
+    lowerCfg.min12vGateEnabled
+  );
+  assert.equal(gateAt12v.is12vGated, false);
+
+  // Below custom 11.8V cut-off: gated with exact 11.8V message
+  const at116v = getVbatHealth(11.6, lowerCfg);
+  assert.match(at116v.gateWarning ?? '', /11\.8V/);
+  const gateAt116v = evaluatePowerGateStatus(
+    { vbat_volts: 11.6, power_tier: 'active', low_vbat_cutoff_volts: lowerCfg.lowVbatCutoffVolts },
+    lowerCfg.min12vGateVoltage,
+    null,
+    lowerCfg.min12vGateEnabled
+  );
+  assert.equal(gateAt116v.is12vGated, true);
+  assert.equal(gateAt116v.badgeText, 'Paused — 12V battery at 11.6V, below the 11.8V cut-off');
+
+  // Custom higher cut-off (12.6V): 12.5V is gated even though >= 12.4V
+  const higherCfg = resolveDevice12vGateConfig({
+    min_12v_gate_enabled: true,
+    min_12v_gate_voltage: 12.6,
+    low_vbat_cutoff_volts: 11.8,
+  });
+  const at125v = getVbatHealth(12.5, higherCfg);
+  assert.equal(at125v.tone, 'warning');
+  assert.match(at125v.gateWarning ?? '', /12\.6V/);
+
+  // Disabled gate: never flags gate warning even at 11.4V
+  const disabledCfg = resolveDevice12vGateConfig({ min_12v_gate_enabled: false });
+  assert.equal(getVbatHealth(11.4, disabledCfg).gateWarning, undefined);
+  const gateDisabled = evaluatePowerGateStatus(
+    { vbat_volts: 11.4, power_tier: 'active', low_vbat_cutoff_volts: disabledCfg.lowVbatCutoffVolts },
+    disabledCfg.min12vGateVoltage,
+    null,
+    disabledCfg.min12vGateEnabled
+  );
+  assert.equal(gateDisabled.is12vGateEnabled, false);
+  assert.equal(gateDisabled.is12vGated, false);
 });

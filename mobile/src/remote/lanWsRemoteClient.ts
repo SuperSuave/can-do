@@ -171,6 +171,34 @@ export class LanWsRemoteClient implements RemoteTransportClient {
         rawRemoteBuses && typeof rawRemoteBuses === 'object' && !Array.isArray(rawRemoteBuses)
           ? normalizeRemoteBuses(rawRemoteBuses)
           : undefined;
+      const readFiniteNumber = (value: unknown): number | undefined =>
+        typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+      let min12vGateEnabled =
+        typeof statusData?.min_12v_gate_enabled === 'boolean'
+          ? statusData.min_12v_gate_enabled
+          : undefined;
+      let min12vGateVoltage = readFiniteNumber(statusData?.min_12v_gate_voltage);
+      let lowVbatCutoffVolts = readFiniteNumber(statusData?.low_vbat_cutoff_volts);
+
+      // Older firmware exposes low_vbat_cutoff_volts on /api/system/status but keeps
+      // min_12v_gate_enabled and min_12v_gate_voltage exclusively in /api/preferences.
+      if (min12vGateEnabled === undefined || min12vGateVoltage === undefined) {
+        const prefsData = await this.fetchJson<Record<string, unknown>>(
+          `${this.httpUrl}/api/preferences`
+        ).catch(() => null);
+        if (prefsData) {
+          if (min12vGateEnabled === undefined && typeof prefsData.min_12v_gate_enabled === 'boolean') {
+            min12vGateEnabled = prefsData.min_12v_gate_enabled;
+          }
+          if (min12vGateVoltage === undefined) {
+            min12vGateVoltage = readFiniteNumber(prefsData.min_12v_gate_voltage);
+          }
+          if (lowVbatCutoffVolts === undefined) {
+            lowVbatCutoffVolts = readFiniteNumber(prefsData.low_vbat_cutoff_volts);
+          }
+        }
+      }
+
       this.meta = {
         deviceId:
           (typeof statusData?.device_id === 'string' && statusData.device_id) ||
@@ -179,6 +207,9 @@ export class LanWsRemoteClient implements RemoteTransportClient {
         fw: typeof statusData?.firmware_version === 'string' ? statusData.firmware_version : 'LAN',
         catVer: typeof statusData?.can_do_version === 'string' ? statusData.can_do_version : '',
         vbat: typeof statusData?.vbat_volts === 'number' ? statusData.vbat_volts : 0,
+        ...(min12vGateEnabled !== undefined ? { min_12v_gate_enabled: min12vGateEnabled } : {}),
+        ...(min12vGateVoltage !== undefined ? { min_12v_gate_voltage: min12vGateVoltage } : {}),
+        ...(lowVbatCutoffVolts !== undefined ? { low_vbat_cutoff_volts: lowVbatCutoffVolts } : {}),
         ip: host,
         mdns: host.endsWith('.local') ? host : '',
         ...(can0 ? { can0 } : {}),

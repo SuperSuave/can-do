@@ -106,6 +106,12 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
   onExpandAll,
   onCollapseAll
 }) => {
+  // State for Vehicle & Compatibility dropdowns (collapsed by default since vehicle is chosen in onboarding)
+  const [isVehicleFiltersExpanded, setIsVehicleFiltersExpanded] = useState(false);
+
+  // State for Bus / Category / Subsystem taxonomy dropdowns (collapsed by default)
+  const [isTaxonomyFiltersExpanded, setIsTaxonomyFiltersExpanded] = useState(false);
+
   // State for Subsystems multi-select dropdown popover
   const [isSubsystemsOpen, setIsSubsystemsOpen] = useState(false);
   const subsystemsRef = useRef<HTMLDivElement>(null);
@@ -228,6 +234,11 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
     return wired.length > 0 ? wired.map(b => getBusLabel(b, true)).join(' + ') : 'None';
   }, [canTopology]);
 
+  const activeTaxonomyFilterCount =
+    (selectedBus !== 'all' ? 1 : 0) +
+    (selectedCategory !== 'all' ? 1 : 0) +
+    (selectedSubcategories.length > 0 || selectedSubcategory !== 'all' ? 1 : 0);
+
   const isFiltered =
     search !== '' ||
     selectedRole !== 'all' ||
@@ -321,14 +332,24 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
   return (
     <div className="space-y-3.5">
       {/* 1. TOP: Vehicle & Hardware Equipment Compatibility Bar */}
-      <div className="rounded-2xl dash-tactile-card p-2.5 sm:p-3 space-y-2.5">
+      <div className="rounded-2xl dash-tactile-card p-2.5 sm:p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Header label & active pills */}
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div className="inline-flex items-center gap-1.5 font-semibold text-accent">
-              <Car className="w-4 h-4" />
+            <button
+              type="button"
+              onClick={() => setIsVehicleFiltersExpanded(prev => !prev)}
+              aria-expanded={isVehicleFiltersExpanded}
+              aria-controls="vehicle-compatibility-filters"
+              className="inline-flex items-center gap-1.5 font-semibold text-accent hover:opacity-85 transition-opacity cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              <Car className="w-4 h-4 shrink-0" />
               <span>Vehicle & Compatibility:</span>
-            </div>
+            </button>
+
+            {!isVehicleFiltered && !isVehicleFiltersExpanded && (
+              <span className="text-[11px] text-muted">All vehicles</span>
+            )}
 
             {/* Active pills indicator */}
             {selectedMake !== 'all' && (
@@ -402,21 +423,42 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
             )}
           </div>
 
-          {/* Quick reset button for vehicle section */}
-          {isVehicleFiltered && (
+          {/* Quick reset & expand/collapse controls for vehicle section */}
+          <div className="flex items-center gap-2 ml-auto">
+            {isVehicleFiltered && (
+              <button
+                type="button"
+                onClick={handleResetVehicleFilters}
+                className="text-xs text-accent hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Clear Vehicle Filters</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={handleResetVehicleFilters}
-              className="text-xs text-accent hover:underline inline-flex items-center gap-1"
+              onClick={() => setIsVehicleFiltersExpanded(prev => !prev)}
+              aria-expanded={isVehicleFiltersExpanded}
+              aria-controls="vehicle-compatibility-filters"
+              aria-label={isVehicleFiltersExpanded ? 'Hide vehicle compatibility filters' : 'Show vehicle compatibility filters'}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-medium text-foreground/85 hover:text-foreground dash-tactile-btn cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
-              <span>Clear Vehicle Filters</span>
+              <span>{isVehicleFiltersExpanded ? 'Hide' : 'Filters'}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-muted transition-transform duration-200 ${
+                  isVehicleFiltersExpanded ? 'rotate-180' : ''
+                }`}
+              />
             </button>
-          )}
+          </div>
         </div>
 
         {/* 5 Coordinated Dropdowns: Make, Model, Trim, Region, Equipment Feature */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2 text-xs min-w-0">
+        {isVehicleFiltersExpanded && (
+        <div
+          id="vehicle-compatibility-filters"
+          className="mt-2.5 pt-2.5 border-t border-separator/60 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2 text-xs min-w-0"
+        >
           {/* 1. Make Filter Dropdown */}
           <div className="relative min-w-0">
             <Select
@@ -613,298 +655,103 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
             </Select>
           </div>
         </div>
+        )}
       </div>
 
       {/* 2. MIDDLE: Streamlined Taxonomy & View Deck */}
       <div>
         {/* Main Taxonomy Controls Bar */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 min-w-0 dash-tactile-card p-2 sm:p-2.5 rounded-2xl">
-          {/* Left: Role Filter Tabs (Styled to match Messages/Vehicles tabs without scroller clipping) */}
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 min-w-0">
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl dash-tactile-well shrink-0">
-              <button
-                type="button"
-                onClick={() => onRoleChange('all')}
-                className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
-                  selectedRole === 'all'
-                    ? 'tactile-segment-active text-segment-foreground'
-                    : 'text-muted hover:text-foreground hover:bg-foreground/5 border border-transparent'
-                }`}
-              >
-                All Roles
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onRoleChange('trigger')}
-                className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
-                  selectedRole === 'trigger'
-                    ? 'tactile-segment-active text-warning font-bold'
-                    : 'text-muted hover:text-warning hover:bg-foreground/5 border border-transparent'
-                }`}
-              >
-                Triggers
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onRoleChange('condition')}
-                className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
-                  selectedRole === 'condition'
-                    ? 'tactile-segment-active text-accent font-bold'
-                    : 'text-muted hover:text-accent hover:bg-foreground/5 border border-transparent'
-                }`}
-              >
-                Conditions
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onRoleChange('action')}
-                className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
-                  selectedRole === 'action'
-                    ? 'tactile-segment-active text-success font-bold'
-                    : 'text-muted hover:text-success hover:bg-foreground/5 border border-transparent'
-                }`}
-              >
-                Actions
-              </button>
-            </div>
-          </div>
-
-          {/* Right: CAN Bus Filter, Category Dropdown, Subsystems Multi-Select, View Mode & Result Metrics */}
-          <div className="flex flex-wrap items-center justify-between sm:justify-start lg:justify-end gap-1.5 text-xs w-full lg:w-auto min-w-0">
-            {/* CAN Bus Filter Dropdown */}
-            <div className="relative flex-1 sm:flex-initial min-w-[115px] max-w-full">
-              <Select
-                selectedKey={selectedBus}
-                onSelectionChange={key => onBusChange(String(key) as CatalogBusFilterValue)}
-                aria-label="Filter by CAN bus"
-                className="w-full min-w-0"
-              >
-                <Select.Trigger
-                  className={`w-full h-9 px-3 rounded-xl focus:outline-none text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer ${
-                    selectedBus !== 'all'
-                      ? 'border-accent text-accent font-semibold bg-accent-soft/20'
-                      : 'text-foreground'
+        <div className="dash-tactile-card p-2 sm:p-2.5 rounded-2xl min-w-0">
+          {/* Always-visible top row: Role tabs + Grid/Grouped on left, Reset + Count + Filters toggle on right */}
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+            {/* Left: Role Filter Tabs + View Mode Toggle side by side */}
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl dash-tactile-well shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onRoleChange('all')}
+                  className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                    selectedRole === 'all'
+                      ? 'tactile-segment-active text-segment-foreground'
+                      : 'text-muted hover:text-foreground hover:bg-foreground/5 border border-transparent'
                   }`}
                 >
-                  <Select.Value className="truncate text-xs text-left" />
-                  <Select.Indicator className="w-3.5 h-3.5 text-muted shrink-0" />
-                </Select.Trigger>
-                <Select.Popover className="min-w-[210px] bg-overlay border border-border rounded-xl shadow-overlay z-50 p-1 max-h-72 overflow-y-auto">
-                  <ListBox className="outline-none space-y-0.5">
-                    <ListBoxItem
-                      id="all"
-                      textValue="All Buses"
-                      className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none"
-                    >
-                      All Buses
-                    </ListBoxItem>
-                    <ListBoxItem
-                      id="connected"
-                      textValue={`My Connected Buses (${wiredBusLabels})`}
-                      className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-surface-secondary text-accent font-semibold cursor-pointer outline-none"
-                    >
-                      My Connected Buses ({wiredBusLabels})
-                    </ListBoxItem>
-                    {EGMP_BUSES.map(bus => {
-                      const label = bus.shortLabel;
-                      return (
-                        <ListBoxItem
-                          key={bus.id}
-                          id={bus.id}
-                          textValue={label}
-                          className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none font-mono"
-                        >
-                          {label}
-                        </ListBoxItem>
-                      );
-                    })}
-                  </ListBox>
-                </Select.Popover>
-              </Select>
-            </div>
+                  All Roles
+                </button>
 
-            {/* Category Dropdown */}
-            <div className="relative flex-1 sm:flex-initial min-w-[144px] max-w-full">
-              <Select
-                selectedKey={selectedCategory}
-                onSelectionChange={key => {
-                  onCategoryChange(String(key));
-                  onSubcategoryChange?.('all');
-                  onSubcategoriesChange?.([]);
-                }}
-                aria-label="Filter by category"
-                className="w-full min-w-0"
-              >
-                <Select.Trigger className="w-full h-9 px-3 rounded-xl text-foreground focus:outline-none text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer">
-                  <Select.Value className="truncate text-xs text-left" />
-                  <Select.Indicator className="w-3.5 h-3.5 text-muted shrink-0" />
-                </Select.Trigger>
-                <Select.Popover className="min-w-[var(--trigger-width)] bg-overlay border border-border rounded-xl shadow-overlay z-50 p-1 max-h-60 overflow-y-auto">
-                  <ListBox className="outline-none space-y-0.5">
-                    <ListBoxItem id="all" textValue={`All Categories (${categories.length})`} className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none">
-                      All Categories ({categories.length})
-                    </ListBoxItem>
-                    {categories.map(cat => (
-                      <ListBoxItem key={cat} id={cat} textValue={cat} className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none">
-                        {cat}
-                      </ListBoxItem>
-                    ))}
-                  </ListBox>
-                </Select.Popover>
-              </Select>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => onRoleChange('trigger')}
+                  className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                    selectedRole === 'trigger'
+                      ? 'tactile-segment-active text-warning font-bold'
+                      : 'text-muted hover:text-warning hover:bg-foreground/5 border border-transparent'
+                  }`}
+                >
+                  Triggers
+                </button>
 
-            {/* Subsystems Multi-Select Dropdown (Directly next to Category Dropdown) */}
-            <div className="relative flex-1 sm:flex-initial min-w-[145px] max-w-full" ref={subsystemsRef}>
-              <button
-                type="button"
-                onClick={() => setIsSubsystemsOpen(prev => !prev)}
-                aria-expanded={isSubsystemsOpen}
-                aria-label="Filter by subsystems"
-                className={`w-full h-9 px-3 rounded-xl text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer transition dash-tactile-well ${
-                  selectedSubcategories.length > 0
-                    ? '!border-accent text-accent font-semibold'
-                    : 'text-foreground hover:border-accent/45'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 truncate">
-                  <Layers className={`w-3.5 h-3.5 shrink-0 ${selectedSubcategories.length > 0 ? 'text-accent' : 'text-muted'}`} />
-                  <span className="truncate">
-                    {selectedSubcategories.length === 0
-                      ? `All Subsystems (${availableSubcategories.length})`
-                      : selectedSubcategories.length === 1
-                        ? selectedSubcategories[0]
-                        : `${selectedSubcategories.length} Subsystems`}
-                  </span>
-                </div>
-                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
-                  isSubsystemsOpen ? 'rotate-180 text-foreground' : 'text-muted'
-                }`} />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onRoleChange('condition')}
+                  className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                    selectedRole === 'condition'
+                      ? 'tactile-segment-active text-accent font-bold'
+                      : 'text-muted hover:text-accent hover:bg-foreground/5 border border-transparent'
+                  }`}
+                >
+                  Conditions
+                </button>
 
-              {isSubsystemsOpen && (
-                <div className="absolute right-0 sm:right-auto sm:left-0 top-full mt-1.5 w-64 max-w-[calc(100vw-2rem)] bg-overlay border border-border rounded-xl shadow-overlay z-50 p-2 space-y-2 text-overlay-foreground">
-                  {/* Top Header & Actions */}
-                  <div className="flex items-center justify-between pb-1.5 border-b border-separator text-xs">
-                    <span className="font-semibold text-muted text-[11px] uppercase tracking-wider">
-                      {selectedSubcategories.length > 0
-                        ? `${selectedSubcategories.length} of ${availableSubcategories.length} selected`
-                        : `All Subsystems (${availableSubcategories.length})`}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {selectedSubcategories.length > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onSubcategoriesChange?.([]);
-                            onSubcategoryChange?.('all');
-                          }}
-                          className="text-[11px] text-accent hover:underline font-semibold cursor-pointer"
-                        >
-                          Clear
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onSubcategoriesChange?.([...availableSubcategories]);
-                            onSubcategoryChange?.('all');
-                          }}
-                          className="text-[11px] text-accent hover:underline font-semibold cursor-pointer"
-                        >
-                          Select All
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                <button
+                  type="button"
+                  onClick={() => onRoleChange('action')}
+                  className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                    selectedRole === 'action'
+                      ? 'tactile-segment-active text-success font-bold'
+                      : 'text-muted hover:text-success hover:bg-foreground/5 border border-transparent'
+                  }`}
+                >
+                  Actions
+                </button>
+              </div>
 
-                  {/* Subsystems List */}
-                  <div className="max-h-60 overflow-y-auto space-y-0.5 custom-scrollbar pr-0.5">
-                    {availableSubcategories.map(subcat => {
-                      const isSelected = selectedSubcategories.includes(subcat);
-                      const count = catalog.commands.filter(
-                        c => (selectedCategory === 'all' || c.category === selectedCategory) && c.subcategory === subcat
-                      ).length;
+              {/* View Mode Toggle: Grid vs Grouped (Right next to Role Tabs) */}
+              {onViewModeChange && (
+                <div className="inline-flex items-center gap-1 p-1 rounded-xl dash-tactile-well shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onViewModeChange('grid')}
+                    aria-label="Standard Grid View"
+                    className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                      viewMode === 'grid'
+                        ? 'tactile-segment-active text-segment-foreground'
+                        : 'text-muted hover:text-foreground hover:bg-foreground/5 border border-transparent'
+                    }`}
+                  >
+                    <LayoutGrid className={`w-3.5 h-3.5 ${viewMode === 'grid' ? 'text-accent' : 'text-muted'}`} />
+                    <span className="hidden sm:inline">Grid</span>
+                  </button>
 
-                      return (
-                        <button
-                          key={subcat}
-                          type="button"
-                          onClick={() => {
-                            let next: string[];
-                            if (isSelected) {
-                              next = selectedSubcategories.filter(s => s !== subcat);
-                            } else {
-                              next = [...selectedSubcategories, subcat];
-                            }
-                            onSubcategoriesChange?.(next);
-                            onSubcategoryChange?.('all');
-                          }}
-                          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer text-left ${
-                            isSelected
-                              ? 'bg-accent-soft text-accent font-semibold'
-                              : 'hover:bg-surface-secondary text-overlay-foreground'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div className={`w-4 h-4 rounded flex items-center justify-center border transition shrink-0 ${
-                              isSelected
-                                ? 'bg-accent border-accent text-accent-foreground'
-                                : 'border-border bg-field'
-                            }`}>
-                              {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
-                            </div>
-                            <span className="truncate">{subcat}</span>
-                          </div>
-                          <span className="text-[11px] font-mono text-muted shrink-0 ml-2">
-                            ({count})
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onViewModeChange('grouped')}
+                    aria-label="Group commands by subsystem & function"
+                    className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                      viewMode === 'grouped'
+                        ? 'tactile-segment-active text-segment-foreground'
+                        : 'text-muted hover:text-foreground hover:bg-foreground/5 border border-transparent'
+                    }`}
+                  >
+                    <FolderKanban className={`w-3.5 h-3.5 ${viewMode === 'grouped' ? 'text-accent' : 'text-muted'}`} />
+                    <span>Grouped</span>
+                  </button>
                 </div>
               )}
             </div>
 
-            {/* View Mode Toggle: Grid vs Grouped (Styled matching Messages/Vehicles tabs without scroller clipping) */}
-            {onViewModeChange && (
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl dash-tactile-well shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onViewModeChange('grid')}
-                  aria-label="Standard Grid View"
-                  className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
-                    viewMode === 'grid'
-                      ? 'tactile-segment-active text-segment-foreground'
-                      : 'text-muted hover:text-foreground hover:bg-foreground/5 border border-transparent'
-                  }`}
-                >
-                  <LayoutGrid className={`w-3.5 h-3.5 ${viewMode === 'grid' ? 'text-accent' : 'text-muted'}`} />
-                  <span className="hidden sm:inline">Grid</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onViewModeChange('grouped')}
-                  aria-label="Group commands by subsystem & function"
-                  className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
-                    viewMode === 'grouped'
-                      ? 'tactile-segment-active text-segment-foreground'
-                      : 'text-muted hover:text-foreground hover:bg-foreground/5 border border-transparent'
-                  }`}
-                >
-                  <FolderKanban className={`w-3.5 h-3.5 ${viewMode === 'grouped' ? 'text-accent' : 'text-muted'}`} />
-                  <span>Grouped</span>
-                </button>
-              </div>
-            )}
-
-            {/* Stats & Reset Filter */}
-            <div className="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
+            {/* Right: Reset, Result Count, and Taxonomy Filters Toggle */}
+            <div className="flex items-center gap-2 shrink-0 ml-auto text-xs">
               {isFiltered && (
                 <button
                   type="button"
@@ -919,8 +766,247 @@ export const CommandFilter: React.FC<CommandFilterProps> = ({
               <span className="h-9 px-3 rounded-xl dash-tactile-well text-muted font-mono text-xs flex items-center justify-center shrink-0">
                 {filteredCount}/{totalCount}
               </span>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsTaxonomyFiltersExpanded(prev => {
+                    if (prev) setIsSubsystemsOpen(false);
+                    return !prev;
+                  });
+                }}
+                aria-expanded={isTaxonomyFiltersExpanded}
+                aria-controls="taxonomy-filters-panel"
+                aria-label={
+                  isTaxonomyFiltersExpanded
+                    ? 'Hide bus, category, and subsystem filters'
+                    : 'Show bus, category, and subsystem filters'
+                }
+                className={`inline-flex items-center gap-1 h-9 px-3 rounded-xl text-xs font-medium dash-tactile-btn cursor-pointer ${
+                  activeTaxonomyFilterCount > 0 && !isTaxonomyFiltersExpanded
+                    ? 'text-accent font-semibold'
+                    : 'text-foreground/85 hover:text-foreground'
+                }`}
+              >
+                <span>
+                  {isTaxonomyFiltersExpanded
+                    ? 'Hide'
+                    : activeTaxonomyFilterCount > 0
+                      ? `Filters (${activeTaxonomyFilterCount})`
+                      : 'Filters'}
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-muted transition-transform duration-200 ${
+                    isTaxonomyFiltersExpanded ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
             </div>
           </div>
+
+          {/* Collapsible Bus, Category & Subsystem Dropdowns */}
+          {isTaxonomyFiltersExpanded && (
+            <div
+              id="taxonomy-filters-panel"
+              className="mt-2.5 pt-2.5 border-t border-separator/60 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs min-w-0"
+            >
+              {/* CAN Bus Filter Dropdown */}
+              <div className="relative min-w-0">
+                <Select
+                  selectedKey={selectedBus}
+                  onSelectionChange={key => onBusChange(String(key) as CatalogBusFilterValue)}
+                  aria-label="Filter by CAN bus"
+                  className="w-full min-w-0"
+                >
+                  <Select.Trigger
+                    className={`w-full h-9 px-3 rounded-xl focus:outline-none text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer ${
+                      selectedBus !== 'all'
+                        ? 'border-accent text-accent font-semibold bg-accent-soft/20'
+                        : 'text-foreground'
+                    }`}
+                  >
+                    <Select.Value className="truncate text-xs text-left" />
+                    <Select.Indicator className="w-3.5 h-3.5 text-muted shrink-0" />
+                  </Select.Trigger>
+                  <Select.Popover className="min-w-[var(--trigger-width)] bg-overlay border border-border rounded-xl shadow-overlay z-50 p-1 max-h-72 overflow-y-auto">
+                    <ListBox className="outline-none space-y-0.5">
+                      <ListBoxItem
+                        id="all"
+                        textValue="All Buses"
+                        className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none"
+                      >
+                        All Buses
+                      </ListBoxItem>
+                      <ListBoxItem
+                        id="connected"
+                        textValue={`My Connected Buses (${wiredBusLabels})`}
+                        className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-surface-secondary text-accent font-semibold cursor-pointer outline-none"
+                      >
+                        My Connected Buses ({wiredBusLabels})
+                      </ListBoxItem>
+                      {EGMP_BUSES.map(bus => {
+                        const label = bus.shortLabel;
+                        return (
+                          <ListBoxItem
+                            key={bus.id}
+                            id={bus.id}
+                            textValue={label}
+                            className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none font-mono"
+                          >
+                            {label}
+                          </ListBoxItem>
+                        );
+                      })}
+                    </ListBox>
+                  </Select.Popover>
+                </Select>
+              </div>
+
+              {/* Category Dropdown */}
+              <div className="relative min-w-0">
+                <Select
+                  selectedKey={selectedCategory}
+                  onSelectionChange={key => {
+                    onCategoryChange(String(key));
+                    onSubcategoryChange?.('all');
+                    onSubcategoriesChange?.([]);
+                  }}
+                  aria-label="Filter by category"
+                  className="w-full min-w-0"
+                >
+                  <Select.Trigger className="w-full h-9 px-3 rounded-xl text-foreground focus:outline-none text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer">
+                    <Select.Value className="truncate text-xs text-left" />
+                    <Select.Indicator className="w-3.5 h-3.5 text-muted shrink-0" />
+                  </Select.Trigger>
+                  <Select.Popover className="min-w-[var(--trigger-width)] bg-overlay border border-border rounded-xl shadow-overlay z-50 p-1 max-h-60 overflow-y-auto">
+                    <ListBox className="outline-none space-y-0.5">
+                      <ListBoxItem id="all" textValue={`All Categories (${categories.length})`} className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none">
+                        All Categories ({categories.length})
+                      </ListBoxItem>
+                      {categories.map(cat => (
+                        <ListBoxItem key={cat} id={cat} textValue={cat} className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-surface-secondary text-overlay-foreground cursor-pointer outline-none">
+                          {cat}
+                        </ListBoxItem>
+                      ))}
+                    </ListBox>
+                  </Select.Popover>
+                </Select>
+              </div>
+
+              {/* Subsystems Multi-Select Dropdown (Directly next to Category Dropdown) */}
+              <div className="relative min-w-0" ref={subsystemsRef}>
+                <button
+                  type="button"
+                  onClick={() => setIsSubsystemsOpen(prev => !prev)}
+                  aria-expanded={isSubsystemsOpen}
+                  aria-label="Filter by subsystems"
+                  className={`w-full h-9 px-3 rounded-xl text-xs min-w-0 flex items-center justify-between gap-1.5 cursor-pointer transition dash-tactile-well ${
+                    selectedSubcategories.length > 0
+                      ? '!border-accent text-accent font-semibold'
+                      : 'text-foreground hover:border-accent/45'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 truncate">
+                    <Layers className={`w-3.5 h-3.5 shrink-0 ${selectedSubcategories.length > 0 ? 'text-accent' : 'text-muted'}`} />
+                    <span className="truncate">
+                      {selectedSubcategories.length === 0
+                        ? `All Subsystems (${availableSubcategories.length})`
+                        : selectedSubcategories.length === 1
+                          ? selectedSubcategories[0]
+                          : `${selectedSubcategories.length} Subsystems`}
+                    </span>
+                  </div>
+                  <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                    isSubsystemsOpen ? 'rotate-180 text-foreground' : 'text-muted'
+                  }`} />
+                </button>
+
+                {isSubsystemsOpen && (
+                  <div className="absolute right-0 sm:right-0 top-full mt-1.5 w-64 max-w-[calc(100vw-2rem)] bg-overlay border border-border rounded-xl shadow-overlay z-50 p-2 space-y-2 text-overlay-foreground">
+                    {/* Top Header & Actions */}
+                    <div className="flex items-center justify-between pb-1.5 border-b border-separator text-xs">
+                      <span className="font-semibold text-muted text-[11px] uppercase tracking-wider">
+                        {selectedSubcategories.length > 0
+                          ? `${selectedSubcategories.length} of ${availableSubcategories.length} selected`
+                          : `All Subsystems (${availableSubcategories.length})`}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {selectedSubcategories.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSubcategoriesChange?.([]);
+                              onSubcategoryChange?.('all');
+                            }}
+                            className="text-[11px] text-accent hover:underline font-semibold cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSubcategoriesChange?.([...availableSubcategories]);
+                              onSubcategoryChange?.('all');
+                            }}
+                            className="text-[11px] text-accent hover:underline font-semibold cursor-pointer"
+                          >
+                            Select All
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Subsystems List */}
+                    <div className="max-h-60 overflow-y-auto space-y-0.5 custom-scrollbar pr-0.5">
+                      {availableSubcategories.map(subcat => {
+                        const isSelected = selectedSubcategories.includes(subcat);
+                        const count = catalog.commands.filter(
+                          c => (selectedCategory === 'all' || c.category === selectedCategory) && c.subcategory === subcat
+                        ).length;
+
+                        return (
+                          <button
+                            key={subcat}
+                            type="button"
+                            onClick={() => {
+                              let next: string[];
+                              if (isSelected) {
+                                next = selectedSubcategories.filter(s => s !== subcat);
+                              } else {
+                                next = [...selectedSubcategories, subcat];
+                              }
+                              onSubcategoriesChange?.(next);
+                              onSubcategoryChange?.('all');
+                            }}
+                            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer text-left ${
+                              isSelected
+                                ? 'bg-accent-soft text-accent font-semibold'
+                                : 'hover:bg-surface-secondary text-overlay-foreground'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className={`w-4 h-4 rounded flex items-center justify-center border transition shrink-0 ${
+                                isSelected
+                                  ? 'bg-accent border-accent text-accent-foreground'
+                                  : 'border-border bg-field'
+                              }`}>
+                                {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                              </div>
+                              <span className="truncate">{subcat}</span>
+                            </div>
+                            <span className="text-[11px] font-mono text-muted shrink-0 ml-2">
+                              ({count})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

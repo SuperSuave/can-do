@@ -64,6 +64,7 @@ import {
   buildMitmBridgeEnabledFromDeviceInfo,
   buildWebUiUrl,
   openExternalWebUi,
+  resolveDevice12vGateConfig,
 } from '../data/dashboardConfig';
 import { triggerHoldHaptic } from '../ble/feedback';
 import { ActivityLogModal } from './ActivityLogModal';
@@ -336,6 +337,11 @@ export function Dashboard({
     [deviceInfo, canTopology]
   );
 
+  const vbatGateConfig = useMemo(
+    () => resolveDevice12vGateConfig(deviceInfo),
+    [deviceInfo]
+  );
+
   const systemStatus = useMemo<SystemStatusSnapshot>(
     () => ({
       device_id: deviceInfo.id,
@@ -344,6 +350,9 @@ export function Dashboard({
       hardware_listen_only: false,
       mitm_bridge_enabled: mitmBridgeEnabled,
       gvret_clients: 0,
+      min_12v_gate_enabled: vbatGateConfig.min12vGateEnabled,
+      min_12v_gate_voltage: vbatGateConfig.min12vGateVoltage,
+      low_vbat_cutoff_volts: vbatGateConfig.lowVbatCutoffVolts,
       vbat_volts: deviceInfo.vbat,
       can_do_version: catalogVersion || deviceInfo.cat_ver,
       twai_state: 'RUNNING',
@@ -353,7 +362,16 @@ export function Dashboard({
       rx_overrun_count: 0,
       bus_error_count: 0,
     }),
-    [catalogVersion, deviceInfo.cat_ver, deviceInfo.id, deviceInfo.vbat, mitmBridgeEnabled]
+    [
+      catalogVersion,
+      deviceInfo.cat_ver,
+      deviceInfo.id,
+      deviceInfo.vbat,
+      mitmBridgeEnabled,
+      vbatGateConfig.lowVbatCutoffVolts,
+      vbatGateConfig.min12vGateEnabled,
+      vbatGateConfig.min12vGateVoltage,
+    ]
   );
 
   const isRemoteMode = transportMode !== 'ble';
@@ -761,6 +779,8 @@ export function Dashboard({
             activeVehicle={vehicle}
             unitSystem={unitSystem}
             systemStatus={systemStatus}
+            min12vGateVoltage={vbatGateConfig.min12vGateVoltage}
+            min12vGateEnabled={vbatGateConfig.min12vGateEnabled}
             canTopology={canTopology}
             mitmBridgeEnabled={mitmBridgeEnabled}
             externalTransport={activeTransport}
@@ -992,6 +1012,8 @@ export function Dashboard({
         connected={!disconnected && client.isAuthenticated}
         busy={paakBusy}
         error={paakError}
+        min12vGateEnabled={vbatGateConfig.min12vGateEnabled}
+        lowVbatCutoffVolts={vbatGateConfig.lowVbatCutoffVolts}
         onToggleEnabled={(enabled) => void onUpdatePaakSettings({ enabled }, true)}
         onToggleAutoLock={(autoLock) => void onUpdatePaakSettings({ autoLock }, true)}
         onToggleAutoUnlock={(autoUnlock) => void onUpdatePaakSettings({ autoUnlock }, true)}

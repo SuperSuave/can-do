@@ -134,7 +134,7 @@ export const PayloadByteEditor: React.FC<PayloadByteEditorProps> = ({
   };
 
   return (
-    <div className="space-y-2 p-3 rounded-xl bg-surface-secondary border border-border">
+    <div className="space-y-2.5 p-3 rounded-xl dash-tactile-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {label && (
           <span className="text-xs font-semibold uppercase tracking-wider text-foreground">
@@ -149,13 +149,13 @@ export const PayloadByteEditor: React.FC<PayloadByteEditorProps> = ({
           >
             Reset all to *
           </button>
-          <div className="inline-flex items-center p-0.5 rounded-lg bg-surface-tertiary border border-border shrink-0">
+          <div className="inline-flex items-center p-0.5 rounded-lg dash-tactile-well shrink-0">
             <button
               type="button"
               onClick={() => handleSwitchMode(false)}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                 !isAdvanced
-                  ? 'bg-accent-soft text-accent-soft-foreground border border-accent/40 font-semibold shadow-sm'
+                  ? 'tactile-segment-active text-accent font-semibold'
                   : 'text-muted hover:text-foreground border border-transparent'
               }`}
             >
@@ -166,7 +166,7 @@ export const PayloadByteEditor: React.FC<PayloadByteEditorProps> = ({
               onClick={() => handleSwitchMode(true)}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                 isAdvanced
-                  ? 'bg-accent-soft text-accent-soft-foreground border border-accent/40 font-semibold shadow-sm'
+                  ? 'tactile-segment-active text-accent font-semibold'
                   : 'text-muted hover:text-foreground border border-transparent'
               }`}
             >
@@ -188,7 +188,7 @@ export const PayloadByteEditor: React.FC<PayloadByteEditorProps> = ({
             onChange={e => handleRawChange(e.target.value)}
             onBlur={handleRawBlur}
             placeholder="e.g. * * * * * F8 * *"
-            className="w-full px-3 py-2 rounded-lg bg-surface-tertiary border border-border font-mono text-sm text-accent focus:outline-none focus:border-focus"
+            className="w-full px-3 py-2 rounded-lg border font-mono text-sm text-accent focus:outline-none focus:border-focus"
           />
           <p className="text-xs text-muted">
             Enter space-separated hex bytes or wildcards (<code className="text-warning">*</code>).
@@ -217,8 +217,8 @@ export const PayloadByteEditor: React.FC<PayloadByteEditorProps> = ({
                   title={`Byte D${idx + 1} (leave empty for *)`}
                   className={`w-full text-center px-0.5 sm:px-1 py-1.5 rounded-lg font-mono text-xs transition border focus:outline-none min-w-0 ${
                     hasValue
-                      ? 'bg-accent-soft text-accent-soft-foreground border-accent/60 font-semibold'
-                      : 'bg-surface-tertiary text-muted border-border hover:border-border-secondary placeholder:text-muted/60'
+                      ? 'bg-accent-soft text-accent-soft-foreground border-accent/60 font-semibold shadow-xs'
+                      : 'text-muted placeholder:text-muted/60'
                   }`}
                 />
               </div>

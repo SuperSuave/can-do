@@ -394,12 +394,13 @@ export class NativeSecureCredentialStore implements CredentialStore {
 
 export class CapacitorAppStateStore implements AppStateStore {
   private readonly isNative: boolean;
+  private settingsWriteChain: Promise<unknown> = Promise.resolve();
 
   constructor(isNative = Capacitor.isNativePlatform()) {
     this.isNative = isNative;
   }
 
-  private async readPref(key: string): Promise<string | null> {
+  protected async readPref(key: string): Promise<string | null> {
     if (this.isNative) {
       const { value } = await Preferences.get({ key });
       return value;
@@ -408,7 +409,7 @@ export class CapacitorAppStateStore implements AppStateStore {
     return globalThis.localStorage.getItem(key);
   }
 
-  private async writePref(key: string, value: string): Promise<void> {
+  protected async writePref(key: string, value: string): Promise<void> {
     if (this.isNative) {
       await Preferences.set({ key, value });
       return;
@@ -429,17 +430,25 @@ export class CapacitorAppStateStore implements AppStateStore {
   }
 
   async saveSettings(patch: Partial<MobileSettings>): Promise<MobileSettings> {
-    const current = await this.getSettings();
-    const merged: MobileSettings = {
-      ...current,
-      ...patch,
-      onboardingCompletedDevices: patch.onboardingCompletedDevices ?? current.onboardingCompletedDevices,
-      paak: patch.paak ? { ...current.paak, ...patch.paak } : { ...current.paak },
-      remote: patch.remote ? { ...current.remote, ...patch.remote } : { ...current.remote },
-      driving: patch.driving ? { ...current.driving, ...patch.driving } : { ...current.driving },
+    const run = async (): Promise<MobileSettings> => {
+      const current = await this.getSettings();
+      const merged: MobileSettings = {
+        ...current,
+        ...patch,
+        onboardingCompletedDevices: patch.onboardingCompletedDevices ?? current.onboardingCompletedDevices,
+        paak: patch.paak ? { ...current.paak, ...patch.paak } : { ...current.paak },
+        remote: patch.remote ? { ...current.remote, ...patch.remote } : { ...current.remote },
+        driving: patch.driving ? { ...current.driving, ...patch.driving } : { ...current.driving },
+        chargingStatus: patch.chargingStatus
+          ? { ...current.chargingStatus, ...patch.chargingStatus }
+          : { ...current.chargingStatus },
+      };
+      await this.writePref(PREF_SETTINGS_KEY, JSON.stringify(merged));
+      return merged;
     };
-    await this.writePref(PREF_SETTINGS_KEY, JSON.stringify(merged));
-    return merged;
+    const next = this.settingsWriteChain.then(run, run);
+    this.settingsWriteChain = next.catch(() => undefined);
+    return next;
   }
 
   async getCatalogCache(deviceId: string, scope: CatalogScope): Promise<CachedCatalogSummary | null> {

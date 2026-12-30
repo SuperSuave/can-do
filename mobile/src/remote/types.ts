@@ -18,6 +18,12 @@ export interface RemoteDeviceMeta {
   fw: string;
   catVer: string;
   vbat: number;
+  /** Whether the device's 12V battery protection cut-off is enabled (omitted when unknown). */
+  min_12v_gate_enabled?: boolean;
+  /** Configured 12V gate threshold in volts (omitted when unknown). */
+  min_12v_gate_voltage?: number;
+  /** Configured emergency deep-sleep 12V cut-off in volts (0 when disabled; omitted when unknown). */
+  low_vbat_cutoff_volts?: number;
   ip: string;
   mdns: string;
   /** Logical bus on CAN 0 (reported by LAN status and MQTT status/info; omitted when unknown). */

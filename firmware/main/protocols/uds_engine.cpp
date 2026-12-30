@@ -115,6 +115,12 @@ static uds_config_t get_config_snapshot(void) {
     return s_config;
 }
 
+void uds_engine_get_12v_gate_config(bool* enabled_out, float* min_voltage_out) {
+    const uds_config_t cfg = get_config_snapshot();
+    if (enabled_out) *enabled_out = cfg.gate_12v_enabled;
+    if (min_voltage_out) *min_voltage_out = cfg.min_12v_gate_voltage;
+}
+
 bool uds_engine_is_vehicle_awake(void) {
     // 1. Physical 12V hardware rail (or fresh <10s CAN 0x1CF) fallback: If LDC is active (>= 13.2V), vehicle HV system is ON
     if (vbat_sensor_is_fresh() && vbat_sensor_get_last() >= 13.2f) {

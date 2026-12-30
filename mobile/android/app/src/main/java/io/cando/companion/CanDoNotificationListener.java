@@ -86,6 +86,12 @@ public class CanDoNotificationListener extends NotificationListenerService {
                 return;
             }
 
+            if (NavNotificationParser.isTransientStatusText(title, text)) {
+                // Keep the current HUD maneuver engaged during brief route recalculation or GPS dips
+                // rather than flashing HUD guidance off mid-route.
+                return;
+            }
+
             String sbnKey = sbn.getKey() != null ? sbn.getKey() : "";
             if (!activeGuidance) {
                 // Google Maps keeps its ID=1 notification alive in idle free-drive mode
@@ -187,7 +193,8 @@ public class CanDoNotificationListener extends NotificationListenerService {
             return false;
         }
 
-        if (NavNotificationParser.isIdlePlaceholderText(title, text)) {
+        if (NavNotificationParser.isTransientStatusText(title, text)
+            || NavNotificationParser.isIdlePlaceholderText(title, text)) {
             return false;
         }
 

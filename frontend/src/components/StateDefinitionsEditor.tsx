@@ -238,7 +238,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
   };
 
   return (
-    <div className="p-4 sm:p-5 rounded-[12px] bg-surface border border-border space-y-5">
+    <div className="p-4 sm:p-5 rounded-xl dash-tactile-card space-y-5">
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-separator">
         <div>
@@ -264,7 +264,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
           <button
             type="button"
             onClick={handleAddState}
-            className="px-3 py-1.5 rounded-[8px] bg-accent hover:bg-accent-hover text-accent-foreground text-xs font-semibold transition flex items-center gap-1.5 shadow-sm"
+            className="dash-tactile-raised-accent px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-accent-foreground border border-accent text-xs font-semibold transition flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add state</span>
@@ -274,7 +274,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
 
       {/* State List */}
       {options.length === 0 ? (
-        <div className="p-8 text-center border-2 border-dashed border-border rounded-[12px] bg-surface-secondary space-y-3">
+        <div className="p-8 text-center border-2 border-dashed rounded-xl dash-tactile-well space-y-3">
           <Layers className="w-8 h-8 text-muted mx-auto" />
           <div>
             <p className="text-sm font-semibold text-foreground">
@@ -288,7 +288,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
             <button
               type="button"
               onClick={handleAddState}
-              className="px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-accent-foreground text-xs font-semibold flex items-center gap-1.5 transition"
+              className="dash-tactile-raised-accent px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-accent-foreground border border-accent text-xs font-semibold flex items-center gap-1.5 transition"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add first state</span>
@@ -300,27 +300,27 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
           {options.map((opt, idx) => (
             <div
               key={idx}
-              className={`p-4 rounded-[12px] bg-surface-secondary border transition ${opt.default
-                ? 'border-accent/60 shadow-sm'
-                : 'border-border'
-                } space-y-3.5`}
+              className={`p-4 rounded-xl dash-tactile-card transition space-y-3.5 ${opt.default
+                ? 'ring-1 ring-accent/55'
+                : ''
+                }`}
             >
               {/* State Header Bar */}
               <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3.5 border-b border-separator">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-6 h-6 rounded-full bg-surface-tertiary border border-border flex items-center justify-center text-xs font-mono font-bold text-accent shrink-0">
+                  <span className="w-6 h-6 rounded-full dash-tactile-well flex items-center justify-center text-xs font-mono font-bold text-accent shrink-0">
                     {idx + 1}
                   </span>
                   <span className="text-xs font-bold text-foreground tracking-tight truncate">
                     {opt.label || `State #${idx + 1}`}
                   </span>
                   {opt.state_value !== undefined && opt.state_value !== '' && (
-                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-surface-tertiary text-accent border border-border shrink-0">
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded-md dash-tactile-well text-accent shrink-0">
                       Code: {opt.state_value}
                     </span>
                   )}
                   {opt.default && (
-                    <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-accent-soft text-accent-soft-foreground border border-accent/40 shrink-0">
+                    <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-accent-soft text-accent-soft-foreground border border-accent/40 shrink-0">
                       Default
                     </span>
                   )}
@@ -329,9 +329,9 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   {/* Default Radio */}
                   <label
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-xs cursor-pointer border transition ${opt.default
-                      ? 'bg-accent-soft text-accent-soft-foreground border-accent/40 font-semibold'
-                      : 'bg-surface-tertiary text-muted border-border hover:text-foreground'
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs cursor-pointer transition ${opt.default
+                      ? 'bg-accent-soft text-accent-soft-foreground border border-accent/45 font-semibold dash-tactile-raised-accent'
+                      : 'dash-tactile-btn text-muted hover:text-foreground'
                       }`}
                     title="Make this the default state"
                   >
@@ -350,7 +350,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                     type="button"
                     disabled={idx === 0}
                     onClick={() => handleMoveState(idx, idx - 1)}
-                    className="p-1 text-muted hover:text-foreground disabled:opacity-30 rounded hover:bg-default-hover transition"
+                    className="dash-tactile-icon-btn w-7 h-7 flex items-center justify-center text-muted hover:text-foreground disabled:opacity-30 rounded-lg transition"
                     title="Move state up"
                   >
                     <ChevronUp className="w-4 h-4" />
@@ -359,7 +359,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                     type="button"
                     disabled={idx === options.length - 1}
                     onClick={() => handleMoveState(idx, idx + 1)}
-                    className="p-1 text-muted hover:text-foreground disabled:opacity-30 rounded hover:bg-default-hover transition"
+                    className="dash-tactile-icon-btn w-7 h-7 flex items-center justify-center text-muted hover:text-foreground disabled:opacity-30 rounded-lg transition"
                     title="Move state down"
                   >
                     <ChevronDown className="w-4 h-4" />
@@ -369,7 +369,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => handleDuplicateState(idx)}
-                    className="p-1 text-muted hover:text-accent rounded hover:bg-default-hover transition"
+                    className="dash-tactile-icon-btn w-7 h-7 flex items-center justify-center text-muted hover:text-accent rounded-lg transition"
                     title="Duplicate state"
                   >
                     <Copy className="w-3.5 h-3.5" />
@@ -379,7 +379,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => handleRemoveState(idx)}
-                    className="p-1 text-muted hover:text-danger rounded hover:bg-danger-soft transition"
+                    className="dash-tactile-icon-btn w-7 h-7 flex items-center justify-center text-muted hover:text-danger rounded-lg transition"
                     title="Delete state"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -398,7 +398,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                     placeholder="e.g. Park (P), Drive (D), Driver Door Open, High Heat"
                     value={opt.label}
                     onChange={e => handleUpdateState(idx, { label: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border text-foreground placeholder:text-field-placeholder font-medium text-xs focus:outline-none focus:border-focus"
+                    className="w-full px-3 py-1.5 rounded-lg border text-foreground placeholder:text-field-placeholder font-medium text-xs focus:outline-none focus:border-focus"
                   />
                 </div>
 
@@ -412,7 +412,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                     placeholder="e.g. 0x00, 0x05, 1, 0"
                     value={opt.state_value ?? ''}
                     onChange={e => handleUpdateState(idx, { state_value: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border font-mono text-accent placeholder:text-field-placeholder text-xs focus:outline-none focus:border-focus"
+                    className="w-full px-3 py-1.5 rounded-lg border font-mono text-accent placeholder:text-field-placeholder text-xs focus:outline-none focus:border-focus"
                   />
                 </div>
 
@@ -423,7 +423,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                   <select
                     value={opt.requires_feature || ''}
                     onChange={e => handleUpdateState(idx, { requires_feature: e.target.value || undefined })}
-                    className="w-full px-2.5 py-1.5 rounded-[8px] bg-surface-tertiary border border-border text-xs text-foreground focus:outline-none focus:border-focus"
+                    className="w-full px-2.5 py-1.5 rounded-lg border text-xs text-foreground focus:outline-none focus:border-focus"
                   >
                     <option value="">None (always available)</option>
                     {knownFeatures.map(feat => (
@@ -446,7 +446,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                     placeholder="e.g. Vehicle transmission locked in Park"
                     value={opt.description || ''}
                     onChange={e => handleUpdateState(idx, { description: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border text-foreground placeholder:text-field-placeholder text-xs focus:outline-none focus:border-focus"
+                    className="w-full px-3 py-1.5 rounded-lg border text-foreground placeholder:text-field-placeholder text-xs focus:outline-none focus:border-focus"
                   />
                 </div>
 
@@ -459,7 +459,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                     placeholder="e.g. Transmission: Park"
                     value={opt.popup || ''}
                     onChange={e => handleUpdateState(idx, { popup: e.target.value })}
-                    className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border text-foreground placeholder:text-field-placeholder text-xs focus:outline-none focus:border-focus"
+                    className="w-full px-3 py-1.5 rounded-lg border text-foreground placeholder:text-field-placeholder text-xs focus:outline-none focus:border-focus"
                   />
                 </div>
               </div>
@@ -518,7 +518,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                   const currentMode = actionTabMap[idx] || (hasSteps ? 'steps' : 'single');
 
                   return (
-                    <div className="mt-2 p-3 sm:p-4 rounded-[10px] bg-surface-tertiary border border-border space-y-4">
+                    <div className="mt-2 p-3 sm:p-4 rounded-xl dash-tactile-well space-y-4">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-separator">
                         <div>
                           <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
@@ -531,14 +531,14 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                         </div>
 
                         {/* Mode Selector Segmented Buttons */}
-                        <div className="inline-flex items-center p-0.5 rounded-lg bg-surface-tertiary border border-border text-xs self-start sm:self-auto shrink-0">
+                        <div className="inline-flex items-center p-0.5 rounded-lg dash-tactile-well text-xs self-start sm:self-auto shrink-0">
                           <button
                             type="button"
                             onClick={() => {
                               setActionTabMap(prev => ({ ...prev, [idx]: 'single' }));
                             }}
                             className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${currentMode === 'single'
-                              ? 'bg-accent-soft text-accent-soft-foreground border border-accent/40 font-semibold shadow-sm'
+                              ? 'tactile-segment-active text-accent font-semibold'
                               : 'text-muted hover:text-foreground border border-transparent'
                               }`}
                           >
@@ -556,7 +556,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                               }
                             }}
                             className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${currentMode === 'steps'
-                              ? 'bg-success-soft text-success-soft-foreground border border-success/40 font-semibold shadow-sm'
+                              ? 'tactile-segment-active text-success font-semibold'
                               : 'text-muted hover:text-foreground border border-transparent'
                               }`}
                           >
@@ -590,7 +590,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                 onChange={val => handleUpdateState(idx, { from_payload: val })}
                               />
 
-                              <div className="flex items-center justify-between gap-2 p-2 rounded bg-surface-secondary border border-border text-xs">
+                              <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg dash-tactile-card text-xs">
                                 <span className="text-foreground font-medium text-[11px]">Repeat count:</span>
                                 <div className="flex items-center gap-1">
                                   <DraftNumberInput
@@ -601,7 +601,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                     value={opt.repeat || 1}
                                     onCommit={repeat => handleUpdateState(idx, { repeat })}
                                     aria-label="Repeat count"
-                                    className="w-16 px-2 py-0.5 rounded bg-surface-tertiary border border-border font-mono text-xs text-warning text-center font-bold focus:outline-none focus:border-focus"
+                                    className="w-16 px-2 py-0.5 rounded-md border font-mono text-xs text-warning text-center font-bold focus:outline-none focus:border-focus"
                                   />
                                   <span className="text-[11px] text-muted">times</span>
                                 </div>
@@ -633,7 +633,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                       {/* Multi-Step Sequence Mode */}
                       {currentMode === 'steps' && (
                         <div className="space-y-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2 bg-surface-secondary p-2 rounded-lg border border-border text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2 dash-tactile-card p-2.5 rounded-xl text-xs">
                             <span className="text-[11px] text-foreground flex items-center gap-1.5">
                               <span className="w-2 h-2 rounded-full bg-success animate-pulse"></span>
                               <span>Messages are sent in order:</span>
@@ -645,7 +645,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                   setPastingOptIdx(pastingOptIdx === idx ? null : idx);
                                   setPasteStepText('');
                                 }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface-tertiary hover:bg-default-hover text-accent text-[11px] font-medium transition border border-border"
+                                className="dash-tactile-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-accent text-[11px] font-medium"
                               >
                                 <FileText className="w-3 h-3" />
                                 {pastingOptIdx === idx ? 'Close paste' : 'Paste message steps'}
@@ -653,14 +653,14 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleAddOptionStep(idx, false)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-success hover:bg-success-hover text-success-foreground text-[11px] font-semibold transition shadow-sm"
+                                className="dash-tactile-raised-accent inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-success hover:bg-success-hover text-success-foreground border border-success text-[11px] font-semibold"
                               >
-                                                                  <Plus className="w-3 h-3" /> Add message step
+                                <Plus className="w-3 h-3" /> Add message step
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleAddOptionStep(idx, true)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-warning-soft hover:opacity-90 text-warning-soft-foreground border border-warning/40 text-[11px] font-semibold transition shadow-sm"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-warning-soft hover:brightness-105 text-warning-soft-foreground border border-warning/40 text-[11px] font-semibold transition shadow-xs"
                               >
                                 <Clock className="w-3 h-3 text-warning" />
                                 Add Delay
@@ -670,7 +670,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
 
                           {/* Paste Box */}
                           {pastingOptIdx === idx && (
-                            <div className="p-3 rounded-lg bg-surface-secondary border border-accent/40 space-y-2">
+                            <div className="p-3 rounded-xl dash-tactile-card ring-1 ring-accent/40 space-y-2">
                               <div className="flex items-center justify-between text-xs">
                                 <span className="font-semibold text-accent flex items-center gap-1.5">
                                   <FileText className="w-3.5 h-3.5" /> Paste raw message steps (CAN ID, bytes, repeats, delays)
@@ -682,7 +682,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                 value={pasteStepText}
                                 onChange={e => setPasteStepText(e.target.value)}
                                 placeholder="Paste lines like:&#10;0x4F1: 00 C0 00 00 00 00 00 00 × 5 (500 ms dwell)&#10;0x4A2: 00 00 0C 00 00 00 00 00 × 3&#10;0x4A2: 00 03 FC 00 FF FF 00 00 × 3&#10;or standalone: Delay 500ms"
-                                className="w-full font-mono text-xs p-2 rounded bg-surface-tertiary border border-border text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
+                                className="w-full font-mono text-xs p-2 rounded-lg border text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
                               />
                               <div className="flex items-center justify-between text-xs">
                                 <span className="text-[11px] text-muted">
@@ -692,7 +692,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => setPastingOptIdx(null)}
-                                    className="px-2.5 py-1 text-muted hover:text-foreground transition text-xs"
+                                    className="dash-tactile-btn px-2.5 py-1 rounded-lg text-muted hover:text-foreground transition text-xs"
                                   >
                                     Cancel
                                   </button>
@@ -700,7 +700,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                     type="button"
                                     disabled={!pasteStepText.trim()}
                                     onClick={() => handleApplyPastedSteps(idx)}
-                                    className="px-3 py-1 rounded bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-foreground font-semibold transition text-xs"
+                                    className="dash-tactile-raised-accent px-3 py-1 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-50 text-accent-foreground border border-accent font-semibold transition text-xs"
                                   >
                                     Read and apply steps
                                   </button>
@@ -711,7 +711,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
 
                           {/* List of Steps */}
                           {(!opt.steps || opt.steps.length === 0) ? (
-                            <div className="text-center py-6 px-3 rounded-lg border border-dashed border-border bg-surface-secondary text-xs text-muted space-y-2">
+                            <div className="text-center py-6 px-3 rounded-xl border-dashed dash-tactile-card text-xs text-muted space-y-2">
                               <p>No message steps yet.</p>
                               <div className="flex items-center justify-center gap-2">
                                 <button
@@ -777,7 +777,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                             disabled={sIdx === 0}
                                             onClick={() => handleMoveOptionStep(idx, sIdx, sIdx - 1)}
                                             title="Move step up"
-                                            className="p-1 text-muted hover:text-foreground disabled:opacity-30 rounded hover:bg-default-hover transition"
+                                            className="dash-tactile-icon-btn w-6 h-6 flex items-center justify-center text-muted hover:text-foreground disabled:opacity-30 rounded-md transition"
                                           >
                                             <ArrowUp className="w-3.5 h-3.5" />
                                           </button>
@@ -786,7 +786,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                             disabled={sIdx === (opt.steps?.length || 1) - 1}
                                             onClick={() => handleMoveOptionStep(idx, sIdx, sIdx + 1)}
                                             title="Move step down"
-                                            className="p-1 text-muted hover:text-foreground disabled:opacity-30 rounded hover:bg-default-hover transition"
+                                            className="dash-tactile-icon-btn w-6 h-6 flex items-center justify-center text-muted hover:text-foreground disabled:opacity-30 rounded-md transition"
                                           >
                                             <ArrowDown className="w-3.5 h-3.5" />
                                           </button>
@@ -794,7 +794,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                             type="button"
                                             onClick={() => handleDuplicateOptionStep(idx, sIdx)}
                                             title="Duplicate step"
-                                            className="p-1 text-muted hover:text-accent rounded hover:bg-default-hover transition"
+                                            className="dash-tactile-icon-btn w-6 h-6 flex items-center justify-center text-muted hover:text-accent rounded-md transition"
                                           >
                                             <Copy className="w-3.5 h-3.5" />
                                           </button>
@@ -802,7 +802,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                             type="button"
                                             onClick={() => handleRemoveOptionStep(idx, sIdx)}
                                             title="Remove step"
-                                            className="p-1 text-muted hover:text-danger rounded hover:bg-danger-soft transition"
+                                            className="dash-tactile-icon-btn w-6 h-6 flex items-center justify-center text-muted hover:text-danger rounded-md transition"
                                           >
                                             <Trash2 className="w-3.5 h-3.5" />
                                           </button>
@@ -815,7 +815,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                 return (
                                   <div
                                     key={sIdx}
-                                    className="p-3 rounded-lg bg-surface-secondary border border-border space-y-2"
+                                    className="p-3 rounded-xl dash-tactile-card space-y-2"
                                   >
                                     <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
                                       <div className="flex items-center gap-2">
@@ -903,7 +903,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                           disabled={sIdx === 0}
                                           onClick={() => handleMoveOptionStep(idx, sIdx, sIdx - 1)}
                                           title="Move step up"
-                                          className="p-1 text-muted hover:text-foreground disabled:opacity-30 rounded hover:bg-default-hover transition"
+                                          className="dash-tactile-icon-btn w-6 h-6 flex items-center justify-center text-muted hover:text-foreground disabled:opacity-30 rounded-md transition"
                                         >
                                           <ArrowUp className="w-3.5 h-3.5" />
                                         </button>
@@ -912,7 +912,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                           disabled={sIdx === (opt.steps?.length || 1) - 1}
                                           onClick={() => handleMoveOptionStep(idx, sIdx, sIdx + 1)}
                                           title="Move step down"
-                                          className="p-1 text-muted hover:text-foreground disabled:opacity-30 rounded hover:bg-default-hover transition"
+                                          className="dash-tactile-icon-btn w-6 h-6 flex items-center justify-center text-muted hover:text-foreground disabled:opacity-30 rounded-md transition"
                                         >
                                           <ArrowDown className="w-3.5 h-3.5" />
                                         </button>
@@ -920,7 +920,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                           type="button"
                                           onClick={() => handleDuplicateOptionStep(idx, sIdx)}
                                           title="Duplicate step"
-                                          className="p-1 text-muted hover:text-accent rounded hover:bg-default-hover transition"
+                                          className="dash-tactile-icon-btn w-6 h-6 flex items-center justify-center text-muted hover:text-accent rounded-md transition"
                                         >
                                           <Copy className="w-3.5 h-3.5" />
                                         </button>
@@ -928,7 +928,7 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
                                           type="button"
                                           onClick={() => handleRemoveOptionStep(idx, sIdx)}
                                           title="Remove step"
-                                          className="p-1 text-muted hover:text-danger rounded hover:bg-danger-soft transition"
+                                          className="dash-tactile-icon-btn w-6 h-6 flex items-center justify-center text-muted hover:text-danger rounded-md transition"
                                         >
                                           <Trash2 className="w-3.5 h-3.5" />
                                         </button>
@@ -1003,9 +1003,9 @@ export const StateDefinitionsEditor: React.FC<StateDefinitionsEditorProps> = ({
             </span>
           </div>
 
-          <Table className="w-full text-left text-xs overflow-x-auto rounded-[10px] border border-border bg-surface-secondary">
+          <Table className="w-full text-left text-xs overflow-x-auto rounded-xl dash-tactile-card">
             <Table.Content aria-label="State summary table">
-              <Table.Header className="bg-surface-tertiary text-muted border-b border-border font-mono text-[11px]">
+              <Table.Header className="bg-surface-secondary/80 text-muted border-b border-separator font-mono text-[11px]">
                 <Table.Column id="idx" className="p-2.5">#</Table.Column>
                 <Table.Column id="label" isRowHeader className="p-2.5">State name</Table.Column>
                 <Table.Column id="rx" className="p-2.5">Read condition</Table.Column>

@@ -2084,6 +2084,8 @@ static esp_err_t api_file_upload_handler(httpd_req_t *req) {
         timezone_mgr_load_from_fs();
         config_server_load_preferences();
         power_mgr_load_preferences();
+        mqtt_mgr_publish_status_info();
+        ble_gatt_srv_request_adv_refresh();
     }
 
     char no_reboot_hdr[16] = {0};
@@ -2962,6 +2964,8 @@ static esp_err_t api_post_preferences_handler(httpd_req_t *req) {
     power_mgr_load_preferences();
     auto_updater_load_preferences();
     remote_climate_load_preferences();
+    mqtt_mgr_publish_status_info();
+    ble_gatt_srv_request_adv_refresh();
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, "{\"status\":\"success\",\"message\":\"Preferences saved to device.\"}");
     return ESP_OK;
@@ -3016,7 +3020,12 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
 #else
     cJSON_AddBoolToObject(root, "bt_modem_sleep", false);
 #endif
-    cJSON_AddNumberToObject(root, "low_vbat_cutoff_volts", static_cast<double>(power_mgr_get_low_vbat_cutoff()));
+    bool min_12v_gate_enabled = true;
+    float min_12v_gate_voltage = 12.2f;
+    uds_engine_get_12v_gate_config(&min_12v_gate_enabled, &min_12v_gate_voltage);
+    cJSON_AddBoolToObject(root, "min_12v_gate_enabled", min_12v_gate_enabled);
+    cJSON_AddNumberToObject(root, "min_12v_gate_voltage", std::round(static_cast<double>(min_12v_gate_voltage) * 100.0) / 100.0);
+    cJSON_AddNumberToObject(root, "low_vbat_cutoff_volts", std::round(static_cast<double>(power_mgr_get_low_vbat_cutoff()) * 100.0) / 100.0);
 
     // Free heap, PSRAM, VBAT, and uptime
     cJSON_AddNumberToObject(root, "free_heap", esp_get_free_heap_size());

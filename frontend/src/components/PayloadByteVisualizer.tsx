@@ -52,18 +52,18 @@ export const PayloadByteVisualizer: React.FC<PayloadByteVisualizerProps> = ({
 
   const getByteStyle = (token: string) => {
     if (token === '*') {
-      return 'bg-surface-tertiary text-muted border-border font-mono';
+      return 'dash-tactile-card text-muted font-mono';
     }
     if (token === 'VAR') {
-      return 'bg-accent/20 text-accent border-accent/60 font-mono font-bold ring-1 ring-accent/30';
+      return 'bg-accent/20 text-accent border border-accent/60 font-mono font-bold ring-1 ring-accent/30 dash-tactile-raised-accent';
     }
     if (token.startsWith('!')) {
-      return 'bg-danger-soft text-danger-soft-foreground border-danger/40 font-mono font-semibold';
+      return 'bg-danger-soft text-danger-soft-foreground border border-danger/45 font-mono font-semibold shadow-xs';
     }
     if (token.includes('*')) {
-      return 'bg-warning-soft text-warning-soft-foreground border-warning/40 font-mono';
+      return 'bg-warning-soft text-warning-soft-foreground border border-warning/45 font-mono shadow-xs';
     }
-    return 'bg-accent-soft text-accent-soft-foreground border-accent/40 font-mono font-semibold';
+    return 'bg-accent-soft text-accent-soft-foreground border border-accent/45 font-mono font-semibold shadow-xs';
   };
 
   const renderByteRow = (tokens: string[], label?: string) => {
@@ -88,7 +88,7 @@ export const PayloadByteVisualizer: React.FC<PayloadByteVisualizerProps> = ({
             return (
               <div key={idx} className="flex flex-col items-center gap-1">
                 <div
-                  className={`w-full flex items-center justify-center rounded-lg border ${getByteStyle(
+                  className={`w-full flex items-center justify-center rounded-lg ${getByteStyle(
                     token
                   )} transition-colors ${
                     compact
@@ -116,7 +116,7 @@ export const PayloadByteVisualizer: React.FC<PayloadByteVisualizerProps> = ({
     const toTokens = parseTokens(toPayload);
 
     return (
-      <div className={`flex ${compact ? 'flex-col' : 'flex-col lg:flex-row'} items-start ${compact ? '' : 'lg:items-center'} gap-2 sm:gap-3 bg-surface-secondary p-2 sm:p-2.5 rounded-lg border border-border min-w-0`}>
+      <div className={`flex ${compact ? 'flex-col' : 'flex-col lg:flex-row'} items-start ${compact ? '' : 'lg:items-center'} gap-2 sm:gap-3 dash-tactile-well p-2.5 sm:p-3 rounded-xl min-w-0`}>
         <div className="flex-1 w-full min-w-0">
           {renderByteRow(fromTokens, 'From (Idle / Off)')}
         </div>
@@ -133,7 +133,7 @@ export const PayloadByteVisualizer: React.FC<PayloadByteVisualizerProps> = ({
   if (matchPayload) {
     const matchTokens = parseTokens(matchPayload);
     return (
-      <div className="bg-surface-secondary p-2.5 rounded-lg border border-border">
+      <div className="dash-tactile-well p-3 rounded-xl">
         {renderByteRow(matchTokens, 'Match Pattern')}
       </div>
     );
@@ -143,7 +143,7 @@ export const PayloadByteVisualizer: React.FC<PayloadByteVisualizerProps> = ({
   if (payload) {
     const tokens = parseTokens(payload);
     return (
-      <div className="bg-surface-secondary p-2.5 rounded-lg border border-border">
+      <div className="dash-tactile-well p-3 rounded-xl">
         {renderByteRow(tokens, 'TX Payload')}
       </div>
     );
@@ -158,7 +158,7 @@ export const PayloadByteVisualizer: React.FC<PayloadByteVisualizerProps> = ({
       return `0x${(Number(val) & 0xFF).toString(16).toUpperCase().padStart(2, '0')}`;
     });
     return (
-      <div className="bg-surface-secondary p-2.5 rounded-lg border border-border space-y-2">
+      <div className="dash-tactile-well p-3 rounded-xl space-y-2">
         {numericRange && (
           <div className="flex items-center justify-between text-xs font-mono text-accent-soft-foreground px-1">
             <span>Range: {numericRange.min}{numericRange.unit || ''} to {numericRange.max}{numericRange.unit || ''}</span>

@@ -154,6 +154,13 @@ public final class NavNotificationParser {
         return packageName != null && NAV_PACKAGES.contains(packageName);
     }
 
+    public static boolean isTransientStatusText(String title, String text) {
+        String t = clean(title).toLowerCase(Locale.US);
+        return t.startsWith("rerouting")
+            || t.startsWith("recalculating")
+            || t.startsWith("searching for gps");
+    }
+
     public static boolean isIdlePlaceholderText(String title, String text) {
         String t = clean(title).toLowerCase(Locale.US);
         String tx = clean(text).toLowerCase(Locale.US);
@@ -161,9 +168,7 @@ public final class NavNotificationParser {
         return t.startsWith("starting navigation")
             || t.startsWith("driving with google maps")
             || t.equals("google maps")
-            || t.equals("navigation")
-            || t.equals("rerouting")
-            || t.startsWith("searching for gps");
+            || t.equals("navigation");
     }
 
     /**

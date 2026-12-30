@@ -398,3 +398,26 @@ test('connect() recovers from empty 0-byte DEVICE_INFO on paired devices and rep
     /empty or truncated \(0 bytes\)/i
   );
 });
+
+test('connect() and readDeviceInfo() surface configured 12V gate and cut-off settings over BLE', async () => {
+  const transport = new MockBleTransport({ scenario: 'unprovisioned', latencyMs: 1 });
+  transport.set12vGateConfig({
+    enabled: true,
+    minGateVoltage: 11.7,
+    lowVbatCutoffVolts: 11.1,
+    vbat: 11.9,
+  });
+  const client = new CanDoBleClient(transport, new MemoryCredentialStore(), new MemoryAppStateStore());
+  const conn = await client.connect(transport.getBleDeviceId());
+  assert.equal(conn.deviceInfo.min_12v_gate_enabled, true);
+  assert.equal(conn.deviceInfo.min_12v_gate_voltage, 11.7);
+  assert.equal(conn.deviceInfo.low_vbat_cutoff_volts, 11.1);
+  assert.equal(conn.deviceInfo.vbat, 11.9);
+
+  // Device updates preference to disable 12V gate -> next readDeviceInfo reflects it
+  transport.set12vGateConfig({ enabled: false });
+  const refreshed = await client.readDeviceInfo();
+  assert.equal(refreshed.min_12v_gate_enabled, false);
+  assert.equal(refreshed.low_vbat_cutoff_volts, 0);
+  await client.disconnect();
+});

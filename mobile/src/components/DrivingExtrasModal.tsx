@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Car,
@@ -58,6 +58,9 @@ export function DrivingExtrasModal({
   onClose,
 }: DrivingExtrasModalProps) {
   const [draft, setDraft] = useState<DrivingExtrasSettings>(settings);
+  const draftRef = useRef<DrivingExtrasSettings>(settings);
+  const wasOpenRef = useRef(false);
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [tokenInput, setTokenInput] = useState('');
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [clearToken, setClearToken] = useState(false);
@@ -67,30 +70,62 @@ export function DrivingExtrasModal({
   const [liveStatus, setLiveStatus] = useState<DrivingExtrasNativeStatus>(nativeStatus);
   const [debugLogCount, setDebugLogCount] = useState<number>(nativeStatus.navDebugLogCount ?? 0);
 
+  // Only hydrate local form state when the modal transitions from closed -> open.
+  // Never wipe toggled switches when nativeStatus or unrelated app settings refresh
+  // while the modal is open (e.g., returning from Notification Access settings).
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+    draftRef.current = settings;
     setDraft(settings);
     setTokenInput('');
     setApiKeyInput('');
     setClearToken(false);
     setClearApiKey(false);
     setFeedback(null);
+  }, [open, settings]);
+
+  useEffect(() => {
+    if (!open) return;
     setLiveStatus(nativeStatus);
     setDebugLogCount(nativeStatus.navDebugLogCount ?? 0);
     if (nativeStatus.platform === 'android') {
+      let cancelled = false;
       void DrivingExtrasBridge.getStatus().then((st) => {
+        if (cancelled) return;
         setLiveStatus(st);
         setDebugLogCount(st.navDebugLogCount ?? 0);
       });
+      return () => {
+        cancelled = true;
+      };
     }
-  }, [open, settings, nativeStatus]);
+  }, [open, nativeStatus]);
+
+  const commitSettingPatch = (patch: Partial<DrivingExtrasSettings>) => {
+    const next: DrivingExtrasSettings = { ...draftRef.current, ...patch };
+    draftRef.current = next;
+    setDraft(next);
+    saveQueueRef.current = saveQueueRef.current
+      .then(async () => {
+        await onSave(next, null, null);
+      })
+      .catch(() => {
+        setFeedback('Could not save driving setting. Please try again.');
+      });
+  };
 
   const handleSave = async () => {
     setSaving(true);
     try {
+      await saveQueueRef.current;
       const tokenUpdate = clearToken ? '' : tokenInput.trim().length > 0 ? tokenInput.trim() : null;
       const apiUpdate = clearApiKey ? '' : apiKeyInput.trim().length > 0 ? apiKeyInput.trim() : null;
-      await onSave(draft, tokenUpdate, apiUpdate);
+      await onSave(draftRef.current, tokenUpdate, apiUpdate);
       onClose();
     } finally {
       setSaving(false);
@@ -141,22 +176,22 @@ export function DrivingExtrasModal({
               <Navigation className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
               Head-up display &amp; dashboard popups (Bluetooth)
             </p>
-            {nativeStatus.platform === 'android' && (
+            {liveStatus.platform === 'android' && (
               <span
                 className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
                 style={{
-                  backgroundColor: nativeStatus.notificationAccessGranted
+                  backgroundColor: liveStatus.notificationAccessGranted
                     ? 'color-mix(in oklch, var(--success) 16%, transparent)'
                     : 'color-mix(in oklch, var(--warning) 18%, transparent)',
-                  color: nativeStatus.notificationAccessGranted ? 'var(--success)' : 'var(--warning)',
+                  color: liveStatus.notificationAccessGranted ? 'var(--success)' : 'var(--warning)',
                 }}
               >
-                {nativeStatus.notificationAccessGranted ? 'Access Granted' : 'Permission Needed'}
+                {liveStatus.notificationAccessGranted ? 'Access Granted' : 'Permission Needed'}
               </span>
             )}
           </div>
 
-          {nativeStatus.platform === 'android' && !nativeStatus.notificationAccessGranted && (
+          {liveStatus.platform === 'android' && !liveStatus.notificationAccessGranted && (
             <button
               type="button"
               onClick={onOpenNotificationSettings}
@@ -175,7 +210,7 @@ export function DrivingExtrasModal({
               </p>
             </div>
             {renderToggle(draft.navForwardingEnabled, () =>
-              setDraft((p) => ({ ...p, navForwardingEnabled: !p.navForwardingEnabled }))
+              commitSettingPatch({ navForwardingEnabled: !draft.navForwardingEnabled })
             )}
           </div>
 
@@ -190,7 +225,7 @@ export function DrivingExtrasModal({
               </p>
             </div>
             {renderToggle(draft.mediaPopupEnabled, () =>
-              setDraft((p) => ({ ...p, mediaPopupEnabled: !p.mediaPopupEnabled }))
+              commitSettingPatch({ mediaPopupEnabled: !draft.mediaPopupEnabled })
             )}
           </div>
 
@@ -233,7 +268,7 @@ export function DrivingExtrasModal({
             </button>
           </div>
 
-          {nativeStatus.platform === 'android' && (
+          {liveStatus.platform === 'android' && (
             <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/10">
               <button
                 type="button"
@@ -278,7 +313,7 @@ export function DrivingExtrasModal({
               A Better Routeplanner (ABRP) live data
             </p>
             {renderToggle(draft.abrpEnabled, () =>
-              setDraft((p) => ({ ...p, abrpEnabled: !p.abrpEnabled }))
+              commitSettingPatch({ abrpEnabled: !draft.abrpEnabled })
             )}
           </div>
           <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
@@ -355,7 +390,7 @@ export function DrivingExtrasModal({
                   <button
                     key={sec}
                     type="button"
-                    onClick={() => setDraft((p) => ({ ...p, abrpIntervalSec: sec }))}
+                    onClick={() => commitSettingPatch({ abrpIntervalSec: sec })}
                     className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
                       active ? 'mobile-primary-btn' : 'dash-tactile-btn'
                     }`}
@@ -370,7 +405,7 @@ export function DrivingExtrasModal({
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium">Include phone GPS location</span>
             {renderToggle(draft.abrpIncludeGps, () =>
-              setDraft((p) => ({ ...p, abrpIncludeGps: !p.abrpIncludeGps }))
+              commitSettingPatch({ abrpIncludeGps: !draft.abrpIncludeGps })
             )}
           </div>
 
@@ -426,7 +461,7 @@ export function DrivingExtrasModal({
             onClick={onClose}
             className="dash-tactile-btn px-3.5 py-2 rounded-xl text-xs font-semibold"
           >
-            Cancel
+            Close
           </button>
           <button
             type="button"

@@ -877,7 +877,14 @@ static uint8_t compute_adv_flags_and_refresh_info(void) {
         cJSON_AddBoolToObject(root, "wifi", wifi_up);
         cJSON_AddStringToObject(root, "ip", net.sta_ip.c_str());
         cJSON_AddStringToObject(root, "mdns", net.mdns_host.c_str());
+        bool min_12v_gate_enabled = true;
+        float min_12v_gate_voltage = 12.2f;
+        uds_engine_get_12v_gate_config(&min_12v_gate_enabled, &min_12v_gate_voltage);
+        const float low_vbat_cutoff = power_mgr_get_low_vbat_cutoff();
         cJSON_AddNumberToObject(root, "vbat", std::round(vbat * 100.0f) / 100.0f);
+        cJSON_AddBoolToObject(root, "min_12v_gate_enabled", min_12v_gate_enabled);
+        cJSON_AddNumberToObject(root, "min_12v_gate_voltage", std::round(min_12v_gate_voltage * 100.0f) / 100.0f);
+        cJSON_AddNumberToObject(root, "low_vbat_cutoff_volts", std::round(low_vbat_cutoff * 100.0f) / 100.0f);
         cJSON_AddStringToObject(root, "can0", logical_bus_to_str(topo.can0));
         cJSON_AddStringToObject(root, "can1", logical_bus_to_str(topo.can1));
         cJSON_AddBoolToObject(root, "mitm_bridge_enabled", g_mitm_bridge_enabled.load(std::memory_order_relaxed));

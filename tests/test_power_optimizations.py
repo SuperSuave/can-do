@@ -669,6 +669,20 @@ class TestPowerPolicyLogic(unittest.TestCase):
         core1_idle = (core1_now >= last_activity_ms) and ((core1_now - last_activity_ms) >= 15_000)
         self.assertFalse(core1_idle)
 
+    def test_12v_cutoff_settings_exposed_across_http_ble_and_mqtt(self) -> None:
+        uds_h = (MAIN_DIR / "protocols" / "uds_engine.h").read_text(encoding="utf-8")
+        uds_cpp = (MAIN_DIR / "protocols" / "uds_engine.cpp").read_text(encoding="utf-8")
+        api_cpp = (MAIN_DIR / "net" / "api.cpp").read_text(encoding="utf-8")
+        ble_cpp = (MAIN_DIR / "net" / "ble_gatt_srv.cpp").read_text(encoding="utf-8")
+        mqtt_cpp = (MAIN_DIR / "net" / "mqtt_mgr.cpp").read_text(encoding="utf-8")
+
+        self.assertIn("uds_engine_get_12v_gate_config", uds_h)
+        self.assertIn("void uds_engine_get_12v_gate_config", uds_cpp)
+        for label, src in (("api.cpp", api_cpp), ("ble_gatt_srv.cpp", ble_cpp), ("mqtt_mgr.cpp", mqtt_cpp)):
+            for key in ('"min_12v_gate_enabled"', '"min_12v_gate_voltage"', '"low_vbat_cutoff_volts"'):
+                self.assertIn(key, src, f"Missing {key} in {label}")
+            self.assertIn("uds_engine_get_12v_gate_config", src, f"Missing uds_engine_get_12v_gate_config in {label}")
+
 
 if __name__ == "__main__":
     unittest.main()

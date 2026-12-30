@@ -530,3 +530,68 @@ test('validateCommand validates network.mitm configuration and flags invalid rul
   assert.ok(warnIssues.some(i => i.type === 'warning' && /no forward or reverse block CAN IDs/i.test(i.message)));
 });
 
+test('validateCommand allows omitted or empty rx_buses on TX-only commands and requires non-empty rx_buses on RX-capable commands', () => {
+  const txOnlyOmitted = {
+    id: 'climate_blower_step_test',
+    name: 'Climate Blower Speed Step',
+    category: 'Climate & Comfort',
+    roles: ['action' as const],
+    network: {
+      bus: 0,
+      tx_buses: ['m_can' as const],
+      type: 'can_tx',
+      action_can_id: '0x49F',
+    },
+  };
+  assert.strictEqual(
+    validateCommand(txOnlyOmitted, DEFAULT_CATALOG).filter(i => i.type === 'error').length,
+    0,
+    'TX-only command without rx_buses should have no errors'
+  );
+
+  const txOnlyEmptyRx = {
+    ...txOnlyOmitted,
+    network: {
+      ...txOnlyOmitted.network,
+      rx_buses: [],
+    },
+  };
+  assert.strictEqual(
+    validateCommand(txOnlyEmptyRx, DEFAULT_CATALOG).filter(i => i.type === 'error').length,
+    0,
+    'TX-only command with empty rx_buses should have no errors'
+  );
+
+  const rxCapableEmptyRx = {
+    id: 'rx_status_test',
+    name: 'Door Locks Status',
+    category: 'Closures & Security',
+    roles: ['condition' as const],
+    state_can_id: '0x411',
+    network: {
+      type: 'can_rx',
+      state_can_id: '0x411',
+      rx_buses: [],
+    },
+  };
+  const rxEmptyErrors = validateCommand(rxCapableEmptyRx, DEFAULT_CATALOG).filter(i => i.type === 'error');
+  assert.ok(
+    rxEmptyErrors.some(e => e.field === 'network.rx_buses' && /non-empty for RX-capable/i.test(e.message)),
+    'RX-capable command with empty rx_buses should produce an error'
+  );
+
+  const invalidRxEntry = {
+    ...rxCapableEmptyRx,
+    network: {
+      ...rxCapableEmptyRx.network,
+      rx_buses: ['bogus_bus' as any],
+    },
+  };
+  const invalidEntryErrors = validateCommand(invalidRxEntry, DEFAULT_CATALOG).filter(i => i.type === 'error');
+  assert.ok(
+    invalidEntryErrors.some(e => e.field === 'network.rx_buses[0]'),
+    'Invalid rx_buses entry should produce an indexed error'
+  );
+});
+
+

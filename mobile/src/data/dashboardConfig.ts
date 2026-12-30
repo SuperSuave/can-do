@@ -166,7 +166,65 @@ export function parsePercentValue(raw?: string): number | null {
   return Math.max(0, Math.min(100, val));
 }
 
-export function getVbatHealth(vbat: number): {
+export interface Device12vGateConfig {
+  min12vGateEnabled: boolean;
+  min12vGateVoltage: number;
+  lowVbatCutoffVolts: number;
+}
+
+export const DEFAULT_MIN_12V_GATE_VOLTAGE = 12.2;
+export const DEFAULT_LOW_VBAT_CUTOFF_VOLTS = 11.5;
+
+/**
+ * Resolves the active 12V protection cut-off settings reported by the CAN Do device.
+ * Falls back cleanly to firmware defaults on older firmware that omits these fields,
+ * and infers disabled state when older firmware reports low_vbat_cutoff_volts === 0
+ * or min_12v_gate_voltage <= 0.
+ */
+export function resolveDevice12vGateConfig(
+  info?: Pick<
+    DeviceInfo,
+    'min_12v_gate_enabled' | 'min_12v_gate_voltage' | 'low_vbat_cutoff_volts'
+  > | null
+): Device12vGateConfig {
+  const rawVoltage =
+    typeof info?.min_12v_gate_voltage === 'number' && Number.isFinite(info.min_12v_gate_voltage)
+      ? info.min_12v_gate_voltage
+      : undefined;
+  const rawLowCutoff =
+    typeof info?.low_vbat_cutoff_volts === 'number' && Number.isFinite(info.low_vbat_cutoff_volts)
+      ? info.low_vbat_cutoff_volts
+      : undefined;
+
+  const min12vGateEnabled =
+    typeof info?.min_12v_gate_enabled === 'boolean'
+      ? info.min_12v_gate_enabled
+      : rawVoltage !== undefined && rawVoltage <= 0
+        ? false
+        : rawLowCutoff !== undefined
+          ? rawLowCutoff > 0
+          : true;
+
+  const min12vGateVoltage =
+    rawVoltage !== undefined && rawVoltage > 0 ? rawVoltage : DEFAULT_MIN_12V_GATE_VOLTAGE;
+
+  const lowVbatCutoffVolts = !min12vGateEnabled
+    ? 0
+    : rawLowCutoff !== undefined && rawLowCutoff >= 0
+      ? rawLowCutoff
+      : DEFAULT_LOW_VBAT_CUTOFF_VOLTS;
+
+  return {
+    min12vGateEnabled,
+    min12vGateVoltage,
+    lowVbatCutoffVolts,
+  };
+}
+
+export function getVbatHealth(
+  vbat: number,
+  gateConfig?: Partial<Pick<Device12vGateConfig, 'min12vGateEnabled' | 'min12vGateVoltage'>>
+): {
   label: string;
   tone: 'success' | 'warning' | 'danger';
   gateWarning?: string;
@@ -174,20 +232,33 @@ export function getVbatHealth(vbat: number): {
   if (!Number.isFinite(vbat) || vbat <= 0) {
     return { label: 'Reading…', tone: 'warning' };
   }
-  if (vbat >= 12.4) {
+  const gateEnabled = gateConfig?.min12vGateEnabled !== false;
+  const gateVoltage =
+    typeof gateConfig?.min12vGateVoltage === 'number' &&
+    Number.isFinite(gateConfig.min12vGateVoltage) &&
+    gateConfig.min12vGateVoltage > 0
+      ? gateConfig.min12vGateVoltage
+      : DEFAULT_MIN_12V_GATE_VOLTAGE;
+  const isGated = gateEnabled && vbat < gateVoltage;
+
+  if (vbat >= 12.4 && !isGated) {
     return { label: 'Healthy', tone: 'success' };
   }
   if (vbat >= 12.0) {
     return {
       label: 'Caution',
       tone: 'warning',
-      gateWarning: vbat < 12.2 ? 'Below 12.2V cut-off — battery checks and remote climate may pause' : undefined,
+      gateWarning: isGated
+        ? `Below ${gateVoltage.toFixed(1)}V cut-off — battery checks and remote climate may pause`
+        : undefined,
     };
   }
   return {
     label: 'Low 12V',
     tone: 'danger',
-    gateWarning: '12V battery low — remote commands gated to protect starter battery',
+    gateWarning: isGated
+      ? `Below ${gateVoltage.toFixed(1)}V cut-off — remote commands gated to protect starter battery`
+      : undefined,
   };
 }
 

@@ -38,11 +38,11 @@ const ROLE_ORDER: CommandRole[] = ['trigger', 'condition', 'action'];
 
 const ROLE_CONFIG: Record<
   CommandRole,
-  { label: string; color: 'warning' | 'accent' | 'success'; pillClass: string; Icon: React.FC<{ className?: string }> }
+  { label: string; color: 'warning' | 'accent' | 'success'; textClass: string; Icon: React.FC<{ className?: string }> }
 > = {
-  trigger: { label: 'Trigger', color: 'warning', pillClass: 'trig-pill', Icon: Radio },
-  condition: { label: 'Condition', color: 'accent', pillClass: 'cond-pill', Icon: Sliders },
-  action: { label: 'Action', color: 'success', pillClass: 'act-pill', Icon: Play }
+  trigger: { label: 'Trigger', color: 'warning', textClass: 'text-warning', Icon: Radio },
+  condition: { label: 'Condition', color: 'accent', textClass: 'text-accent', Icon: Sliders },
+  action: { label: 'Action', color: 'success', textClass: 'text-success', Icon: Play }
 };
 
 const getLeftBorderGradient = (command: Command) => {
@@ -177,14 +177,14 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
       <div className="flex flex-col gap-2.5 min-w-0">
         <div className="flex flex-wrap items-center gap-1 min-w-0">
           {rolesToDisplay.map(role => {
-            const { label, color, pillClass, Icon } = ROLE_CONFIG[role];
+            const { label, color, textClass, Icon } = ROLE_CONFIG[role];
             return (
               <Chip
                 key={role}
                 size="sm"
                 color={color}
                 variant="soft"
-                className={`${pillClass} inline-flex items-center gap-1 rounded-full !px-1.5 !py-0.5 text-[11px] font-bold uppercase tracking-wide leading-none shrink-0`}
+                className={`dash-tactile-well ${textClass} inline-flex items-center gap-1 rounded-full !px-2 !py-0.5 text-[11px] font-bold uppercase tracking-wide leading-none shrink-0`}
               >
                 <Icon className="w-2.5 h-2.5 shrink-0" />
                 <span>{label}</span>
@@ -216,22 +216,20 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
               className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold dash-tactile-well shrink-0"
               title={`Reads: ${rxLabel} (${availability.rxAvailable ? 'connected' : 'not connected'}) · Sends: ${txLabel} (${availability.txAvailable ? 'connected' : availability.txDimmedReason || 'not connected'})`}
             >
-              <span className={`inline-flex items-center gap-1 ${availability.rxAvailable ? 'text-foreground' : 'text-warning-soft-foreground'}`}>
+              <span className={`inline-flex items-center gap-1 ${availability.rxAvailable ? 'text-foreground' : 'text-warning'}`}>
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${availability.rxAvailable ? 'bg-success' : 'bg-warning'}`} />
                 <span>Reads: {rxLabel}</span>
               </span>
               <span className="text-muted">·</span>
-              <span className={`inline-flex items-center gap-1 ${availability.txAvailable ? 'text-foreground' : 'text-warning-soft-foreground'}`}>
+              <span className={`inline-flex items-center gap-1 ${availability.txAvailable ? 'text-foreground' : 'text-warning'}`}>
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${availability.txAvailable ? 'bg-success' : 'bg-warning'}`} />
                 <span>Sends: {txLabel}</span>
               </span>
             </span>
           ) : (
             <span
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold shrink-0 ${
-                unifiedWired
-                  ? 'dash-tactile-well text-foreground'
-                  : 'bg-warning-soft/50 text-warning-soft-foreground border border-warning/40'
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold dash-tactile-well shrink-0 ${
+                unifiedWired ? 'text-foreground' : 'text-warning'
               }`}
               title={
                 unifiedWired
@@ -250,7 +248,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
 
           {availability.mitmRequirement === 'required' && !availability.mitmSatisfied && (
             <span
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-danger-soft/60 text-danger-soft-foreground border border-danger/35 shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-danger-soft/60 text-danger-soft-foreground border border-danger/35 shrink-0"
               title={availability.txDimmedReason || availability.dimmedReason}
             >
               <ShieldAlert className="w-2.5 h-2.5 shrink-0" />
@@ -260,7 +258,7 @@ const CommandCardComponent: React.FC<CommandCardProps> = ({
 
           {availability.warningBadge && (
             <span
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-semibold bg-warning-soft/60 text-warning-soft-foreground border border-warning/35 shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold dash-tactile-well text-warning shrink-0"
               title={availability.warningBadge}
             >
               <span>

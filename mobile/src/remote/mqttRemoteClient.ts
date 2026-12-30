@@ -143,6 +143,16 @@ export class MqttRemoteClient implements RemoteTransportClient {
       undefined;
     const vbatRaw = patch.vbat ?? patch.vbat_volts;
     const vbat = typeof vbatRaw === 'number' && Number.isFinite(vbatRaw) ? vbatRaw : undefined;
+    const min12vGateEnabled =
+      typeof patch.min_12v_gate_enabled === 'boolean' ? patch.min_12v_gate_enabled : undefined;
+    const min12vGateVoltage =
+      typeof patch.min_12v_gate_voltage === 'number' && Number.isFinite(patch.min_12v_gate_voltage)
+        ? patch.min_12v_gate_voltage
+        : undefined;
+    const lowVbatCutoffVolts =
+      typeof patch.low_vbat_cutoff_volts === 'number' && Number.isFinite(patch.low_vbat_cutoff_volts)
+        ? patch.low_vbat_cutoff_volts
+        : undefined;
     const deviceIdRaw = typeof patch.device_id === 'string' && patch.device_id.trim() ? patch.device_id.trim() : undefined;
 
     const base: RemoteDeviceMeta = this.meta ?? {
@@ -159,6 +169,9 @@ export class MqttRemoteClient implements RemoteTransportClient {
       ...(fw ? { fw } : {}),
       ...(catVerRaw ? { catVer: catVerRaw } : {}),
       ...(vbat !== undefined ? { vbat } : {}),
+      ...(min12vGateEnabled !== undefined ? { min_12v_gate_enabled: min12vGateEnabled } : {}),
+      ...(min12vGateVoltage !== undefined ? { min_12v_gate_voltage: min12vGateVoltage } : {}),
+      ...(lowVbatCutoffVolts !== undefined ? { low_vbat_cutoff_volts: lowVbatCutoffVolts } : {}),
       ...(can0 ? { can0 } : {}),
       ...(can1 ? { can1 } : {}),
       ...(mitmBridgeEnabled !== undefined ? { mitm_bridge_enabled: mitmBridgeEnabled } : {}),

@@ -6,6 +6,7 @@ import {
   AutomationAction
 } from '../types/automation';
 import { resolveCatalogStateCanId, resolveCatalogActionCanId, resolveCycleEntityStateLabels } from './catalogUtils';
+import { isCommandRxCapable } from './busTopology';
 import { isValidLatitude, isValidLongitude } from './geofence';
 
 // Cluster track-selection popup payload limit (firmware/main/subsystems/track_popup.h):
@@ -385,6 +386,7 @@ export function validateCommand(
   }
 
   const validVehicleBuses = new Set(['m_can', 'b_can', 'i_can', 'd_can', 'c_can', 'e_can', 'g_can', 'p_can']);
+  const isRxCapable = isCommandRxCapable(command as Command);
   const isTxCapable = Boolean(command.roles?.includes('action') || command.network?.action_can_id || command.action_can_id);
 
   if (command.network?.vehicle_bus !== undefined && !validVehicleBuses.has(command.network.vehicle_bus)) {
@@ -397,11 +399,18 @@ export function validateCommand(
   }
 
   if (command.network?.rx_buses !== undefined) {
-    if (!Array.isArray(command.network.rx_buses) || command.network.rx_buses.length === 0) {
+    if (!Array.isArray(command.network.rx_buses)) {
       issues.push({
         type: 'error',
         field: 'network.rx_buses',
-        message: 'network.rx_buses must be a non-empty array of vehicle bus IDs.',
+        message: 'network.rx_buses must be an array of vehicle bus IDs.',
+        commandId: command.id
+      });
+    } else if (command.network.rx_buses.length === 0 && isRxCapable) {
+      issues.push({
+        type: 'error',
+        field: 'network.rx_buses',
+        message: 'network.rx_buses must be non-empty for RX-capable commands.',
         commandId: command.id
       });
     } else {

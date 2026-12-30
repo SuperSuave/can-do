@@ -126,6 +126,9 @@ test('MqttRemoteClient subscribes to state/status topics, tracks LWT, and publis
         fw: '2026.12.22-r001',
         cat_ver: 'cat-2026.12.22',
         vbat: 12.7,
+        min_12v_gate_enabled: true,
+        min_12v_gate_voltage: 11.9,
+        low_vbat_cutoff_volts: 11.2,
         can0: 'm_can',
         can1: 'm_can',
         mitm_bridge_enabled: true,
@@ -137,6 +140,9 @@ test('MqttRemoteClient subscribes to state/status topics, tracks LWT, and publis
   assert.equal(metaAfterInfo?.fw, '2026.12.22-r001');
   assert.equal(metaAfterInfo?.catVer, 'cat-2026.12.22');
   assert.equal(metaAfterInfo?.vbat, 12.7);
+  assert.equal(metaAfterInfo?.min_12v_gate_enabled, true);
+  assert.equal(metaAfterInfo?.min_12v_gate_voltage, 11.9);
+  assert.equal(metaAfterInfo?.low_vbat_cutoff_volts, 11.2);
   assert.equal(metaAfterInfo?.can0, 'm_can');
   assert.equal(metaAfterInfo?.can1, 'm_can');
   assert.equal(metaAfterInfo?.mitm_bridge_enabled, true);
@@ -145,12 +151,15 @@ test('MqttRemoteClient subscribes to state/status topics, tracks LWT, and publis
   assert.ok(metaUpdates.length >= 1);
   assert.equal(metaUpdates[metaUpdates.length - 1].can1, 'm_can');
 
-  // Empty remote_buses explicitly clears previously bound relays
+  // Empty remote_buses explicitly clears previously bound relays and updates 12V gate state
   fake.emit(
     'message',
     'cando/cando_ev6/status/info',
     Buffer.from(
       JSON.stringify({
+        min_12v_gate_enabled: false,
+        min_12v_gate_voltage: 12.2,
+        low_vbat_cutoff_volts: 0,
         can0: 'm_can',
         can1: 'i_can',
         mitm_bridge_enabled: false,
@@ -158,6 +167,8 @@ test('MqttRemoteClient subscribes to state/status topics, tracks LWT, and publis
       })
     )
   );
+  assert.equal(client.getDeviceMeta()?.min_12v_gate_enabled, false);
+  assert.equal(client.getDeviceMeta()?.low_vbat_cutoff_volts, 0);
   assert.equal(client.getDeviceMeta()?.mitm_bridge_enabled, false);
   assert.deepEqual(client.getDeviceMeta()?.remote_buses, {});
   assert.equal(client.getDeviceMeta()?.can1, 'i_can');
@@ -228,6 +239,9 @@ test('LanWsRemoteClient hydrates /api/states + /api/system/status, receives /ws 
           device_id: 'cando_ev6_lan',
           can_do_version: '2026.12.15-r001',
           vbat_volts: 12.8,
+          min_12v_gate_enabled: true,
+          min_12v_gate_voltage: 11.7,
+          low_vbat_cutoff_volts: 11.1,
           mitm_bridge_enabled: true,
           can0: { assigned_bus: 'm_can', online: true },
           can1: { assigned_bus: 'm_can', online: true },
@@ -270,6 +284,9 @@ test('LanWsRemoteClient hydrates /api/states + /api/system/status, receives /ws 
   assert.equal(client.connected, true);
   assert.equal(client.getDeviceMeta()?.deviceId, 'cando_ev6_lan');
   assert.equal(client.getDeviceMeta()?.vbat, 12.8);
+  assert.equal(client.getDeviceMeta()?.min_12v_gate_enabled, true);
+  assert.equal(client.getDeviceMeta()?.min_12v_gate_voltage, 11.7);
+  assert.equal(client.getDeviceMeta()?.low_vbat_cutoff_volts, 11.1);
   assert.equal(client.getDeviceMeta()?.can0, 'm_can');
   assert.equal(client.getDeviceMeta()?.can1, 'm_can');
   assert.equal(client.getDeviceMeta()?.mitm_bridge_enabled, true);
@@ -299,6 +316,63 @@ test('LanWsRemoteClient hydrates /api/states + /api/system/status, receives /ws 
 
   await client.disconnect();
   assert.equal((wsInstance as FakeWs).closed, true);
+});
+
+test('LanWsRemoteClient falls back to /api/preferences for 12V gate settings on older firmware', async () => {
+  class FakeWs implements WebSocketLike {
+    readyState = 1;
+    onopen: ((ev?: unknown) => void) | null = null;
+    onclose: ((ev?: unknown) => void) | null = null;
+    onerror: ((ev?: unknown) => void) | null = null;
+    onmessage: ((ev: { data: unknown }) => void) | null = null;
+    constructor(public readonly url: string) {
+      queueMicrotask(() => this.onopen?.());
+    }
+    close(): void {}
+  }
+
+  const requestedUrls: string[] = [];
+  const fakeFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    if (url.endsWith('/api/system/status')) {
+      return new Response(
+        JSON.stringify({
+          device_id: 'cando_old_fw',
+          vbat_volts: 11.9,
+          low_vbat_cutoff_volts: 0,
+        }),
+        { status: 200 }
+      );
+    }
+    if (url.endsWith('/api/preferences')) {
+      return new Response(
+        JSON.stringify({
+          min_12v_gate_enabled: false,
+          min_12v_gate_voltage: 11.6,
+          low_vbat_cutoff_volts: 11.0,
+        }),
+        { status: 200 }
+      );
+    }
+    if (url.endsWith('/api/states')) {
+      return new Response(JSON.stringify([]), { status: 200 });
+    }
+    return new Response('Not Found', { status: 404 });
+  }) as typeof fetch;
+
+  const client = new LanWsRemoteClient({
+    baseUrl: '192.168.1.43',
+    fetchImpl: fakeFetch,
+    WebSocketCtor: FakeWs,
+  });
+
+  await client.connect();
+  assert.ok(requestedUrls.some((u) => u.endsWith('/api/preferences')));
+  assert.equal(client.getDeviceMeta()?.min_12v_gate_enabled, false);
+  assert.equal(client.getDeviceMeta()?.min_12v_gate_voltage, 11.6);
+  assert.equal(client.getDeviceMeta()?.low_vbat_cutoff_volts, 0);
+  await client.disconnect();
 });
 
 test('MemoryCredentialStore isolates remote secrets from BLE device credentials', async () => {

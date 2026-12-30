@@ -54,6 +54,12 @@ export interface DeviceInfo {
   ip: string;
   mdns: string;
   vbat: number;
+  /** Whether the device's 12V battery protection cut-off is enabled. Missing on older firmware. */
+  min_12v_gate_enabled?: boolean;
+  /** Configured 12V UDS/command gate threshold in volts. Missing on older firmware. */
+  min_12v_gate_voltage?: number;
+  /** Configured emergency deep-sleep 12V cut-off in volts (0 when disabled). Missing on older firmware. */
+  low_vbat_cutoff_volts?: number;
   /** Logical bus on CAN 0, reported by newer firmware. Missing on older firmware. */
   can0?: string;
   /** Logical bus on CAN 1, reported by newer firmware. Missing on older firmware. */

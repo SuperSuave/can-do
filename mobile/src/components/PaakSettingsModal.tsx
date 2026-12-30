@@ -24,6 +24,8 @@ interface PaakSettingsModalProps {
   connected: boolean;
   busy: boolean;
   error: string | null;
+  min12vGateEnabled?: boolean;
+  lowVbatCutoffVolts?: number;
   onToggleEnabled: (enabled: boolean) => void;
   onToggleAutoLock: (enabled: boolean) => void;
   onToggleAutoUnlock: (enabled: boolean) => void;
@@ -42,6 +44,8 @@ export function PaakSettingsModal({
   connected,
   busy,
   error,
+  min12vGateEnabled = true,
+  lowVbatCutoffVolts = 11.5,
   onToggleEnabled,
   onToggleAutoLock,
   onToggleAutoUnlock,
@@ -54,6 +58,11 @@ export function PaakSettingsModal({
 }: PaakSettingsModalProps) {
   const showAndroidBatteryPrompt =
     bgStatus.platform === 'android' && !bgStatus.ignoringBatteryOptimizations;
+  const isLowVbatCutoffEnabled =
+    min12vGateEnabled !== false &&
+    typeof lowVbatCutoffVolts === 'number' &&
+    Number.isFinite(lowVbatCutoffVolts) &&
+    lowVbatCutoffVolts > 0;
 
   return (
     <ModalDialog
@@ -333,7 +342,9 @@ export function PaakSettingsModal({
           </p>
           <p className="leading-relaxed" style={{ color: 'var(--muted)' }}>
             <strong style={{ color: 'var(--foreground)' }}>Deep sleep (&lt;1 mA):</strong>{' '}
-            Turns on when the 12V battery drops below the cut-off (11.5 V by default for 60 seconds) or during quiet hours. Bluetooth turns off to protect the 12V battery, so phone auto lock and unlock pauses until the car wakes (key fob or door handle) or the 30-minute battery check passes.
+            {isLowVbatCutoffEnabled
+              ? `Turns on when the 12V battery drops below the device cut-off (${lowVbatCutoffVolts.toFixed(1)} V for 60 seconds) or during quiet hours. Bluetooth turns off to protect the 12V battery, so phone auto lock and unlock pauses until the car wakes (key fob or door handle) or the 30-minute battery check passes.`
+              : 'Turns on during quiet hours (12V low-voltage cut-off is currently disabled on this device). Bluetooth turns off during deep sleep, so phone auto lock and unlock pauses until the car wakes (key fob or door handle).'}
           </p>
         </div>
       </div>

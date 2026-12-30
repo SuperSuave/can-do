@@ -96,7 +96,7 @@ const RoleSummaryPill: React.FC<{ roles?: CommandRole[]; size?: 'sm' | 'md' }> =
       size="sm"
       variant="secondary"
       aria-label={items.map(i => i.label).join(', ')}
-      className={`inline-flex items-center rounded-full bg-surface-secondary border border-border shrink-0 ${size === 'md' ? 'px-1.5 py-0.5 gap-1' : 'px-1 py-0.5 gap-0.5'
+      className={`inline-flex items-center rounded-full dash-tactile-well shrink-0 ${size === 'md' ? 'px-1.5 py-0.5 gap-1' : 'px-1 py-0.5 gap-0.5'
         }`}
     >
       {items.map(item => (
@@ -150,15 +150,15 @@ const CommandActionMenu: React.FC<CommandActionMenuProps> = ({
   return (
     <Dropdown>
       <Button
-        variant="ghost"
-        size="md"
+        variant="secondary"
+        size="sm"
         isIconOnly
         aria-label={`Actions for ${commandName}`}
-        className="!rounded-full w-8 h-8 flex items-center justify-center p-0 !bg-surface-secondary hover:!bg-surface-tertiary text-muted hover:text-foreground border-0 transition-colors"
+        className="rounded-full w-8 h-8 min-w-8 flex items-center justify-center p-0 text-muted hover:text-foreground"
       >
         <MoreVertical className="w-4 h-4" />
       </Button>
-      <Dropdown.Popover placement="bottom end" className="min-w-[172px] bg-overlay border border-border shadow-overlay">
+      <Dropdown.Popover placement="bottom end" className="min-w-[172px] border">
         <Dropdown.Menu
           aria-label="Command Actions"
           onAction={key => {
@@ -336,90 +336,13 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
     <Modal isOpen={Boolean(command)} onOpenChange={open => { if (!open) onClose(); }}>
       <ModalBackdrop variant="blur" className="bg-backdrop backdrop-blur-sm">
         <ModalContainer placement="top" scroll="inside" className="p-4 sm:p-6 sm:pt-8">
-          <ModalDialog className="relative w-full max-w-3xl rounded-[16px] border border-border bg-overlay text-overlay-foreground shadow-overlay overflow-hidden p-0 flex flex-col max-h-[90vh]">
+          <ModalDialog className="relative w-full max-w-3xl rounded-2xl border text-overlay-foreground overflow-hidden p-0 flex flex-col max-h-[90vh]">
             {/* Header */}
-            <ModalHeader className="p-6 border-b border-separator bg-surface">
-              <div className="flex flex-row items-start justify-between gap-4 w-full">
-                <div className="min-w-0 flex-1">
-                  <ModalHeading className="text-xl md:text-2xl font-bold text-foreground tracking-tight">
-                    {commandName}
-                  </ModalHeading>
-                  <p className="text-xs font-mono text-muted mt-1 flex items-center gap-1.5 flex-wrap">
-                    <span>ID: <span className="text-foreground">{command.id}</span></span>
-                    <span>•</span>
-                    <span>Category: <span className="text-accent font-sans">{command.category}</span></span>
-                    {command.subcategory && (
-                      <>
-                        <span>•</span>
-                        <span>Group: <span className="text-accent-soft-foreground font-sans font-semibold bg-accent-soft px-1.5 py-0.5 rounded border border-accent/30">{command.subcategory}</span></span>
-                      </>
-                    )}
-                  </p>
-                  {(() => {
-                    const contributors = getCommandContributors(command);
-                    if (contributors.length === 0) return null;
-                    return (
-                      <p className="text-xs text-muted mt-1.5 flex items-center gap-1.5 flex-wrap">
-                        <span>Added by:</span>
-                        {contributors.map((contrib, idx) => {
-                          const handle = contrib.github ? contrib.github.replace(/^@/, '') : '';
-                          const displayName = contrib.name || (handle ? `@${handle}` : 'Contributor');
-                          return (
-                            <React.Fragment key={idx}>
-                              {idx > 0 && <span>,</span>}
-                              {handle ? (
-                                <a
-                                  href={`https://github.com/${handle}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-accent hover:underline font-medium"
-                                >
-                                  {displayName}
-                                </a>
-                              ) : (
-                                <span className="text-foreground font-medium">{displayName}</span>
-                              )}
-                            </React.Fragment>
-                          );
-                        })}
-                      </p>
-                    );
-                  })()}
-
-                  {/* Role & CAN ID Metadata Pills below header text */}
-                  <div className="flex flex-wrap items-center gap-2 mt-3">
-                    <RoleSummaryPill roles={command.roles} size="md" />
-                    {(command.state_can_id || command.network?.state_can_id || command.can_id) && (
-                      <Chip size="sm" color="accent" variant="soft" className="font-mono text-xs px-2.5 py-0.5 rounded-[6px] bg-surface-secondary text-accent border border-border">
-                        {(command.action_can_id || command.network?.action_can_id)
-                          ? `Read: ${command.state_can_id || command.network?.state_can_id || command.can_id}`
-                          : (command.state_can_id || command.network?.state_can_id || command.can_id)}
-                      </Chip>
-                    )}
-                    {(command.action_can_id || command.network?.action_can_id) && (
-                      <Chip size="sm" color="success" variant="soft" className="font-mono text-xs px-2.5 py-0.5 rounded-[6px] bg-success-soft text-success-soft-foreground border border-success/40">
-                        Send: {command.action_can_id || command.network?.action_can_id}
-                      </Chip>
-                    )}
-                    {command.type && (
-                      <Chip size="sm" variant="secondary" className="text-xs font-mono px-2.5 py-0.5 rounded-[6px] bg-surface-secondary text-foreground border border-border">
-                        Type: {command.type}
-                      </Chip>
-                    )}
-                    {liveStateText && (
-                      <Chip
-                        size="sm"
-                        color="success"
-                        variant="soft"
-                        title={`Current state: ${liveStateText}`}
-                        className="font-mono text-xs px-2.5 py-0.5 rounded-[6px] bg-success-soft text-success-soft-foreground border border-success/40 inline-flex items-center gap-1.5 max-w-[260px]"
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-success shrink-0" />
-                        <span className="truncate">Live: {formatLiveStateLabel(liveStateText, 32)}</span>
-                      </Chip>
-                    )}
-                  </div>
-                </div>
+            <ModalHeader className="p-4 sm:p-6 border-b border-separator bg-surface flex flex-col gap-0">
+              <div className="flex flex-row items-start justify-between gap-3 w-full">
+                <ModalHeading className="min-w-0 flex-1 text-xl md:text-2xl font-bold text-foreground tracking-tight">
+                  {commandName}
+                </ModalHeading>
 
                 <div className="flex items-center gap-1.5 shrink-0">
                   <CommandActionMenu
@@ -442,99 +365,159 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                   />
 
                   <Button
-                    variant="ghost"
-                    size="md"
+                    variant="secondary"
+                    size="sm"
                     isIconOnly
                     onPress={onClose}
                     aria-label="Close details modal"
-                    className="!rounded-full w-8 h-8 flex items-center justify-center p-0 !bg-surface-secondary hover:!bg-surface-tertiary text-muted hover:text-foreground border-0 transition-colors"
+                    className="rounded-full w-8 h-8 min-w-8 flex items-center justify-center p-0 text-muted hover:text-foreground"
                   >
                     <X className="w-4 h-4" />
                   </Button>
                 </div>
               </div>
+
+              <div className="w-full min-w-0">
+                <p className="text-xs font-mono text-muted mt-1 flex items-center gap-1.5 flex-wrap">
+                  <span>ID: <span className="text-foreground">{command.id}</span></span>
+                  <span>•</span>
+                  <span>Category: <span className="text-accent font-sans">{command.category}</span></span>
+                  {command.subcategory && (
+                    <>
+                      <span>•</span>
+                      <span>Group: <span className="text-accent-soft-foreground font-sans font-semibold bg-accent-soft px-1.5 py-0.5 rounded border border-accent/30">{command.subcategory}</span></span>
+                    </>
+                  )}
+                </p>
+                {(() => {
+                  const contributors = getCommandContributors(command);
+                  if (contributors.length === 0) return null;
+                  return (
+                    <p className="text-xs text-muted mt-1.5 flex items-center gap-1.5 flex-wrap">
+                      <span>Added by:</span>
+                      {contributors.map((contrib, idx) => {
+                        const handle = contrib.github ? contrib.github.replace(/^@/, '') : '';
+                        const displayName = contrib.name || (handle ? `@${handle}` : 'Contributor');
+                        return (
+                          <React.Fragment key={idx}>
+                            {idx > 0 && <span>,</span>}
+                            {handle ? (
+                              <a
+                                href={`https://github.com/${handle}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-accent hover:underline font-medium"
+                              >
+                                {displayName}
+                              </a>
+                            ) : (
+                              <span className="text-foreground font-medium">{displayName}</span>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </p>
+                  );
+                })()}
+
+                {/* Role & CAN ID Metadata Pills below header text */}
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-3">
+                  <RoleSummaryPill roles={command.roles} size="md" />
+                  {(command.state_can_id || command.network?.state_can_id || command.can_id) && (
+                    <Chip size="sm" color="accent" variant="soft" className="font-mono text-xs px-2 sm:px-2.5 py-0.5 rounded-md dash-tactile-well text-accent">
+                      {(command.action_can_id || command.network?.action_can_id)
+                        ? `Read: ${command.state_can_id || command.network?.state_can_id || command.can_id}`
+                        : (command.state_can_id || command.network?.state_can_id || command.can_id)}
+                    </Chip>
+                  )}
+                  {(command.action_can_id || command.network?.action_can_id) && (
+                    <Chip size="sm" color="success" variant="soft" className="font-mono text-xs px-2 sm:px-2.5 py-0.5 rounded-md dash-tactile-well text-success">
+                      Send: {command.action_can_id || command.network?.action_can_id}
+                    </Chip>
+                  )}
+                  {command.type && (
+                    <Chip size="sm" variant="secondary" className="text-xs font-mono px-2 sm:px-2.5 py-0.5 rounded-md dash-tactile-well text-foreground">
+                      Type: {command.type}
+                    </Chip>
+                  )}
+                  {liveStateText && (
+                    <Chip
+                      size="sm"
+                      color="success"
+                      variant="soft"
+                      title={`Current state: ${liveStateText}`}
+                      className="font-mono text-xs px-2 sm:px-2.5 py-0.5 rounded-[6px] bg-success-soft text-success-soft-foreground border border-success/40 inline-flex items-center gap-1.5 max-w-[260px]"
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-success shrink-0" />
+                      <span className="truncate">Live: {formatLiveStateLabel(liveStateText, 32)}</span>
+                    </Chip>
+                  )}
+                </div>
+              </div>
             </ModalHeader>
 
             {/* Tab switcher */}
-            <div className="px-6 border-b border-separator bg-surface text-sm">
+            <div className="px-6 py-2.5 border-b border-separator bg-surface text-xs font-semibold shrink-0">
               <Tabs
-                variant="secondary"
                 selectedKey={activeTab}
                 onSelectionChange={key => setActiveTab(key as typeof activeTab)}
-                                    aria-label="Command details tabs"
+                aria-label="Command details tabs"
+                className="w-fit max-w-full"
               >
-                <Tabs.ListContainer className="overflow-x-auto no-scrollbar border-b-0">
-                  <Tabs.List className="gap-1 sm:gap-2">
+                <Tabs.ListContainer className="rounded-xl overflow-x-auto no-scrollbar max-w-full">
+                  <Tabs.List className="gap-1 p-1 flex-nowrap">
                     <Tabs.Tab
                       id="overview"
-                      className={`relative py-3 px-2.5 !w-auto font-medium transition cursor-pointer flex items-center whitespace-nowrap shrink-0 ${activeTab === 'overview'
-                        ? 'text-accent font-bold'
-                        : 'text-muted hover:text-foreground'
-                        }`}
+                      className="relative w-auto h-8 px-3 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 text-muted hover:text-foreground data-[selected=true]:text-foreground data-[selected=true]:hover:text-foreground"
                     >
-                      <Cpu className="w-4 h-4 inline-block mr-1.5 shrink-0" />
+                      <Cpu className="w-3.5 h-3.5 text-accent shrink-0" />
                       <span>Parameters</span>
-                      <Tabs.Indicator className="h-0.5 bg-accent bottom-0 rounded-full" />
+                      <Tabs.Indicator className="rounded-lg" />
                     </Tabs.Tab>
 
                     <Tabs.Tab
                       id="vehicles"
-                      className={`relative py-3 px-2.5 !w-auto font-medium transition cursor-pointer flex items-center whitespace-nowrap shrink-0 ${activeTab === 'vehicles'
-                        ? 'text-accent font-bold'
-                        : 'text-muted hover:text-foreground'
-                        }`}
+                      className="relative w-auto h-8 px-3 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 text-muted hover:text-foreground data-[selected=true]:text-foreground data-[selected=true]:hover:text-foreground"
                     >
-                      <Car className="w-4 h-4 inline-block mr-1.5 shrink-0" />
+                      <Car className="w-3.5 h-3.5 text-accent shrink-0" />
                       <span>Vehicles ({compatibleVehicles.length}/{catalog.vehicles.length})</span>
-                      <Tabs.Indicator className="h-0.5 bg-accent bottom-0 rounded-full" />
+                      <Tabs.Indicator className="rounded-lg" />
                     </Tabs.Tab>
 
                     <Tabs.Tab
                       id="cancapture"
-                      className={`relative py-3 px-2.5 !w-auto font-medium transition cursor-pointer flex items-center whitespace-nowrap shrink-0 ${activeTab === 'cancapture'
-                        ? 'text-accent font-bold'
-                        : 'text-muted hover:text-foreground'
-                        }`}
+                      className="relative w-auto h-8 px-3 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 text-muted hover:text-foreground data-[selected=true]:text-foreground data-[selected=true]:hover:text-foreground"
                     >
-                      <FileText className="w-4 h-4 inline-block mr-1.5 shrink-0" />
+                      <FileText className="w-3.5 h-3.5 text-accent shrink-0" />
                       <span>Capture</span>
-                      <Tabs.Indicator className="h-0.5 bg-accent bottom-0 rounded-full" />
+                      <Tabs.Indicator className="rounded-lg" />
                     </Tabs.Tab>
 
                     <Tabs.Tab
                       id="raw_json"
-                      className={`relative py-3 px-2.5 !w-auto font-medium transition cursor-pointer flex items-center whitespace-nowrap shrink-0 ${activeTab === 'raw_json'
-                        ? 'text-accent font-bold'
-                        : 'text-muted hover:text-foreground'
-                        }`}
+                      className="relative w-auto h-8 px-3 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 text-muted hover:text-foreground data-[selected=true]:text-foreground data-[selected=true]:hover:text-foreground"
                     >
-                      <Code2 className="w-4 h-4 inline-block mr-1.5 shrink-0" />
+                      <Code2 className="w-3.5 h-3.5 text-accent shrink-0" />
                       <span>JSON</span>
-                      <Tabs.Indicator className="h-0.5 bg-accent bottom-0 rounded-full" />
+                      <Tabs.Indicator className="rounded-lg" />
                     </Tabs.Tab>
 
                     <Tabs.Tab
                       id="dbc"
-                      className={`relative py-3 px-2.5 !w-auto font-medium transition cursor-pointer flex items-center whitespace-nowrap shrink-0 ${activeTab === 'dbc'
-                        ? 'text-accent font-bold'
-                        : 'text-muted hover:text-foreground'
-                        }`}
+                      className="relative w-auto h-8 px-3 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 text-muted hover:text-foreground data-[selected=true]:text-foreground data-[selected=true]:hover:text-foreground"
                     >
-                      <FileCode className="w-4 h-4 inline-block mr-1.5 shrink-0" />
+                      <FileCode className="w-3.5 h-3.5 text-accent shrink-0" />
                       <span>DBC</span>
-                      <Tabs.Indicator className="h-0.5 bg-accent bottom-0 rounded-full" />
+                      <Tabs.Indicator className="rounded-lg" />
                     </Tabs.Tab>
 
                     <Tabs.Tab
                       id="homeassistant"
-                      className={`relative py-3 px-2.5 !w-auto font-medium transition cursor-pointer flex items-center whitespace-nowrap shrink-0 ${activeTab === 'homeassistant'
-                        ? 'text-accent font-bold'
-                        : 'text-muted hover:text-foreground'
-                        }`}
+                      className="relative w-auto h-8 px-3 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 text-muted hover:text-foreground data-[selected=true]:text-foreground data-[selected=true]:hover:text-foreground"
                     >
-                      <Home className="w-4 h-4 inline-block mr-1.5 text-accent shrink-0" />
+                      <Home className="w-3.5 h-3.5 text-accent shrink-0" />
                       <span>Home Assistant</span>
-                      <Tabs.Indicator className="h-0.5 bg-accent bottom-0 rounded-full" />
+                      <Tabs.Indicator className="rounded-lg" />
                     </Tabs.Tab>
                   </Tabs.List>
                 </Tabs.ListContainer>
@@ -595,7 +578,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                           </div>
                         )}
                         {notes.map((note, idx) => (
-                          <div key={idx} className="text-xs text-foreground bg-surface-secondary px-3 py-2 rounded-lg border border-border flex items-start gap-2">
+                          <div key={idx} className="text-xs text-foreground dash-tactile-well px-3.5 py-2.5 rounded-xl flex items-start gap-2">
                             <FileText className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
                             <span className="leading-relaxed">{note}</span>
                           </div>
@@ -605,7 +588,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                   })()}
 
                   {/* Logical CAN Bus & Wiring Status */}
-                  <div className="p-3.5 rounded-xl bg-surface-secondary border border-border space-y-2.5">
+                  <div className="p-3.5 rounded-xl dash-tactile-well space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <h4 className="text-[11px] font-bold uppercase tracking-wider text-muted">
                         CAN bus and wiring
@@ -643,7 +626,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                                       ? 'bg-success-soft/60 text-success-soft-foreground border-success/40'
                                       : remoteOffline
                                       ? 'bg-warning-soft/50 text-warning-soft-foreground border-warning/40'
-                                      : 'bg-surface text-muted border-border'
+                                      : 'dash-tactile-card text-muted'
                                   }`}
                                 >
                                   <span className={`w-1.5 h-1.5 rounded-full ${wired && !remoteOffline ? 'bg-success' : 'bg-warning'}`} />
@@ -704,7 +687,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                       <div className="pt-2 border-t border-separator flex flex-wrap items-center justify-between gap-2 text-[11px]">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-semibold text-foreground">In-line bridge:</span>
-                          <span className="font-mono px-1.5 py-0.5 rounded bg-surface border border-border text-foreground">
+                          <span className="font-mono px-2 py-0.5 rounded-md dash-tactile-card text-foreground">
                             {getBusLabel(getCommandMitmBus(command), true)}
                           </span>
                           <span className="text-muted">
@@ -771,16 +754,18 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                         </h4>
                         {onEdit && (
                           <button
+                            type="button"
                             onClick={() => onEdit(command)}
-                            className="text-xs text-accent hover:opacity-80 font-semibold flex items-center gap-1 underline"
+                            className="dash-tactile-btn px-2.5 py-1 rounded-full text-xs text-accent font-semibold inline-flex items-center gap-1"
                           >
-                            Edit states
+                            <Edit3 className="w-3 h-3" />
+                            <span>Edit states</span>
                           </button>
                         )}
                       </div>
-                      <Table className="w-full text-left text-xs overflow-hidden rounded-lg border border-border bg-surface-secondary">
+                      <Table className="w-full text-left text-xs overflow-hidden rounded-xl dash-tactile-card">
                         <Table.Content aria-label="States table">
-                          <Table.Header className="bg-surface-tertiary text-muted border-b border-border">
+                          <Table.Header className="bg-surface-secondary/80 text-muted border-b border-separator">
                             <Table.Column id="label" isRowHeader className="p-3 !text-center">State Name</Table.Column>
                             <Table.Column id="rx" className="p-3 font-mono !text-center">Status</Table.Column>
                             <Table.Column id="tx" className="p-3 font-mono !text-center">Command</Table.Column>
@@ -911,9 +896,9 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                                               ? `Remove "${opt.label}" Action from Automation queue`
                                               : `Add "${opt.label}" as Action to Automation queue`
                                           }
-                                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border transition shadow-sm ${isActionQueued
-                                            ? 'bg-success text-success-foreground border-success'
-                                            : 'bg-success-soft hover:opacity-90 text-success-soft-foreground border-success/40'
+                                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${isActionQueued
+                                            ? 'bg-success text-success-foreground border-success dash-tactile-raised-accent'
+                                            : 'bg-success-soft hover:brightness-105 text-success-soft-foreground border-success/40 shadow-xs'
                                             }`}
                                         >
                                           {isActionQueued ? (
@@ -939,9 +924,9 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                                               ? `Remove "${opt.label}" Trigger from Automation queue`
                                               : `Add "${opt.label}" as Trigger to Automation queue`
                                           }
-                                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border transition shadow-sm ${isTriggerQueued
-                                            ? 'bg-warning text-warning-foreground border-warning'
-                                            : 'bg-warning-soft hover:opacity-90 text-warning-soft-foreground border-warning/40'
+                                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${isTriggerQueued
+                                            ? 'bg-warning text-warning-foreground border-warning dash-tactile-raised-accent'
+                                            : 'bg-warning-soft hover:brightness-105 text-warning-soft-foreground border-warning/40 shadow-xs'
                                             }`}
                                         >
                                           {isTriggerQueued ? (
@@ -974,10 +959,10 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                         {command.steps.map((step, idx) => (
                           <div
                             key={idx}
-                            className="flex items-center justify-between p-2.5 rounded-lg bg-surface-secondary border border-border text-xs"
+                            className="flex items-center justify-between p-2.5 rounded-xl dash-tactile-well text-xs"
                           >
                             <div className="flex items-center gap-3">
-                              <span className="w-5 h-5 rounded-full bg-surface-tertiary flex items-center justify-center text-[11px] font-mono text-muted border border-border">
+                              <span className="w-5 h-5 rounded-full dash-tactile-card flex items-center justify-center text-[11px] font-mono text-muted">
                                 {idx + 1}
                               </span>
                               <span className="font-mono text-accent">{formatPayloadDisplay(step.payload)}</span>
@@ -997,40 +982,40 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                       Details
                     </h4>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
-                      <div className="p-3 rounded-lg bg-surface-secondary border border-border">
+                      <div className="p-3 rounded-xl dash-tactile-well">
                         <div className="text-muted mb-1">CAN Bus</div>
                         <div className="font-mono text-foreground font-semibold">
                           Bus {command.bus ?? 0}
                         </div>
                       </div>
                       {(command.state_can_id || command.network?.state_can_id || command.can_id || command.action_can_id || command.network?.action_can_id) && (
-                        <div className="p-3 rounded-lg bg-surface-secondary border border-border">
+                        <div className="p-3 rounded-xl dash-tactile-well">
                           <div className="text-muted mb-1">Data length</div>
                           <div className="font-mono text-foreground font-semibold">
                             {(command.network as any)?.dlc || (command as any).dlc || 8} bytes
                           </div>
                         </div>
                       )}
-                      <div className="p-3 rounded-lg bg-surface-secondary border border-border">
+                      <div className="p-3 rounded-xl dash-tactile-well">
                         <div className="text-muted mb-1">Needs feature</div>
                         <div className="font-semibold text-success">
                           {command.requires_feature || 'None (all cars)'}
                         </div>
                       </div>
                       {command.popup_message && (
-                        <div className="p-3 col-span-2 rounded-lg bg-surface-secondary border border-border">
+                        <div className="p-3 col-span-2 rounded-xl dash-tactile-well">
                           <div className="text-muted mb-1">Screen popup message</div>
                           <div className="font-mono text-warning">{command.popup_message}</div>
                         </div>
                       )}
                       {command.expression && (
-                        <div className="p-3 col-span-2 rounded-lg bg-surface-secondary border border-border">
+                        <div className="p-3 col-span-2 rounded-xl dash-tactile-well">
                           <div className="text-muted mb-1">Logic expression</div>
                           <div className="font-mono text-accent">{command.expression}</div>
                         </div>
                       )}
                       {command.network?.mitm && command.network.mitm.mode !== 'none' && (
-                        <div className="p-3 col-span-2 sm:col-span-3 rounded-lg bg-surface-secondary border border-border space-y-1.5">
+                        <div className="p-3 col-span-2 sm:col-span-3 rounded-xl dash-tactile-well space-y-1.5">
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <span className="text-muted">In-line bridge blocking</span>
                             <span className="font-mono text-[11px] font-semibold text-warning">
@@ -1070,7 +1055,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                             key={tag}
                             size="sm"
                             variant="secondary"
-                            className="text-xs font-mono text-muted bg-surface-secondary px-2 py-0.5 rounded border border-border"
+                            className="text-xs font-mono text-muted dash-tactile-well px-2.5 py-0.5 rounded-md"
                           >
                             #{tag}
                           </Chip>
@@ -1083,7 +1068,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
 
               {activeTab === 'vehicles' && (
                 <div className="space-y-4">
-                  <div className="p-3 rounded-lg bg-surface-secondary border border-border text-xs text-foreground flex items-center justify-between">
+                  <div className="p-3.5 rounded-xl dash-tactile-well text-xs text-foreground flex items-center justify-between">
                     <div>
                       Needs feature:{' '}
                       <strong className="text-success">
@@ -1102,9 +1087,9 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                       return (
                         <div
                           key={v.id}
-                          className={`p-3 rounded-lg border text-xs flex items-center justify-between ${isCompatible
-                            ? 'bg-surface-secondary border-border text-foreground'
-                            : 'bg-surface border-border/50 text-muted opacity-60'
+                          className={`p-3 rounded-xl text-xs flex items-center justify-between ${isCompatible
+                            ? 'dash-tactile-card text-foreground'
+                            : 'dash-tactile-well text-muted opacity-60'
                             }`}
                         >
                           <div>
@@ -1120,11 +1105,11 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                           </div>
                           <div>
                             {isCompatible ? (
-                              <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-success-soft text-success-soft-foreground border border-success/40">
+                              <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-success-soft text-success-soft-foreground border border-success/40">
                                 Supported
                               </span>
                             ) : (
-                              <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-surface-tertiary text-muted border border-border">
+                              <span className="px-2 py-0.5 rounded-md text-[11px] font-medium dash-tactile-card text-muted">
                                 Not supported
                               </span>
                             )}
@@ -1169,11 +1154,11 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                     </button>
                   </div>
 
-                  <pre className="p-4 rounded-xl bg-surface-secondary font-mono text-xs text-accent overflow-x-auto border border-border leading-relaxed select-all">
+                  <pre className="p-4 rounded-xl dash-tactile-well font-mono text-xs text-accent overflow-x-auto leading-relaxed select-all">
                     {formatCommandAsCanCapture(command)}
                   </pre>
 
-                  <div className="p-3 rounded-lg bg-surface-secondary border border-border text-[11px] text-muted space-y-1">
+                  <div className="p-3.5 rounded-xl dash-tactile-well text-[11px] text-muted space-y-1">
                     <div className="text-foreground font-semibold">Share in Discord or forums:</div>
                     <p>
                       • Uses D1–D8 byte labels, step lists, and CAN IDs. Paste it into a community note.
@@ -1184,7 +1169,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
 
               {activeTab === 'raw_json' && (
                 <div className="relative">
-                  <pre className="p-4 rounded-xl bg-surface-secondary font-mono text-xs text-foreground overflow-x-auto border border-border leading-relaxed select-all">
+                  <pre className="p-4 rounded-xl dash-tactile-well font-mono text-xs text-foreground overflow-x-auto leading-relaxed select-all">
                     {JSON.stringify(command, null, 2)}
                   </pre>
                 </div>
@@ -1223,11 +1208,11 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                     </button>
                   </div>
 
-                  <pre className="p-4 rounded-xl bg-surface-secondary font-mono text-xs text-success overflow-x-auto border border-border leading-relaxed select-all">
+                  <pre className="p-4 rounded-xl dash-tactile-well font-mono text-xs text-success overflow-x-auto leading-relaxed select-all">
                     {dbcSnippet}
                   </pre>
 
-                  <div className="p-3 rounded-lg bg-surface-secondary border border-border text-[11px] text-muted space-y-1">
+                  <div className="p-3.5 rounded-xl dash-tactile-well text-[11px] text-muted space-y-1">
                     <div className="text-foreground font-semibold">How the DBC maps this command:</div>
                     <p>
                       • CAN message defined as <code className="text-accent font-mono">BO_ {parseInt(command.state_can_id || command.can_id || '0', 16)}</code>
@@ -1280,26 +1265,26 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
 
                   {/* Entity Overview Pills */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                    <div className="p-2.5 rounded-lg bg-surface-secondary border border-border">
+                    <div className="p-2.5 rounded-xl dash-tactile-well">
                       <div className="text-muted text-[11px] mb-0.5">Domain</div>
                       <div className="font-mono font-bold text-accent truncate">
                         {command.ha_domain || 'sensor'}
                       </div>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-surface-secondary border border-border">
+                    <div className="p-2.5 rounded-xl dash-tactile-well">
                       <div className="text-muted text-[11px] mb-0.5">Icon</div>
                       <div className="flex items-center gap-1.5 font-mono text-accent truncate">
                         <MdiIcon icon={command.ha_metadata?.icon || command.icon || command.mdi} className="w-3.5 h-3.5 text-accent shrink-0" />
                         <span className="truncate">{command.ha_metadata?.icon || command.icon || command.mdi || 'mdi:car-info'}</span>
                       </div>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-surface-secondary border border-border">
+                    <div className="p-2.5 rounded-xl dash-tactile-well">
                       <div className="text-muted text-[11px] mb-0.5">Entity ID</div>
                       <div className="font-mono text-foreground truncate text-[11px]">
                         {command.ha_domain || 'sensor'}.can_do_{command.id}
                       </div>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-surface-secondary border border-border">
+                    <div className="p-2.5 rounded-xl dash-tactile-well">
                       <div className="text-muted text-[11px] mb-0.5">Device type</div>
                       <div className="font-mono text-success truncate">
                         {command.device_class || 'None'}
@@ -1307,11 +1292,11 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                     </div>
                   </div>
 
-                  <pre className="p-4 rounded-xl bg-surface-secondary font-mono text-xs text-accent overflow-x-auto border border-border leading-relaxed select-all">
+                  <pre className="p-4 rounded-xl dash-tactile-well font-mono text-xs text-accent overflow-x-auto leading-relaxed select-all">
                     {haYamlSnippet}
                   </pre>
 
-                  <div className="p-3.5 rounded-lg bg-surface-secondary border border-border text-[11px] text-muted space-y-1.5">
+                  <div className="p-3.5 rounded-xl dash-tactile-well text-[11px] text-muted space-y-1.5">
                     <div className="text-foreground font-semibold flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-warning" />
                       How these fields work
@@ -1359,36 +1344,38 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                   )}
 
                   {onDelete && confirmDelete && (
-                    <div className="flex items-center gap-1.5 bg-danger-soft border border-danger/40 px-2.5 py-1 rounded-lg">
+                    <div className="flex items-center gap-2 bg-danger-soft border border-danger/40 px-3 py-1.5 rounded-xl">
                       <span className="text-xs font-semibold text-danger-soft-foreground">Delete command?</span>
-                      <button
-                        type="button"
-                        onClick={() => {
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onPress={() => {
                           onDelete(command.id);
                           onClose();
                         }}
-                        className="px-2 py-0.5 bg-danger hover:bg-danger-hover text-danger-foreground rounded font-bold text-xs transition"
+                        className="h-7 px-2.5 text-xs font-bold rounded-lg"
                       >
                         Confirm
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDelete(false)}
-                        className="px-2 py-0.5 bg-surface-secondary hover:bg-default-hover text-foreground border border-border rounded text-xs transition"
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => setConfirmDelete(false)}
+                        className="h-7 px-2.5 text-xs rounded-lg"
                       >
                         Cancel
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </div>
 
                 {(onAddToAutomation || (queuedAutomationCount > 0 && onBuildFromAutomationQueue)) && (
-                  <div className="flex items-center gap-1.5 ml-auto">
+                  <div className="flex items-center gap-2 ml-auto">
                     {queuedAutomationCount === 0 && command.options && command.options.length > 0 && (
                       <select
                         value={selectedOptionIdx}
                         onChange={e => setSelectedOptionIdx(parseInt(e.target.value) || 0)}
-                        className="bg-surface-secondary border border-border rounded-full px-3 py-1.5 text-xs text-foreground font-medium focus:outline-none focus:border-focus"
+                        className="border rounded-full px-3 py-1.5 text-xs text-foreground font-medium focus:outline-none focus:border-focus"
                         title="Select specific state for automation"
                       >
                         {command.options.map((opt, oIdx) => (
@@ -1398,9 +1385,10 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                         ))}
                       </select>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onPress={() => {
                         if (queuedAutomationCount > 0 && onBuildFromAutomationQueue) {
                           onBuildFromAutomationQueue();
                           onClose();
@@ -1412,7 +1400,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                           onClose();
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold text-accent-soft-foreground bg-accent-soft hover:bg-accent hover:text-accent-foreground border border-accent/40 transition shadow-sm"
+                      className="rounded-full px-4 font-bold text-xs inline-flex items-center gap-1.5"
                     >
                       <Zap className="w-3.5 h-3.5 fill-current" />
                       <span>
@@ -1420,7 +1408,7 @@ export const CommandDetailModal: React.FC<CommandDetailModalProps> = ({
                           ? `Add to Automation (${queuedAutomationCount})`
                           : 'Add to Automation'}
                       </span>
-                    </button>
+                    </Button>
                   </div>
                 )}
               </ModalFooter>

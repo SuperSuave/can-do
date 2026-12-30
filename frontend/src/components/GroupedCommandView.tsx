@@ -192,7 +192,7 @@ export const GroupedCommandView: React.FC<GroupedCommandViewProps> = ({
                         {catGroup.totalCommands} {catGroup.totalCommands === 1 ? 'cmd' : 'cmds'}
                       </span>
                       {catGroup.subgroups.length > 1 && (
-                        <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-accent-soft-foreground font-medium px-2 py-0.5 rounded-full bg-accent-soft border border-accent/30">
+                        <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-accent font-medium px-2 py-0.5 rounded-full dash-tactile-well">
                           <Layers className="w-3 h-3 text-accent" />
                           <span>{catGroup.subgroups.length} subcategories</span>
                         </span>
@@ -205,17 +205,17 @@ export const GroupedCommandView: React.FC<GroupedCommandViewProps> = ({
                 <div className="flex items-center gap-2 shrink-0">
                   <div className="flex items-center gap-1.5 text-[11px] font-mono">
                     {catGroup.triggersCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-warning-soft text-warning-soft-foreground border border-warning/30">
+                      <span className="px-2 py-0.5 rounded-md dash-tactile-well text-warning">
                         {catGroup.triggersCount} Trig
                       </span>
                     )}
                     {catGroup.conditionsCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                      <span className="px-2 py-0.5 rounded-md dash-tactile-well text-accent">
                         {catGroup.conditionsCount} Cond
                       </span>
                     )}
                     {catGroup.actionsCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-success-soft text-success-soft-foreground border border-success/30">
+                      <span className="px-2 py-0.5 rounded-md dash-tactile-well text-success">
                         {catGroup.actionsCount} Act
                       </span>
                     )}
@@ -262,17 +262,17 @@ export const GroupedCommandView: React.FC<GroupedCommandViewProps> = ({
                           <div className="flex items-center gap-2 shrink-0">
                             <div className="flex items-center gap-1.5 text-[11px] font-mono">
                               {subgroup.triggersCount > 0 && (
-                                <span className="px-1.5 py-0.2 rounded bg-warning-soft text-warning-soft-foreground border border-warning/30">
+                                <span className="px-2 py-0.5 rounded-md dash-tactile-well text-warning">
                                   {subgroup.triggersCount} Trig
                                 </span>
                               )}
                               {subgroup.conditionsCount > 0 && (
-                                <span className="px-1.5 py-0.2 rounded bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                                <span className="px-2 py-0.5 rounded-md dash-tactile-well text-accent">
                                   {subgroup.conditionsCount} Cond
                                 </span>
                               )}
                               {subgroup.actionsCount > 0 && (
-                                <span className="px-1.5 py-0.2 rounded bg-success-soft text-success-soft-foreground border border-success/30">
+                                <span className="px-2 py-0.5 rounded-md dash-tactile-well text-success">
                                   {subgroup.actionsCount} Act
                                 </span>
                               )}

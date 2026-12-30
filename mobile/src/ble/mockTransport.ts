@@ -378,6 +378,9 @@ export class MockBleTransport implements BleTransport {
   private wifiIp = '';
   private knownNetworks: KnownWifiNetwork[] = [];
   private vbat = 12.64;
+  private min12vGateEnabled = true;
+  private min12vGateVoltage = 12.2;
+  private lowVbatCutoffVolts = 11.5;
   private can0 = 'm_can';
   private can1 = 'i_can';
 
@@ -558,9 +561,24 @@ export class MockBleTransport implements BleTransport {
       ip: this.wifiConnected ? this.wifiIp : '',
       mdns: `${this.deviceId}.local`,
       vbat: this.vbat,
+      min_12v_gate_enabled: this.min12vGateEnabled,
+      min_12v_gate_voltage: this.min12vGateVoltage,
+      low_vbat_cutoff_volts: this.min12vGateEnabled ? this.lowVbatCutoffVolts : 0,
       can0: this.can0,
       can1: this.can1,
     };
+  }
+
+  set12vGateConfig(config: {
+    enabled?: boolean;
+    minGateVoltage?: number;
+    lowVbatCutoffVolts?: number;
+    vbat?: number;
+  }): void {
+    if (typeof config.enabled === 'boolean') this.min12vGateEnabled = config.enabled;
+    if (typeof config.minGateVoltage === 'number') this.min12vGateVoltage = config.minGateVoltage;
+    if (typeof config.lowVbatCutoffVolts === 'number') this.lowVbatCutoffVolts = config.lowVbatCutoffVolts;
+    if (typeof config.vbat === 'number') this.vbat = config.vbat;
   }
 
   private buildAdvMfg(): Uint8Array {

@@ -6,7 +6,13 @@ import { fileURLToPath } from 'node:url';
 import { CanDoBleClient } from '../ble/client';
 import { MockBleTransport } from '../ble/mockTransport';
 import { HudManeuverIcon } from '../ble/protocol';
-import { MemoryAppStateStore, MemoryCredentialStore } from '../ble/storage';
+import {
+  CapacitorAppStateStore,
+  DEFAULT_DRIVING_EXTRAS_SETTINGS,
+  DEFAULT_PAAK_SETTINGS,
+  MemoryAppStateStore,
+  MemoryCredentialStore,
+} from '../ble/storage';
 import {
   ABRP_TELEMETRY_ENTITIES,
   AbrpTelemetryRelay,
@@ -260,4 +266,45 @@ test('All ABRP and Android Auto entity IDs exist in canonical catalog/can_do_cat
   for (const id of required) {
     assert.ok(catalogIds.has(id), `Expected canonical catalog to contain '${id}'`);
   }
+});
+
+test('CapacitorAppStateStore.saveSettings serializes concurrent writes so Driving Extras toggles are not clobbered', async () => {
+  class DelayedPrefStore extends CapacitorAppStateStore {
+    private readonly backing = new Map<string, string>();
+    constructor() {
+      super(false);
+    }
+    protected override async readPref(key: string): Promise<string | null> {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return this.backing.get(key) ?? null;
+    }
+    protected override async writePref(key: string, value: string): Promise<void> {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      this.backing.set(key, value);
+    }
+  }
+
+  const store = new DelayedPrefStore();
+  await Promise.all([
+    store.saveSettings({
+      driving: {
+        ...DEFAULT_DRIVING_EXTRAS_SETTINGS,
+        navForwardingEnabled: true,
+        mediaPopupEnabled: true,
+      },
+    }),
+    store.saveSettings({
+      lastDeviceId: 'cando-ev6-01',
+      paak: {
+        ...DEFAULT_PAAK_SETTINGS,
+        enterRssi: -68,
+      },
+    }),
+  ]);
+
+  const saved = await store.getSettings();
+  assert.equal(saved.driving.navForwardingEnabled, true);
+  assert.equal(saved.driving.mediaPopupEnabled, true);
+  assert.equal(saved.lastDeviceId, 'cando-ev6-01');
+  assert.equal(saved.paak.enterRssi, -68);
 });

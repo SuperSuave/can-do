@@ -1,7 +1,5 @@
 import React from 'react';
 import {
-  Bluetooth,
-  BluetoothSearching,
   CheckCircle2,
   Cloud,
   Cpu,
@@ -12,6 +10,7 @@ import {
   Signal,
   Wifi,
 } from 'lucide-react';
+import { CanDoLogo } from '@frontend/components/CanDoLogo';
 import type { ScannedCanDoDevice } from '../ble/protocol';
 import type { MockScenario } from '../ble/mockTransport';
 import type { RemoteAccessSettings } from '../ble/storage';
@@ -90,19 +89,8 @@ export function DeviceScanner({
       )}
 
       <header className="pt-4 pb-6 text-center">
-        <div
-          className="mobile-icon-cap w-16 h-16 mx-auto rounded-2xl flex items-center justify-center mb-4"
-          style={{
-            backgroundColor: 'color-mix(in oklch, var(--accent) 16%, var(--tactile-card-bg))',
-            borderColor: 'color-mix(in oklch, var(--accent) 28%, var(--tactile-btn-rim-mid))',
-            color: 'var(--accent)',
-          }}
-        >
-          {scanning ? (
-            <BluetoothSearching className="w-8 h-8 animate-pulse" />
-          ) : (
-            <Bluetooth className="w-8 h-8" />
-          )}
+        <div className="mobile-icon-cap h-16 px-4 mx-auto rounded-2xl inline-flex items-center justify-center mb-4">
+          <CanDoLogo className={`h-9 w-auto ${scanning ? 'animate-pulse' : ''}`} />
         </div>
         <h1 className="text-2xl font-bold tracking-tight">CAN Do Companion</h1>
         <p className="text-sm mt-1.5 max-w-xs mx-auto" style={{ color: 'var(--muted)' }}>

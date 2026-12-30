@@ -480,12 +480,12 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
                         <span className="text-xs font-bold text-foreground truncate">{phone.name}</span>
                         <span className="text-[11px] font-mono text-muted">{phone.phone_id}</span>
 
-                        {/* Connection badge */}
+                        {/* Connection badge (soft tint reserved for live status) */}
                         <span
-                          className={`px-1.5 py-0.5 rounded text-[11px] font-bold font-mono border inline-flex items-center gap-1 ${
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold font-mono inline-flex items-center gap-1 ${
                             liveConn
-                              ? 'bg-success-soft text-success-soft-foreground border-success/40'
-                              : 'bg-surface-tertiary text-muted border-border'
+                              ? 'bg-success-soft text-success-soft-foreground border border-success/40'
+                              : 'dash-tactile-card text-muted'
                           }`}
                         >
                           {liveConn ? (
@@ -501,34 +501,34 @@ export const CompanionAppView: React.FC<CompanionAppViewProps> = ({ deviceHost }
                         {/* PaaK state badge */}
                         {phone.paak_enabled ? (
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[11px] font-bold font-mono border ${
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-bold font-mono dash-tactile-card ${
                               paakState === 'near'
-                                ? 'bg-success-soft text-success-soft-foreground border-success/40'
+                                ? 'text-success'
                                 : paakState === 'far'
-                                ? 'bg-warning-soft text-warning-soft-foreground border-warning/40'
-                                : 'bg-surface-tertiary text-muted border-border'
+                                ? 'text-warning'
+                                : 'text-muted'
                             }`}
                           >
                             Proximity: {paakState.toUpperCase()}
                           </span>
                         ) : (
-                          <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-surface-tertiary text-muted border border-border">
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-mono dash-tactile-card text-muted">
                             Proximity OFF
                           </span>
                         )}
 
                         {phone.paak_enabled && (phone.auto_lock ?? true) && (
-                          <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-mono dash-tactile-card text-accent">
                             Auto-Lock
                           </span>
                         )}
                         {phone.paak_enabled && phone.auto_unlock && (
-                          <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-accent-soft text-accent-soft-foreground border border-accent/30">
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-mono dash-tactile-card text-accent">
                             Auto-Unlock
                           </span>
                         )}
                         {phone.driver_profile && phone.driver_profile !== 'none' && (
-                          <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-success-soft text-success-soft-foreground border border-success/30">
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-mono dash-tactile-card text-success">
                             {phone.driver_profile === 'driver_1'
                               ? 'Driver 1'
                               : phone.driver_profile === 'driver_2'

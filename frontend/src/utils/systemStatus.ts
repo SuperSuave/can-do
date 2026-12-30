@@ -35,6 +35,8 @@ export interface SystemStatusSnapshot {
   mitm_bridge_enabled?: boolean;
   gvret_clients: number;
   power_tier?: 'active' | 'standby' | 'deep_sleep' | string;
+  min_12v_gate_enabled?: boolean;
+  min_12v_gate_voltage?: number;
   low_vbat_cutoff_volts?: number;
   vbat_volts?: number;
   car_on_volts?: number;

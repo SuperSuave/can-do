@@ -396,6 +396,11 @@ export default defineConfig(() => {
                 mitm_bridge_enabled: rawMitm && mitmAllowed,
                 gvret_clients: devSystemState.gvret_clients,
                 power_tier: 'active',
+                min_12v_gate_enabled: prefs.min_12v_gate_enabled !== false,
+                min_12v_gate_voltage:
+                  typeof prefs.min_12v_gate_voltage === 'number'
+                    ? prefs.min_12v_gate_voltage
+                    : 12.2,
                 low_vbat_cutoff_volts:
                   prefs.min_12v_gate_enabled === false
                     ? 0

@@ -799,6 +799,15 @@ export function App() {
             ...(meta.fw && meta.fw !== 'MQTT' && meta.fw !== 'LAN' ? { fw: meta.fw } : {}),
             ...(meta.catVer ? { cat_ver: meta.catVer } : {}),
             ...(typeof meta.vbat === 'number' && meta.vbat > 0 ? { vbat: meta.vbat } : {}),
+            ...(typeof meta.min_12v_gate_enabled === 'boolean'
+              ? { min_12v_gate_enabled: meta.min_12v_gate_enabled }
+              : {}),
+            ...(typeof meta.min_12v_gate_voltage === 'number' && Number.isFinite(meta.min_12v_gate_voltage)
+              ? { min_12v_gate_voltage: meta.min_12v_gate_voltage }
+              : {}),
+            ...(typeof meta.low_vbat_cutoff_volts === 'number' && Number.isFinite(meta.low_vbat_cutoff_volts)
+              ? { low_vbat_cutoff_volts: meta.low_vbat_cutoff_volts }
+              : {}),
             ...(meta.can0 ? { can0: meta.can0 } : {}),
             ...(meta.can1 ? { can1: meta.can1 } : {}),
             ...(typeof meta.mitm_bridge_enabled === 'boolean'
@@ -810,6 +819,9 @@ export function App() {
             next.fw !== prev.fw ||
             next.cat_ver !== prev.cat_ver ||
             next.vbat !== prev.vbat ||
+            next.min_12v_gate_enabled !== prev.min_12v_gate_enabled ||
+            next.min_12v_gate_voltage !== prev.min_12v_gate_voltage ||
+            next.low_vbat_cutoff_volts !== prev.low_vbat_cutoff_volts ||
             next.can0 !== prev.can0 ||
             next.can1 !== prev.can1 ||
             next.mitm_bridge_enabled !== prev.mitm_bridge_enabled ||
@@ -863,6 +875,15 @@ export function App() {
           ip: meta?.ip || '',
           mdns: meta?.mdns || '',
           vbat: meta?.vbat ?? 0,
+          ...(typeof meta?.min_12v_gate_enabled === 'boolean'
+            ? { min_12v_gate_enabled: meta.min_12v_gate_enabled }
+            : {}),
+          ...(typeof meta?.min_12v_gate_voltage === 'number' && Number.isFinite(meta.min_12v_gate_voltage)
+            ? { min_12v_gate_voltage: meta.min_12v_gate_voltage }
+            : {}),
+          ...(typeof meta?.low_vbat_cutoff_volts === 'number' && Number.isFinite(meta.low_vbat_cutoff_volts)
+            ? { low_vbat_cutoff_volts: meta.low_vbat_cutoff_volts }
+            : {}),
           ...(meta?.can0 ? { can0: meta.can0 } : {}),
           ...(meta?.can1 ? { can1: meta.can1 } : {}),
           ...(typeof meta?.mitm_bridge_enabled === 'boolean'

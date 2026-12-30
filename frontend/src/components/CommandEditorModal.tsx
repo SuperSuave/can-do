@@ -247,6 +247,18 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
               requirement: existingMitm.requirement ?? 'none',
             }
           : undefined;
+      const hydratedNetwork: CommandNetwork = {
+        ...(initialCommand.network || {}),
+        ...(hydratedMitm ? { mitm: hydratedMitm } : {}),
+      };
+      if (hydratedRxBuses.length > 0) {
+        hydratedNetwork.rx_buses = hydratedRxBuses;
+      } else {
+        delete hydratedNetwork.rx_buses;
+      }
+      if (hydratedTxBuses.length > 0) {
+        hydratedNetwork.tx_buses = hydratedTxBuses;
+      }
       setFormData({
         ...initialCommand,
         name: initialCommand.name || initialCommand.ha_metadata?.name || '',
@@ -258,12 +270,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
         action_can_id: actionCan,
         bus: initialCommand.bus ?? initialCommand.network?.bus,
         action_bus: initialCommand.action_bus ?? initialCommand.network?.action_bus,
-        network: {
-          ...(initialCommand.network || {}),
-          rx_buses: hydratedRxBuses,
-          ...(hydratedTxBuses.length > 0 ? { tx_buses: hydratedTxBuses } : {}),
-          ...(hydratedMitm ? { mitm: hydratedMitm } : {}),
-        },
+        network: hydratedNetwork,
       });
       setIsIdManuallyEdited(true);
       setTagsInput(initialCommand.tags?.join(', ') || '');
@@ -596,9 +603,13 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
         : (cleaned.type || formData.network?.type || (cleaned.action_can_id ? 'can_rx_tx' : 'can_rx')),
       ...(cleaned.state_can_id ? { state_can_id: cleaned.state_can_id } : {}),
       ...(cleaned.action_can_id ? { action_can_id: cleaned.action_can_id } : {}),
-      ...(rxBuses.length > 0 ? { rx_buses: rxBuses } : {}),
       ...(normalizedMitm ? { mitm: normalizedMitm } : {}),
     };
+    if (rxBuses.length > 0) {
+      nextNetwork.rx_buses = rxBuses;
+    } else {
+      delete nextNetwork.rx_buses;
+    }
     if (isTxCapable && txBuses.length > 0) {
       nextNetwork.tx_buses = txBuses;
     } else {
@@ -738,7 +749,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
     <Modal isOpen={isOpen} onOpenChange={open => { if (!open) onClose(); }}>
       <ModalBackdrop variant="blur" className="bg-backdrop backdrop-blur-sm">
         <ModalContainer placement="center" scroll="inside" className="p-4 sm:p-6">
-          <ModalDialog className="relative w-full max-w-3xl rounded-[16px] border border-border bg-overlay text-overlay-foreground shadow-overlay overflow-hidden my-auto p-0 flex flex-col max-h-[90vh]">
+          <ModalDialog className="relative w-full max-w-3xl rounded-2xl border text-overlay-foreground overflow-hidden my-auto p-0 flex flex-col max-h-[90vh]">
             {/* Header */}
             <ModalHeader className="p-5 border-b border-separator bg-surface">
               <div className="pr-10">
@@ -763,18 +774,18 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
 
             {/* Upper Right Close Button */}
             <Button
-              variant="ghost"
+              variant="secondary"
               size="sm"
               isIconOnly
               onPress={onClose}
               aria-label="Close modal"
-              className="absolute top-4 right-4 z-20 !rounded-full w-8 h-8 flex items-center justify-center p-0 !bg-surface-secondary hover:!bg-surface-tertiary text-muted hover:text-foreground border border-border/50 shadow-sm transition-colors"
+              className="absolute top-4 right-4 z-20 rounded-full w-8 h-8 min-w-8 flex items-center justify-center p-0 text-muted hover:text-foreground"
             >
               <X className="w-4 h-4" />
             </Button>
 
             {isNew && (
-              <div className="border-b border-separator bg-accent-soft/40">
+              <div className="border-b border-separator bg-accent-soft/35">
                 <div className="px-5 py-3 flex items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-2 text-foreground">
                     <FileText className="w-4 h-4 text-accent shrink-0" />
@@ -784,7 +795,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                     variant="outline"
                     size="sm"
                     onPress={() => setShowCaptureBox(!showCaptureBox)}
-                    className="px-3 py-1.5 rounded-lg bg-surface hover:bg-default-hover border border-accent/40 text-accent font-semibold transition shadow-sm flex items-center gap-1.5 whitespace-nowrap"
+                    className="px-3 py-1.5 rounded-lg text-accent font-semibold flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <span>{showCaptureBox ? 'Hide importer' : 'Paste and read capture note'}</span>
                     {showCaptureBox ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -798,14 +809,14 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                       value={captureNoteText}
                       onChange={e => setCaptureNoteText(e.target.value)}
                       placeholder="Paste a CAN capture note here..."
-                      className="w-full font-mono text-xs p-3 rounded-xl bg-surface-secondary border border-border text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
+                      className="w-full font-mono text-xs p-3 rounded-xl border text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
                     />
 
                     {captureParseResult && (
-                      <div className="p-3.5 rounded-xl bg-surface-secondary border border-accent/40 text-xs space-y-3">
+                      <div className="p-3.5 rounded-xl dash-tactile-card ring-1 ring-accent/40 text-xs space-y-3">
                         <div className="flex items-center justify-between text-accent font-semibold">
                           <span>Parsed: {captureParseResult.inferredName}</span>
-                          <span className="font-mono text-[11px] bg-accent-soft px-2 py-0.5 rounded text-accent-soft-foreground border border-accent/30">
+                          <span className="font-mono text-[11px] bg-accent-soft px-2 py-0.5 rounded-md text-accent-soft-foreground border border-accent/30">
                             {captureParseResult.command.options?.length || 0} states
                           </span>
                         </div>
@@ -823,7 +834,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                             </span>
                             <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
                               {captureParseResult.command.options.map((opt, idx) => (
-                                <div key={idx} className="p-2 rounded-lg bg-surface-tertiary border border-border text-xs space-y-1.5">
+                                <div key={idx} className="p-2.5 rounded-xl dash-tactile-well text-xs space-y-1.5">
                                   <span className="font-bold text-foreground flex items-center gap-1.5">
                                     <span className="w-1.5 h-1.5 rounded-full bg-accent"></span>
                                     {opt.label}
@@ -865,7 +876,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         size="sm"
                         isDisabled={!captureParseResult}
                         onPress={handleApplyCaptureNote}
-                        className="px-4 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-accent-foreground text-xs font-bold transition shadow-md disabled:opacity-50"
+                        className="px-4 py-1.5 rounded-full text-xs font-bold disabled:opacity-50"
                       >
                         Apply note to form
                       </Button>
@@ -890,7 +901,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                       placeholder="e.g. Steering Wheel Star Button"
                       value={formData.name || ''}
                       onChange={e => handleNameChange(e.target.value)}
-                      className="w-full px-3 py-2 rounded-[8px] bg-surface-secondary border border-border text-sm text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
+                      className="w-full px-3 py-2 rounded-lg border text-sm text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
                     />
                   </div>
 
@@ -910,7 +921,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         placeholder="e.g. sw_star"
                         value={formData.id || ''}
                         onChange={e => handleIdChange(e.target.value)}
-                        className="w-full pl-3 pr-8 py-2 rounded-[8px] font-mono text-sm bg-surface-secondary border border-border text-accent placeholder:text-field-placeholder focus:outline-none focus:border-focus"
+                        className="w-full pl-3 pr-8 py-2 rounded-lg font-mono text-sm border text-accent placeholder:text-field-placeholder focus:outline-none focus:border-focus"
                       />
                       {formData.name && (
                         <Button
@@ -946,7 +957,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         required
                         value={formData.category || ''}
                         onChange={e => setFormData({ ...formData, category: e.target.value })}
-                        className="w-full px-3 py-2 rounded-[8px] bg-surface-secondary border border-border text-sm text-foreground focus:outline-none focus:border-focus"
+                        className="w-full px-3 py-2 rounded-lg border text-sm text-foreground focus:outline-none focus:border-focus"
                       />
                       <datalist id="category-suggestions">
                         {availableCategories.map(cat => (
@@ -967,7 +978,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         placeholder="e.g. Driver Seat Comfort"
                         value={formData.subcategory || ''}
                         onChange={e => setFormData({ ...formData, subcategory: e.target.value })}
-                        className="w-full px-3 py-2 rounded-[8px] bg-surface-secondary border border-border text-sm text-foreground focus:outline-none focus:border-focus placeholder:text-field-placeholder"
+                        className="w-full px-3 py-2 rounded-lg border text-sm text-foreground focus:outline-none focus:border-focus placeholder:text-field-placeholder"
                       />
                       <datalist id="subcategory-suggestions">
                         {availableSubcategories.map(subcat => (
@@ -989,13 +1000,13 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                             key={role}
                             type="button"
                             onClick={() => handleRoleToggle(role)}
-                            className={`flex-1 py-1.5 px-3 rounded-full text-xs font-semibold border capitalize transition ${isSelected
+                            className={`flex-1 py-1.5 px-3 rounded-full text-xs font-semibold capitalize transition ${isSelected
                               ? role === 'trigger'
-                                ? 'bg-warning-soft text-warning-soft-foreground border-warning shadow-sm'
+                                ? 'bg-warning-soft text-warning-soft-foreground border border-warning dash-tactile-raised-accent'
                                 : role === 'condition'
-                                  ? 'bg-accent-soft text-accent-soft-foreground border-accent shadow-sm'
-                                  : 'bg-success-soft text-success-soft-foreground border-success shadow-sm'
-                              : 'bg-surface-secondary border-border text-muted hover:border-border-secondary hover:text-foreground'
+                                  ? 'bg-accent-soft text-accent-soft-foreground border border-accent dash-tactile-raised-accent'
+                                  : 'bg-success-soft text-success-soft-foreground border border-success dash-tactile-raised-accent'
+                              : 'dash-tactile-btn text-muted hover:text-foreground'
                               }`}
                           >
                             {role}
@@ -1007,7 +1018,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                 </div>
 
                 {/* Row 3: CAN ID, Command Type, Logical Rx/Tx Buses */}
-                <div className="space-y-3 p-4 rounded-[12px] bg-surface-secondary border border-border">
+                <div className="space-y-3 p-4 rounded-xl dash-tactile-card">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-semibold text-foreground mb-1">
@@ -1018,7 +1029,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         placeholder="0x448 or 0x438"
                         value={formData.state_can_id || ''}
                         onChange={e => setFormData({ ...formData, state_can_id: e.target.value })}
-                        className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border font-mono text-sm text-accent focus:outline-none focus:border-focus"
+                        className="w-full px-3 py-1.5 rounded-lg border font-mono text-sm text-accent focus:outline-none focus:border-focus"
                       />
                       <div className="flex items-center justify-between text-[11px] text-muted mt-1">
                         <span>11-bit or 29-bit ID</span>
@@ -1055,7 +1066,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                           }
                           setFormData({ ...formData, ...updates });
                         }}
-                        className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border text-sm text-foreground focus:outline-none focus:border-focus"
+                        className="w-full px-3 py-1.5 rounded-lg border text-sm text-foreground focus:outline-none focus:border-focus"
                       >
                         {COMMAND_TYPES.map(t => (
                           <option key={t} value={t}>
@@ -1100,10 +1111,10 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                               }));
                             }}
                             title={`${bus.label} — ${bus.notes}`}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold border transition cursor-pointer ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold transition cursor-pointer ${
                               isSelected
-                                ? 'bg-accent-soft text-accent-soft-foreground border-accent'
-                                : 'bg-surface-tertiary text-muted border-border hover:text-foreground'
+                                ? 'bg-accent-soft text-accent-soft-foreground border border-accent dash-tactile-raised-accent'
+                                : 'dash-tactile-btn text-muted hover:text-foreground'
                             }`}
                           >
                             <span>{bus.shortLabel}</span>
@@ -1126,7 +1137,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                           placeholder="e.g. 0x4A2 (for command transmission)"
                           value={formData.action_can_id || ''}
                           onChange={e => setFormData({ ...formData, action_can_id: e.target.value })}
-                          className="w-full px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-success/40 font-mono text-sm text-success focus:outline-none focus:border-success"
+                          className="w-full px-3 py-1.5 rounded-lg border border-success/40 font-mono text-sm text-success focus:outline-none focus:border-success"
                         />
                         <span className="text-[11px] text-muted mt-1 block">
                           Use this when the send ID is different from the status ID (for example, 0x4A2 vs 0x438).
@@ -1164,10 +1175,10 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                   }));
                                 }}
                                 title={`${bus.label} — ${bus.notes}`}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold border transition cursor-pointer ${
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold transition cursor-pointer ${
                                   isSelected
-                                    ? 'bg-success-soft text-success-soft-foreground border-success'
-                                    : 'bg-surface-tertiary text-muted border-border hover:text-foreground'
+                                    ? 'bg-success-soft text-success-soft-foreground border border-success dash-tactile-raised-accent'
+                                    : 'dash-tactile-btn text-muted hover:text-foreground'
                                 }`}
                               >
                                 <span>{bus.shortLabel}</span>
@@ -1197,10 +1208,10 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                   }));
                                 }}
                                 title={idx === 0 ? 'First bus to try' : 'Click to try this bus first'}
-                                className={`px-1.5 py-0.5 rounded font-mono border ${
+                                className={`px-2 py-0.5 rounded-md font-mono ${
                                   idx === 0
-                                    ? 'bg-success-soft text-success-soft-foreground border-success/40 cursor-default'
-                                    : 'bg-surface-tertiary text-foreground border-border hover:border-success cursor-pointer'
+                                    ? 'bg-success-soft text-success-soft-foreground border border-success/40 cursor-default'
+                                    : 'dash-tactile-btn text-foreground cursor-pointer'
                                 }`}
                               >
                                 {idx + 1}. {getBusLabel(busId, true)}
@@ -1251,7 +1262,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                           }
                           setFormData({ ...formData, network: nextNet });
                         }}
-                        className="px-3 py-1.5 rounded-[8px] bg-surface-tertiary border border-border text-xs font-medium text-foreground focus:outline-none focus:border-focus"
+                        className="px-3 py-1.5 rounded-lg border text-xs font-medium text-foreground focus:outline-none focus:border-focus"
                       >
                         <option value="none">Off (let messages pass)</option>
                         <option value="on_demand">While the command runs</option>
@@ -1260,7 +1271,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                     </div>
 
                     {formData.network?.mitm && formData.network.mitm.mode !== 'none' && (
-                      <div className="space-y-3 p-3 rounded-[10px] bg-surface-tertiary/60 border border-border">
+                      <div className="space-y-3 p-3.5 rounded-xl dash-tactile-card">
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                           <div>
                             <label className="block text-[11px] font-semibold text-foreground mb-1">
@@ -1519,22 +1530,22 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         )}
                       </label>
                     </div>
-                    <div className="w-full p-1 rounded-xl bg-surface-secondary border border-border text-xs font-medium">
+                    <div className="w-full p-1 rounded-xl dash-tactile-well text-xs font-medium">
                       <div className="w-full grid grid-cols-2 sm:grid-cols-5 gap-1">
                         <button
                           type="button"
                           onClick={() => setActivePayloadMode('options')}
                           className={`relative px-2.5 py-2 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activePayloadMode === 'options'
-                            ? 'bg-accent text-accent-foreground font-semibold shadow-sm'
-                            : 'text-muted hover:text-foreground hover:bg-surface-tertiary'
+                            ? 'tactile-segment-active text-accent font-semibold'
+                            : 'text-muted hover:text-foreground border border-transparent'
                             }`}
                         >
                           <Layers className="w-3.5 h-3.5 shrink-0" />
                           <span>States</span>
                           {formData.options && formData.options.length > 0 && (
                             <span className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono font-bold shrink-0 ${activePayloadMode === 'options'
-                              ? 'bg-accent-foreground/20 text-accent-foreground'
-                              : 'bg-accent-soft text-accent-soft-foreground border border-accent/30'
+                              ? 'bg-accent-soft text-accent-soft-foreground border border-accent/35'
+                              : 'dash-tactile-card text-muted'
                               }`}>
                               {formData.options.length}
                             </span>
@@ -1545,8 +1556,8 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                           type="button"
                           onClick={() => activateRangeMode()}
                           className={`relative px-2.5 py-2 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activePayloadMode === 'range'
-                            ? 'bg-accent text-accent-foreground font-semibold shadow-sm'
-                            : 'text-muted hover:text-foreground hover:bg-surface-tertiary'
+                            ? 'tactile-segment-active text-accent font-semibold'
+                            : 'text-muted hover:text-foreground border border-transparent'
                             }`}
                         >
                           <Sliders className="w-3.5 h-3.5 shrink-0" />
@@ -1557,8 +1568,8 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                           type="button"
                           onClick={() => setActivePayloadMode('transition')}
                           className={`relative px-2.5 py-2 rounded-lg text-xs font-medium transition-colors flex items-center justify-center whitespace-nowrap ${activePayloadMode === 'transition'
-                            ? 'bg-accent text-accent-foreground font-semibold shadow-sm'
-                            : 'text-muted hover:text-foreground hover:bg-surface-tertiary'
+                            ? 'tactile-segment-active text-accent font-semibold'
+                            : 'text-muted hover:text-foreground border border-transparent'
                             }`}
                         >
                           <span>Change from / to</span>
@@ -1568,8 +1579,8 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                           type="button"
                           onClick={() => setActivePayloadMode('match')}
                           className={`relative px-2.5 py-2 rounded-lg text-xs font-medium transition-colors flex items-center justify-center whitespace-nowrap ${activePayloadMode === 'match'
-                            ? 'bg-accent text-accent-foreground font-semibold shadow-sm'
-                            : 'text-muted hover:text-foreground hover:bg-surface-tertiary'
+                            ? 'tactile-segment-active text-accent font-semibold'
+                            : 'text-muted hover:text-foreground border border-transparent'
                             }`}
                         >
                           <span>Single match</span>
@@ -1579,15 +1590,15 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                           type="button"
                           onClick={() => setActivePayloadMode('steps')}
                           className={`relative px-2.5 py-2 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${activePayloadMode === 'steps'
-                            ? 'bg-accent text-accent-foreground font-semibold shadow-sm'
-                            : 'text-muted hover:text-foreground hover:bg-surface-tertiary'
+                            ? 'tactile-segment-active text-accent font-semibold'
+                            : 'text-muted hover:text-foreground border border-transparent'
                             }`}
                         >
                           <span>Burst steps</span>
                           {formData.steps && formData.steps.length > 0 && (
                             <span className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono font-bold shrink-0 ${activePayloadMode === 'steps'
-                              ? 'bg-accent-foreground/20 text-accent-foreground'
-                              : 'bg-accent-soft text-accent-soft-foreground border border-accent/30'
+                              ? 'bg-accent-soft text-accent-soft-foreground border border-accent/35'
+                              : 'dash-tactile-card text-muted'
                               }`}>
                               {formData.steps.length}
                             </span>
@@ -1599,7 +1610,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
 
                   {/* Mode 1: Transition */}
                   {activePayloadMode === 'transition' && (
-                    <div className="p-4 rounded-[12px] bg-surface-secondary border border-border space-y-4">
+                    <div className="p-4 rounded-xl dash-tactile-card space-y-4">
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <PayloadByteEditor
                           label="From bytes (idle / released)"
@@ -1624,7 +1635,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                               to_payload: '* * * * * * * 1*'
                             })
                           }
-                          className="px-2 py-0.5 rounded-[6px] bg-surface-tertiary border border-border hover:bg-default-hover text-foreground font-mono transition"
+                          className="dash-tactile-btn px-2.5 py-1 rounded-lg text-foreground font-mono"
                         >
                           D8 Bit Trigger
                         </button>
@@ -1637,7 +1648,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                               to_payload: '00 00 01 00 00 00 00 00'
                             })
                           }
-                          className="px-2 py-0.5 rounded-[6px] bg-surface-tertiary border border-border hover:bg-default-hover text-foreground font-mono transition"
+                          className="dash-tactile-btn px-2.5 py-1 rounded-lg text-foreground font-mono"
                         >
                           D3 Pulse
                         </button>
@@ -1650,7 +1661,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                               to_payload: '* * * * * F8 * *'
                             })
                           }
-                          className="px-2 py-0.5 rounded-[6px] bg-surface-tertiary border border-border hover:bg-default-hover text-foreground font-mono transition"
+                          className="dash-tactile-btn px-2.5 py-1 rounded-lg text-foreground font-mono"
                         >
                           D6 Seat Pulse
                         </button>
@@ -1668,7 +1679,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
 
                   {/* Mode 2: Match */}
                   {activePayloadMode === 'match' && (
-                    <div className="p-4 rounded-[12px] bg-surface-secondary border border-border space-y-3">
+                    <div className="p-4 rounded-xl dash-tactile-card space-y-3">
                       <PayloadByteEditor
                         label="Match bytes (status check)"
                         value={formData.match_payload !== undefined ? formData.match_payload : (formData.match || '* * * * * * * *')}
@@ -1695,7 +1706,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
 
                   {/* Mode 4: Burst Steps */}
                   {activePayloadMode === 'steps' && (
-                    <div className="p-4 rounded-[12px] bg-surface-secondary border border-border space-y-3">
+                    <div className="p-4 rounded-xl dash-tactile-card space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-medium text-muted">
                           Message steps ({formData.steps?.length || 0})
@@ -1703,21 +1714,21 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         <button
                           type="button"
                           onClick={handleAddStep}
-                          className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-accent hover:bg-accent-hover text-accent-foreground text-xs transition font-medium"
+                          className="dash-tactile-raised-accent inline-flex items-center gap-1 px-3 py-1 rounded-full bg-accent hover:bg-accent-hover text-accent-foreground border border-accent text-xs font-semibold"
                         >
                           <Plus className="w-3.5 h-3.5" /> Add Step
                         </button>
                       </div>
 
-                      <div className="space-y-2">
+                      <div className="space-y-2.5">
                         {formData.steps?.map((step, idx) => (
                           <div
                             key={idx}
-                            className="p-3 rounded-[10px] bg-surface-tertiary border border-border space-y-2 text-xs"
+                            className="p-3 rounded-xl dash-tactile-well space-y-2 text-xs"
                           >
                             <div className="flex items-center justify-between">
                               <span className="font-bold text-foreground flex items-center gap-1.5">
-                                <span className="w-5 h-5 rounded-full bg-surface border border-border flex items-center justify-center font-mono text-muted text-[11px]">
+                                <span className="w-5 h-5 rounded-full dash-tactile-card flex items-center justify-center font-mono text-muted text-[11px]">
                                   {idx + 1}
                                 </span>
                                 Step bytes
@@ -1732,12 +1743,12 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                   value={step.repeat || 1}
                                   onCommit={repeat => handleUpdateStep(idx, { repeat })}
                                   aria-label={`Burst step ${idx + 1} repeat count`}
-                                  className="w-16 px-2 py-1 rounded-[6px] bg-surface border border-border font-mono text-foreground text-center text-xs focus:outline-none focus:border-focus"
+                                  className="w-16 px-2 py-1 rounded-md border font-mono text-foreground text-center text-xs focus:outline-none focus:border-focus"
                                 />
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveStep(idx)}
-                                  className="p-1 hover:text-danger text-muted rounded transition"
+                                  className="dash-tactile-icon-btn w-7 h-7 flex items-center justify-center hover:text-danger text-muted rounded-lg transition"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -1769,7 +1780,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                     const unitStr = net.unit || '';
 
                     return (
-                      <div className="p-4 rounded-[12px] bg-surface-secondary border border-border space-y-4">
+                      <div className="p-4 rounded-xl dash-tactile-card space-y-4">
                         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-separator">
                           <div>
                             <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
@@ -1882,12 +1893,12 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         </div>
 
                         {/* Row C: Raw Scaling Mode */}
-                        <div className="p-3 rounded-[10px] bg-surface-tertiary border border-border space-y-3">
+                        <div className="p-3.5 rounded-xl dash-tactile-card space-y-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-[11px] font-bold uppercase tracking-wider text-muted">
                               Raw CAN Byte Mapping
                             </span>
-                            <div className="inline-flex rounded-lg bg-surface-secondary border border-border p-0.5 text-[11px]">
+                            <div className="inline-flex rounded-lg dash-tactile-well p-0.5 text-[11px]">
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1900,8 +1911,8 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                   });
                                 }}
                                 className={`px-2.5 py-1 rounded-md font-medium transition ${rangeEncodingMode === 'raw_bounds'
-                                  ? 'bg-accent text-accent-foreground shadow-sm'
-                                  : 'text-muted hover:text-foreground'
+                                  ? 'tactile-segment-active text-accent font-semibold'
+                                  : 'text-muted hover:text-foreground border border-transparent'
                                   }`}
                               >
                                 Raw Hex Bounds (raw_min / raw_max)
@@ -1918,8 +1929,8 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                   });
                                 }}
                                 className={`px-2.5 py-1 rounded-md font-medium transition ${rangeEncodingMode === 'factor_offset'
-                                  ? 'bg-accent text-accent-foreground shadow-sm'
-                                  : 'text-muted hover:text-foreground'
+                                  ? 'tactile-segment-active text-accent font-semibold'
+                                  : 'text-muted hover:text-foreground border border-transparent'
                                   }`}
                               >
                                 Linear Formula (raw * factor + offset)
@@ -2016,20 +2027,20 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                       steps: [...(prev.steps || []), { payload: idx === 0 ? bytes : '00 00 00 00 00 00 00 00', repeat: 3, delay_ms: 25 }]
                                     }));
                                   }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-accent hover:bg-accent-hover text-accent-foreground text-[11px] font-medium transition"
+                                  className="dash-tactile-raised-accent inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-accent hover:bg-accent-hover text-accent-foreground border border-accent text-[11px] font-semibold"
                                 >
                                   <Plus className="w-3 h-3" /> {formData.steps && formData.steps.length > 0 ? 'Add next step' : 'Add send step'}
                                 </button>
                               </div>
                               {formData.steps?.map((step, idx) => (
-                                <div key={idx} className="flex flex-wrap items-center gap-2 p-2 rounded-lg bg-surface border border-border">
-                                  <span className="w-5 h-5 rounded-full bg-surface-secondary border border-border flex items-center justify-center font-mono text-muted text-[11px]">{idx + 1}</span>
+                                <div key={idx} className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl dash-tactile-card">
+                                  <span className="w-5 h-5 rounded-full dash-tactile-well flex items-center justify-center font-mono text-muted text-[11px]">{idx + 1}</span>
                                   <input
                                     type="text"
                                     value={typeof step.payload === 'string' ? step.payload : ''}
                                     placeholder="00 02 08 A0 {value} 00 00 00"
                                     onChange={e => handleUpdateStep(idx, { payload: e.target.value })}
-                                    className="flex-1 min-w-[200px] px-2 py-1 rounded-[6px] bg-surface-tertiary border border-border font-mono text-xs text-foreground focus:outline-none focus:border-focus"
+                                    className="flex-1 min-w-[200px] px-2 py-1 rounded-md border font-mono text-xs text-foreground focus:outline-none focus:border-focus"
                                   />
                                   <span className="text-[11px] text-muted">x</span>
                                   <DraftNumberInput
@@ -2040,7 +2051,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                     value={step.repeat || 1}
                                     onCommit={repeat => handleUpdateStep(idx, { repeat })}
                                     aria-label={`Range step ${idx + 1} repeat`}
-                                    className="w-14 px-2 py-1 rounded-[6px] bg-surface-tertiary border border-border font-mono text-xs text-center focus:outline-none focus:border-focus"
+                                    className="w-14 px-2 py-1 rounded-md border font-mono text-xs text-center focus:outline-none focus:border-focus"
                                   />
                                   <span className="text-[11px] text-muted">delay ms</span>
                                   <DraftNumberInput
@@ -2051,9 +2062,9 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                                     value={step.delay_ms ?? 25}
                                     onCommit={delay_ms => handleUpdateStep(idx, { delay_ms })}
                                     aria-label={`Range step ${idx + 1} delay ms`}
-                                    className="w-16 px-2 py-1 rounded-[6px] bg-surface-tertiary border border-border font-mono text-xs text-center focus:outline-none focus:border-focus"
+                                    className="w-16 px-2 py-1 rounded-md border font-mono text-xs text-center focus:outline-none focus:border-focus"
                                   />
-                                  <button type="button" onClick={() => handleRemoveStep(idx)} className="p-1 text-muted hover:text-danger rounded transition">
+                                  <button type="button" onClick={() => handleRemoveStep(idx)} className="dash-tactile-icon-btn w-6 h-6 flex items-center justify-center text-muted hover:text-danger rounded-md transition">
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
                                 </div>
@@ -2071,7 +2082,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                             ].map(item => (
                               <span
                                 key={item.label}
-                                className="px-2 py-0.5 rounded bg-surface border border-border font-mono text-foreground"
+                                className="px-2.5 py-0.5 rounded-md dash-tactile-well font-mono text-foreground"
                               >
                                 {item.label}: {rawByteToPhysical(item.raw, net).val}{unitStr} ↔{' '}
                                 <span className="text-accent">0x{item.raw.toString(16).toUpperCase().padStart(2, '0')}</span>
@@ -2093,7 +2104,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                     <select
                       value={formData.requires_feature || ''}
                       onChange={e => setFormData({ ...formData, requires_feature: e.target.value })}
-                      className="w-full px-3 py-2 rounded-[8px] bg-surface-secondary border border-border text-xs text-foreground focus:outline-none focus:border-focus"
+                      className="w-full px-3 py-2 rounded-lg border text-xs text-foreground focus:outline-none focus:border-focus"
                     >
                       <option value="">None (Available on all models)</option>
                       {knownFeatures.map(feat => (
@@ -2113,7 +2124,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                       placeholder="e.g. kia_ev6, ioniq5"
                       value={tagsInput}
                       onChange={e => handleTagsChange(e.target.value)}
-                      className="w-full px-3 py-2 rounded-[8px] bg-surface-secondary border border-border text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
+                      className="w-full px-3 py-2 rounded-lg border text-xs text-foreground placeholder:text-field-placeholder focus:outline-none focus:border-focus"
                     />
                   </div>
 
@@ -2131,13 +2142,13 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         setFormData(prev => ({ ...prev, delay_ms }))
                       }
                       aria-label="Delay Between Frames (ms)"
-                      className="w-full px-3 py-2 rounded-[8px] bg-surface-secondary border border-border font-mono text-xs text-foreground focus:outline-none focus:border-focus"
+                      className="w-full px-3 py-2 rounded-lg border font-mono text-xs text-foreground focus:outline-none focus:border-focus"
                     />
                   </div>
                 </div>
 
                 {/* Home Assistant & MDI Integration */}
-                <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-3.5">
+                <div className="p-4 rounded-xl dash-tactile-card space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <div className="w-6 h-6 rounded-md bg-accent-soft border border-accent/30 flex items-center justify-center text-accent">
@@ -2172,7 +2183,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                           placeholder="e.g. event, sensor, binary_sensor"
                           value={formData.ha_domain || ''}
                           onChange={e => setFormData({ ...formData, ha_domain: e.target.value })}
-                          className="w-full px-3 py-2 rounded-[8px] bg-surface-tertiary border border-border font-mono text-xs text-accent placeholder:text-field-placeholder focus:outline-none focus:border-focus"
+                          className="w-full px-3 py-2 rounded-lg border font-mono text-xs text-accent placeholder:text-field-placeholder focus:outline-none focus:border-focus"
                         />
                         <datalist id="ha-domain-suggestions">
                           {COMMON_HA_DOMAINS.map(d => (
@@ -2194,7 +2205,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                       </div>
                       <div className="flex items-center gap-2">
                         <div
-                          className="w-9 h-9 rounded-lg bg-accent-soft border border-accent/30 flex items-center justify-center text-accent shrink-0 shadow-sm"
+                          className="w-9 h-9 rounded-lg dash-tactile-well flex items-center justify-center text-accent shrink-0"
                           title={formData.icon || formData.mdi || 'No icon set'}
                         >
                           <MdiIcon icon={formData.icon || formData.mdi} className="w-5 h-5" />
@@ -2209,7 +2220,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                               const val = e.target.value;
                               setFormData({ ...formData, icon: val, mdi: val });
                             }}
-                            className="w-full px-3 py-2 rounded-[8px] bg-surface-tertiary border border-border font-mono text-xs text-accent placeholder:text-field-placeholder focus:outline-none focus:border-focus"
+                            className="w-full px-3 py-2 rounded-lg border font-mono text-xs text-accent placeholder:text-field-placeholder focus:outline-none focus:border-focus"
                           />
                           <datalist id="mdi-icon-suggestions">
                             {SUGGESTED_MDI_ICONS.map(i => (
@@ -2236,7 +2247,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         placeholder="e.g. door, window, battery"
                         value={formData.device_class || ''}
                         onChange={e => setFormData({ ...formData, device_class: e.target.value })}
-                        className="w-full px-3 py-2 rounded-[8px] bg-surface-tertiary border border-border font-mono text-xs text-foreground focus:outline-none focus:border-focus placeholder:text-field-placeholder"
+                        className="w-full px-3 py-2 rounded-lg border font-mono text-xs text-foreground focus:outline-none focus:border-focus placeholder:text-field-placeholder"
                       />
                       <datalist id="device-class-suggestions">
                         {['door', 'window', 'battery', 'battery_charging', 'power', 'temperature', 'speed', 'lock', 'motion', 'problem', 'plug', 'heat'].map(dc => (
@@ -2248,7 +2259,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                 </div>
 
                 {/* Contributor Attribution */}
-                <div className="p-4 rounded-xl bg-surface-secondary border border-border space-y-3">
+                <div className="p-4 rounded-xl dash-tactile-card space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Github className="w-4 h-4 text-accent" />
@@ -2261,10 +2272,10 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                         Credited on card & detail modal
                       </span>
                       <Button
-                        variant="primary"
+                        variant="secondary"
                         size="sm"
                         onPress={handleAddContributor}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] bg-accent-soft hover:opacity-90 border border-accent/40 text-accent-soft-foreground text-xs font-semibold transition"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-accent text-xs font-semibold"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Add Contributor</span>
@@ -2276,7 +2287,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                     {contributorsList.map((contrib, idx) => (
                       <div
                         key={idx}
-                        className="p-3 rounded-lg bg-surface-tertiary border border-border space-y-2.5 relative"
+                        className="p-3.5 rounded-xl dash-tactile-card space-y-2.5 relative"
                       >
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-bold text-muted uppercase tracking-wider flex items-center gap-1.5">
@@ -2285,11 +2296,11 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                           </span>
                           {contributorsList.length > 1 && (
                             <Button
-                              variant="ghost"
+                              variant="secondary"
                               size="sm"
                               isIconOnly
                               onPress={() => handleRemoveContributor(idx)}
-                              className="p-1 text-muted hover:text-danger hover:bg-danger-soft rounded transition"
+                              className="w-7 h-7 min-w-7 p-0 text-muted hover:text-danger rounded-lg"
                               aria-label="Remove contributor"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -2404,7 +2415,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                 </div>
 
                 {/* Live Validation Box */}
-                <div className="p-3 rounded-[10px] bg-surface-secondary border border-border text-xs">
+                <div className="p-3.5 rounded-xl dash-tactile-well text-xs">
                   <div className="flex items-center justify-between mb-1">
                     <span className="font-semibold text-foreground flex items-center gap-1.5">
                       {errors.length === 0 ? (
@@ -2446,7 +2457,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                 <div>
                   {!isNew && onDelete && initialCommand && (
                     confirmDelete ? (
-                      <div className="flex items-center gap-1.5 bg-danger-soft border border-danger/40 px-2.5 py-1 rounded-lg">
+                      <div className="flex items-center gap-2 bg-danger-soft border border-danger/40 px-3 py-1.5 rounded-xl">
                         <span className="text-xs font-semibold text-danger-soft-foreground">Delete this command?</span>
                         <Button
                           variant="danger"
@@ -2455,7 +2466,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                             onDelete(initialCommand.id);
                             onClose();
                           }}
-                          className="px-2 py-0.5 bg-danger hover:bg-danger-hover text-danger-foreground rounded font-bold text-xs transition"
+                          className="h-7 px-2.5 rounded-lg font-bold text-xs"
                         >
                           Confirm
                         </Button>
@@ -2463,7 +2474,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                           variant="secondary"
                           size="sm"
                           onPress={() => setConfirmDelete(false)}
-                          className="px-2 py-0.5 bg-surface-secondary hover:bg-default-hover text-foreground border border-border rounded text-xs transition"
+                          className="h-7 px-2.5 rounded-lg text-xs"
                         >
                           Cancel
                         </Button>
@@ -2497,10 +2508,7 @@ export const CommandEditorModal: React.FC<CommandEditorModalProps> = ({
                     variant="primary"
                     size="sm"
                     isDisabled={!canSave}
-                    className={`px-5 py-2 rounded-full text-xs font-semibold shadow transition ${canSave
-                      ? 'bg-accent hover:bg-accent-hover text-accent-foreground'
-                      : 'bg-surface-secondary text-muted cursor-not-allowed'
-                      }`}
+                    className="px-5 py-2 rounded-full text-xs font-semibold disabled:opacity-50"
                   >
                     {isNew ? 'Add to Catalog' : 'Save Changes'}
                   </Button>
