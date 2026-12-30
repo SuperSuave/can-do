@@ -249,16 +249,25 @@ export function decodeSeatLevel(stateStr: string): CockpitSeatLevel {
 }
 
 /**
- * Decodes front seat comfort from raw 0x496 (driver) or 0x475/0x49C (passenger) byte D1.
+ * Decodes front seat comfort from raw 0x496 (driver) or 0x475 (M-CAN) / 0x49C (I-CAN) passenger byte D1.
+ * Uses D1 & 0x78 (state bits [6:3], option bits [2:0] masked out) while keeping legacy unmasked codes.
  */
 export function decodeSeatComfortByte(byte0: number): CockpitSeatLevel {
-  if (byte0 === 0x46 || byte0 === 0x02) return 'heat_high';
-  if (byte0 === 0x4e || byte0 === 0x0a) return 'heat_med';
-  if (byte0 === 0x36 || byte0 === 0x0e) return 'heat_low';
-  if (byte0 === 0x2e || byte0 === 0x10) return 'cool_high';
-  if (byte0 === 0x26 || byte0 === 0x12) return 'cool_med';
-  if (byte0 === 0x1e || byte0 === 0x14) return 'cool_low';
-  return 'off';
+  if (byte0 === 0x02) return 'heat_high';
+  if (byte0 === 0x0a) return 'heat_med';
+  if (byte0 === 0x0e) return 'heat_low';
+  if (byte0 === 0x10) return 'cool_high';
+  if (byte0 === 0x12) return 'cool_med';
+  if (byte0 === 0x14) return 'cool_low';
+  switch (byte0 & 0x78) {
+    case 0x40: return 'heat_high';
+    case 0x48: return 'heat_med';
+    case 0x30: return 'heat_low';
+    case 0x28: return 'cool_high';
+    case 0x20: return 'cool_med';
+    case 0x18: return 'cool_low';
+    default: return 'off';
+  }
 }
 
 /**
@@ -306,6 +315,11 @@ export function decodeChargePortCanFrame(
     }
   }
 
+  if (bytes.length >= 5) {
+    const cdmState = bytes[4] & 0x06;
+    if (cdmState === 0x02) return true;
+    if (cdmState === 0x04) return false;
+  }
   if (bytes.length < 4) return null;
   if (bytes[3] === 0x01) return true;
   if (bytes[3] === 0x02) return false;

@@ -299,12 +299,12 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.assertEqual(resolve_variant(warn_lamp, "kia_ev6")["network"]["state_can_id"], "0x3A2")
 
     def test_epb_and_climate_variants(self):
-        """Verify EPB resolves to 0x1F1 and Climate Fan to 0x384 on E-GMP."""
+        """Verify EPB resolves to 0x1F1 and Climate Blower Direct to 0x384 on E-GMP."""
         epb = self.commands_by_id.get("electric_parking_brake_status")
         self.assertIsNotNone(epb)
         self.assertEqual(resolve_variant(epb, "kia_ev6")["network"]["state_can_id"], "0x1F1")
 
-        fan = self.commands_by_id.get("climate_blower_fan_status")
+        fan = self.commands_by_id.get("climate_blower_speed_direct")
         self.assertIsNotNone(fan)
         self.assertEqual(resolve_variant(fan, "kia_ev6")["network"]["state_can_id"], "0x384")
 
@@ -560,33 +560,51 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.assertEqual(v12_sensor.native_value, 13.8)
 
     def test_fan_speed_speed_limit_and_bms_extremes_sensors(self):
-        """Verify 0x31B fan speed discrete matching, 0x1FA state_class omission, and 0x5D6/0x5D7 decoding."""
+        """Verify 0x31B fan speed, 0x1E6 RCCA discrete sensor, 0x2FB/0x152 BMS extremes, 0x410 12V SoC, 0x1AB brightness, and passive 0x2FC/0x237 HV power."""
         # 1. climate_fan_speed_level (0x31B D4 low nibble with high-nibble airflow bits 0x20 set)
         fan_sensor = CanDoSensorEntity(self.coordinator, self.commands_by_id["climate_fan_speed_level"])
         self.coordinator.can_states["0x31b"] = [0x00, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00, 0x00]
         self.assertEqual(fan_sensor.native_value, "Speed 3")
 
-        # 2. camera_speed_limit_sign (0x1FA) returns string and must not set MEASUREMENT state_class
-        cam_sensor = CanDoSensorEntity(self.coordinator, self.commands_by_id["camera_speed_limit_sign"])
-        self.assertFalse(hasattr(cam_sensor, "_attr_state_class"))
-        self.coordinator.can_states["0x1fa"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x69, 0x00, 0x00]
-        self.assertEqual(cam_sensor.native_value, "Speed Limit 65 mph / 105 km/h")
+        # 2. rcca_rear_radar_warning_left (0x1E6 D5:0x0C) returns string and must not set MEASUREMENT state_class
+        rcca_sensor = CanDoSensorEntity(self.coordinator, self.commands_by_id["rcca_rear_radar_warning_left"])
+        self.assertFalse(hasattr(rcca_sensor, "_attr_state_class"))
+        self.coordinator.can_states["0x1e6"] = [0x00, 0x00, 0x00, 0x00, 0xC4, 0x00, 0x00, 0x00]
+        self.assertEqual(rcca_sensor.native_value, "Warning Stage 1")
 
-        # 3. bms_cell_extremes_voltage (0x5D6): D1=0xC0 (192 * 0.02 = 3.84V), D3=0xBC (188 * 0.02 = 3.76V)
+        # 3. bms_cell_extremes_voltage (0x2FB primary): D7=0xBC (3.76V min), D8=0xC0 (3.84V max)
         cell_sensor = CanDoSensorEntity(self.coordinator, self.commands_by_id["bms_cell_extremes_voltage"])
-        self.coordinator.can_states["0x5d6"] = [0xC0, 0x00, 0xBC, 0x00, 0x00, 0x00, 0x00, 0x00]
+        self.coordinator.can_states["0x2fb"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xBC, 0xC0]
         self.assertEqual(cell_sensor.native_value, 3.84)
         cell_attrs = cell_sensor.extra_state_attributes
         self.assertEqual(cell_attrs["max_cell_voltage_v"], 3.84)
         self.assertEqual(cell_attrs["min_cell_voltage_v"], 3.76)
 
-        # 4. bms_module_extremes_temp (0x5D7): D1=0x3F (63 - 40 = 23C), D2=0x3D (61 - 40 = 21C)
+        # 4. bms_module_extremes_temp (0x152 primary): D1=21C min, D2=23C max (signed °C)
         mod_sensor = CanDoSensorEntity(self.coordinator, self.commands_by_id["bms_module_extremes_temp"])
-        self.coordinator.can_states["0x5d7"] = [0x3F, 0x3D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        self.coordinator.can_states["0x152"] = [21, 23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
         self.assertEqual(mod_sensor.native_value, 23.0)
         mod_attrs = mod_sensor.extra_state_attributes
         self.assertEqual(mod_attrs["max_module_temp_c"], 23)
         self.assertEqual(mod_attrs["min_module_temp_c"], 21)
+
+        # 5. aux_12v_battery_soc (0x410 D3) & cluster_brightness_level (0x1AB D6:0xF8 >> 3)
+        soc12_sensor = CanDoSensorEntity(self.coordinator, self.commands_by_id["aux_12v_battery_soc"])
+        self.coordinator.can_states["0x410"] = [0x00, 0x00, 88, 0x00, 0x00, 0x00, 0x00, 0x00]
+        self.assertEqual(soc12_sensor.native_value, 88)
+
+        bri_sensor = CanDoSensorEntity(self.coordinator, self.commands_by_id["cluster_brightness_level"])
+        self.coordinator.can_states["0x1ab"] = [0x00, 0x00, 0x00, 0x00, 0x00, (14 << 3) | 0x05, 0x00, 0x00]
+        self.assertEqual(bri_sensor.native_value, 14)
+
+        # 6. Passive I-CAN HV Current (0x2FC D1-D2 int16 LE * 0.1 A) & HV Power (0x237 V * 0x2FC A / 1000)
+        hv_a = CanDoSensorEntity(self.coordinator, self.commands_by_id["bms_hv_current"])
+        hv_kw = CanDoSensorEntity(self.coordinator, self.commands_by_id["bms_hv_power_kw"])
+        # -150.0 A (raw -1500 = 0xFA24 LE -> 0x24, 0xFA) @ 700.0 V (raw 7000 = 0x1B58 LE -> 0x58, 0x1B) = -105.0 kW
+        self.coordinator.can_states["0x2fc"] = [0x24, 0xFA, 0x00, 0x00, 0x00, 0x00, 0x86, 0xA0]
+        self.coordinator.can_states["0x237"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x58, 0x1B, 0x00]
+        self.assertEqual(hv_a.native_value, -150.0)
+        self.assertEqual(hv_kw.native_value, -105.0)
 
     def test_multi_door_and_word_boundary_binary_sensors(self):
         """Any open door on 0x411 must keep doors_status ON, and ready/unbuckled/illuminated labels work."""
@@ -650,16 +668,16 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         vol_ev._handle_can_update()
         self.assertEqual(len(vol_ev.triggered_events), 1)
 
-        # 2. steering_paddles (Left = opt 0, Right = opt 1)
-        pad_cmd = self.commands_by_id["steering_paddles"]
-        pad_ev = CanDoEventEntity(self.coordinator, pad_cmd)
-        right_opt = next(o for o in pad_cmd["options"] if "right" in o["label"].lower())
-        p_frame = [0] * 8
-        for k, v in right_opt["match"].items():
-            p_frame[int(k[1:]) - 1] = int(v, 16)
-        self.coordinator.can_states["0x1cf"] = p_frame
-        pad_ev._handle_can_update()
-        self.assertEqual(pad_ev.triggered_events, [("press", {"option": right_opt["label"]})])
+        # 2. sw_seek (Seek / Skip Up on 0x448 D5:0x03, Seek / Skip Down on D4:0x0C)
+        seek_cmd = self.commands_by_id["sw_seek"]
+        seek_ev = CanDoEventEntity(self.coordinator, seek_cmd)
+        up_seek_opt = next(o for o in seek_cmd["options"] if "up" in o["label"].lower())
+        s_frame = [0] * 8
+        for k, v in up_seek_opt["match"].items():
+            s_frame[int(k[1:]) - 1] = int(v, 16)
+        self.coordinator.can_states["0x448"] = s_frame
+        seek_ev._handle_can_update()
+        self.assertEqual(seek_ev.triggered_events, [("press", {"option": up_seek_opt["label"]})])
 
         # 3. cluster_brightness (Idle = opt 0, Brightness Up (+) = opt 1)
         bri_cmd = self.commands_by_id["cluster_brightness"]
@@ -757,11 +775,11 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.assertEqual(ac_time_sensor._attr_device_class, SensorDeviceClass.DURATION)
         self.assertEqual(ac_time_sensor._attr_native_unit_of_measurement, "min")
 
-        # 3. master_cylinder_brake_pressure: network.unit == "bar" -> PRESSURE + bar
-        brake_sensor = CanDoSensorEntity(self.coordinator, self.commands_by_id["master_cylinder_brake_pressure"])
-        self.assertEqual(brake_sensor._attr_device_class, "pressure")
-        self.assertEqual(brake_sensor._attr_state_class, SensorStateClass.MEASUREMENT)
-        self.assertEqual(brake_sensor._attr_native_unit_of_measurement, "bar")
+        # 3. aux_12v_battery_soc: ha_metadata device_class == battery + % (NOT overwritten by 12V voltage)
+        soc12_sensor = CanDoSensorEntity(self.coordinator, self.commands_by_id["aux_12v_battery_soc"])
+        self.assertEqual(soc12_sensor._attr_device_class, SensorDeviceClass.BATTERY)
+        self.assertEqual(soc12_sensor._attr_state_class, SensorStateClass.MEASUREMENT)
+        self.assertEqual(soc12_sensor._attr_native_unit_of_measurement, "%")
 
         # 4. hv_battery_temperatures: discrete text options -> NO numeric device_class/state_class/unit
         hv_temp_sensor = CanDoSensorEntity(self.coordinator, self.commands_by_id["hv_battery_temperatures"])
@@ -771,8 +789,8 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.coordinator.can_states["hv_battery_temperatures"] = "Cold Battery (Min Temp < 15C / 59F)"
         self.assertEqual(hv_temp_sensor.native_value, "Cold Battery (Min Temp < 15C / 59F)")
 
-        # 5. battery_preconditioning_state & climate_fan_speed_level: discrete text options -> no numeric state_class/unit
-        for discrete_id in ("battery_preconditioning_state", "climate_fan_speed_level", "camera_speed_limit_sign"):
+        # 5. battery_preconditioning_state, climate_fan_speed_level & rcca_rear_radar_warning_left: discrete text options
+        for discrete_id in ("battery_preconditioning_state", "climate_fan_speed_level", "rcca_rear_radar_warning_left"):
             ent = CanDoSensorEntity(self.coordinator, self.commands_by_id[discrete_id])
             self.assertFalse(hasattr(ent, "_attr_state_class"), f"{discrete_id} must not set state_class")
             self.assertFalse(hasattr(ent, "_attr_native_unit_of_measurement"), f"{discrete_id} must not set unit")
@@ -803,19 +821,32 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.coordinator.can_states["0x3a6"] = [0x70, 0x91, 0x40, 0x10, 0x44, 0x10, 0x00, 0x06]
         self.assertTrue(trunk.is_closing)
 
-        # Blind spot warnings left/right (0x1BA D4/D5 & 0x03) with upper bits set
-        bsw_l = CanDoSensorEntity(self.coordinator, self.commands_by_id["blind_spot_warning_left"])
-        bsw_r = CanDoSensorEntity(self.coordinator, self.commands_by_id["blind_spot_warning_right"])
-        self.coordinator.can_states["0x1ba"] = [0x00, 0x00, 0x00, 0xFC, 0xFD, 0x00, 0x00, 0x00]
-        self.assertEqual(bsw_l.native_value, "Clear")
-        self.assertEqual(bsw_r.native_value, "Vehicle Detected (Mirror LED Solid)")
+        # RCCA Rear Corner Radar warnings left/right (0x1E6 D5 & 0x0C / 0x30) with noisy bits
+        rcca_l = CanDoSensorEntity(self.coordinator, self.commands_by_id["rcca_rear_radar_warning_left"])
+        rcca_r = CanDoSensorEntity(self.coordinator, self.commands_by_id["rcca_rear_radar_warning_right"])
+        self.coordinator.can_states["0x1e6"] = [0x00, 0x00, 0x00, 0x00, 0xD3, 0x00, 0x00, 0x00]
+        self.assertEqual(rcca_l.native_value, "Clear")
+        self.assertEqual(rcca_r.native_value, "Warning Stage 1")
 
-        # Smart key proximity welcome binary_sensor (0x553 D8 & 0x01) with upper bits set
-        smk = CanDoBinarySensorEntity(self.coordinator, self.commands_by_id["smart_key_proximity_welcome"])
-        self.coordinator.can_states["0x553"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFE]
-        self.assertFalse(smk.is_on)
-        self.coordinator.can_states["0x553"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF]
-        self.assertTrue(smk.is_on)
+        # Smart Key FOB Battery Low binary_sensor (0x445 D4 & 0x03) with upper bits set
+        fob_bat = CanDoBinarySensorEntity(self.coordinator, self.commands_by_id["smart_key_fob_battery"])
+        self.coordinator.can_states["0x445"] = [0x00, 0x00, 0x00, 0xFD, 0x00, 0x00, 0x00, 0x00]
+        self.assertFalse(fob_bat.is_on)
+        self.coordinator.can_states["0x445"] = [0x00, 0x00, 0x00, 0xFE, 0x00, 0x00, 0x00, 0x00]
+        self.assertTrue(fob_bat.is_on)
+
+        # VCU EV System Ready (0x036 D4:0x30) & Remote Climate Running (0x444 D8:0x03)
+        vcu_rdy = CanDoBinarySensorEntity(self.coordinator, self.commands_by_id["vcu_ev_ready_status"])
+        self.coordinator.can_states["0x036"] = [0x00, 0x00, 0x00, 0xCF, 0x05, 0x00, 0x00, 0x00]
+        self.assertFalse(vcu_rdy.is_on)
+        self.coordinator.can_states["0x036"] = [0x00, 0x00, 0x00, 0xDF, 0x05, 0x00, 0x00, 0x00]
+        self.assertTrue(vcu_rdy.is_on)
+
+        rem_clim = CanDoBinarySensorEntity(self.coordinator, self.commands_by_id["remote_climate_state"])
+        self.coordinator.can_states["0x444"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFC]
+        self.assertFalse(rem_clim.is_on)
+        self.coordinator.can_states["0x444"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFD]
+        self.assertTrue(rem_clim.is_on)
 
     def test_seatbelt_occupancy_and_roa_entities(self):
         """Verify all 5 0x411 seatbelts, 0x48B/0x411/0x412/0x418 occupancy sensors, 0x20B ACU, and 0x4F1 ROA."""

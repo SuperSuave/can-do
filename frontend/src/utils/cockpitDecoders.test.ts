@@ -215,11 +215,38 @@ test('decodeChargePortCanFrame uses catalog 0x3AA Byte D5 (0x52=Open, 0x54=Close
     decodeChargePortCanFrame('3aa', [0x00, 0x00, 0x00, 0x00, 0x54, 0x00, 0x00, 0x00], chargePort.options, mappedId),
     false
   );
-  // D5 = 0x52 (Open)
+  // D5 = 0x52 (Open) and alternate option bits (0x02 / 0x04) via mask 0x06
   assert.strictEqual(
     decodeChargePortCanFrame('3aa', [0x00, 0x00, 0x00, 0x00, 0x52, 0x00, 0x00, 0x00], chargePort.options, mappedId),
     true
   );
+  assert.strictEqual(
+    decodeChargePortCanFrame('3aa', [0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00], chargePort.options, mappedId),
+    true
+  );
+  assert.strictEqual(
+    decodeChargePortCanFrame('3aa', [0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00], chargePort.options, mappedId),
+    false
+  );
+});
+
+test('decodeSeatComfortByte masks trim option bits via D1 & 0x78 while keeping legacy codes', () => {
+  // Ventilated trim (option bits 0x06)
+  assert.strictEqual(decodeSeatComfortByte(0x16), 'off');
+  assert.strictEqual(decodeSeatComfortByte(0x46), 'heat_high');
+  assert.strictEqual(decodeSeatComfortByte(0x4e), 'heat_med');
+  assert.strictEqual(decodeSeatComfortByte(0x36), 'heat_low');
+  assert.strictEqual(decodeSeatComfortByte(0x2e), 'cool_high');
+  assert.strictEqual(decodeSeatComfortByte(0x26), 'cool_med');
+  assert.strictEqual(decodeSeatComfortByte(0x1e), 'cool_low');
+  // Heated-only trim (option bits 0x01)
+  assert.strictEqual(decodeSeatComfortByte(0x11), 'off');
+  assert.strictEqual(decodeSeatComfortByte(0x41), 'heat_high');
+  assert.strictEqual(decodeSeatComfortByte(0x49), 'heat_med');
+  assert.strictEqual(decodeSeatComfortByte(0x31), 'heat_low');
+  // Legacy unmasked codes preserved
+  assert.strictEqual(decodeSeatComfortByte(0x02), 'heat_high');
+  assert.strictEqual(decodeSeatComfortByte(0x10), 'cool_high');
 });
 
 test('decodeAirflow382CanByte decodes live-verified 0x382 Byte D4 low nibble', () => {
@@ -489,8 +516,10 @@ test('catalog seat comfort entities all define full 8-byte 0x4A2 steps and clima
         for (const k of expectedKeys) {
           assert.ok(k in payload, `${id} option "${opt.label}" step missing ${k}`);
         }
+        assert.strictEqual(payload.D2, '0x03');
         assert.strictEqual(payload.D3, '0xFF');
-        assert.strictEqual(payload.D4, '0x03');
+        assert.strictEqual(payload.D4, '0xF3');
+        assert.strictEqual(payload.D7, '0xFF');
       }
     }
   }

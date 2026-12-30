@@ -826,6 +826,13 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                         raw_a = p_259[0] | (p_259[1] << 8)
                         if 1000 <= raw_v <= 9500 and 0 < raw_a <= 50000:
                             return round(-raw_a * 0.01, 2)
+                    # Passive I-CAN BMS_02_100ms_2 HV current: 0x2FC D1-D2 signed int16 LE * 0.1 A (CR_Bms_BatI_A)
+                    p_2fc = self.coordinator.get_can_payload("0x2fc")
+                    if isinstance(p_2fc, list) and len(p_2fc) >= 2:
+                        raw_u = p_2fc[0] | (p_2fc[1] << 8)
+                        raw_i = raw_u - 65536 if raw_u >= 32768 else raw_u
+                        if raw_i != 0 and -12000 <= raw_i <= 12000:
+                            return round(raw_i * 0.1, 1)
                 elif cid in ("bms_hv_power_kw", "bms_hv_kw"):
                     chg_kw = decode_charging_power_kw(
                         self.coordinator.get_can_payload("0x258"),
@@ -834,6 +841,15 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                     )
                     if chg_kw is not None and chg_kw > 0:
                         return round(-float(chg_kw), 2)
+                    # Passive I-CAN HV Power: 0x237 D6-D7 (0.1 V) * 0x2FC D1-D2 (0.1 A) / 1000
+                    p_237 = self.coordinator.get_can_payload("0x237")
+                    p_2fc = self.coordinator.get_can_payload("0x2fc")
+                    if isinstance(p_237, list) and len(p_237) >= 7 and isinstance(p_2fc, list) and len(p_2fc) >= 2:
+                        raw_v = p_237[5] | (p_237[6] << 8)
+                        raw_u = p_2fc[0] | (p_2fc[1] << 8)
+                        raw_i = raw_u - 65536 if raw_u >= 32768 else raw_u
+                        if 1000 <= raw_v <= 9500 and raw_i != 0 and -12000 <= raw_i <= 12000:
+                            return round((raw_v * 0.1) * (raw_i * 0.1) / 1000.0, 2)
                 elif cid in ("bms_temp_min_c", "bms_temp_max_c"):
                     p_152 = self.coordinator.get_can_payload("0x152")
                     if isinstance(p_152, list) and len(p_152) >= 2:
@@ -850,7 +866,7 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                         if 125 <= min_r <= max_r <= 225:
                             return (max_r - min_r) * 20
 
-        if "12v" in cid or "aux" in cid:
+        if ("12v" in cid or "aux" in cid) and "soc" not in cid:
             for aux_key in ("cond_aux_12v_battery", "vbat"):
                 aux_val = self.coordinator.get_can_state(aux_key)
                 if isinstance(aux_val, (int, float)) and not isinstance(aux_val, bool):
@@ -867,7 +883,7 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
             if payload is None:
                 payload = direct_entity_val
 
-        if payload is None and ("12v" in cid or "aux" in cid):
+        if payload is None and ("12v" in cid or "aux" in cid) and "soc" not in cid:
             payload = self.coordinator.get_can_payload("0x1cf")
             if payload is None:
                 p_2fc = self.coordinator.get_can_payload("0x2fc")
@@ -880,6 +896,9 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
             p_2fb = self.coordinator.get_can_payload("0x2fb")
             if isinstance(p_2fb, list) and len(p_2fb) >= 8 and 125 <= p_2fb[6] <= p_2fb[7] <= 225:
                 return round(p_2fb[7] * 0.02, 2)
+            p_5d6 = self.coordinator.get_can_payload("0x5d6")
+            if isinstance(p_5d6, list) and len(p_5d6) >= 1 and p_5d6[0] > 0:
+                return round(p_5d6[0] * 0.02, 2)
 
         if payload is None and cid == "bms_module_extremes_temp":
             p_152 = self.coordinator.get_can_payload("0x152")
@@ -890,6 +909,12 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                     if getattr(self, "_attr_native_unit_of_measurement", None) == UnitOfTemperature.FAHRENHEIT:
                         return round(temp_c * 1.8 + 32.0, 1)
                     return temp_c
+            p_5d7 = self.coordinator.get_can_payload("0x5d7")
+            if isinstance(p_5d7, list) and len(p_5d7) >= 1 and 0 < p_5d7[0] < 255:
+                temp_c = float(p_5d7[0] - 40)
+                if getattr(self, "_attr_native_unit_of_measurement", None) == UnitOfTemperature.FAHRENHEIT:
+                    return round(temp_c * 1.8 + 32.0, 1)
+                return temp_c
 
         if cid == "ev_distance_to_empty":
             p_2b7 = self.coordinator.get_can_payload("0x2b7")
@@ -1007,6 +1032,45 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                         return 62 + (raw - 0x06)
                     return round(17.0 + (raw - 0x06) * 0.5, 1)
 
+        # 1D. 12V IBS SoC (0x410 Byte D3 = 0..100%) & Live Cluster Illumination Level (0x1AB Byte D6[7:3] = 1..21)
+        if cid == "aux_12v_battery_soc" or (self.state_can_id and self.state_can_id.lower() == "0x410" and "soc" in cid):
+            if len(payload) >= 3 and payload[2] <= 100:
+                return int(payload[2])
+            return self._last_native_val
+
+        if cid == "cluster_brightness_level" or (self.state_can_id and self.state_can_id.lower() == "0x1ab"):
+            if len(payload) >= 6:
+                lvl = (payload[5] >> 3) & 0x1F
+                if 1 <= lvl <= 21:
+                    return int(lvl)
+            return self._last_native_val
+
+        # 1E2. BMS Cell Extremes Voltage (0x2FB primary: D7=Min, D8=Max * 0.02V; legacy fallback 0x5D6 D1=Max)
+        if cid == "bms_cell_extremes_voltage" or (self.state_can_id and self.state_can_id.lower() in ("0x2fb", "0x5d6")):
+            if self.state_can_id and self.state_can_id.lower() == "0x5d6":
+                if len(payload) >= 1 and payload[0] > 0:
+                    return round(payload[0] * 0.02, 2)
+            elif len(payload) >= 8 and 125 <= payload[6] <= payload[7] <= 225:
+                return round(payload[7] * 0.02, 2)
+            elif len(payload) >= 1 and payload[0] > 0:
+                return round(payload[0] * 0.02, 2)
+
+        # 1E3. BMS Module Extremes Temperature (0x152 primary: D1=Min, D2=Max signed °C; legacy fallback 0x5D7 D1-40)
+        if cid == "bms_module_extremes_temp" or (self.state_can_id and self.state_can_id.lower() == "0x5d7"):
+            if self.state_can_id and self.state_can_id.lower() == "0x5d7":
+                if len(payload) >= 1 and 0 < payload[0] < 255:
+                    temp_c = float(payload[0] - 40)
+                    if getattr(self, "_attr_native_unit_of_measurement", None) == UnitOfTemperature.FAHRENHEIT:
+                        return round(temp_c * 1.8 + 32, 1)
+                    return temp_c
+            elif len(payload) >= 2:
+                raw_max = payload[1]
+                temp_c = float(raw_max if raw_max < 128 else raw_max - 256)
+                if -40.0 <= temp_c <= 100.0:
+                    if getattr(self, "_attr_native_unit_of_measurement", None) == UnitOfTemperature.FAHRENHEIT:
+                        return round(temp_c * 1.8 + 32, 1)
+                    return temp_c
+
         # 1E. HV Battery Module Temperatures (0x152: Byte D1=Min, D2=Max signed deg C)
         if "battery_temp" in cid or cid == "hv_battery_temperatures" or (self.state_can_id and self.state_can_id.lower() == "0x152" and "temp" in cid):
             if len(payload) >= 1:
@@ -1016,21 +1080,8 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                     return round(temp_c * 1.8 + 32, 1)
                 return temp_c
 
-        # 1E2. BMS Cell Extremes Voltage (0x5D6: Byte D1 = Max Cell * 0.02V, D3 = Min Cell * 0.02V)
-        if cid == "bms_cell_extremes_voltage" or (self.state_can_id and self.state_can_id.lower() == "0x5d6"):
-            if isinstance(payload, list) and len(payload) >= 1 and payload[0] > 0:
-                return round(payload[0] * 0.02, 2)
-
-        # 1E3. BMS Module Extremes Temperature (0x5D7: Byte D1 = Max - 40C, D2 = Min - 40C)
-        if cid == "bms_module_extremes_temp" or (self.state_can_id and self.state_can_id.lower() == "0x5d7"):
-            if isinstance(payload, list) and len(payload) >= 1 and 0 < payload[0] < 255:
-                temp_c = float(payload[0] - 40)
-                if getattr(self, "_attr_native_unit_of_measurement", None) == UnitOfTemperature.FAHRENHEIT:
-                    return round(temp_c * 1.8 + 32, 1)
-                return temp_c
-
         # 1F. High Voltage Battery SOC (0x2FC: Byte D8 = factor 0.5 %, [B7])
-        if "soc" in cid or cid == "cond_hv_battery_soc" or (self.state_can_id and self.state_can_id.lower() == "0x2fc" and "soc" in cid):
+        if ("soc" in cid and cid != "aux_12v_battery_soc") or cid == "cond_hv_battery_soc" or (self.state_can_id and self.state_can_id.lower() == "0x2fc" and "soc" in cid):
             if len(payload) >= 8:
                 raw = payload[7]
                 return round(raw * 0.5, 1)
@@ -1054,7 +1105,7 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                 return round(km_val, 1)
 
         # 1H. 12V Auxiliary Battery Voltage (MeatPi WiCAN Hardware ADC float or CAN frame fallback)
-        if "12v" in cid or "aux" in cid or cid == "cond_aux_12v_battery" or (self.state_can_id and self.state_can_id.lower() in ("vbat", "0x1cf")):
+        if (("12v" in cid or "aux" in cid) and "soc" not in cid) or cid == "cond_aux_12v_battery" or (self.state_can_id and self.state_can_id.lower() in ("vbat", "0x1cf")):
             if isinstance(payload, (int, float)):
                 val = round(float(payload), 1)
                 if 8.0 <= val <= 16.5:
@@ -1248,7 +1299,11 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                 for i, b in enumerate(payload):
                     attrs[f"D{i+1}"] = f"0x{b:02X}"
 
-                if self.state_can_id.lower() == "0x5d6" and len(payload) >= 3:
+                if self.state_can_id.lower() == "0x2fb" and len(payload) >= 8:
+                    if 125 <= payload[6] <= payload[7] <= 225:
+                        attrs["min_cell_voltage_v"] = round(payload[6] * 0.02, 2)
+                        attrs["max_cell_voltage_v"] = round(payload[7] * 0.02, 2)
+                elif self.state_can_id.lower() == "0x5d6" and len(payload) >= 3:
                     if payload[0] > 0:
                         attrs["max_cell_voltage_v"] = round(payload[0] * 0.02, 2)
                     if payload[2] > 0:
@@ -1263,6 +1318,8 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                     t_max = payload[1] if payload[1] < 128 else payload[1] - 256
                     attrs["min_temp_c"] = t_min
                     attrs["max_temp_c"] = t_max
+                    attrs["min_module_temp_c"] = t_min
+                    attrs["max_module_temp_c"] = t_max
                 elif self.state_can_id.lower() == "0x4ed" and len(payload) >= 8:
                     route_dis = payload[5] | ((payload[6] & 0x07) << 8)
                     remain_min = ((payload[6] >> 3) & 0x1F) | ((payload[7] & 0x1F) << 5)

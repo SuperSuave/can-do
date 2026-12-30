@@ -89,20 +89,33 @@ class CanDoSelectEntity(CanDoEntity, SelectEntity):
                     if lbl in self.options:
                         return lbl
 
-                # Fallback for E-GMP seat comfort (0x496 Driver, 0x49C/0x475 Passenger)
-                if self.state_can_id.lower() in ("0x496", "0x49c", "0x475") and len(payload) >= 1:
+                # Fallback for E-GMP seat comfort (0x496 Driver, 0x475/0x49C Passenger, 0x438 RL, 0x453 RR; mask D1 & 0x78)
+                if self.state_can_id.lower() in ("0x496", "0x475", "0x49c", "0x438", "0x453") and len(payload) >= 1:
                     b = payload[0]
-                    if b in (0x46, 0x02):
+                    if b == 0x02:
                         return "High Heat"
-                    if b in (0x4E, 0x0A):
+                    if b == 0x0A:
                         return "Medium Heat"
-                    if b in (0x36, 0x0E):
+                    if b == 0x0E:
                         return "Low Heat"
-                    if b in (0x2E, 0x10):
+                    if b == 0x10:
                         return "High Cool"
-                    if b in (0x26, 0x12):
+                    if b == 0x12:
                         return "Medium Cool"
-                    if b in (0x1E, 0x14):
+                    if b == 0x14:
+                        return "Low Cool"
+                    masked = b & 0x78
+                    if masked == 0x40:
+                        return "High Heat"
+                    if masked == 0x48:
+                        return "Medium Heat"
+                    if masked == 0x30:
+                        return "Low Heat"
+                    if masked == 0x28:
+                        return "High Cool"
+                    if masked == 0x20:
+                        return "Medium Cool"
+                    if masked == 0x18:
                         return "Low Cool"
                     return "Off"
 

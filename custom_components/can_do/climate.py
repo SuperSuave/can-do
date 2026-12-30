@@ -83,8 +83,8 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
         aux_ids = (
             "0x31c", "0x227", "0x226", "outdoor_temperature",
             "0x382", "0x383", "0x384", "0x3b0", "0x3b1",
-            "0x31b", "0x414", "0x541", "0x418", "0x465", "0x496", "0x49c", "0x475",
-            "0x438", "0x453", "0x587", "0x2ad", "0x2ae", "0x39b",
+            "0x31b", "0x414", "0x541", "0x418", "0x465", "0x496", "0x475", "0x49c",
+            "0x438", "0x453", "0x444", "0x036", "0x587", "0x2ad", "0x2ae", "0x39b",
             "drivers_seat_comfort", "passengers_seat_comfort",
             "rear_left_seat_comfort", "rear_right_seat_comfort",
             "climate_driver_only_toggle", "heated_steering_wheel_toggle",
@@ -92,6 +92,7 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             "climate_heat_toggle", "climate_sync_toggle", "climate_recirc_on",
             "climate_power", "climate_auto_mode", "climate_airflow_direction",
             "remote_climate_state", "remote_climate", "remote_climate_tmu",
+            "vcu_ev_ready_status",
         )
         for aux_id in aux_ids:
             if not self.state_can_id or aux_id != self.state_can_id.lower():
@@ -170,6 +171,12 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
         p_39b = self.coordinator.get_can_payload("0x39b")
         if p_39b and len(p_39b) >= 1:
             if (p_39b[0] & 0x10) != 0:
+                return True
+
+        # 5b. Check M-CAN Remote Engine / Climate Running flag (0x444 Byte D8[1:0] C_SMKTeleEngineRunning)
+        p_444 = self.coordinator.get_can_payload("0x444")
+        if p_444 and len(p_444) >= 8:
+            if (p_444[7] & 0x03) == 0x01:
                 return True
 
         # 6. Check Remote Climate Telematics frame (0x587)
@@ -425,16 +432,35 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             elif p_384 and len(p_384) >= 5:
                 attrs["driver_only"] = False
 
-        # 4. Seat Comfort (0x496 / 0x49C / 0x475 Byte D1 or direct entity states)
-        seat_map = {
-            0x16: "Off",
-            0x36: "Low Heat", 0x0E: "Low Heat",
-            0x4E: "Medium Heat", 0x0A: "Medium Heat",
-            0x46: "High Heat", 0x02: "High Heat",
-            0x1E: "Low Cool", 0x14: "Low Cool",
-            0x26: "Medium Cool", 0x12: "Medium Cool",
-            0x2E: "High Cool", 0x10: "High Cool",
+        # 4. Seat Comfort (0x496 Driver, 0x475 M-CAN / 0x49C I-CAN Passenger, 0x438 RL, 0x453 RR; mask D1 & 0x78)
+        legacy_front_seat_map = {
+            0x02: "High Heat",
+            0x0A: "Medium Heat",
+            0x0E: "Low Heat",
+            0x10: "High Cool",
+            0x12: "Medium Cool",
+            0x14: "Low Cool",
         }
+        masked_front_seat_map = {
+            0x10: "Off",
+            0x18: "Low Cool",
+            0x20: "Medium Cool",
+            0x28: "High Cool",
+            0x30: "Low Heat",
+            0x40: "High Heat",
+            0x48: "Medium Heat",
+        }
+        masked_rear_seat_map = {
+            0x10: "Off",
+            0x30: "Low Heat",
+            0x40: "High Heat",
+        }
+
+        def _decode_front_seat(b0: int) -> str | None:
+            if b0 in legacy_front_seat_map:
+                return legacy_front_seat_map[b0]
+            return masked_front_seat_map.get(b0 & 0x78)
+
         drv_direct = (
             self.coordinator.get_can_state("drivers_seat_comfort")
             if self.coordinator.prefer_direct_state("drivers_seat_comfort", "0x496")
@@ -444,42 +470,36 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
             attrs["driver_seat_comfort"] = drv_direct
         else:
             p_496 = self.coordinator.get_can_payload("0x496")
-            if p_496 and len(p_496) >= 1 and p_496[0] in seat_map:
-                attrs["driver_seat_comfort"] = seat_map[p_496[0]]
+            if p_496 and len(p_496) >= 1:
+                decoded = _decode_front_seat(p_496[0])
+                if decoded is not None:
+                    attrs["driver_seat_comfort"] = decoded
 
         pass_direct = (
             self.coordinator.get_can_state("passengers_seat_comfort")
-            if self.coordinator.prefer_direct_state("passengers_seat_comfort", ("0x49c", "0x475"))
+            if self.coordinator.prefer_direct_state("passengers_seat_comfort", ("0x475", "0x49c"))
             else None
         )
         if isinstance(pass_direct, str):
             attrs["passenger_seat_comfort"] = pass_direct
         else:
-            p_pass = self.coordinator.get_can_payload("0x49c") or self.coordinator.get_can_payload("0x475")
-            if p_pass and len(p_pass) >= 1 and p_pass[0] in seat_map:
-                attrs["passenger_seat_comfort"] = seat_map[p_pass[0]]
+            p_pass = self.coordinator.get_can_payload("0x475") or self.coordinator.get_can_payload("0x49c")
+            if p_pass and len(p_pass) >= 1:
+                decoded = _decode_front_seat(p_pass[0])
+                if decoded is not None:
+                    attrs["passenger_seat_comfort"] = decoded
 
         p_438 = self.coordinator.get_can_payload("0x438")
         if p_438 and len(p_438) >= 1:
-            d_raw = p_438[0]
-            seat_map = {
-                0x11: "Off",
-                0x31: "Low Heat",
-                0x41: "High Heat",
-            }
-            if d_raw in seat_map:
-                attrs["rear_left_seat_comfort"] = seat_map[d_raw]
+            decoded_rl = masked_rear_seat_map.get(p_438[0] & 0x78)
+            if decoded_rl is not None:
+                attrs["rear_left_seat_comfort"] = decoded_rl
 
         p_453 = self.coordinator.get_can_payload("0x453")
         if p_453 and len(p_453) >= 1:
-            d_raw = p_453[0]
-            seat_map = {
-                0x11: "Off",
-                0x31: "Low Heat",
-                0x41: "High Heat",
-            }
-            if d_raw in seat_map:
-                attrs["rear_right_seat_comfort"] = seat_map[d_raw]
+            decoded_rr = masked_rear_seat_map.get(p_453[0] & 0x78)
+            if decoded_rr is not None:
+                attrs["rear_right_seat_comfort"] = decoded_rr
 
         return attrs
 
@@ -490,6 +510,7 @@ class CanDoClimateEntity(CanDoEntity, ClimateEntity):
 
         checks = (
             ("power_state", ("on", "ready"), ("off", "asleep"), "0x435", lambda p: len(p) >= 8 and p[7] == 0x00),
+            ("vcu_ev_ready_status", ("ready",), ("not ready", "off"), "0x036", lambda p: len(p) >= 4 and (p[3] & 0x30) == 0x10),
             ("ev_system_ready", ("ready",), ("not ready", "off"), "0x038", lambda p: len(p) >= 1 and (p[0] & 0x04) == 0x04),
             ("car_ready_state", ("ready", "awake"), ("off", "asleep"), "0x038", lambda p: len(p) >= 1 and p[0] in (0x01, 0x02, 0x04)),
         )

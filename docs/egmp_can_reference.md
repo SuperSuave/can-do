@@ -511,22 +511,18 @@ All `0x49F` and `0x41D` TX frames are all-`0xFF` idle (3× active @ 30–40 ms +
 
 ## 6. Seats & Steering Wheel Comfort
 
-### 6.1 Individual Seat Ventilation & Heating (`0x4A2`)
-* **CAN ID**: `0x4A2`, Byte 4 (`D5`)
-  * High Nibble (`0xF0`): Driver Seat
-  * Low Nibble (`0x0F`): Front Passenger Seat
-  * Values:
-    * `0x2`: Clear / Off
-    * `0x3`: Vent Level 1 (Low)
-    * `0x4`: Vent Level 2 (Medium)
-    * `0x5`: Vent Level 3 (High)
-    * `0xF`: Idle / No Change
+### 6.1 Individual Seat Ventilation & Heating (`0x4A2` TX → `0x496` / `0x475` / `0x438` / `0x453` M-CAN RX)
+* **TX CAN ID**: `0x4A2` (Bus 0 M-CAN; post-pulse idle `00 03 FF F3 FF FF FF 00` — always preserve `D2=0x03`, `D3=0xFF`, `D4=0xF3`, `D7=0xFF` and `0xF` in untouched seat nibbles):
+  * `D5` High Nibble (`0xF0`): Driver Seat | `D5` Low Nibble (`0x0F`): Front Passenger Seat
+  * `D6` High Nibble (`0xF0`): Rear Left Seat | `D6` Low Nibble (`0x0F`): Rear Right Seat (`FUN_0006ad34`)
+  * Nibble Values: `0x2` = Off, `0x3`/`0x4`/`0x5` = Cool Low/Med/High, `0x6`/`0x7`/`0x8` = Heat Low/Med/High, `0xF` = Idle / No Change
+* **RX Telemetry (Bus 0 M-CAN, `DLC=1`, `BODY case 5`)**:
+  * **`0x496`** (Driver), **`0x475`** (Front Passenger on M-CAN — note `0x49C` `FR_SHVU_02_00ms` is **I-CAN Bus 1 only**!), **`0x438`** (Rear Left), **`0x453`** (Rear Right).
+  * Exact state mask for all 4 seats: **`D1 & 0x78`** (`(B0 >> 3) & 0xF`, masking out trim option bits `D1 & 0x07` so both ventilated `0x06` and heated-only `0x01` trims decode identically):
+    * `0x10` = Off, `0x18` = Low Cool, `0x20` = Medium Cool, `0x28` = High Cool, `0x30` = Low Heat, `0x40` = High Heat, `0x48` = Medium Heat.
 
-### 6.2 Synchronized Comfort Profiles (`0x4F2`)
-Sends unified commands to driver seat warmer, passenger seat warmer, and heated steering wheel simultaneously:
-* **All Warmers Off**: `02 FF FF FF 03 00 00 00`
-* **Driver Heat Level 2 + Wheel On**: `02 FF CD FF 03 01 00 00`
-* **Both Front Seats Level 2 + Wheel On**: `02 FF DD FF 03 01 00 00`
+### 6.2 `0x4F2` Clarification (`All_HU_CLU_PE_05`, NOT Comfort Profiles)
+Firmware disassembly (`FUN_0004dd7e case 0x11` + `UNIClusterProtocol`) proves **`0x4F2`** is **`All_HU_CLU_PE_05`** (Cluster Language `D1`, Welcome/Navi flags `D3`, EV Support `D6:0x03`, and 10-bit HU auto-brightness backlight PWM `0..1000` on `D7:0xC0 + D8:0xFF`), **not** seat/wheel comfort profiles. Seat/wheel/defog comfort profiles (`ALL_HU_GW_E_02`) live on **`0x4A2`**. Likewise, `0x4A2 D1` has zero callers in EV6 MICOM (no HU IMS seat memory recall TX), while **IMS RX status** is broadcast on M-CAN **`0x4CB`** (`PSM_01_00ms`), `0x386 D2:0x03`, and `0x2A6 D1:0x07`.
 
 ### 6.3 Heated Steering Wheel Control (`0x4A1`) & Telemetry (`0x418` / `0x559`)
 * **TX Command (`0x4A1`, M-CAN / Bus 0)** — Live-confirmed on 2023 Kia EV6 (`0x4A2` has no effect):
@@ -969,9 +965,9 @@ Broadcast at 20 ms by the center console Shift-by-Wire module, digitizing driver
 
 ---
 
-### 9.3 Vehicle Drive Mode Selection (`0x478` / `C_CAN`)
+### 9.3 Vehicle Drive Mode Selection (`0x478` + `0x206`–`0x208`, M-CAN Bus 0)
 
-Broadcast at 100 ms from the steering wheel Drive Mode selector button to the Instrument Cluster and Infotainment display:
+Firmware-proven (`FUN_0004b384 case 0x94` → `FUN_00066558` → `SYS_DRIVE_MODE_DATA_M_RESP 0x8140`), **`0x478` (`DLC=7`, Bus 0 M-CAN)** is event-driven / IGN1-gated Drive Mode feedback, paired with companion M-CAN frames **`0x208 D2:0xF0`** (`ICSC_02_100ms_3`, `mDriveModeType`) and **`0x206 D7:0xF0/D8:0xF0`** + **`0x207 D5:0xF0`** (`mIndividualModeFeedback` for My Drive/Custom):
 
 | Byte Index | 1-Based | Bit(s) | Mask | Signal Name | Drive Mode Description |
 | :---: | :---: | :---: | :---: | :--- | :--- |
@@ -995,9 +991,12 @@ Inside the STD5W MICOM video supervisor (`0x0C82A0`–`0x0C8320`):
 
 ---
 
-## 10. Instrument Cluster Rheostat & Backlight Synchronization (`0x474`)
+## 10. Instrument Cluster Rheostat & Backlight Synchronization (`0x1AB` & `0x474`, M-CAN Bus 0)
 
-The dashboard, instrument cluster, and center infotainment display illumination levels are synchronized across the CAN network. The vehicle allows illumination stepping via the physical dash buttons (+ / -), steering wheel menus, or software CAN injection on CAN ID **`0x474`** (`Cluster_Brightness_Button`).
+Firmware disassembly (`FUN_0004b384` + `SYS_RHEOSTAT_M 0x8145`) separates live illumination level from the rheostat rocker switch:
+* **Live Cluster Illumination Level (`0x1AB` `CLU_01_20ms_1`, M-CAN Bus 0)**: **`D6:0xF8`** (`(B5 >> 3) & 0x1F`) reports the live 5-bit brightness step (**1–21**).
+* **Rheostat Rocker Switch & Ambient Sensor (`0x474` `CLU_BRIGHT_CTRL`, M-CAN RX-only)**: **`D8:0xC0`** (`CLU_RhstaSwiSta`: `0x00`=Idle, `0x40`=Up, `0x80`=Down), `D8:0x3E` (forwarded 5-bit illumination step), and `D5:0x80..D8:0x01` (18-bit `Lamp_AutoLtSnsrHorVals` ambient light sensor).
+* **Head Unit Auto-Brightness Backlight PWM**: Reported by HU on `0x4F2` `D7:0xC0 + D8:0xFF` (10-bit `0..1000`).
 
 In the STD5W Head Unit MICOM (`dec_micom_sw.bin`), brightness state changes are ingested and processed by the illumination task at flash offsets `0x10AC60`–`0x10AF50`, which tracks the vehicle rheostat wire level (`WIRE_RHEO_LEVEL_VEHICLE` at `0x0FFC8C`), references the nonlinear LCD duty-cycle step table at `0x10AEC0`, and applies smooth fade filtering (`+Fade ING` at `0x0FF490` until `+Fade END` at `0x0FF4C0`).
 
@@ -1073,13 +1072,29 @@ The Head Unit MICOM broadcasts vehicle user preferences configured on the touchs
 * **All Convenience Features Disabled (Manual Locks, No Escort, 3 Flashes)**:
   `00 00 03 00 00 00 00 00`
 
-### 11.3 Live-Verified Headlight Delay (`0x4A9` TX → `0x432` RX, Bus 0)
-Confirmed live on 2023 Kia EV6 GT-Line US (1-indexed `D1..D8`). Send **3× command @ 40 ms** + **3× release `00 00 00 00 00 00 00 00`** *(no CRC/counter)*. RX state is on **`0x432` `D3`** (`D1` = CRC, `D2[7:4]` = rolling counter):
+### 11.3 Firmware-Verified E-GMP USM Settings (`0x4A9` / `0x4C2` / `0x4AD` / `0x4FF` / `0x0C7`, Bus 0 M-CAN)
+> [!NOTE]
+> **`0x542` (`HU_USM_E_02`) is absent on Gen 3 E-GMP**, and **`0x410` (`ICU_10_200ms`) is RX-only** (`D3` = 12V IBS `Batt_SoC` 0–100%). All Gen 3 USM preferences are transmitted by the Head Unit on `0x4A9`, `0x4C2`, `0x4AD`, `0x4FF`, `0x43C`, and `0x0C7` (3× active pulse @ 40 ms + 3× ROM idle release):
 
-| Setting | `0x4A9` TX Payload (`D2[1:0]`) | `0x432` RX State (`D3`) |
-| :--- | :--- | :---: |
-| **Off** | `00 01 00 00 00 00 00 00` (`val=1`) | `0x01` (`db 70 01 08 12 00 00 00`) |
-| **On** | `00 02 00 00 00 00 00 00` (`val=2`) | `0x02` (`b8 80 02 08 12 00 00 00`) |
+| Setting | TX (`D1..D8`) & Idle | RX (`D1..D8`, Bus 0) | Values (from `USMService` / `DoorTrunkUtils` / `ConvenienceUtils`) |
+| :--- | :--- | :--- | :--- |
+| **Auto-Lock** | `0x4A9 D1:0xE0` (idle all-0) | `0x394 D3:0x07` | `1`=Off, `2`=Enable on Speed, `3`=Enable on Shift |
+| **Auto-Unlock** | `0x4A9 D1:0x1C` | `0x394 D3:0x38` | `1`=Off, `2`=Vehicle Off, `3`=On Shift to P |
+| **Power Tailgate Enable** | `0x4A9 D1:0x03` | `0x3A6 D3:0x30` | **Inverted**: `1`=On, `2`=Off |
+| **Smart Tailgate** | `0x4A9 D2:0xE0` | `0x445 D7:0x07` | `1`=Off, `2`=On |
+| **Seat Easy Access** | `0x4A9 D2:0x1C` | `0x386 D1:0x07` | `1`=Off, `2`=Normal, `3`=Extended |
+| **Headlight Delay** | `0x4A9 D2:0x03` | `0x432 D3:0x07` | `1`=Off, `2`=On *(live-confirmed)* |
+| **One-Touch Turn Signal** | `0x4A9 D3:0xE0` | `0x414 D5:0x1C` | `1`=Off, `2`=3 Flashes, `3`=5 Flashes, `4`=7 Flashes |
+| **Welcome Mirror (Unlock / Approach)** | `0x4A9 D4:0x30` / `D4:0xC0` | `0x432 D5:0x07` / `D5:0x38` | `1`=Off, `2`=On |
+| **Wireless Charger (Front)** | `0x4A9 D4:0x03` | `0x44B D1:0x03` | `1`=Off, `2`=On |
+| **Auto Rear Wiper** | `0x4A9 D4:0x0C` | `0x432 D3:0x38` | `1`=Off, `2`=On |
+| **Power Tailgate Speed** | `0x4A9 D5:0x03` | `0x3A6 D2:0x0F` | `1`=Fast, `2`=Normal |
+| **Two-Press Unlock / Walk-Away / Approach** | `0x4A9 D5:0xC0` / `D7:0xC0` / `D8:0x03` | `0x394 D4:0x03` / — / `0x495 D1:0x03` | `1`=Off, `2`=On |
+| **Tailgate Opening Height** | `0x4C2 D2:0xE0` (idle `D7=0x03`) | `0x3A6 D5:0x07` *(keep `trunk` masked `0xF8`)* | `1..3`=Levels 1–3, `4`=Full Open, `6`=User Set |
+| **High Beam Assist (HBA)** | `0x4AD D6:0x03` (idle `00 02 08 20 ...`) | `0x11B D5:0x0C` | `1`=Off, `2`=On |
+| **Rear Occupant Alert (USM / Alarm)** | `0x4FF D6:0xC0` (idle `D7=0F, D8=0E`) | `0x394 D2:0x07` (setting) / `0x3C0 D3:0x07` (active alarm) | `1`=Off, `2`=On; alarm `!= 0` active |
+| **i-Pedal (One-Pedal Driving)** | `0x0C7 D3:0x0C` (idle `00 FF 00 E0 07 00 00 00`) | `0x2E3 D6:0x80 + D7:0x01` (Intel LE 2b) | `1`=Off (`D3=0x04`), `2`=On (`D3=0x08`) |
+| **HUD Height / Brightness / Rotation** | `0x4AA D5:0x3E` / `D6:0x1F` / `D6:0xE0+D7:0x03` | `0x660` / `0x661` | 5-bit sliders reset to `0x1F` (`00 00 00 00 3E FF 03 07`) |
 
 ---
 
@@ -1100,13 +1115,21 @@ Empirically verified live on 2023 Kia EV6 GT-Line (US) Meridian AMP (responds an
 | **`D5`** | **Midrange** | `0x00`–`0x14` (`0x0A` = Flat) | `0x0A → 0x0B → 0x0A` |
 | **`D6`** | **Treble** | `0x00`–`0x14` (`0x0A` = Flat) | `0x0A → 0x09 → 0x0A` |
 
-#### B. Master Mute & AMP Toggles (`0x631` TX → `0x60D` RX)
-Send **3× command @ 40 ms** followed by **3× idle (`FF FF FF FF FF FF FF FF`) @ 40 ms**:
+#### B. Master Mute, AMP Toggles & Firmware-Decoded Meridian DSP (`0x631` / `0x630` / `0x634` TX → `0x60C` / `0x60D` RX)
+Send **3× command @ 40 ms** followed by **3× idle @ 40 ms** (`0x631` post-init idle: **`F8 FF FF 0F 00 07 FC 00`**; `0x630` & `0x634` idle: **`FF FF FF FF FF FF FF FF`**):
 
-| Control | TX (`0x631`) | Live RX (`0x60D`) |
+| Control | TX (`D1..D8`, Bus 0 M-CAN) | Firmware / Live Values & RX Feedback |
 | :--- | :--- | :--- |
-| **Master Mute** (`D3[3:2]`) | On (`1`): `FF FF F7 FF FF FF FF FF` / Off (`0`): `FF FF F3 FF FF FF FF FF` | `D3[7:6]` (mask `0xC0`): `0x40` = Muted, `0x00` = Unmuted |
-| **AMP Toggle** (`D3[1:0]`, `case 0x47`) | On (`1`): `FF FF FD FF FF FF FF FF` / Off (`0`): `FF FF FC FF FF FF FF FF` | `D3[1:0]` (mask `0x03`): `0x01` = On, `0x00` = Off |
+| **Master Mute** | `0x631 D3:0x0C` (`FF FF F7/F3 FF FF FF FF FF`) | `1`=Mute, `0`=Unmute; RX `0x60D D3:0xC0` (`0x40`=Muted, `0x00`=Unmuted) |
+| **AMP Toggle** | `0x631 D3:0x03` (`FF FF FD/FC FF FF FF FF FF`) | `1`=On, `0`=Off; RX `0x60D D3:0x03` (`0x01`=On, `0x00`=Off) |
+| **Meridian Horizon Mode** (`FUN_000934fa`) | `0x631 D4:0x0C` | `0`=Authentic (`D4=0x03`), `1`=Surround (`D4=0x07`), `2`=Custom (`D4=0x0B`); Custom Imaging `D7:0x1C`, Immersion `D7:0xE0` (`0..6`) |
+| **Meridian Intelli-Q** (`FUN_0009356c`) | `0x631 D1:0x38` | `0`=Off (`D1=0xC0`), `1`=Soft (`0xC8`), `2`=Normal (`0xD0`), `3`=Strong (`0xD8`) |
+| **Hardware Rear Sleep / Quiet Mode** (`FUN_00092d4c`) | `0x631 D3:0xC0` | `1`=On (`D3=0x7F`), `0`=Off (`D3=0x3F`) |
+| **Live Dynamic** (`FUN_000b35da`) | `0x631 D6:0x07` | `0`=Off, `2`=Natural, `3`=Concert |
+| **SDVC 4-Step** (`FUN_00091ec2`) | `0x630 D2:0x0E` | `0`=Off (`D2=0xF1`), `1`=Low (`0xF3`), `2`=Medium (`0xF5`), `3`=High (`0xF7`) |
+| **Navi / TTS Volume & Priority** (`FUN_000923ac`/`92524`) | `0x634 D1` & `0x634 D7:0xC0` | `D1` = `0..35` (Kia); `D7:0xC0`: `0`=AV/Same (`0x3F`), `1`=Priority Navi (`0x7F`); Active flag `0x630 D1:0x30` |
+| **AMP Ready & Fault RX** | *(RX-only)* `0x60C` (`AMP_HU_PE_01`) | `D1:0x30 == 0x20` (AMP Ready), `D2:0x38` (`0x08`/`0x38` AMP Fault/Mute-Hold) |
+| **e-ASD Active Sound Design** (`FUN_00051910`) | `0x658` (idle **`FF FF FF 01 00 00 00 00`**) | `D1:0x7C` = `EV_ASD_MODE`; RX state on **`0x61A`** (`D6:0xC0 + D7:0x07` Intel LE 5-bit) & `0x61D` |
 
 ### 12.2 Legacy `0x60C` / `0x520` Reference
 On legacy Gen5/pre-Meridian systems, external DSP commands used `0x60C` / `0x520`:
@@ -1272,58 +1295,30 @@ Cockpit physical interaction encompasses both **downstream command transmission*
 
 ---
 
-### 14.1 Head Unit Master Cockpit Actuator (`0x4A2` / `ALL_HU_CNTL_E_01`)
+### 14.1 Head Unit Master Cockpit Actuator (`0x4A2`, Jump Table @ `0x06C01E`)
 
-CAN ID `0x4A2` is the primary physical actuator channel transmitted by the Head Unit MICOM (handled at flash offset `0x046A00` and registered in channel table at `0x020545`). It operates in four distinct functional multiplex modes:
+CAN ID `0x4A2` (Bus 0 M-CAN, `DLC=8`) carries all 14 active MICOM cockpit/body TX signals. **ROM Boot Init (`0x109AC8`)**: `00 03 F0 00 00 00 00 00` | **Post-Pulse Idle Baseline (`0x6C1C6..0x6C22E`)**: **`00 03 FC F0 FF FF FF 00`** (all active fields reset to all-1s; `D3=0xFF`, `D4=0xF3` are also idle-safe because unused bits have 0 callers):
 
-#### Mode 1: Power Windows & IMS Seat Recall (`D1 = 0x15`)
-* Transmitted in bursts of 3 frames with 20 ms interval:
-  * `D1`: `0x15` (Window & IMS Command Header)
-  * `D2`: Driver Window (`0x05`=Close, `0x06`=Open, `0x04`=Vent, `0x0F`=Ignore)
-  * `D3`: Front Passenger Window (`0x05`=Close, `0x06`=Open, `0x04`=Vent, `0x0F`=Ignore)
-  * `D4`: IMS Memory Recall (**`0x07`** = Ignore seat/mirror movement, `0x01` = Profile 1, `0x02` = Profile 2)
-  * `D5`: Rear Left Window (`0x05`=Close, `0x06`=Open, `0x04`=Vent, `0x0F`=Ignore)
-  * `D6`: Rear Right Window (`0x05`=Close, `0x06`=Open, `0x04`=Vent, `0x0F`=Ignore)
-  * `D7`–`D8`: `0x00, 0x00`
-
-#### Mode 2: Heated Steering Wheel & Rear Defogger Trigger (`D1 = 0x00`)
-* Dispatches active comfort heating pulses (followed by `0xFF` idle latch release):
-  * `D1`–`D2`: `0x00, 0x00`
-  * `D3`: Function Trigger:
-    * `0x1F`: Heated Steering Wheel ON
-    * `0x0F`: Heated Steering Wheel OFF
-    * `0xCF`: Rear Defogger & Heated Side Mirrors ON
-    * `0xFF`: Idle / Release Pulse
-  * `D4`: `0x03` (Control Subtype)
-  * `D5`–`D6`: `0xFF, 0xFF` (Collision prevention mask for seat warmer registers)
-  * `D7`–`D8`: `0x00, 0x00`
-
-#### Mode 3: Motorized Charge Port Door Actuation (`D4 = 0xC3`)
-* Commands the motorized high-voltage charge port flap:
-  * `D1`–`D2`: `0x00, 0x00`
-  * `D3`: `0xFF`
-  * `D4`: `0xC3`
-  * `D5`–`D6`: `0xFF, 0xFF`
-  * `D7`: `0x02` = Open Charge Door, `0x01` = Close / Lock Charge Door
-  * `D8`: `0x00`
-
-#### Valid Message Payloads on `0x4A2`:
-
-| Function / Action | Payload (1-Based `D1`–`D8`) | Repetition | Purpose |
-| :--- | :---: | :---: | :--- |
-| **Heated Steering Wheel ON** | `00 00 1F 03 FF FF 00 00` | 3 repeats | Latch steering wheel heating ON |
-| **Heated Steering Wheel OFF** | `00 00 0F 03 FF FF 00 00` | 3 repeats | Turn steering wheel heating OFF |
-| **Rear Defogger & Mirrors ON** | `00 00 CF 03 FF FF 00 00` | 3 repeats | Activate rear glass + side mirror grid |
-| **Rear Defogger & Mirrors OFF** | `00 00 0F 03 FF FF 00 00` | 3 repeats | Deactivate rear defogger grid |
-| **Idle Release Pulse** | `00 00 FF 03 FF FF 00 00` | 3 repeats | Clear trigger flags after actuation |
-| **Charge Port Door Open** | `00 00 FF C3 FF FF 02 00` | 3 repeats | Motorized flap pop open |
-| **Charge Port Door Close** | `00 00 FF C3 FF FF 01 00` | 3 repeats | Motorized flap close & lock |
-| **Vent All 4 Windows** | `15 04 04 07 04 04 00 00` | 3 repeats | Crack windows for ventilation |
-| **Roll Up All 4 Windows** | `15 05 05 07 05 05 00 00` | 3 repeats | Full closure of all glass panels |
+| 0-Based / `[1-Based]` | Width | Verified Firmware Signal | Reset / Idle | Live & Firmware Values |
+| :--- | :---: | :--- | :---: | :--- |
+| `B0` `[D1]` | 4×1b | **DEAD / UNCALLED** (0 callers in EV6 ROM — no IMS TX) | `0` | Unused |
+| `B1:0x03` `[D2:0x03]` | 2b | `C_TeleHeatingCmdIBOX` | `3` (`0x03`) | Always keep `0x03` idle |
+| `B2:0x0C/0x30/0xC0` `[D3]` | 3×2b | `profileId` / `StrgWhlHeating` / `DefoggerHeating` | `0xFC` (`0xFF`) | *(Live EV6 wheel/defog uses `0x4A1`)* |
+| **`B3:0x30` `[D4:0x30]`** | 2b | **`HU_CDMOpenCmd` (Charge Port Door)** | **`3` (`0x30`)** | **Live EV6**: `0x10`=Open (`D4=0xD0`), `0x20`=Close (`D4=0xE0`) → `0xF0` release; RX **`0x3AA D5:0x06`** (`0x02`=Open, `0x04`=Closed) |
+| `B3:0xC0` `[D4:0xC0]` | 2b | `C_PreCrankReq` (sent before lock/unlock pulses) | `3` (`0xC0`) | Always keep `0xC0` when not locking |
+| **`B4:0xF0 / 0x0F` `[D5]`** | 2×4b | **Driver / Passenger Seat Comfort** | `0xFF` | `2`=Off, `3/4/5`=Cool L/M/H, `6/7/8`=Heat L/M/H, `F`=Idle |
+| **`B5:0xF0 / 0x0F` `[D6]`** | 2×4b | **Rear Left / Rear Right Seat Heat** (`FUN_0006ad34`) | `0xFF` | `2`=Off, `6`=Heat Low, `8`=Heat High, `F`=Idle |
+| `B6:0x03 / 0x0C` `[D7]` | 2×2b | `C_HazardFromIBOX` / `C_PanicFromIBOX` | `0x0F` | *(Previous §14.1 `D7=0x01/0x02` was Hazard, NOT Charge Port!)* |
+| **`B6:0x30 / 0xC0` `[D7]`** | 2×2b | **`C_CtrlDrUnlockRlyIBOX` / `C_CtrlDrLockRlyIBOX`** | `0xF0` | Multi-step lock/unlock bursts preserving `D2=0x03, D3=0xFF, D5=0xFF, D6=0xFF` |
 
 ---
 
 ### 14.2 Steering Wheel Media & Menu Switches (`0x448` / `CLU_HU_PE_01`)
+
+Firmware disassembly (`FUN_000469a8`, `cases 0xE6..0xEE`) proves `0x448` uses **9 independent, non-overlapping 2-bit slots** (`0=release, 1=press, 2=hold`) with zero Hyundai/Kia branching in EV6 MICOM:
+* `D3:0x03` → key `0x08` (`sw_speak`), `D3:0x0C` → key `0x0A` (`sw_call`), `D3:0xC0` → key `0x04` (`sw_mode`)
+* `D4:0x03` → key `0x05` (**Mute**), `D4:0x0C` → key `0x03` (`sw_seek` Down), `D4:0x30` → key `0x02` (**Vol Up**), `D4:0xC0` → key `0x07` (**Vol Down**)
+* `D5:0x03` → key `0x06` (`sw_seek` Up), `D5:0x0C` (`sw_page`), `D6:0x30` → key `0x0B` (**Custom/Star**), `D7:0x03/0x0C/0x30` (`sw_menu`).
 
 The Instrument Cluster digitizes the steering wheel clockspring resistance ladder and broadcasts physical button presses on CAN ID `0x448` (`CLU_HU_PE_01`) at 100 ms:
 
@@ -2235,17 +2230,21 @@ Channel mapping for these captures: **Bus 0 = M-CAN, Bus 1 = I-CAN**. The telema
 * The `0x4F1` wake sequence, `0x4DD`/`0x4D8`/`0x4E7`/`0x4E8` head-unit state changes and the `0x0C7` burst match the remote climate start (`remote_climate_start_ev6-2.csv`). No `0x4A2` is sent for a charge start.
 * `0x0C7` D4=`0x01` is therefore **not** charge-specific; it is part of every remote wake session.
 
-### 25.2 Candidate "Charging Started" Indicators (UNVERIFIED — no stop capture yet)
+### 25.2 Firmware-Decoded Charging, Climate, V2L & Passive HV Signals (`CanGEN3CsmEv.java`)
 
-Each stays at `00` in the remote-climate capture and latches after charge start in this one:
+All §25.2 candidates have now been decoded directly from `CanGEN3CsmEv.java` and `dec_micom_sw.bin`:
 
-| Frame | Byte | Idle | Charging |
-| :--- | :--- | :---: | :---: |
-| `0x25D` | `D1` | `0x00` | `0x41` (from t = 19.93 s) |
-| `0x2AD` | `D3` | `0x00` | `0x40` (from t = 20.85 s) |
-| `0x25C` | `D1` | `0x00` | `0x40` (from t = 23.13 s) |
-
-Do **not** add these to the catalog until a charge-stop capture confirms they clear.
+| Frame | Bus | Bitfield (`D1..D8`) | Official Signal | Decoded Meaning |
+| :--- | :---: | :--- | :--- | :--- |
+| **`0x25C`** | M-CAN + I-CAN | `D1:0x30`, `D3..D4` | `CF_Bms_FstCha` / `CR_Bms_QcChgRemainedTime_min` | DC Fast Charge active state + remaining DC fast-charge minutes |
+| **`0x25D`** | M-CAN + I-CAN | `D4:0xFF` | `CF_Bms_ChgFinished` | Charging session finished flag |
+| **`0x2AD`** | M-CAN + I-CAN | `D1:0x0C/0x30`, `D2:0x30`, `D4:0x30` | `CF_Vcu_Aircon_Ctr`, `VCU_BattCondIndSta`, `CF_Vcu_Aircon_Finish` | VCU Remote/Normal climate control + **Battery Preconditioning Active Indicator** (NOT charging started) |
+| **`0x30B`** | M-CAN + I-CAN | `D4:0x0C`, `D7:0x0C/0x30` | `CF_OBC_PD_Stat`, `CF_OBC_DCChargingStat`, `CF_OBC_ACChargingStat` | **Authoritative Plug Detect & AC/DC Charging Active** (paired with `0x326` `D5:0x03`) |
+| **`0x444`** | M-CAN | `D8:0x03` | `C_SMKTeleEngineRunning` | M-CAN Remote Start / Remote Climate Running (`FUN_00048454 case 0x0f3`) |
+| **`0x036`** | M-CAN + I-CAN | `D4:0x30`, `D5:0x0F` | `CF_Vcu_Ev_Rdy`, `TransSelectedGear` | **Authoritative EV System Ready** + Gear Position (`FUN_0004b384 case 0x3d6/3d7`) |
+| **`0x2FC` + `0x237`** | I-CAN (+ Bus 0 partial) | `0x2FC D1..D2` (`int16_le * 0.1 A`), `0x237 D6..D7` (`uint16_le * 0.1 V`) | `CR_Bms_BatI_A`, `CR_Bms_BatTotV_V` | **Passive HV Pack Current & Voltage** (no UDS `0x7EC` polling required on I-CAN; check M-CAN gateway masking live) |
+| **`0x322` / `0x324`** | I-CAN only | `0x322 D6:0x03`, `0x324 D7..D8` | `VCMS_V2XDisOpFlag`, `VCMS_V2LEstDischgRmnTime` | V2L Discharging Active flag & remaining runtime minutes |
+| **`0x4EE` / `0x4EF`** | M-CAN TX | `0x4EE D1/D2/D5:0xC0`, `0x4EF D1..D7` | `EV_HU_EV_P_01_C` / `EV_HU_EV_P_02_C` | Off-Peak Tariff Schedule & Scheduled Departure + Cabin Preheat TX (`FUN_000758b8 cases 5/6`) |
 
 ---
 
@@ -2322,3 +2321,26 @@ Verified from Gen5W STD5W MICOM (`FUN_0004ad9e` `case 0x33`, `FUN_0004e478`, `FU
 | `3` | `D4` | `[7:0]` | `0xFF` | **Current Second** (`0..59`) | Direct integer (`0x0F` = 15) |
 | `4` | `D5` | `[7]` | `0x80` | **Time Valid / TMU Ready Flag** | `0x80`=Valid / Ready, `0x00`=Not Ready *(patched `\|= 0x80` by `remote_climate.cpp` during inline MITM remote climate)* |
 | `5..7` | `D6..D8` | — | — | Unused | Always `0x00 0x00 0x00` |
+
+---
+
+## 28. Vector IL ROM Shared-Frame Idle Baselines (`IlTxDefaultInitValue` @ `0x109AC8`)
+
+All Head Unit M-CAN TX frames sharing multiple signals MUST preserve the runtime post-pulse idle bytes verified from `dec_micom_sw.bin` (`IlTxDefaultInitValue` @ `0x109AC8`, `IlTxValidBits` @ `0x109C40`, and `FUN_0005aee8` / `HEVService` / `USM` timers):
+
+| CAN ID | Bus | True Runtime Idle Baseline (`D1..D8`) | Critical Sibling-Clobber Hazard Avoided |
+| :---: | :---: | :--- | :--- |
+| **`0x0C7`** | M-CAN | **`00 FF 00 E0 07 00 00 00`** | Zeroing `D4:0xE0`/`D5:0x07` actively sends Battery Preconditioning Stop (`{0,0}`); zeroing `D2` clobbers V2L Min SoC (`0xFF` idle). |
+| **`0x4C5`** | M-CAN | **`00 00 C0 00 FF FF 00 00`** | Zeroing `D3` clears `D3:0xC0`; zeroing sibling `D5` (AC) or `D6` (DC) overwrites the other charge limit to `0%`. |
+| **`0x4FF`** | M-CAN | **`00 00 00 00 00 00 0F 0E`** | Zeroing `D7`/`D8` clobbers Charging Voice Prompts (`D8:0x0E` resets to `0x0E`) and sibling USM (`D7:0x0F`). |
+| **`0x4A2`** | M-CAN | **`00 03 FF F0 FF FF FF 00`** *(or `D4=0xF3`)* | Preserves `C_TeleHeatingCmdIBOX` (`D2:0x03`), `C_PreCrankReq` (`D4:0xC0`), `HU_CDMOpenCmd` (`D4:0x30`), all 4 seat nibbles (`D5`/`D6`), and door lock/hazard fields (`D7`). |
+| **`0x4A1`** | M-CAN | **`FF FF FF FF FF FF FF FF`** | Preserves heated steering wheel, rear defogger, trunk, windows, and sunroof idle bits. |
+| **`0x4A9`** | M-CAN | **`00 00 00 00 00 00 00 00`** | All USM pulses reset to `0` after 3× active frames. |
+| **`0x4AA`** | M-CAN | **`00 00 00 00 3E FF 03 07`** | 5-bit HUD sliders (`Height`, `Rotation`, `Brightness`) reset to `0x1F`. |
+| **`0x4AD`** | M-CAN | **`00 02 08 20 00 00 00 00`** | Preserves 10-bit Ambient RGB no-op sentinel (`0x200`). |
+| **`0x4C2`** | M-CAN | **`00 00 00 00 00 00 03 00`** | Preserves `D7=0x03` ROM init. |
+| **`0x4D9`** | M-CAN | **`FF FF FF FF 7F FE FF FF`** | Real HU SVM view/zoom/off TX (`0x476`/`0x477` are RX-only). |
+| **`0x630` / `0x634`** | M-CAN | **`FF FF FF FF FF FF FF FF`** | Preserves SDVC (`0x630 D2:0x0E`), Navi active (`0x630 D1:0x30`), Navi vol (`0x634 D1`), and Navi priority (`0x634 D7:0xC0`). |
+| **`0x631`** | M-CAN | **`F8 FF FF 0F 00 07 FC 00`** | Preserves AMP/SPDIF Mute (`D1:0xC0`/`D3:0x0C`), Rear Sleep (`D3:0xC0`), Horizon (`D4:0x0C`/`D7`), Intelli-Q (`D1:0x38`), Live Dynamic (`D6:0x07`). |
+| **`0x658`** | M-CAN | **`FF FF FF 01 00 00 00 00`** | Preserves e-ASD Master Vol / Mode / Custom / APS idle fields (RX on `0x61A`/`0x61D`). |
+| **`0x4F1`** | M-CAN | **`00 C0 00 00 00 00 00 00`** *(cold boot `00 F0`)* | Awake EV6 idle is `00 C0`; pulse `00 C8` → `00 C0` for ROA dismiss. |

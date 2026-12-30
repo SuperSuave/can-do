@@ -586,7 +586,7 @@ void remote_climate_rx_hook(const twai_message_t* msg, can_bus_t rx_bus) {
                 s_handoff_tracker.observe_oem_seat(0U, lvl);
                 portEXIT_CRITICAL(&s_handoff_mux);
             }
-        } else if (msg->identifier == 0x49CU && msg->data_length_code >= 1U) {
+        } else if ((msg->identifier == 0x475U || msg->identifier == 0x49CU) && msg->data_length_code >= 1U) {
             const uint8_t lvl = handoff_decode_front_seat_rx(msg->data[0]);
             if (lvl != HANDOFF_SEAT_NONE) {
                 portENTER_CRITICAL(&s_handoff_mux);
@@ -1174,14 +1174,15 @@ static void apply_post_start_seat_comfort(uint8_t front_seats, uint8_t rear_seat
     struct SeatTarget {
         const char* entity_id;
         uint32_t    rx_can_id;
+        uint32_t    fallback_rx_can_id;
         uint8_t     level;
         bool        is_rear;
     };
     const SeatTarget targets[4] = {
-        { "drivers_seat_comfort",    0x496U, static_cast<uint8_t>((front_seats >> 4) & 0x0FU), false },
-        { "passengers_seat_comfort", 0x49CU, static_cast<uint8_t>(front_seats & 0x0FU),        false },
-        { "rear_left_seat_comfort",  0x438U, static_cast<uint8_t>((rear_seats >> 4) & 0x0FU),  true  },
-        { "rear_right_seat_comfort", 0x453U, static_cast<uint8_t>(rear_seats & 0x0FU),         true  },
+        { "drivers_seat_comfort",    0x496U, 0U,     static_cast<uint8_t>((front_seats >> 4) & 0x0FU), false },
+        { "passengers_seat_comfort", 0x475U, 0x49CU, static_cast<uint8_t>(front_seats & 0x0FU),        false },
+        { "rear_left_seat_comfort",  0x438U, 0U,     static_cast<uint8_t>((rear_seats >> 4) & 0x0FU),  true  },
+        { "rear_right_seat_comfort", 0x453U, 0U,     static_cast<uint8_t>(rear_seats & 0x0FU),         true  },
     };
 
     int dispatched = 0;
@@ -1193,9 +1194,11 @@ static void apply_post_start_seat_comfort(uint8_t front_seats, uint8_t rear_seat
         }
         uint8_t rx_data[8] = {0};
         uint8_t rx_dlc = 0;
-        if (get_cached_can_frame(t.rx_can_id, rx_data, &rx_dlc, mcan_bus, true) &&
-            rx_dlc >= 1U &&
-            handoff_seat_rx_matches_level(rx_data[0], t.level, t.is_rear)) {
+        bool has_rx = get_cached_can_frame(t.rx_can_id, rx_data, &rx_dlc, mcan_bus, true) && rx_dlc >= 1U;
+        if (!has_rx && t.fallback_rx_can_id != 0U) {
+            has_rx = get_cached_can_frame(t.fallback_rx_can_id, rx_data, &rx_dlc, mcan_bus, true) && rx_dlc >= 1U;
+        }
+        if (has_rx && handoff_seat_rx_matches_level(rx_data[0], t.level, t.is_rear)) {
             skipped_latched++;
             continue;
         }

@@ -19,7 +19,7 @@ test('door_locks resolves lock and unlock without cross-matching Unlock on lock'
   assert.ok(Array.isArray(lockReq.steps) && lockReq.steps.length === 3);
   assert.deepStrictEqual(lockReq.steps[0].payload, {
     D1: '0x00',
-    D2: '0x00',
+    D2: '0x03',
     D3: '0xFF',
     D4: '0x73',
     D5: '0xFF',
@@ -35,7 +35,7 @@ test('door_locks resolves lock and unlock without cross-matching Unlock on lock'
   assert.ok(Array.isArray(unlockReq.steps) && unlockReq.steps.length === 4);
   assert.deepStrictEqual(unlockReq.steps[0].payload, {
     D1: '0x00',
-    D2: '0x00',
+    D2: '0x03',
     D3: '0xFF',
     D4: '0x43',
     D5: '0xFF',

@@ -1194,8 +1194,8 @@ class CanDoDataCoordinator:
             or vid in ("hyundai_ioniq5", "hyundai_ioniq6", "kia_ev6", "genesis_gv60")
         )
 
-        # Native E-GMP Meridian/External AMP path: 0x637 (Vol/Bal/Fad/EQ, 0xFF=no change) & 0x631 (Mute)
-        if not can_id and is_egmp and not any(x is not None for x in (surround, sdvc)):
+        # Native E-GMP Meridian/External AMP path: 0x637 (Vol/Bal/Fad/EQ), 0x631 (Mute/Horizon Surround), 0x630 (SDVC)
+        if not can_id and is_egmp:
             data_637 = [0xFF] * 8
             has_637 = False
             if volume is not None:
@@ -1241,6 +1241,24 @@ class CanDoDataCoordinator:
                 ]
                 _LOGGER.debug("Sending Audio Master Mute 0x631 command: %s", mute_hex)
                 await self.async_send_action("0x631", 40, steps_631, bus=0)
+            if surround is not None:
+                # Meridian Horizon Mode (0x631 D4:0x0C: 1=Surround/0x07, 0=Authentic/0x03; idle F8 FF FF 0F 00 07 FC 00)
+                surr_hex = "F8FFFF070007FC00" if surround else "F8FFFF030007FC00"
+                steps_surr = [
+                    {"payload": surr_hex, "repeat": 3, "delay_ms": 40},
+                    {"payload": "F8FFFF0F0007FC00", "repeat": 3, "delay_ms": 40},
+                ]
+                _LOGGER.debug("Sending Meridian Horizon Surround 0x631 command: %s", surr_hex)
+                await self.async_send_action("0x631", 40, steps_surr, bus=0)
+            if sdvc is not None:
+                # 4-step SDVC (0x630 D2:0x0E: 2=Medium/0xF5 when On, 0=Off/0xF1 when Off; idle FF..FF)
+                sdvc_hex = "FFF5FFFFFFFFFFFF" if sdvc else "FFF1FFFFFFFFFFFF"
+                steps_sdvc = [
+                    {"payload": sdvc_hex, "repeat": 3, "delay_ms": 40},
+                    {"payload": "FFFFFFFFFFFFFFFF", "repeat": 3, "delay_ms": 40},
+                ]
+                _LOGGER.debug("Sending SDVC 0x630 command: %s", sdvc_hex)
+                await self.async_send_action("0x630", 40, steps_sdvc, bus=0)
             return
 
         target_can_id = can_id or ("0x60C" if is_egmp else "0x520")

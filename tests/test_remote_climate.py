@@ -633,19 +633,25 @@ class TestRemoteClimate(unittest.TestCase):
 
         cmds = {c["id"]: c for c in cat.get("commands", [])}
 
-        # 1. i-Pedal ON/OFF commands
+        # 1. i-Pedal ON/OFF commands (Firmware-decoded M-CAN TX 0x0C7 D3:0x0C + RX 0x2E3 D6:0x80/D7:0x01)
         self.assertIn("ipedal_one_pedal_driving", cmds)
         ipedal = cmds["ipedal_one_pedal_driving"]
-        self.assertEqual(ipedal.get("action_can_id"), "0x410")
+        self.assertEqual(ipedal.get("action_can_id"), "0x0C7")
+        self.assertEqual(ipedal.get("state_can_id"), "0x2E3")
         opts = {o["label"]: o for o in ipedal.get("options", [])}
         self.assertEqual(
             opts["i-Pedal ON"]["payload"],
-            {"D1": "0x92", "D2": "0x11", "D3": "0x11", "D4": "0x1B", "D5": "0x0E", "D6": "0x01", "D7": "0x00", "D8": "0x00"}
+            {"D1": "0x00", "D2": "0xFF", "D3": "0x08", "D4": "0xE0", "D5": "0x07", "D6": "0x00", "D7": "0x00", "D8": "0x00"}
         )
         self.assertEqual(
             opts["i-Pedal OFF"]["payload"],
-            {"D1": "0x92", "D2": "0x11", "D3": "0x11", "D4": "0x1B", "D5": "0x0E", "D6": "0x00", "D7": "0x00", "D8": "0x00"}
+            {"D1": "0x00", "D2": "0xFF", "D3": "0x04", "D4": "0xE0", "D5": "0x07", "D6": "0x00", "D7": "0x00", "D8": "0x00"}
         )
+        self.assertEqual(opts["i-Pedal ON"]["steps"][1]["payload"]["D2"], "0xFF")
+        self.assertEqual(opts["i-Pedal ON"]["steps"][1]["payload"]["D4"], "0xE0")
+        self.assertEqual(opts["i-Pedal ON"]["steps"][1]["payload"]["D5"], "0x07")
+        self.assertEqual(opts["i-Pedal ON"]["match"], {"D6": "0x00", "D7": "0x01"})
+        self.assertEqual(opts["i-Pedal OFF"]["match"], {"D6": "0x80", "D7": "0x00"})
 
         # 2. Smart Regenerative System (live-confirmed 0x4FF D2 -> 0x2E2 D8/D7)
         self.assertIn("ev_smart_regenerative_braking", cmds)
@@ -751,21 +757,25 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertTrue(check_match([0xDB, 0x70, 0x01, 0x08, 0x12, 0x00, 0x00, 0x00], hdopts["Off"]["match"]))
         self.assertTrue(check_match([0xB8, 0x80, 0x02, 0x08, 0x12, 0x00, 0x00, 0x00], hdopts["On"]["match"]))
 
-        # 3. Welcome mirror unfold telemetry
+        # 3. Welcome mirror unfold on door unlock (USM 0x4A9 D4:0x30 -> RX 0x432 D5:0x07)
         self.assertIn("cgw_welcome_mirror_light", cmds)
         wlight = cmds["cgw_welcome_mirror_light"]
-        self.assertEqual(wlight.get("state_can_id"), "0x410")
+        self.assertEqual(wlight.get("action_can_id"), "0x4A9")
+        self.assertEqual(wlight.get("state_can_id"), "0x432")
         wopts = {o["label"]: o for o in wlight.get("options", [])}
-        self.assertEqual(wopts["Welcome Unfold On Approach"]["match"]["D3"], "0x02")
-        self.assertEqual(wopts["Welcome Unfold On Approach"]["mask"], "0x03")
+        self.assertEqual(wopts["Welcome Unfold On Unlock"]["match"]["D5"], "0x02")
+        self.assertEqual(wopts["Welcome Unfold On Unlock"]["mask"], "0x07")
+        self.assertEqual(wopts["Welcome Unfold On Unlock"]["payload"]["D4"], "0x20")
 
-        # 4. Smart hands-free trunk telemetry
+        # 4. Smart hands-free tailgate (USM 0x4A9 D2:0xE0 -> RX 0x445 D7:0x07)
         self.assertIn("cgw_smart_proximity_trunk", cmds)
         strunk = cmds["cgw_smart_proximity_trunk"]
-        self.assertEqual(strunk.get("state_can_id"), "0x410")
+        self.assertEqual(strunk.get("action_can_id"), "0x4A9")
+        self.assertEqual(strunk.get("state_can_id"), "0x445")
         topts = {o["label"]: o for o in strunk.get("options", [])}
-        self.assertEqual(topts["Enabled / On"]["match"]["D5"], "0x07")
+        self.assertEqual(topts["Enabled / On"]["match"]["D7"], "0x02")
         self.assertEqual(topts["Enabled / On"]["mask"], "0x07")
+        self.assertEqual(topts["Enabled / On"]["payload"]["D2"], "0x40")
 
     def test_cgw1_body_and_door_telemetry_0x541(self) -> None:
         """Verify door, wiper, defogger, and sunroof status signals on CGW1 (0x541)."""
@@ -878,17 +888,22 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertTrue(check_match([0x6D, 0xB0, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x01], dopts["Defroster & Mirrors On"]["match"], mask_spec=dopts["Defroster & Mirrors On"]["mask"]))
         self.assertTrue(check_match([0x78, 0xC0, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00], dopts["Defroster & Mirrors Off"]["match"], mask_spec=dopts["Defroster & Mirrors Off"]["mask"]))
 
-        # 3. Charge port door open/close (2-step D4=0x10/0x20 -> 0x30 release on 0x4A2, state D5=0x52/0x54 on 0x3AA)
+        # 3. Charge port door open/close (2-step D4=0xD0/0xE0 -> 0xF0 release preserving 0x4A2 ROM idle; RX 0x3AA D5:0x06)
         self.assertIn("charge_port_door", cmds)
         cport = cmds["charge_port_door"]
         self.assertEqual(cport.get("network", {}).get("action_can_id"), "0x4A2")
         copts = {o["label"]: o for o in cport.get("options", []) if o.get("steps")}
-        self.assertEqual(copts["Opened / Open"]["match"], {"D5": "0x52"})
-        self.assertEqual(copts["Opened / Open"]["steps"][0]["payload"], {"D4": "0x10"})
-        self.assertEqual(copts["Opened / Open"]["steps"][1]["payload"], {"D4": "0x30"})
-        self.assertEqual(copts["Closed / Shut"]["match"], {"D5": "0x54"})
-        self.assertEqual(copts["Closed / Shut"]["steps"][0]["payload"], {"D4": "0x20"})
-        self.assertEqual(copts["Closed / Shut"]["steps"][1]["payload"], {"D4": "0x30"})
+        self.assertEqual(copts["Opened / Open"]["match"], {"D5": "0x02"})
+        self.assertEqual(copts["Opened / Open"]["mask"], "0x06")
+        self.assertEqual(copts["Opened / Open"]["steps"][0]["payload"]["D4"], "0xD0")
+        self.assertEqual(copts["Opened / Open"]["steps"][1]["payload"]["D4"], "0xF0")
+        self.assertEqual(copts["Opened / Open"]["steps"][0]["payload"]["D2"], "0x03")
+        self.assertEqual(copts["Closed / Shut"]["match"], {"D5": "0x04"})
+        self.assertEqual(copts["Closed / Shut"]["mask"], "0x06")
+        self.assertEqual(copts["Closed / Shut"]["steps"][0]["payload"]["D4"], "0xE0")
+        self.assertEqual(copts["Closed / Shut"]["steps"][1]["payload"]["D4"], "0xF0")
+        self.assertTrue(check_match([0, 0, 0, 0, 0x52, 0, 0, 0], copts["Opened / Open"]["match"], mask_spec="0x06"))
+        self.assertTrue(check_match([0, 0, 0, 0, 0x54, 0, 0, 0], copts["Closed / Shut"]["match"], mask_spec="0x06"))
 
     def test_steering_wheel_media_buttons_0x448(self) -> None:
         """Verify steering wheel clockspring resistance ladder button signals on 0x448."""
@@ -933,9 +948,16 @@ class TestRemoteClimate(unittest.TestCase):
         menu_opts = {o["label"]: o for o in cmds["sw_menu"].get("options", [])}
         self.assertEqual(menu_opts["Menu Up"]["match"], {"D7": "0x04"})
 
-        # Voice on D4
+        # Voice / Speak on D3:0x03 (key 0x08 in FUN_000469a8; distinct from D4:0x03 Mute)
         speak = cmds["sw_speak"]
-        self.assertEqual(speak.get("match"), {"D4": "0x01"})
+        self.assertEqual(speak.get("match"), {"D3": "0x01"})
+        self.assertEqual(speak.get("mask"), "0x03")
+        # Seek Up on D5:0x03 (key 0x06), Seek Down on D4:0x0C (key 0x03) - zero collision with Volume D4:0x30
+        seek_opts = {o["label"]: o for o in cmds["sw_seek"].get("options", [])}
+        self.assertEqual(seek_opts["Seek / Skip Up"]["match"], {"D5": "0x01"})
+        self.assertEqual(seek_opts["Seek / Skip Up"]["mask"], "0x03")
+        self.assertEqual(seek_opts["Seek / Skip Down"]["match"], {"D4": "0x04"})
+        self.assertEqual(seek_opts["Seek / Skip Down"]["mask"], "0x0C")
 
     def test_sunroof_control_and_status_0x4a1_0x442(self) -> None:
         """Verify two cover entities: sunroof (0x442 D6 + 0x4A1 D5[7:5]) & sunroof_blind (0x442 D7 + 0x4A1 D5[4:2])."""
@@ -1001,14 +1023,13 @@ class TestRemoteClimate(unittest.TestCase):
             self.assertEqual(opts[label]["steps"][1]["payload"]["D2"], "0xFF")
             self.assertEqual(opts[label]["match"], {"D4": f"0x0{raw:X}"})
 
-        # climate_blower_fan_status (0x384) also uses 0x00 / 0x02..0x09
-        status_opts = {o["label"]: o for o in cmds["climate_blower_fan_status"].get("options", [])}
-        self.assertEqual(status_opts["Off"]["match"], {"D4": "0x00"})
-        self.assertEqual(status_opts["Speed 1"]["match"], {"D4": "0x02"})
-        self.assertEqual(status_opts["Speed 8 (Max)"]["match"], {"D4": "0x09"})
+        # climate_blower_speed_direct also absorbs Auto (0x0A) from removed duplicate climate_blower_fan_status
+        self.assertNotIn("climate_blower_fan_status", cmds)
+        self.assertEqual(opts["Auto"]["match"], {"D4": "0x0A"})
+        self.assertEqual(opts["Auto"]["mask"], "0x0F")
 
     def test_rotary_knobs_and_paddles_0x651_0x1cf(self) -> None:
-        """Verify console rotary encoder center buttons (0x651) and regen paddles (0x1CF)."""
+        """Verify console rotary encoder center buttons (0x651) and confirmed removal of absent 0x1CF paddles."""
         cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"
         with open(cat_path, "r", encoding="utf-8") as f:
             cat = json.load(f)
@@ -1022,12 +1043,11 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(kopts["Volume Knob Press (Power / Mute)"]["match"]["D2"], "0x40")
         self.assertEqual(kopts["Tuner Knob Press"]["match"]["D4"], "0x40")
 
-        # 0x1CF Regenerative Paddles
-        paddles = cmds["steering_paddles"]
-        self.assertEqual(paddles.get("state_can_id"), "0x1CF")
-        popts = {o["label"]: o for o in paddles.get("options", [])}
-        self.assertEqual(popts["Left Paddle Pulled"]["match"]["D4"], "0x80")
-        self.assertEqual(popts["Right Paddle Pulled"]["match"]["D4"], "0x20")
+        # 0x1CF is absent on E-GMP EV6 (removed); 12V battery moved to 0x2FC + 0x410 IBS SoC
+        self.assertNotIn("steering_paddles", cmds)
+        self.assertNotIn("sw_cruise_cluster", cmds)
+        self.assertEqual(cmds["cond_aux_12v_battery"]["network"]["state_can_id"], "0x2FC")
+        self.assertEqual(cmds["aux_12v_battery_soc"]["network"]["state_can_id"], "0x410")
 
     def test_vess_acoustic_telemetry_0x387(self) -> None:
         """Verify VESS pedestrian warning sound states (0x387) and live-confirmed Charging Voice Prompts (0x4FF -> 0x485)."""
@@ -1113,36 +1133,34 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(p_sub2[4] | (p_sub2[5] << 8), 100)  # 100 ft LE
 
     def test_cluster_brightness_stepping_0x474(self) -> None:
-        """Verify Instrument Cluster brightness stepping injection and button state on 0x474."""
+        """Verify Instrument Cluster rheostat rocker switch on 0x474 D8:0xC0 and live 1-21 brightness on 0x1AB."""
         cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"
         with open(cat_path, "r", encoding="utf-8") as f:
             cat = json.load(f)
 
         cmds = {c["id"]: c for c in cat.get("commands", [])}
 
-        # 1. State sensor: cluster_brightness (0x474)
+        # 1. Rocker switch RX event: cluster_brightness (0x474 D8:0xC0)
         self.assertIn("cluster_brightness", cmds)
         cb = cmds["cluster_brightness"]
         self.assertEqual(cb.get("state_can_id"), "0x474")
+        self.assertEqual(cb["network"]["type"], "can_rx")
         copts = {o["label"]: o for o in cb.get("options", [])}
-        self.assertEqual(copts["Idle"]["match"]["D8"], "0x0A")
-        self.assertEqual(copts["Brightness Up (+)"]["match"]["D8"], "0x4A")
-        self.assertEqual(copts["Brightness Down (-)"]["match"]["D8"], "0x8A")
+        self.assertEqual(copts["Idle"]["match"], {"D8": "0x00"})
+        self.assertEqual(copts["Idle"]["mask"], "0xC0")
+        self.assertEqual(copts["Brightness Up (+)"]["match"], {"D8": "0x40"})
+        self.assertEqual(copts["Brightness Down (-)"]["match"], {"D8": "0x80"})
+        # Live captures with D8=0x0A/0x4A/0x8A match across any illumination step in D8:0x3E
+        self.assertTrue(check_match([0, 0, 0, 0, 0, 0, 0, 0x0A], copts["Idle"]["match"], mask_spec="0xC0"))
+        self.assertTrue(check_match([0, 0, 0, 0, 0, 0, 0, 0x4A], copts["Brightness Up (+)"]["match"], mask_spec="0xC0"))
+        self.assertTrue(check_match([0, 0, 0, 0, 0, 0, 0, 0x8A], copts["Brightness Down (-)"]["match"], mask_spec="0xC0"))
 
-        # 2. Action stepping on cluster_brightness options (0x474)
-        up_steps = copts["Brightness Up (+)"]["steps"]
-        # Step 1: 3x active pulse 0x4A
-        self.assertEqual(up_steps[0]["payload"]["D8"], "0x4A")
-        self.assertEqual(up_steps[0]["repeat"], 3)
-        # Step 2: idle release 0x0A
-        self.assertEqual(up_steps[1]["payload"]["D8"], "0x0A")
-
-        down_steps = copts["Brightness Down (-)"]["steps"]
-        # Step 1: 3x active pulse 0x8A
-        self.assertEqual(down_steps[0]["payload"]["D8"], "0x8A")
-        self.assertEqual(down_steps[0]["repeat"], 3)
-        # Step 2: idle release 0x0A
-        self.assertEqual(down_steps[1]["payload"]["D8"], "0x0A")
+        # 2. Live Cluster Illumination Level (1-21) on 0x1AB D6:0xF8
+        self.assertIn("cluster_brightness_level", cmds)
+        lvl = cmds["cluster_brightness_level"]
+        self.assertEqual(lvl["network"]["state_can_id"], "0x1AB")
+        self.assertEqual(lvl["network"]["state_byte"], "D6")
+        self.assertEqual(lvl["network"]["state_mask"], "0xF8")
 
     def test_uds_diagnostics_and_flashing_0x7df_0x7ec_0x7e4(self) -> None:
         """Verify UDS diagnostic sessions, communication control, routine control, and NRC framing."""
@@ -1220,14 +1238,11 @@ class TestRemoteClimate(unittest.TestCase):
             self.assertEqual(steps[2]["dlc"], 4)
             self.assertEqual(steps[2]["payload"]["D2"], "0x00")
 
-        # 2. SBW Rotary Dial and Park Button on 0x130
-        self.assertIn("gear_shifter_dial", cmds)
-        sbw = cmds["gear_shifter_dial"]
-        self.assertEqual(sbw.get("state_can_id"), "0x130")
-        sopts = {o["label"]: o for o in sbw.get("options", [])}
-        self.assertEqual(sopts["Park Button Pressed"]["match"]["D5"], "0x10")
-        self.assertEqual(sopts["Knob Turned to Drive (D)"]["match"]["D6"], "0x50")
-        self.assertEqual(sopts["Knob Turned to Reverse (R)"]["match"]["D6"], "0x10")
+        # 2. Legacy 0x130 gear_shifter_dial removed; 0x036 also carries authoritative VCU EV Ready (D4:0x30)
+        self.assertNotIn("gear_shifter_dial", cmds)
+        self.assertIn("vcu_ev_ready_status", cmds)
+        self.assertEqual(cmds["vcu_ev_ready_status"]["network"]["state_can_id"], "0x036")
+        self.assertEqual(cmds["vcu_ev_ready_status"]["network"]["state_mask"], "0x30")
 
         # 3. Drive Mode on 0x478
         self.assertIn("drive_mode_state", cmds)
@@ -1388,11 +1403,12 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(trunk_cmd.get("state_can_id"), "0x3A6")
         self.assertEqual(trunk_cmd.get("action_can_id"), "0x4A1")
         opts = {o["label"]: o for o in trunk_cmd.get("options", [])}
-        self.assertEqual(opts["Opened / Open"]["match"], {"D5": "0x34"})
-        self.assertEqual(opts["Closed / Shut"]["match"], {"D5": "0x0C"})
-        self.assertEqual(opts["Opening"]["match"], {"D5": "0x4C"})
-        self.assertEqual(opts["Closing"]["match"], {"D5": "0x44"})
-        self.assertEqual(opts["Latching / Cinching"]["match"], {"D5": "0x14"})
+        self.assertEqual(opts["Opened / Open"]["match"], {"D5": "0x30"})
+        self.assertEqual(opts["Opened / Open"]["mask"], "0xF8")
+        self.assertEqual(opts["Closed / Shut"]["match"], {"D5": "0x08"})
+        self.assertEqual(opts["Opening"]["match"], {"D5": "0x48"})
+        self.assertEqual(opts["Closing"]["match"], {"D5": "0x40"})
+        self.assertEqual(opts["Latching / Cinching"]["match"], {"D5": "0x10"})
         open_steps = opts["Opened / Open"].get("steps", [])
         self.assertEqual(len(open_steps), 2)
         self.assertEqual(open_steps[0]["payload"]["D2"], "0xFD")
@@ -1406,23 +1422,19 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(close_steps[1]["payload"]["D2"], "0xFF")
         self.assertEqual(close_steps[1]["repeat"], 3)
 
-        # 4. 0x553 Smart Key Fob & Driver Recognition
-        self.assertIn("smart_key_fob_detected", cmds)
-        self.assertIn("smart_key_proximity_welcome", cmds)
+        # 4. Legacy 0x553 removed; replaced by M-CAN 0x445 Smart Key FOB Battery + 0x4A9/0x495 USM Approach Unlock
+        self.assertNotIn("smart_key_fob_detected", cmds)
+        self.assertNotIn("smart_key_proximity_welcome", cmds)
+        self.assertIn("smart_key_fob_battery", cmds)
+        self.assertEqual(cmds["smart_key_fob_battery"]["network"]["state_can_id"], "0x445")
+        self.assertIn("usm_approach_unlock", cmds)
+        self.assertEqual(cmds["usm_approach_unlock"]["network"]["state_can_id"], "0x495")
 
-        # D7: 0x01 = Driver 1, 0x02 = Driver 2, 0x03 = Digital Key; D8: 0x01 = Welcome Handshake
-        p_smk_drv1 = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01]
-        p_smk_nfc = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x01]
-        self.assertTrue(check_match(p_smk_drv1, {"D7": "0x01"}, mask_spec="0x07"))
-        self.assertTrue(check_match(p_smk_drv1, {"D8": "0x01"}, mask_spec="0x01"))
-        self.assertTrue(check_match(p_smk_nfc, {"D7": "0x03"}, mask_spec="0x07"))
-
-        # 5. 0x410 Welcome Mirror & Smart Trunk Proximity Settings
+        # 5. Welcome Mirror (0x4A9->0x432) & Smart Tailgate (0x4A9->0x445)
         self.assertIn("cgw_welcome_mirror_light", cmds)
         self.assertIn("cgw_smart_proximity_trunk", cmds)
-        p_usm = [0x00, 0x00, 0x02, 0x00, 0x07, 0x00, 0x00, 0x00]
-        self.assertTrue(check_match(p_usm, {"D3": "0x02"}, mask_spec="0x03"))
-        self.assertTrue(check_match(p_usm, {"D5": "0x07"}, mask_spec="0x07"))
+        self.assertEqual(cmds["cgw_welcome_mirror_light"]["network"]["state_can_id"], "0x432")
+        self.assertEqual(cmds["cgw_smart_proximity_trunk"]["network"]["state_can_id"], "0x445")
 
     def test_epb_autohold_and_brake_dynamics_0x490_0x47f_0x220_0x412(self) -> None:
         """Verify EPB states on 0x490, Auto Hold on 0x47F, pressure on 0x220, and pedal on 0x412."""
@@ -1460,22 +1472,8 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertTrue(check_match(p_avh_active, {"D1": "0x02"}, mask_spec="0x03"))
         self.assertTrue(check_match(p_avh_fault, {"D1": "0x03"}, mask_spec="0x03"))
 
-        # 3. 0x220 Master Cylinder Hydraulic Brake Pressure (CYL_PRES)
-        self.assertIn("master_cylinder_brake_pressure", cmds)
-
-        # 35.0 bar (raw = 350 = 0x015E): 350 * 0.1 = 35.0 bar, 35.0 * 14.5038 = 507.6 psi
-        raw_pres_35bar = 350
-        bar_calc = raw_pres_35bar * 0.1
-        psi_calc = round(bar_calc * 14.5038, 1)
-        self.assertAlmostEqual(bar_calc, 35.0, places=1)
-        self.assertAlmostEqual(psi_calc, 507.6, places=1)
-
-        # 120.0 bar hard braking (raw = 1200): 1200 * 0.1 = 120.0 bar, 120.0 * 14.5038 = 1740.5 psi
-        raw_pres_120bar = 1200
-        bar_calc_hard = raw_pres_120bar * 0.1
-        psi_calc_hard = round(bar_calc_hard * 14.5038, 1)
-        self.assertAlmostEqual(bar_calc_hard, 120.0, places=1)
-        self.assertAlmostEqual(psi_calc_hard, 1740.5, places=1)
+        # 3. Legacy 0x220 master_cylinder_brake_pressure removed (absent from E-GMP M-CAN/I-CAN)
+        self.assertNotIn("master_cylinder_brake_pressure", cmds)
 
         # 4. 0x412 Brake Pedal Switch
         self.assertIn("brake_pedal_state", cmds)
@@ -1507,63 +1505,33 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertTrue(check_match(p_rspa_remote, {"D8": "0x03"}, mask_spec="0xFF"))
         self.assertTrue(check_match(p_rspa_summon, {"D8": "0x86"}, mask_spec="0xFF"))
 
-        # 2. 0x420 Smart Cruise Control Stop & Go Hold
-        self.assertIn("scc_cruise_status", cmds)
-        p_scc_hold = [0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00]
-        p_scc_cruise = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        self.assertTrue(check_match(p_scc_hold, {"D3": "0x01"}, mask_spec="0x01"))
-        self.assertTrue(check_match(p_scc_cruise, {"D3": "0x00"}, mask_spec="0x01"))
-
-        # 3. 0x421 Lead Vehicle Status
-        self.assertIn("scc_lead_vehicle_status", cmds)
-        p_scc_lead_present = [0x01, 0x46, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00]  # Lead locked, set 70 km/h, gap 3
-        p_scc_no_lead = [0x00, 0x46, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00]
-        self.assertTrue(check_match(p_scc_lead_present, {"D1": "0x01"}, mask_spec="0x01"))
-        self.assertTrue(check_match(p_scc_no_lead, {"D1": "0x00"}, mask_spec="0x01"))
-
-        # 4. 0x38D FCA Autonomous Emergency Braking
-        self.assertIn("aeb_emergency_braking", cmds)
-        p_aeb_active = [0x03, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        p_aeb_idle = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        self.assertTrue(check_match(p_aeb_active, {"D2": "0x01"}, mask_spec="0x01"))
-        self.assertTrue(check_match(p_aeb_idle, {"D2": "0x00"}, mask_spec="0x01"))
-
-        # 5. 0x203 Lane Following Assist (LFA)
-        self.assertIn("lfa_steering_status", cmds)
-        p_lfa_off = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        p_lfa_standby = [0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]
-        p_lfa_active = [0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00]
-        p_lfa_handsoff = [0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00]
-        self.assertTrue(check_match(p_lfa_off, {"D4": "0x00"}, mask_spec="0x0F"))
-        self.assertTrue(check_match(p_lfa_standby, {"D4": "0x01"}, mask_spec="0x0F"))
-        self.assertTrue(check_match(p_lfa_active, {"D4": "0x02"}, mask_spec="0x0F"))
-        self.assertTrue(check_match(p_lfa_handsoff, {"D4": "0x03"}, mask_spec="0x0F"))
+        # 2. Legacy Gen 2A ADAS IDs (0x340/0x420/0x421/0x38D/0x203) removed from E-GMP catalog
+        for dead_adas in ("lkas_steering_status", "scc_cruise_status", "scc_lead_vehicle_status", "aeb_emergency_braking", "lfa_steering_status"):
+            self.assertNotIn(dead_adas, cmds)
 
     def test_blind_spot_bca_rcta_and_sea_0x1ba_0x391(self) -> None:
-        """Verify Rear Corner Radar BCW / BCA / RCTA indicator states on 0x1BA."""
+        """Verify Gen 3 M-CAN Rear Corner Radar RCCA warnings on 0x1E6 D5:0x0C/0x30 (replaces absent 0x1BA)."""
         cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"
         with open(cat_path, "r", encoding="utf-8") as f:
             cat = json.load(f)
 
         cmds = {c["id"]: c for c in cat.get("commands", [])}
+        self.assertNotIn("blind_spot_warning_left", cmds)
+        self.assertNotIn("blind_spot_warning_right", cmds)
 
-        # 1. Left Blind Spot Warning (D4 bits 1:0)
-        self.assertIn("blind_spot_warning_left", cmds)
-        p_bcw_lt_clear = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        p_bcw_lt_detected = [0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]
-        p_bcw_lt_flash = [0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00]
-        self.assertTrue(check_match(p_bcw_lt_clear, {"D4": "0x00"}, mask_spec="0x03"))
-        self.assertTrue(check_match(p_bcw_lt_detected, {"D4": "0x01"}, mask_spec="0x03"))
-        self.assertTrue(check_match(p_bcw_lt_flash, {"D4": "0x02"}, mask_spec="0x03"))
+        # 1. Left Rear Corner Radar / RCCA Warning (0x1E6 D5:0x0C)
+        self.assertIn("rcca_rear_radar_warning_left", cmds)
+        self.assertEqual(cmds["rcca_rear_radar_warning_left"]["network"]["state_can_id"], "0x1E6")
+        self.assertTrue(check_match([0, 0, 0, 0, 0x00, 0, 0, 0], {"D5": "0x00"}, mask_spec="0x0C"))
+        self.assertTrue(check_match([0, 0, 0, 0, 0x04, 0, 0, 0], {"D5": "0x04"}, mask_spec="0x0C"))
+        self.assertTrue(check_match([0, 0, 0, 0, 0x08, 0, 0, 0], {"D5": "0x08"}, mask_spec="0x0C"))
 
-        # 2. Right Blind Spot Warning (D5 bits 1:0)
-        self.assertIn("blind_spot_warning_right", cmds)
-        p_bcw_rt_clear = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        p_bcw_rt_detected = [0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00]
-        p_bcw_rt_flash = [0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00]
-        self.assertTrue(check_match(p_bcw_rt_clear, {"D5": "0x00"}, mask_spec="0x03"))
-        self.assertTrue(check_match(p_bcw_rt_detected, {"D5": "0x01"}, mask_spec="0x03"))
-        self.assertTrue(check_match(p_bcw_rt_flash, {"D5": "0x02"}, mask_spec="0x03"))
+        # 2. Right Rear Corner Radar / RCCA Warning (0x1E6 D5:0x30)
+        self.assertIn("rcca_rear_radar_warning_right", cmds)
+        self.assertEqual(cmds["rcca_rear_radar_warning_right"]["network"]["state_can_id"], "0x1E6")
+        self.assertTrue(check_match([0, 0, 0, 0, 0x00, 0, 0, 0], {"D5": "0x00"}, mask_spec="0x30"))
+        self.assertTrue(check_match([0, 0, 0, 0, 0x10, 0, 0, 0], {"D5": "0x10"}, mask_spec="0x30"))
+        self.assertTrue(check_match([0, 0, 0, 0, 0x20, 0, 0, 0], {"D5": "0x20"}, mask_spec="0x30"))
 
     def test_svm_camera_and_pdw_sensors_0x476_0x477_0x436(self) -> None:
         """Verify Surround View Camera (0x477) perspectives and PDW ultrasonic sensors (0x436)."""
@@ -1630,21 +1598,52 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertTrue(check_match(p_ac_min, {"D5": "0x03"}, mask_spec="0x03"))
 
     def test_active_air_flaps_0x584(self) -> None:
-        """Verify Active Air Flap (AAF) positions and drag reduction states on 0x584."""
+        """Verify firmware-decoded ROM idle baselines, Meridian DSP, USM, EV schedules, and removal of dead Gen 2A IDs."""
         cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"
         with open(cat_path, "r", encoding="utf-8") as f:
             cat = json.load(f)
 
         cmds = {c["id"]: c for c in cat.get("commands", [])}
 
-        # 1. 0x584 AAF Flap Status (D1 bits 1:0)
-        self.assertIn("active_air_flaps_position", cmds)
-        p_aaf_closed = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-        p_aaf_partial = [0x01, 0x00, 0x00, 0x32, 0x00, 0x00, 0x00, 0x00]
-        p_aaf_open = [0x02, 0x00, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00]
-        self.assertTrue(check_match(p_aaf_closed, {"D1": "0x00"}, mask_spec="0x03"))
-        self.assertTrue(check_match(p_aaf_partial, {"D1": "0x01"}, mask_spec="0x03"))
-        self.assertTrue(check_match(p_aaf_open, {"D1": "0x02"}, mask_spec="0x03"))
+        # 1. Dead Gen 2A IDs confirmed absent from E-GMP M-CAN/I-CAN are removed
+        for dead_id in ("active_air_flaps_position", "comfort_profile_seats_wheel", "infotainment_user_preferences", "scheduled_climate_preheat", "telematics_remote_door_locks", "wipers"):
+            self.assertNotIn(dead_id, cmds)
+
+        # 2. Vector IL ROM idle baselines preserved on shared TX frames
+        v2l_idle = cmds["v2l_minimum_charge_limit"]["options"][0]["steps"][1]["payload"]
+        self.assertEqual(v2l_idle, {"D1": "0x00", "D2": "0xFF", "D3": "0x00", "D4": "0xE0", "D5": "0x07", "D6": "0x00", "D7": "0x00", "D8": "0x00"})
+        ac_curr_active = cmds["ac_charging_current_limit"]["options"][0]["steps"][0]["payload"]
+        self.assertEqual(ac_curr_active["D2"], "0xFF")
+        self.assertEqual(ac_curr_active["D4"], "0xE3")
+        self.assertEqual(ac_curr_active["D5"], "0x07")
+        ac_lim_active = cmds["ac_charging_limit"]["options"][0]["steps"][0]["payload"]
+        self.assertEqual(ac_lim_active["D3"], "0xC0")
+        self.assertEqual(ac_lim_active["D6"], "0xFF")
+        dc_lim_active = cmds["dc_charging_limit"]["options"][0]["steps"][0]["payload"]
+        self.assertEqual(dc_lim_active["D3"], "0xC0")
+        self.assertEqual(dc_lim_active["D5"], "0xFF")
+        sregen_idle = cmds["ev_smart_regenerative_braking"]["options"][0]["steps"][1]["payload"]
+        self.assertEqual(sregen_idle["D7"], "0x0F")
+        self.assertEqual(sregen_idle["D8"], "0x0E")
+
+        # 3. Newly decoded Meridian DSP (0x630/0x631/0x634), e-ASD (0x658/0x61A), USM (0x4A9/0x4C2), EV Schedules (0x4EE/0x4EF), SVM (0x4D9), IMS RX (0x4CB)
+        self.assertEqual(cmds["audio_spatial_sound_profile"]["action_can_id"], "0x631")
+        self.assertEqual(cmds["audio_sdvc"]["action_can_id"], "0x630")
+        self.assertEqual(cmds["audio_chime_nav_mix"]["action_can_id"], "0x634")
+        self.assertEqual(cmds["audio_meridian_intelli_q"]["action_can_id"], "0x631")
+        self.assertEqual(cmds["audio_rear_sleep_mode"]["action_can_id"], "0x631")
+        self.assertEqual(cmds["active_sound_design_asd_profile"]["state_can_id"], "0x61A")
+        self.assertEqual(cmds["surround_view_camera"]["action_can_id"], "0x4D9")
+        self.assertEqual(cmds["driver_seat_memory"]["state_can_id"], "0x4CB")
+        self.assertEqual(cmds["scheduled_charging_departure"]["action_can_id"], "0x4EE")
+        self.assertEqual(cmds["ev_scheduled_cabin_climate"]["action_can_id"], "0x4EF")
+        self.assertEqual(cmds["usm_auto_lock"]["action_can_id"], "0x4A9")
+        self.assertEqual(cmds["usm_auto_lock"]["state_can_id"], "0x394")
+        self.assertEqual(cmds["usm_tailgate_opening_height"]["action_can_id"], "0x4C2")
+        self.assertEqual(cmds["usm_rear_occupant_alert"]["action_can_id"], "0x4FF")
+        self.assertEqual(cmds["rear_occupant_alert_alarm"]["state_can_id"], "0x3C0")
+        self.assertEqual(cmds["ev_utility_mode"]["action_can_id"], "0x0C7")
+        self.assertEqual(cmds["v2l_active_status"]["state_can_id"], "0x322")
 
     def test_live_verified_hvac_catalog_entries(self) -> None:
         """Verify live-confirmed Bus 0 HVAC TX (0x49F/0x41D/0x4A0) and RX (0x380-0x384/0x3B0/0x3B1) entries."""

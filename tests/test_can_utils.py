@@ -384,17 +384,40 @@ class TestOptionMatchesMaskFallback(unittest.TestCase):
             ["Closing"],
         )
 
-        # blind_spot_warning_left (D4 mask 0x03) & right (D5 mask 0x03) with upper bits set
-        bsw_l = by_id["blind_spot_warning_left"]
-        bsw_r = by_id["blind_spot_warning_right"]
-        bsw_frame = [0x00, 0x00, 0x00, 0xFD, 0xFE, 0x00, 0x00, 0x00]
+        # rcca_rear_radar_warning_left (0x1E6 D5 mask 0x0C) & right (D5 mask 0x30) with noisy sibling bits
+        rcca_l = by_id["rcca_rear_radar_warning_left"]
+        rcca_r = by_id["rcca_rear_radar_warning_right"]
+        rcca_frame = [0x00, 0x00, 0x00, 0x00, 0xC0 | 0x20 | 0x04 | 0x03, 0x00, 0x00, 0x00]
         self.assertEqual(
-            [o["label"] for o in bsw_l["options"] if option_matches(bsw_frame, o, bsw_l)],
-            ["Vehicle Detected (Mirror LED Solid)"],
+            [o["label"] for o in rcca_l["options"] if option_matches(rcca_frame, o, rcca_l)],
+            ["Warning Stage 1"],
         )
         self.assertEqual(
-            [o["label"] for o in bsw_r["options"] if option_matches(bsw_frame, o, bsw_r)],
-            ["Flashing Warning (Turn Signal Active)"],
+            [o["label"] for o in rcca_r["options"] if option_matches(rcca_frame, o, rcca_r)],
+            ["Warning Stage 2 (Critical)"],
+        )
+
+        # Seat comfort 0x475 (passenger M-CAN) D1 mask 0x78 matches both ventilated (0x4E) & heated-only (0x49)
+        pass_seat = by_id["passengers_seat_comfort"]
+        self.assertEqual(pass_seat["network"]["state_can_id"], "0x475")
+        self.assertEqual(
+            [o["label"] for o in pass_seat["options"] if option_matches([0x4E], o, pass_seat)],
+            ["Medium Heat"],
+        )
+        self.assertEqual(
+            [o["label"] for o in pass_seat["options"] if option_matches([0x49], o, pass_seat)],
+            ["Medium Heat"],
+        )
+
+        # i-Pedal 0x2E3 Intel LE 2-bit split across D6:0x80 and D7:0x01
+        ipedal = by_id["ipedal_one_pedal_driving"]
+        self.assertEqual(
+            [o["label"] for o in ipedal["options"] if option_matches([0, 0, 0, 0, 0, 0x7F, 0xFF, 0], o, ipedal)],
+            ["i-Pedal ON"],
+        )
+        self.assertEqual(
+            [o["label"] for o in ipedal["options"] if option_matches([0, 0, 0, 0, 0, 0xFF, 0xFE, 0], o, ipedal)],
+            ["i-Pedal OFF"],
         )
 
         # ac_charging_current_limit (0x30E D5 mask 0x03) with upper bits set (e.g. raw 0x21)

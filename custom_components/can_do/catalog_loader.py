@@ -288,7 +288,7 @@ def get_monitored_can_ids(
             has_vehicle_clock = True
 
     if has_climate:
-        ids.update(("0x226", "0x227", "0x31c", "0x2ad", "0x2ae", "0x475"))
+        ids.update(("0x226", "0x227", "0x31c", "0x2ad", "0x2ae", "0x444", "0x036", "0x475"))
     if has_light:
         ids.update(("0x455", "0x2db"))
     if has_outdoor_temp:

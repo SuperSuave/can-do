@@ -708,9 +708,12 @@ class TestHaControlAndSync(unittest.TestCase):
         self.assertEqual(ent.rgb_color, (107, 90, 149))
 
     def test_select_lock_cover_button_bus_and_fallbacks(self):
-        """Verify 0x49c select fallback, scalar match, bus forwarding on lock/cover/button, and button entity fallback."""
+        """Verify 0x475 (M-CAN) passenger seat select + 0x78 mask, scalar match, bus forwarding, and button fallback."""
         pass_seat = CanDoSelectEntity(self.coordinator, self.commands["passengers_seat_comfort"])
-        self.coordinator.can_states["0x49c"] = [0x4E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        self.coordinator.can_states["0x475"] = [0x4E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        self.assertEqual(pass_seat.current_option, "Medium Heat")
+        # Non-ventilated heated-only trim (option bits 0x01 instead of 0x06) also decodes via D1 & 0x78
+        self.coordinator.can_states["0x475"] = [0x49]
         self.assertEqual(pass_seat.current_option, "Medium Heat")
 
         # Scalar match on select (e.g. "80" or 80.0 matching "80%")
@@ -1402,20 +1405,20 @@ class TestStateParsingAliasingAndCommands(unittest.TestCase):
 
         _send_state("vbat", "13.4 V")
         _send_state("bms_display_soc", "50%")
-        _send_state("camera_speed_limit_sign", "65 mph / 105 km/h")
+        _send_state("rcca_rear_radar_warning_left", "Warning Stage 1")
         _send_state("doors_status", "2 Doors Open")
         _send_state("outdoor_temperature", "nan")
         self.assertEqual(self.coordinator.get_can_state("vbat"), 13.4)
         self.assertEqual(self.coordinator.get_can_state("bms_display_soc"), 50.0)
-        self.assertEqual(self.coordinator.get_can_state("camera_speed_limit_sign"), "65 mph / 105 km/h")
+        self.assertEqual(self.coordinator.get_can_state("rcca_rear_radar_warning_left"), "Warning Stage 1")
         self.assertEqual(self.coordinator.get_can_state("doors_status"), "2 Doors Open")
         self.assertEqual(self.coordinator.get_can_state("outdoor_temperature"), "nan")
 
         # Discrete text sensor must not regex-extract numbers from strings
-        cam_ent = CanDoSensorEntity(self.coordinator, self.commands["camera_speed_limit_sign"])
-        self.assertEqual(cam_ent.native_value, "Speed Limit 65 mph / 105 km/h")
-        _send_state("camera_speed_limit_sign", "Zone 99 Custom")
-        self.assertEqual(cam_ent.native_value, "Zone 99 Custom")
+        rcca_ent = CanDoSensorEntity(self.coordinator, self.commands["rcca_rear_radar_warning_left"])
+        self.assertEqual(rcca_ent.native_value, "Warning Stage 1")
+        _send_state("rcca_rear_radar_warning_left", "Zone 99 Custom")
+        self.assertEqual(rcca_ent.native_value, "Zone 99 Custom")
 
         # Numeric sensor returns cached/None (never raw string or "Active"/"Inactive"), even with state_can_id=None
         num_cmd = {

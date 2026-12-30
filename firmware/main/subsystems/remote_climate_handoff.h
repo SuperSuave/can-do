@@ -244,43 +244,54 @@ inline int handoff_temp_c_to_cabin_f(float temp_c) {
     return f;
 }
 
-// Decode raw 0x496 / 0x49C front seat D1 byte into HANDOFF_SEAT_* level.
+// Decode raw 0x496 (driver) / 0x475 (M-CAN passenger) / 0x49C (I-CAN passenger) front seat D1 byte
+// into HANDOFF_SEAT_* level. Uses D1 & 0x78 (state bits [6:3], trim option bits [2:0] masked out)
+// while keeping legacy unmasked values for backwards compatibility.
 inline uint8_t handoff_decode_front_seat_rx(uint8_t d1) {
     switch (d1) {
-        case 0x46: case 0x02: return HANDOFF_SEAT_HEAT_HIGH;
-        case 0x4E: case 0x0A: return HANDOFF_SEAT_HEAT_MED;
-        case 0x36: case 0x0E: return HANDOFF_SEAT_HEAT_LOW;
-        case 0x2E: case 0x10: return HANDOFF_SEAT_COOL_HIGH;
-        case 0x26: case 0x12: return HANDOFF_SEAT_COOL_MED;
-        case 0x1E: case 0x14: return HANDOFF_SEAT_COOL_LOW;
+        case 0x02: return HANDOFF_SEAT_HEAT_HIGH;
+        case 0x0A: return HANDOFF_SEAT_HEAT_MED;
+        case 0x0E: return HANDOFF_SEAT_HEAT_LOW;
+        case 0x10: return HANDOFF_SEAT_COOL_HIGH;
+        case 0x12: return HANDOFF_SEAT_COOL_MED;
+        case 0x14: return HANDOFF_SEAT_COOL_LOW;
+        default: break;
+    }
+    switch (d1 & 0x78U) {
+        case 0x40: return HANDOFF_SEAT_HEAT_HIGH;
+        case 0x48: return HANDOFF_SEAT_HEAT_MED;
+        case 0x30: return HANDOFF_SEAT_HEAT_LOW;
+        case 0x28: return HANDOFF_SEAT_COOL_HIGH;
+        case 0x20: return HANDOFF_SEAT_COOL_MED;
+        case 0x18: return HANDOFF_SEAT_COOL_LOW;
         default: return HANDOFF_SEAT_NONE;
     }
 }
 
-// Decode raw 0x438 / 0x453 rear seat D1 byte into HANDOFF_SEAT_* level.
+// Decode raw 0x438 / 0x453 rear seat D1 byte into HANDOFF_SEAT_* level via D1 & 0x78.
 inline uint8_t handoff_decode_rear_seat_rx(uint8_t d1) {
-    switch (d1) {
-        case 0x41: return HANDOFF_SEAT_HEAT_HIGH;
-        case 0x31: return HANDOFF_SEAT_HEAT_LOW;
+    switch (d1 & 0x78U) {
+        case 0x40: return HANDOFF_SEAT_HEAT_HIGH;
+        case 0x30: return HANDOFF_SEAT_HEAT_LOW;
         default: return HANDOFF_SEAT_NONE;
     }
 }
 
-// Check whether a live seat status byte (0x496/0x49C front, 0x438/0x453 rear)
+// Check whether a live seat status byte (0x496/0x475/0x49C front, 0x438/0x453 rear)
 // already matches the requested HANDOFF_SEAT_* target level.
 inline bool handoff_seat_rx_matches_level(uint8_t d1, uint8_t target_level, bool is_rear) {
     if (target_level == HANDOFF_SEAT_NONE) {
         return true;
     }
     if (is_rear) {
-        if (target_level == HANDOFF_SEAT_OFF) return d1 == 0x11U;
+        if (target_level == HANDOFF_SEAT_OFF) return (d1 & 0x78U) == 0x10U;
         const uint8_t actual = handoff_decode_rear_seat_rx(d1);
         if (target_level == HANDOFF_SEAT_HEAT_MED) {
             return actual == HANDOFF_SEAT_HEAT_HIGH;
         }
         return actual == target_level;
     }
-    if (target_level == HANDOFF_SEAT_OFF) return d1 == 0x16U;
+    if (target_level == HANDOFF_SEAT_OFF) return d1 != 0x10U && (d1 & 0x78U) == 0x10U;
     return handoff_decode_front_seat_rx(d1) == target_level;
 }
 

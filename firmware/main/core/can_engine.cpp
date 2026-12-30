@@ -4522,6 +4522,7 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
     static uint8_t s_chg_30b_type = 0; // 0 = none, 1 = AC, 2 = DC
     static uint32_t s_chg_30b_ms = 0;
     static uint32_t s_last_237_hv_v_ms = 0;
+    static float s_last_237_hv_v = 0.0f;
     static int s_last_obc_kw_tenths = 0;
     static uint32_t s_last_1cf_aux_v_ms = 0;
 
@@ -4587,6 +4588,57 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
                 }
             }
         }
+        // Passive E-GMP HV Battery Current (0x2FC D1-D2 signed int16 LE * 0.1 A, CR_Bms_BatI_A)
+        // and computed HV Power (0x237 V * 0x2FC A / 1000) when UDS 0x7EC is stale and D1-D2 is non-zero
+        if (!uds_engine_is_bms_fresh(15000)) {
+            int16_t raw_i = static_cast<int16_t>(
+                static_cast<uint16_t>(data[0]) | (static_cast<uint16_t>(data[1]) << 8)
+            );
+            if (raw_i != 0 && raw_i >= -12000 && raw_i <= 12000) {
+                static int s_last_2fc_i_tenths = 0x7FFF;
+                if ((int)raw_i != s_last_2fc_i_tenths) {
+                    s_last_2fc_i_tenths = (int)raw_i;
+                    float amps = raw_i * 0.1f;
+                    char ibuf[16];
+                    snprintf(ibuf, sizeof(ibuf), "%.1f", amps);
+                    emit_live_entity_state_throttled("bms_hv_current", ibuf, now_ms, 500);
+                    if (s_last_237_hv_v_ms != 0 && (now_ms - s_last_237_hv_v_ms) <= 5000 && s_last_237_hv_v >= 100.0f) {
+                        float kw = (s_last_237_hv_v * amps) / 1000.0f;
+                        char kwbuf[16];
+                        snprintf(kwbuf, sizeof(kwbuf), "%.2f", kw);
+                        emit_live_entity_state_throttled("bms_hv_power_kw", kwbuf, now_ms, 500);
+                    }
+                }
+            }
+        }
+    }
+
+    // 12V Aux Battery IBS SoC (0x410 Byte 2 [D3] = 0..100 %, ICU_10_200ms)
+    if (identifier == 0x410 && data_length_code >= 3) {
+        uint8_t soc12 = data[2];
+        if (soc12 <= 100) {
+            static int s_last_12v_soc = -1;
+            if ((int)soc12 != s_last_12v_soc) {
+                s_last_12v_soc = (int)soc12;
+                char sbuf[8];
+                snprintf(sbuf, sizeof(sbuf), "%u", (unsigned)soc12);
+                emit_live_entity_state_throttled("aux_12v_battery_soc", sbuf, now_ms, 1000);
+            }
+        }
+    }
+
+    // Live Instrument Cluster Brightness Step (0x1AB Byte 5 [D6] bits [7:3] = 1..21, CLU_01_20ms_1)
+    if (identifier == 0x1AB && data_length_code >= 6) {
+        uint8_t lvl = static_cast<uint8_t>((data[5] >> 3) & 0x1FU);
+        if (lvl >= 1 && lvl <= 21) {
+            static int s_last_clu_bri = -1;
+            if ((int)lvl != s_last_clu_bri) {
+                s_last_clu_bri = (int)lvl;
+                char bbuf[8];
+                snprintf(bbuf, sizeof(bbuf), "%u", (unsigned)lvl);
+                emit_live_entity_state_throttled("cluster_brightness_level", bbuf, now_ms, 250);
+            }
+        }
     }
 
     // 12V Aux Battery Voltage (0x1CF Byte 5 = factor 0.1V)
@@ -4638,6 +4690,7 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
         uint16_t raw_v = (uint16_t)data[5] | ((uint16_t)data[6] << 8);
         if (raw_v >= 1000 && raw_v <= 9500) {
             s_last_237_hv_v_ms = now_ms;
+            s_last_237_hv_v = raw_v * 0.1f;
             if (!uds_engine_is_bms_fresh(15000)) {
                 static int s_last_hv_v_tenths = -1;
                 if ((int)raw_v != s_last_hv_v_tenths) {
