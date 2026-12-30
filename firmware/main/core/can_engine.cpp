@@ -4186,41 +4186,43 @@ static void flush_pending_live_entity_states(uint32_t now_ms) {
 }
 
 // Process E-GMP Head-Unit Clock & Calendar frame (0x4F0 HU_CLOCK_PE_02, ~1 Hz on M-CAN):
-// 1) Emits numeric param_range entities (hour/minute/year/day) only on change, rejecting 0xFF/invalid sentinels.
+// 1) Emits grouped vehicle_time ("11:33 AM" / "15:36") and vehicle_date ("2026-12-18") entities only when valid
+//    and changed, ignoring 0xFF / standby invalid sentinels so parked/shutdown frames never clobber valid state.
 // 2) Continuously aligns ESP32 system clock whenever HU_Status == 2 (GPS Available) and time setting is valid,
 //    keeping offline time_condition & time_schedule automations aligned to Head-Unit local time without Wi-Fi/NTP.
 static void process_vehicle_clock_4f0(const uint8_t* data, uint8_t dlc, uint32_t now_ms, bool allow_clock_sync) {
     VehicleClockFrame clk = {};
     if (!decode_vehicle_clock_4f0(data, dlc, &clk)) return;
 
-    static int s_last_hour = -1;
-    static int s_last_min  = -1;
-    static int s_last_year = -1;
-    static int s_last_day  = -1;
+    static char s_last_time_str[16] = "";
+    static char s_last_date_str[16] = "";
 
-    if (clk.hour <= 23U && static_cast<int>(clk.hour) != s_last_hour) {
-        s_last_hour = static_cast<int>(clk.hour);
-        char buf[8];
-        snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(clk.hour));
-        emit_live_entity_state_throttled("vehicle_clock_hour", buf, now_ms, 250);
+    if (clk.hour <= 23U && clk.minute <= 59U) {
+        char time_buf[16];
+        if (clk.time_format == 1U) {
+            const unsigned h12 = (clk.hour % 12U == 0U) ? 12U : static_cast<unsigned>(clk.hour % 12U);
+            const char* am_pm = (clk.am_pm == 1U) ? "AM" : ((clk.am_pm == 2U) ? "PM" : (clk.hour >= 12U ? "PM" : "AM"));
+            snprintf(time_buf, sizeof(time_buf), "%u:%02u %s", h12, static_cast<unsigned>(clk.minute), am_pm);
+        } else {
+            snprintf(time_buf, sizeof(time_buf), "%02u:%02u", static_cast<unsigned>(clk.hour), static_cast<unsigned>(clk.minute));
+        }
+        if (strcmp(time_buf, s_last_time_str) != 0) {
+            strncpy(s_last_time_str, time_buf, sizeof(s_last_time_str) - 1);
+            s_last_time_str[sizeof(s_last_time_str) - 1] = '\0';
+            emit_live_entity_state_throttled("vehicle_time", time_buf, now_ms, 250);
+        }
     }
-    if (clk.minute <= 59U && static_cast<int>(clk.minute) != s_last_min) {
-        s_last_min = static_cast<int>(clk.minute);
-        char buf[8];
-        snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(clk.minute));
-        emit_live_entity_state_throttled("vehicle_clock_minute", buf, now_ms, 250);
-    }
-    if (clk.year >= 1900U && clk.year <= 2199U && static_cast<int>(clk.year) != s_last_year) {
-        s_last_year = static_cast<int>(clk.year);
-        char buf[8];
-        snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(clk.year));
-        emit_live_entity_state_throttled("vehicle_calendar_year", buf, now_ms, 250);
-    }
-    if (clk.day >= 1U && clk.day <= 31U && static_cast<int>(clk.day) != s_last_day) {
-        s_last_day = static_cast<int>(clk.day);
-        char buf[8];
-        snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(clk.day));
-        emit_live_entity_state_throttled("vehicle_calendar_day", buf, now_ms, 250);
+    if (clk.date_valid && clk.year >= 1900U && clk.year <= 2199U) {
+        char date_buf[16];
+        snprintf(date_buf, sizeof(date_buf), "%04u-%02u-%02u",
+                 static_cast<unsigned>(clk.year),
+                 static_cast<unsigned>(clk.month),
+                 static_cast<unsigned>(clk.day));
+        if (strcmp(date_buf, s_last_date_str) != 0) {
+            strncpy(s_last_date_str, date_buf, sizeof(s_last_date_str) - 1);
+            s_last_date_str[sizeof(s_last_date_str) - 1] = '\0';
+            emit_live_entity_state_throttled("vehicle_date", date_buf, now_ms, 250);
+        }
     }
 
     if (!allow_clock_sync) return;

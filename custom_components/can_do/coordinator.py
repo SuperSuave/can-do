@@ -43,6 +43,11 @@ _AUTOSAR_HEAD_CRC_CAN_IDS: set[str] = {
     "0x151", "0x2fb", "0x30b", "0x321", "0x326", "0x380"
 }
 
+# E-GMP Head-Unit clock frames carrying a 1 Hz seconds counter in Byte 3 (D4)
+_CLOCK_SECONDS_CAN_IDS: set[str] = {
+    "0x4eb", "0x4f0"
+}
+
 _NUMERIC_SCALAR_RE = re.compile(
     r"^\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(?:%|km/h|kph|mph|°c|°f|kw|w|mv|v|a|km|mi|bar|psi|kpa|min)?\s*$",
     re.IGNORECASE,
@@ -547,6 +552,13 @@ class CanDoDataCoordinator:
                 # Filter out AUTOSAR CRC16 + alive counter changes (Bytes 0-2 / D1-D3) on E-GMP frames
                 if can_id in _AUTOSAR_HEAD_CRC_CAN_IDS and isinstance(prev_vals, list) and len(prev_vals) == len(byte_vals) == 8:
                     if prev_vals[3:] == byte_vals[3:]:
+                        if can_id not in self._state_seq:
+                            self._record_state_seq(can_id, is_retained)
+                        return
+
+                # Filter out 1 Hz seconds-only ticks (Byte 3 / D4) on Head-Unit clock frames (0x4F0 / 0x4EB)
+                if can_id in _CLOCK_SECONDS_CAN_IDS and isinstance(prev_vals, list) and len(prev_vals) == len(byte_vals) == 8:
+                    if prev_vals[:3] == byte_vals[:3] and prev_vals[4:] == byte_vals[4:]:
                         if can_id not in self._state_seq:
                             self._record_state_seq(can_id, is_retained)
                         return

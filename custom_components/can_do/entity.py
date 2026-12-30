@@ -83,6 +83,8 @@ class CanDoEntity(Entity):
             return any(self.coordinator.is_can_id_active(x) for x in ("0x7ec", "0x5d6", "0x2fb"))
         if cid == "ev_distance_to_empty":
             return any(self.coordinator.is_can_id_active(x) for x in ("0x2b7", "0x200"))
+        if cid == "vehicle_date":
+            return any(self.coordinator.is_can_id_active(x) for x in ("0x4f0", "0x4eb"))
         if self.state_can_id and not self.coordinator.is_can_id_active(self.state_can_id):
             return False
         return True
@@ -139,6 +141,8 @@ class CanDoEntity(Entity):
             listen_ids.update(["vbat", "cond_aux_12v_battery", "0x1cf", "0x2fc"])
         if cid == "ev_distance_to_empty":
             listen_ids.update(["0x2b7", "0x200"])
+        if cid == "vehicle_date":
+            listen_ids.update(["0x4f0", "0x4eb", "vehicle_date"])
 
         if "bms" in cid:
             bms_alias_map = {

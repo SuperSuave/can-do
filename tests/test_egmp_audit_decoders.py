@@ -937,84 +937,93 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.assertEqual(steps[1], {"payload": "00C0000000000000", "repeat": 3, "delay_ms": 40})
 
     def test_vehicle_clock_0x4f0_and_day_of_week_0x4eb_decoders(self):
-        """Verify 0x4F0 (HU_CLOCK_PE_02) and 0x4EB (EV_HU_GW_P_05_C) decoders against live EV6 captures."""
-        clock_ids = (
-            "vehicle_day_of_week",
-            "vehicle_clock_hour",
-            "vehicle_clock_minute",
-            "vehicle_gps_time_sync",
-            "vehicle_gps_clock_status",
-            "vehicle_clock_time_format",
-            "vehicle_calendar_year",
-            "vehicle_calendar_month",
-            "vehicle_calendar_day",
-            "vehicle_clock_am_pm",
-        )
-        sensors = {cid: CanDoSensorEntity(self.coordinator, self.commands_by_id[cid]) for cid in clock_ids}
+        """Verify grouped vehicle_time & vehicle_date sensors against live EV6 0x4F0/0x4EB captures and 0xFF sentinels."""
+        time_ent = CanDoSensorEntity(self.coordinator, self.commands_by_id["vehicle_time"])
+        date_ent = CanDoSensorEntity(self.coordinator, self.commands_by_id["vehicle_date"])
 
-        # Live EV6 capture #1: 4A 0B 21 0F 70 1A 12 01 -> 2026-12-18 11:33:15 AM (GPS Auto-Time, GPS Available, 12h)
-        self.coordinator.can_states["0x4f0"] = [0x4A, 0x0B, 0x21, 0x0F, 0x70, 0x1A, 0x12, 0x01]
-        self.assertEqual(sensors["vehicle_gps_time_sync"].native_value, "GPS Auto-Time")
-        self.assertEqual(sensors["vehicle_gps_clock_status"].native_value, "GPS Available")
-        self.assertEqual(sensors["vehicle_clock_time_format"].native_value, "12-Hour")
-        self.assertEqual(sensors["vehicle_clock_hour"].native_value, 11)
-        self.assertEqual(sensors["vehicle_clock_minute"].native_value, 33)
-        self.assertEqual(sensors["vehicle_calendar_month"].native_value, "December")
-        self.assertEqual(sensors["vehicle_calendar_year"].native_value, 2026)
-        self.assertEqual(sensors["vehicle_calendar_day"].native_value, 18)
-        self.assertEqual(sensors["vehicle_clock_am_pm"].native_value, "AM")
-        attrs_4f0 = sensors["vehicle_clock_hour"].extra_state_attributes
-        self.assertTrue(attrs_4f0["gps_available"])
-        self.assertEqual(attrs_4f0["vehicle_date"], "2026-12-18")
-        self.assertEqual(attrs_4f0["vehicle_time"], "11:33")
-
-        # Cache last valid values via _handle_can_update before testing invalid sentinels
-        for cid in ("vehicle_clock_hour", "vehicle_clock_minute", "vehicle_calendar_year", "vehicle_calendar_day"):
-            sensors[cid]._handle_can_update()
-
-        # Live EV6 capture #2: 4A 0F 24 01 70 1A 13 02 -> 2026-12-19 15:36:01 PM
-        self.coordinator.can_states["0x4f0"] = [0x4A, 0x0F, 0x24, 0x01, 0x70, 0x1A, 0x13, 0x02]
-        self.assertEqual(sensors["vehicle_clock_hour"].native_value, 15)
-        self.assertEqual(sensors["vehicle_clock_minute"].native_value, 36)
-        self.assertEqual(sensors["vehicle_calendar_year"].native_value, 2026)
-        self.assertEqual(sensors["vehicle_calendar_month"].native_value, "December")
-        self.assertEqual(sensors["vehicle_calendar_day"].native_value, 19)
-        self.assertEqual(sensors["vehicle_clock_am_pm"].native_value, "PM")
-        for cid in ("vehicle_clock_hour", "vehicle_clock_minute", "vehicle_calendar_year", "vehicle_calendar_day"):
-            sensors[cid]._handle_can_update()
-
-        # Alternate D1 bits (24-Hour=0x80, GPS Unavailable=0x10, Manual=0x01 -> 0x91), Jan (0x04), century 21xx (0x80)
-        self.coordinator.can_states["0x4f0"] = [0x91, 0x00, 0x05, 0x00, 0x84, 0x05, 0x01, 0x00]
-        self.assertEqual(sensors["vehicle_gps_time_sync"].native_value, "Manual / User Time")
-        self.assertEqual(sensors["vehicle_gps_clock_status"].native_value, "GPS Unavailable")
-        self.assertEqual(sensors["vehicle_clock_time_format"].native_value, "24-Hour")
-        self.assertEqual(sensors["vehicle_clock_hour"].native_value, 0)
-        self.assertEqual(sensors["vehicle_clock_minute"].native_value, 5)
-        self.assertEqual(sensors["vehicle_calendar_month"].native_value, "January")
-        self.assertEqual(sensors["vehicle_calendar_year"].native_value, 2105)
-        self.assertEqual(sensors["vehicle_calendar_day"].native_value, 1)
-        self.assertEqual(sensors["vehicle_clock_am_pm"].native_value, "24h / N/A")
-        self.assertFalse(sensors["vehicle_clock_hour"].extra_state_attributes["gps_available"])
-
-        # Invalid sentinels (0xFF on D2/D3/D6/D7, century 0xC0 on D5) must retain last valid value rather than 255
+        # 1. Cold boot with MICOM standby/shutdown invalid 0xFF frame must NOT display "Invalid"
         self.coordinator.can_states["0x4f0"] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFC, 0xFF, 0xFF, 0x03]
-        self.assertEqual(sensors["vehicle_gps_time_sync"].native_value, "Invalid")
-        self.assertEqual(sensors["vehicle_gps_clock_status"].native_value, "Invalid")
-        self.assertEqual(sensors["vehicle_clock_time_format"].native_value, "Invalid")
-        self.assertEqual(sensors["vehicle_clock_am_pm"].native_value, "Invalid")
-        self.assertEqual(sensors["vehicle_clock_hour"].native_value, 15)
-        self.assertEqual(sensors["vehicle_clock_minute"].native_value, 36)
-        self.assertEqual(sensors["vehicle_calendar_year"].native_value, 2026)
-        self.assertEqual(sensors["vehicle_calendar_day"].native_value, 19)
+        self.assertIsNone(time_ent.native_value)
+        self.assertIsNone(date_ent.native_value)
+        cold_time_attrs = time_ent.extra_state_attributes
+        cold_date_attrs = date_ent.extra_state_attributes
+        self.assertFalse(cold_time_attrs["clock_signal_valid"])
+        self.assertFalse(cold_date_attrs["date_signal_valid"])
+        self.assertNotIn("Invalid", cold_time_attrs.values())
+        self.assertNotIn("Invalid", cold_date_attrs.values())
 
-        # Live EV6 capture on 0x4EB: 04 58 21 0F 80 00 00 00 -> Friday, 11:33:15, Ready/Valid
+        # 2. Live EV6 capture #1: 4A 0B 21 0F 70 1A 12 01 -> 2026-12-18 11:33:15 AM (GPS Auto-Time, GPS Available, 12h)
+        #    Paired 0x4EB capture: 04 58 21 0F 80 00 00 00 -> Friday, 11:33:15, Ready/Valid
+        self.coordinator.can_states["0x4f0"] = [0x4A, 0x0B, 0x21, 0x0F, 0x70, 0x1A, 0x12, 0x01]
         self.coordinator.can_states["0x4eb"] = [0x04, 0x58, 0x21, 0x0F, 0x80, 0x00, 0x00, 0x00]
-        self.assertEqual(sensors["vehicle_day_of_week"].native_value, "Friday")
-        attrs_4eb = sensors["vehicle_day_of_week"].extra_state_attributes
-        self.assertTrue(attrs_4eb["time_valid"])
-        self.assertEqual(attrs_4eb["ev_schedule_time"], "11:33")
+        self.assertEqual(time_ent.native_value, "11:33 AM")
+        self.assertEqual(date_ent.native_value, "2026-12-18")
+        t_attrs = time_ent.extra_state_attributes
+        self.assertEqual(t_attrs["hour"], 11)
+        self.assertEqual(t_attrs["minute"], 33)
+        self.assertEqual(t_attrs["time_24h"], "11:33")
+        self.assertEqual(t_attrs["time_12h"], "11:33 AM")
+        self.assertEqual(t_attrs["time_format"], "12-Hour")
+        self.assertEqual(t_attrs["am_pm"], "AM")
+        self.assertEqual(t_attrs["gps_time_sync"], "GPS Auto-Time")
+        self.assertEqual(t_attrs["gps_clock_status"], "GPS Available")
+        self.assertTrue(t_attrs["gps_available"])
+        self.assertTrue(t_attrs["clock_signal_valid"])
 
-        # Verify all 7 non-sequential one-hot Day-of-Week bits on 0x4EB D1[6:0]
+        d_attrs = date_ent.extra_state_attributes
+        self.assertEqual(d_attrs["year"], 2026)
+        self.assertEqual(d_attrs["month"], 12)
+        self.assertEqual(d_attrs["month_name"], "December")
+        self.assertEqual(d_attrs["day"], 18)
+        self.assertEqual(d_attrs["day_of_week"], "Friday")
+        self.assertTrue(d_attrs["ev_schedule_time_valid"])
+        self.assertEqual(d_attrs["ev_schedule_time"], "11:33")
+        self.assertTrue(d_attrs["date_signal_valid"])
+        time_ent._handle_can_update()
+        date_ent._handle_can_update()
+
+        # 3. Live EV6 capture #2: 4A 0F 24 01 70 1A 13 02 -> 2026-12-19 3:36 PM (calendar fallback -> Saturday without 0x4EB)
+        self.coordinator.can_states.pop("0x4eb", None)
+        self.coordinator.can_states["0x4f0"] = [0x4A, 0x0F, 0x24, 0x01, 0x70, 0x1A, 0x13, 0x02]
+        self.assertEqual(time_ent.native_value, "3:36 PM")
+        self.assertEqual(date_ent.native_value, "2026-12-19")
+        t_attrs2 = time_ent.extra_state_attributes
+        self.assertEqual(t_attrs2["hour"], 15)
+        self.assertEqual(t_attrs2["minute"], 36)
+        self.assertEqual(t_attrs2["time_24h"], "15:36")
+        self.assertEqual(t_attrs2["am_pm"], "PM")
+        d_attrs2 = date_ent.extra_state_attributes
+        self.assertEqual(d_attrs2["day_of_week"], "Saturday")
+        time_ent._handle_can_update()
+        date_ent._handle_can_update()
+
+        # 4. Parked / Head-Unit shutdown 0xFF frame must preserve last valid time, date, and GPS attributes (never "Invalid")
+        self.coordinator.can_states["0x4f0"] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+        self.assertEqual(time_ent.native_value, "3:36 PM")
+        self.assertEqual(date_ent.native_value, "2026-12-19")
+        parked_t_attrs = time_ent.extra_state_attributes
+        self.assertFalse(parked_t_attrs["clock_signal_valid"])
+        self.assertEqual(parked_t_attrs["gps_time_sync"], "GPS Auto-Time")
+        self.assertEqual(parked_t_attrs["gps_clock_status"], "GPS Available")
+        self.assertEqual(parked_t_attrs["time_format"], "12-Hour")
+        self.assertEqual(parked_t_attrs["am_pm"], "PM")
+        self.assertNotIn("Invalid", parked_t_attrs.values())
+        parked_d_attrs = date_ent.extra_state_attributes
+        self.assertFalse(parked_d_attrs["date_signal_valid"])
+        self.assertEqual(parked_d_attrs["day_of_week"], "Saturday")
+
+        # 5. 24-Hour mode (0x80), GPS Unavailable (0x10), Manual (0x01) -> D1=0x91, Jan 1 2105 00:05
+        self.coordinator.can_states["0x4f0"] = [0x91, 0x00, 0x05, 0x00, 0x84, 0x05, 0x01, 0x00]
+        self.assertEqual(time_ent.native_value, "00:05")
+        self.assertEqual(date_ent.native_value, "2105-01-01")
+        t_24 = time_ent.extra_state_attributes
+        self.assertEqual(t_24["time_format"], "24-Hour")
+        self.assertEqual(t_24["gps_time_sync"], "Manual / User Time")
+        self.assertEqual(t_24["gps_clock_status"], "GPS Unavailable")
+        self.assertFalse(t_24["gps_available"])
+        self.assertEqual(t_24["am_pm"], "24h / N/A")
+
+        # 6. Verify all 7 non-sequential one-hot Day-of-Week bits on 0x4EB D1[6:0]
         expected_days = (
             (0x01, "Sunday"),
             (0x40, "Monday"),
@@ -1025,9 +1034,17 @@ class TestEgmpAuditDecoders(unittest.TestCase):
             (0x02, "Saturday"),
         )
         for bit_val, day_name in expected_days:
-            # Set unused bit 7 (0x80) to prove mask 0x7F ignores it cleanly
             self.coordinator.can_states["0x4eb"] = [bit_val | 0x80, 0x58, 0x21, 0x0F, 0x80, 0x00, 0x00, 0x00]
-            self.assertEqual(sensors["vehicle_day_of_week"].native_value, day_name)
+            self.assertEqual(date_ent.extra_state_attributes["day_of_week"], day_name)
+
+        # 7. Fresh HA restart while parked (raw 0x4F0 is 0xFF, retained firmware direct state is valid)
+        fresh_time = CanDoSensorEntity(self.coordinator, self.commands_by_id["vehicle_time"])
+        fresh_date = CanDoSensorEntity(self.coordinator, self.commands_by_id["vehicle_date"])
+        self.coordinator.can_states["0x4f0"] = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+        self.coordinator.can_states["vehicle_time"] = "3:36 PM"
+        self.coordinator.can_states["vehicle_date"] = "2026-12-19"
+        self.assertEqual(fresh_time.native_value, "3:36 PM")
+        self.assertEqual(fresh_date.native_value, "2026-12-19")
 
 
 if __name__ == "__main__":

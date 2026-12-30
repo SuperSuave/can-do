@@ -1,5 +1,6 @@
 """Sensor platform for CAN Do integration with linear scaling & counter filtering."""
 
+from datetime import date
 import logging
 import math
 import re
@@ -129,10 +130,98 @@ def _resolve_unit_and_device_class(unit_str: str) -> tuple[Any, Any]:
     return u, None
 
 
+_RETIRED_CLOCK_ENTITY_SUFFIXES: tuple[str, ...] = (
+    "_vehicle_day_of_week",
+    "_vehicle_clock_hour",
+    "_vehicle_clock_minute",
+    "_vehicle_gps_time_sync",
+    "_vehicle_gps_clock_status",
+    "_vehicle_clock_time_format",
+    "_vehicle_calendar_year",
+    "_vehicle_calendar_month",
+    "_vehicle_calendar_day",
+    "_vehicle_clock_am_pm",
+)
+
+_WEEKDAY_4EB_MASK_MAP: dict[int, str] = {
+    0x01: "Sunday",
+    0x40: "Monday",
+    0x20: "Tuesday",
+    0x10: "Wednesday",
+    0x08: "Thursday",
+    0x04: "Friday",
+    0x02: "Saturday",
+}
+
+_MONTH_NAMES: tuple[str, ...] = (
+    "",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+
+_HU_TIME_SETTING_LABELS: dict[int, str] = {
+    0: "Not Set",
+    1: "Manual / User Time",
+    2: "GPS Auto-Time",
+}
+
+_HU_CLOCK_STATUS_LABELS: dict[int, str] = {
+    1: "Booting Head Unit",
+    2: "GPS Available",
+    3: "Setting Mode",
+    4: "GPS Unavailable",
+}
+
+_HU_TIME_FORMAT_LABELS: dict[int, str] = {
+    1: "12-Hour",
+    2: "24-Hour",
+}
+
+_HU_AM_PM_LABELS: dict[int, str] = {
+    0: "24h / N/A",
+    1: "AM",
+    2: "PM",
+}
+
+_VALID_TIME_STR_RE = re.compile(r"^\d{1,2}:\d{2}(?:\s*[AP]M)?$", re.IGNORECASE)
+_VALID_DATE_STR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _prune_retired_clock_entities(hass: HomeAssistant, entry_id: str) -> None:
+    """Remove legacy split 0x4F0/0x4EB clock sensor entries replaced by vehicle_time & vehicle_date."""
+    try:
+        from homeassistant.helpers import entity_registry as er
+
+        ent_reg = er.async_get(hass)
+        if ent_reg is None:
+            return
+        entries = er.async_entries_for_config_entry(ent_reg, entry_id)
+    except Exception:
+        return
+
+    for reg_entry in list(entries):
+        if getattr(reg_entry, "domain", None) != "sensor":
+            continue
+        uid = getattr(reg_entry, "unique_id", None) or ""
+        if any(uid.endswith(suffix) for suffix in _RETIRED_CLOCK_ENTITY_SUFFIXES):
+            ent_reg.async_remove(reg_entry.entity_id)
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     """Set up CAN Do sensor entities from config entry."""
+    _prune_retired_clock_entities(hass, entry.entry_id)
     coordinator: CanDoDataCoordinator = hass.data[DOMAIN][entry.entry_id]
     entities: list[SensorEntity] = []
 
@@ -357,6 +446,8 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
         """Initialize sensor entity."""
         super().__init__(coordinator, command)
         self._last_native_val: Any = None
+        self._last_clock_attrs: dict[str, Any] = {}
+        self._last_date_attrs: dict[str, Any] = {}
 
         ha_meta = command.get("ha_metadata") or {}
         net = command.get("network") or {}
@@ -601,62 +692,83 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                 return direct_psi
             return None
 
-        # E-GMP Head-Unit Clock & Calendar numeric fields (0x4F0 HU_CLOCK_PE_02: D2 hour, D3 min, D5[7:6]+D6 year, D7 day)
-        if cid in (
-            "vehicle_clock_hour",
-            "vehicle_clock_minute",
-            "vehicle_calendar_year",
-            "vehicle_calendar_day",
-        ):
-            bounds = {
-                "vehicle_clock_hour": (0, 23),
-                "vehicle_clock_minute": (0, 59),
-                "vehicle_calendar_year": (1900, 2199),
-                "vehicle_calendar_day": (1, 31),
-            }
-            lo, hi = bounds[cid]
-
-            def _parse_direct_int(raw_val: Any) -> int | None:
-                if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool) and math.isfinite(raw_val):
-                    v = round(float(raw_val))
-                    return int(v) if lo <= v <= hi else None
+        # E-GMP Grouped Vehicle Time sensor (0x4F0 HU_CLOCK_PE_02: local time + format + GPS sync/status attributes)
+        if cid == "vehicle_time":
+            def _parse_direct_time(raw_val: Any) -> str | None:
                 if isinstance(raw_val, str):
-                    m = re.search(r"-?\d+", raw_val)
-                    if m:
+                    s = raw_val.strip()
+                    if _VALID_TIME_STR_RE.fullmatch(s):
+                        return s
+                return None
+
+            direct_time = _parse_direct_time(direct_entity_val)
+            if direct_time is not None and self.coordinator.prefer_direct_state(
+                self.entity_id_str, self.state_can_id or "0x4f0"
+            ):
+                return direct_time
+
+            p_4f0 = self.coordinator.get_can_payload(self.state_can_id or "0x4f0")
+            if isinstance(p_4f0, list) and len(p_4f0) >= 3:
+                hour = p_4f0[1]
+                minute = p_4f0[2]
+                if hour <= 23 and minute <= 59:
+                    time_format = (p_4f0[0] >> 6) & 0x03
+                    am_pm_code = (p_4f0[7] & 0x03) if len(p_4f0) >= 8 else 0
+                    if time_format == 1:
+                        h12 = 12 if (hour % 12) == 0 else (hour % 12)
+                        am_pm_str = (
+                            "AM" if am_pm_code == 1
+                            else ("PM" if am_pm_code == 2 else ("PM" if hour >= 12 else "AM"))
+                        )
+                        return f"{h12}:{minute:02d} {am_pm_str}"
+                    return f"{hour:02d}:{minute:02d}"
+
+            # Ignore 0xFF / standby invalid sentinels: keep last valid time or fall back to retained direct state
+            if self._last_native_val is not None:
+                return self._last_native_val
+            if direct_time is not None:
+                return direct_time
+            return None
+
+        # E-GMP Grouped Vehicle Date sensor (0x4F0 HU_CLOCK_PE_02 calendar + 0x4EB day-of-week attributes)
+        if cid == "vehicle_date":
+            def _parse_direct_date(raw_val: Any) -> str | None:
+                if isinstance(raw_val, str):
+                    s = raw_val.strip()
+                    if _VALID_DATE_STR_RE.fullmatch(s):
                         try:
-                            v = int(m.group(0))
-                            return v if lo <= v <= hi else None
+                            y_s, m_s, d_s = s.split("-")
+                            date(int(y_s), int(m_s), int(d_s))
+                            return s
                         except ValueError:
                             return None
                 return None
 
-            direct_int = _parse_direct_int(direct_entity_val)
-            if direct_int is not None and self.coordinator.prefer_direct_state(
+            direct_date = _parse_direct_date(direct_entity_val)
+            if direct_date is not None and self.coordinator.prefer_direct_state(
                 self.entity_id_str, self.state_can_id or "0x4f0"
             ):
-                return direct_int
+                return direct_date
 
             p_4f0 = self.coordinator.get_can_payload(self.state_can_id or "0x4f0")
-            if isinstance(p_4f0, list):
-                decoded_clk: int | None = None
-                if cid == "vehicle_clock_hour" and len(p_4f0) >= 2 and p_4f0[1] <= 23:
-                    decoded_clk = int(p_4f0[1])
-                elif cid == "vehicle_clock_minute" and len(p_4f0) >= 3 and p_4f0[2] <= 59:
-                    decoded_clk = int(p_4f0[2])
-                elif cid == "vehicle_calendar_year" and len(p_4f0) >= 6:
-                    century = (p_4f0[4] >> 6) & 0x03
-                    year_mod = p_4f0[5]
-                    if century <= 2 and year_mod <= 99:
-                        decoded_clk = 1900 + century * 100 + year_mod
-                elif cid == "vehicle_calendar_day" and len(p_4f0) >= 7 and 1 <= p_4f0[6] <= 31:
-                    decoded_clk = int(p_4f0[6])
-                if decoded_clk is not None:
-                    return decoded_clk
+            if isinstance(p_4f0, list) and len(p_4f0) >= 7:
+                century = (p_4f0[4] >> 6) & 0x03
+                month = (p_4f0[4] >> 2) & 0x0F
+                year_mod = p_4f0[5]
+                day = p_4f0[6]
+                if century <= 2 and year_mod <= 99 and 1 <= month <= 12 and 1 <= day <= 31:
+                    full_year = 1900 + century * 100 + year_mod
+                    try:
+                        date(full_year, month, day)
+                        return f"{full_year:04d}-{month:02d}-{day:02d}"
+                    except ValueError:
+                        pass
 
+            # Ignore 0xFF / standby invalid sentinels: keep last valid date or fall back to retained direct state
             if self._last_native_val is not None:
                 return self._last_native_val
-            if direct_int is not None:
-                return direct_int
+            if direct_date is not None:
+                return direct_date
             return None
 
         if (
@@ -1159,25 +1271,93 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                     if remain_min != 0x3FF:
                         attrs["remaining_minutes"] = remain_min
                 elif self.state_can_id.lower() == "0x4f0" and len(payload) >= 7:
-                    hu_status = (payload[0] >> 2) & 0x0F
-                    attrs["gps_available"] = hu_status == 2
-                    century = (payload[4] >> 6) & 0x03
-                    month = (payload[4] >> 2) & 0x0F
-                    year_mod = payload[5]
-                    day = payload[6]
-                    hour = payload[1]
-                    minute = payload[2]
-                    if century <= 2 and year_mod <= 99 and 1 <= month <= 12 and 1 <= day <= 31:
-                        full_year = 1900 + century * 100 + year_mod
-                        attrs["vehicle_date"] = f"{full_year:04d}-{month:02d}-{day:02d}"
-                    if hour <= 23 and minute <= 59:
-                        attrs["vehicle_time"] = f"{hour:02d}:{minute:02d}"
+                    if cid == "vehicle_time":
+                        time_setting = payload[0] & 0x03
+                        hu_status = (payload[0] >> 2) & 0x0F
+                        time_format = (payload[0] >> 6) & 0x03
+                        hour = payload[1]
+                        minute = payload[2]
+                        am_pm_code = (payload[7] & 0x03) if len(payload) >= 8 else None
+
+                        live_time_valid = (hour <= 23 and minute <= 59)
+                        if live_time_valid:
+                            h12 = 12 if (hour % 12) == 0 else (hour % 12)
+                            am_pm_disp = (
+                                "AM" if am_pm_code == 1
+                                else ("PM" if am_pm_code == 2 else ("PM" if hour >= 12 else "AM"))
+                            )
+                            self._last_clock_attrs["hour"] = int(hour)
+                            self._last_clock_attrs["minute"] = int(minute)
+                            self._last_clock_attrs["time_24h"] = f"{hour:02d}:{minute:02d}"
+                            self._last_clock_attrs["time_12h"] = f"{h12}:{minute:02d} {am_pm_disp}"
+
+                        if time_setting in _HU_TIME_SETTING_LABELS:
+                            self._last_clock_attrs["gps_time_sync"] = _HU_TIME_SETTING_LABELS[time_setting]
+                        if hu_status in _HU_CLOCK_STATUS_LABELS:
+                            self._last_clock_attrs["gps_clock_status"] = _HU_CLOCK_STATUS_LABELS[hu_status]
+                            self._last_clock_attrs["gps_available"] = (hu_status == 2)
+                        if time_format in _HU_TIME_FORMAT_LABELS:
+                            self._last_clock_attrs["time_format"] = _HU_TIME_FORMAT_LABELS[time_format]
+                        if am_pm_code is not None and am_pm_code in _HU_AM_PM_LABELS:
+                            self._last_clock_attrs["am_pm"] = _HU_AM_PM_LABELS[am_pm_code]
+
+                        attrs.update(self._last_clock_attrs)
+                        attrs["clock_signal_valid"] = live_time_valid
+                    elif cid == "vehicle_date":
+                        century = (payload[4] >> 6) & 0x03
+                        month = (payload[4] >> 2) & 0x0F
+                        year_mod = payload[5]
+                        day = payload[6]
+                        live_date_valid = False
+                        cal_obj: date | None = None
+                        if century <= 2 and year_mod <= 99 and 1 <= month <= 12 and 1 <= day <= 31:
+                            full_year = 1900 + century * 100 + year_mod
+                            try:
+                                cal_obj = date(full_year, month, day)
+                                live_date_valid = True
+                                self._last_date_attrs["year"] = full_year
+                                self._last_date_attrs["month"] = int(month)
+                                self._last_date_attrs["month_name"] = _MONTH_NAMES[month]
+                                self._last_date_attrs["day"] = int(day)
+                            except ValueError:
+                                pass
+
+                        p_4eb = self.coordinator.get_can_payload("0x4eb")
+                        dow_from_4eb: str | None = None
+                        if isinstance(p_4eb, list) and len(p_4eb) >= 5:
+                            dow_from_4eb = _WEEKDAY_4EB_MASK_MAP.get(p_4eb[0] & 0x7F)
+                            self._last_date_attrs["ev_schedule_time_valid"] = bool(p_4eb[4] & 0x80)
+                            ev_hour = p_4eb[1] >> 3
+                            ev_min = p_4eb[2]
+                            if ev_hour <= 23 and ev_min <= 59:
+                                self._last_date_attrs["ev_schedule_time"] = f"{ev_hour:02d}:{ev_min:02d}"
+
+                        if dow_from_4eb is not None:
+                            self._last_date_attrs["day_of_week"] = dow_from_4eb
+                        elif cal_obj is not None:
+                            self._last_date_attrs["day_of_week"] = cal_obj.strftime("%A")
+
+                        attrs.update(self._last_date_attrs)
+                        attrs["date_signal_valid"] = live_date_valid
                 elif self.state_can_id.lower() == "0x4eb" and len(payload) >= 5:
                     attrs["time_valid"] = bool(payload[4] & 0x80)
                     ev_hour = payload[1] >> 3
                     ev_min = payload[2]
                     if ev_hour <= 23 and ev_min <= 59:
                         attrs["ev_schedule_time"] = f"{ev_hour:02d}:{ev_min:02d}"
+
+        if cid == "vehicle_date" and "day_of_week" not in attrs:
+            p_4eb = self.coordinator.get_can_payload("0x4eb")
+            if isinstance(p_4eb, list) and len(p_4eb) >= 5:
+                dow_from_4eb = _WEEKDAY_4EB_MASK_MAP.get(p_4eb[0] & 0x7F)
+                if dow_from_4eb is not None:
+                    self._last_date_attrs["day_of_week"] = dow_from_4eb
+                self._last_date_attrs["ev_schedule_time_valid"] = bool(p_4eb[4] & 0x80)
+                ev_hour = p_4eb[1] >> 3
+                ev_min = p_4eb[2]
+                if ev_hour <= 23 and ev_min <= 59:
+                    self._last_date_attrs["ev_schedule_time"] = f"{ev_hour:02d}:{ev_min:02d}"
+                attrs.update(self._last_date_attrs)
 
         if cid == "bms_cell_extremes_voltage" and "max_cell_voltage_v" not in attrs:
             p_2fb = self.coordinator.get_can_payload("0x2fb")

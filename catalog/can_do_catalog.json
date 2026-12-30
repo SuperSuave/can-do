@@ -15120,158 +15120,6 @@
       "state_can_id": "0x60C"
     },
     {
-      "id": "tpms_pressure_fl",
-      "ha_metadata": {
-        "name": "Tire Pressure (Front Left)",
-        "domain": "sensor",
-        "icon": "mdi:tire",
-        "device_class": "pressure",
-        "state_class": "measurement",
-        "unit_of_measurement": "psi"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Vehicle State & Telematics",
-      "subcategory": "Tire Pressure (TPMS)",
-      "roles": [
-        "sensor",
-        "state"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "notes": "Live front-left tire pressure decoded from E-GMP TPMS_01_200ms_1 (0x3A1) Byte D5 (1 PSI/bit; 0xFF = parked/unavailable until rolling, when 0x3A2 D1 bit 0 transitions 0x00 -> 0x01)."
-      },
-      "network": {
-        "bus": 0,
-        "type": "can_rx",
-        "state_can_id": "0x3A1",
-        "state_byte": "D5",
-        "state_mask": "0xFF",
-        "unit": "psi",
-        "factor": 1,
-        "offset": 0,
-        "min": 0,
-        "max": 254
-      },
-      "state_can_id": "0x3A1"
-    },
-    {
-      "id": "tpms_pressure_fr",
-      "ha_metadata": {
-        "name": "Tire Pressure (Front Right)",
-        "domain": "sensor",
-        "icon": "mdi:tire",
-        "device_class": "pressure",
-        "state_class": "measurement",
-        "unit_of_measurement": "psi"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Vehicle State & Telematics",
-      "subcategory": "Tire Pressure (TPMS)",
-      "roles": [
-        "sensor",
-        "state"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "notes": "Live front-right tire pressure decoded from E-GMP TPMS_01_200ms_1 (0x3A1) Byte D6 (1 PSI/bit; 0xFF = parked/unavailable until rolling, when 0x3A2 D1 bit 0 transitions 0x00 -> 0x01)."
-      },
-      "network": {
-        "bus": 0,
-        "type": "can_rx",
-        "state_can_id": "0x3A1",
-        "state_byte": "D6",
-        "state_mask": "0xFF",
-        "unit": "psi",
-        "factor": 1,
-        "offset": 0,
-        "min": 0,
-        "max": 254
-      },
-      "state_can_id": "0x3A1"
-    },
-    {
-      "id": "tpms_pressure_rl",
-      "ha_metadata": {
-        "name": "Tire Pressure (Rear Left)",
-        "domain": "sensor",
-        "icon": "mdi:tire",
-        "device_class": "pressure",
-        "state_class": "measurement",
-        "unit_of_measurement": "psi"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Vehicle State & Telematics",
-      "subcategory": "Tire Pressure (TPMS)",
-      "roles": [
-        "sensor",
-        "state"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "notes": "Live rear-left tire pressure decoded from E-GMP TPMS_01_200ms_1 (0x3A1) Byte D7 (1 PSI/bit; 0xFF = parked/unavailable until rolling, when 0x3A2 D1 bit 0 transitions 0x00 -> 0x01)."
-      },
-      "network": {
-        "bus": 0,
-        "type": "can_rx",
-        "state_can_id": "0x3A1",
-        "state_byte": "D7",
-        "state_mask": "0xFF",
-        "unit": "psi",
-        "factor": 1,
-        "offset": 0,
-        "min": 0,
-        "max": 254
-      },
-      "state_can_id": "0x3A1"
-    },
-    {
-      "id": "tpms_pressure_rr",
-      "ha_metadata": {
-        "name": "Tire Pressure (Rear Right)",
-        "domain": "sensor",
-        "icon": "mdi:tire",
-        "device_class": "pressure",
-        "state_class": "measurement",
-        "unit_of_measurement": "psi"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Vehicle State & Telematics",
-      "subcategory": "Tire Pressure (TPMS)",
-      "roles": [
-        "sensor",
-        "state"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "notes": "Live rear-right tire pressure decoded from E-GMP TPMS_01_200ms_1 (0x3A1) Byte D8 (1 PSI/bit; 0xFF = parked/unavailable until rolling, when 0x3A2 D1 bit 0 transitions 0x00 -> 0x01)."
-      },
-      "network": {
-        "bus": 0,
-        "type": "can_rx",
-        "state_can_id": "0x3A1",
-        "state_byte": "D8",
-        "state_mask": "0xFF",
-        "unit": "psi",
-        "factor": 1,
-        "offset": 0,
-        "min": 0,
-        "max": 254
-      },
-      "state_can_id": "0x3A1"
-    },
-    {
       "id": "ev_scheduled_cabin_climate",
       "ha_metadata": {
         "name": "Scheduled Departure Cabin Pre-Conditioning & Tariffs",
@@ -17664,6 +17512,158 @@
         "notes": "Live E-GMP EV charging power decoded primarily from OBC HV output 0x258 (D2-D3 LE * 0.1 V) * 0x259 (D1-D2 LE * 0.01 A) / 1000 during AC charging, with VCMS 0x30E Byte 6 (D7: start bit 48, len 8, unsigned, factor 1, offset 0) retained only as a non-zero fallback (e.g. DC Fast Charging where OBC is bypassed)."
       },
       "state_can_id": "0x30E"
+    },
+    {
+      "id": "tpms_pressure_fl",
+      "ha_metadata": {
+        "name": "Tire Pressure (Front Left)",
+        "domain": "sensor",
+        "icon": "mdi:tire",
+        "device_class": "pressure",
+        "state_class": "measurement",
+        "unit_of_measurement": "psi"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Tire Pressure (TPMS)",
+      "roles": [
+        "sensor",
+        "state"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Live front-left tire pressure decoded from E-GMP TPMS_01_200ms_1 (0x3A1) Byte D5 (1 PSI/bit; 0xFF = parked/unavailable until rolling, when 0x3A2 D1 bit 0 transitions 0x00 -> 0x01)."
+      },
+      "network": {
+        "bus": 0,
+        "type": "can_rx",
+        "state_can_id": "0x3A1",
+        "state_byte": "D5",
+        "state_mask": "0xFF",
+        "unit": "psi",
+        "factor": 1,
+        "offset": 0,
+        "min": 0,
+        "max": 254
+      },
+      "state_can_id": "0x3A1"
+    },
+    {
+      "id": "tpms_pressure_fr",
+      "ha_metadata": {
+        "name": "Tire Pressure (Front Right)",
+        "domain": "sensor",
+        "icon": "mdi:tire",
+        "device_class": "pressure",
+        "state_class": "measurement",
+        "unit_of_measurement": "psi"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Tire Pressure (TPMS)",
+      "roles": [
+        "sensor",
+        "state"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Live front-right tire pressure decoded from E-GMP TPMS_01_200ms_1 (0x3A1) Byte D6 (1 PSI/bit; 0xFF = parked/unavailable until rolling, when 0x3A2 D1 bit 0 transitions 0x00 -> 0x01)."
+      },
+      "network": {
+        "bus": 0,
+        "type": "can_rx",
+        "state_can_id": "0x3A1",
+        "state_byte": "D6",
+        "state_mask": "0xFF",
+        "unit": "psi",
+        "factor": 1,
+        "offset": 0,
+        "min": 0,
+        "max": 254
+      },
+      "state_can_id": "0x3A1"
+    },
+    {
+      "id": "tpms_pressure_rl",
+      "ha_metadata": {
+        "name": "Tire Pressure (Rear Left)",
+        "domain": "sensor",
+        "icon": "mdi:tire",
+        "device_class": "pressure",
+        "state_class": "measurement",
+        "unit_of_measurement": "psi"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Tire Pressure (TPMS)",
+      "roles": [
+        "sensor",
+        "state"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Live rear-left tire pressure decoded from E-GMP TPMS_01_200ms_1 (0x3A1) Byte D7 (1 PSI/bit; 0xFF = parked/unavailable until rolling, when 0x3A2 D1 bit 0 transitions 0x00 -> 0x01)."
+      },
+      "network": {
+        "bus": 0,
+        "type": "can_rx",
+        "state_can_id": "0x3A1",
+        "state_byte": "D7",
+        "state_mask": "0xFF",
+        "unit": "psi",
+        "factor": 1,
+        "offset": 0,
+        "min": 0,
+        "max": 254
+      },
+      "state_can_id": "0x3A1"
+    },
+    {
+      "id": "tpms_pressure_rr",
+      "ha_metadata": {
+        "name": "Tire Pressure (Rear Right)",
+        "domain": "sensor",
+        "icon": "mdi:tire",
+        "device_class": "pressure",
+        "state_class": "measurement",
+        "unit_of_measurement": "psi"
+      },
+      "tags": [
+        "all_egmp"
+      ],
+      "category": "Vehicle State & Telematics",
+      "subcategory": "Tire Pressure (TPMS)",
+      "roles": [
+        "sensor",
+        "state"
+      ],
+      "contributor": {
+        "name": "SuaveEV",
+        "github": "supersuave",
+        "notes": "Live rear-right tire pressure decoded from E-GMP TPMS_01_200ms_1 (0x3A1) Byte D8 (1 PSI/bit; 0xFF = parked/unavailable until rolling, when 0x3A2 D1 bit 0 transitions 0x00 -> 0x01)."
+      },
+      "network": {
+        "bus": 0,
+        "type": "can_rx",
+        "state_can_id": "0x3A1",
+        "state_byte": "D8",
+        "state_mask": "0xFF",
+        "unit": "psi",
+        "factor": 1,
+        "offset": 0,
+        "min": 0,
+        "max": 254
+      },
+      "state_can_id": "0x3A1"
     },
     {
       "id": "tpms_warning_lamp",
@@ -21488,100 +21488,12 @@
       "state_can_id": "0x3B1"
     },
     {
-      "id": "vehicle_day_of_week",
+      "id": "vehicle_time",
       "ha_metadata": {
-        "name": "Vehicle Day of Week",
-        "domain": "sensor",
-        "icon": "mdi:calendar-today"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Vehicle State & Telematics",
-      "subcategory": "Clock & GPS Time",
-      "roles": [
-        "sensor",
-        "state",
-        "trigger",
-        "condition"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (EV_HU_GW_P_05_C 0x4EB, 200 ms cyclic, HEVService.sendCurrentTimeData): Day of week is a non-sequential 7-bit one-hot mask in Byte D1[6:0] (mask 0x7F: 0x01=Sun, 0x40=Mon, 0x20=Tue, 0x10=Wed, 0x08=Thu, 0x04=Fri, 0x02=Sat)."
-      },
-      "network": {
-        "bus": 0,
-        "rx_buses": [
-          "m_can"
-        ],
-        "type": "can_rx",
-        "state_can_id": "0x4EB",
-        "state_byte": "D1",
-        "state_mask": "0x7F"
-      },
-      "options": [
-        {
-          "label": "Sunday",
-          "match": {
-            "D1": "0x01"
-          },
-          "mask": "0x7F"
-        },
-        {
-          "label": "Monday",
-          "match": {
-            "D1": "0x40"
-          },
-          "mask": "0x7F"
-        },
-        {
-          "label": "Tuesday",
-          "match": {
-            "D1": "0x20"
-          },
-          "mask": "0x7F"
-        },
-        {
-          "label": "Wednesday",
-          "match": {
-            "D1": "0x10"
-          },
-          "mask": "0x7F"
-        },
-        {
-          "label": "Thursday",
-          "match": {
-            "D1": "0x08"
-          },
-          "mask": "0x7F"
-        },
-        {
-          "label": "Friday",
-          "match": {
-            "D1": "0x04"
-          },
-          "mask": "0x7F"
-        },
-        {
-          "label": "Saturday",
-          "match": {
-            "D1": "0x02"
-          },
-          "mask": "0x7F"
-        }
-      ],
-      "state_can_id": "0x4EB"
-    },
-    {
-      "id": "vehicle_clock_hour",
-      "ha_metadata": {
-        "name": "Vehicle Clock Hour",
+        "name": "Vehicle Time",
         "domain": "sensor",
         "icon": "mdi:clock-outline"
       },
-      "type": "param_range",
       "tags": [
         "all_egmp"
       ],
@@ -21589,15 +21501,13 @@
       "subcategory": "Clock & GPS Time",
       "roles": [
         "sensor",
-        "state",
-        "trigger",
-        "condition"
+        "state"
       ],
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
         "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0, ~1 Hz): HU_DisplayHour in Byte D2 (0..23 in 24-hour format regardless of 12h/24h display setting; 0xFF=Invalid). Reflects Head Unit local timezone + DST."
+        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0, ~1 Hz): composite local clock sensor combining HU_DisplayHour (D2, 0..23), HU_DisplayMinute (D3, 0..59), HU_TimeFormat (D1[7:6]: 12h/24h), HU_AM_PM_INFO (D8[1:0]), HU_TimeSetting (D1[1:0]), and HU_Status (D1[5:2] GPS lock). Invalid 0xFF / standby frames are ignored so parked/shutdown frames never overwrite valid clock state."
       },
       "network": {
         "bus": 0,
@@ -21605,275 +21515,17 @@
           "m_can"
         ],
         "type": "can_rx",
-        "state_can_id": "0x4F0",
-        "state_byte": "D2",
-        "state_mask": "0xFF",
-        "factor": 1,
-        "offset": 0,
-        "min": 0,
-        "max": 23,
-        "step": 1
+        "state_can_id": "0x4F0"
       },
       "state_can_id": "0x4F0"
     },
     {
-      "id": "vehicle_clock_minute",
+      "id": "vehicle_date",
       "ha_metadata": {
-        "name": "Vehicle Clock Minute",
-        "domain": "sensor",
-        "icon": "mdi:clock-outline"
-      },
-      "type": "param_range",
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Vehicle State & Telematics",
-      "subcategory": "Clock & GPS Time",
-      "roles": [
-        "sensor",
-        "state",
-        "trigger",
-        "condition"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0, ~1 Hz): HU_DisplayMinute in Byte D3 (0..59; 0xFF=Invalid)."
-      },
-      "network": {
-        "bus": 0,
-        "rx_buses": [
-          "m_can"
-        ],
-        "type": "can_rx",
-        "state_can_id": "0x4F0",
-        "state_byte": "D3",
-        "state_mask": "0xFF",
-        "factor": 1,
-        "offset": 0,
-        "min": 0,
-        "max": 59,
-        "step": 1
-      },
-      "state_can_id": "0x4F0"
-    },
-    {
-      "id": "vehicle_gps_time_sync",
-      "ha_metadata": {
-        "name": "Vehicle GPS Time Sync Mode",
-        "domain": "sensor",
-        "icon": "mdi:satellite-variant"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Vehicle State & Telematics",
-      "subcategory": "Clock & GPS Time",
-      "roles": [
-        "sensor",
-        "state",
-        "trigger",
-        "condition"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0): HU_TimeSetting in Byte D1[1:0] (mask 0x03: 0x00=Not Set, 0x01=Manual / User Time, 0x02=GPS Auto-Time, 0x03=Invalid)."
-      },
-      "network": {
-        "bus": 0,
-        "rx_buses": [
-          "m_can"
-        ],
-        "type": "can_rx",
-        "state_can_id": "0x4F0",
-        "state_byte": "D1",
-        "state_mask": "0x03"
-      },
-      "options": [
-        {
-          "label": "Not Set",
-          "match": {
-            "D1": "0x00"
-          },
-          "mask": "0x03"
-        },
-        {
-          "label": "Manual / User Time",
-          "match": {
-            "D1": "0x01"
-          },
-          "mask": "0x03"
-        },
-        {
-          "label": "GPS Auto-Time",
-          "match": {
-            "D1": "0x02"
-          },
-          "mask": "0x03",
-          "default": true
-        },
-        {
-          "label": "Invalid",
-          "match": {
-            "D1": "0x03"
-          },
-          "mask": "0x03"
-        }
-      ],
-      "state_can_id": "0x4F0"
-    },
-    {
-      "id": "vehicle_gps_clock_status",
-      "ha_metadata": {
-        "name": "Vehicle GPS Clock Status",
-        "domain": "sensor",
-        "icon": "mdi:crosshairs-gps"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Vehicle State & Telematics",
-      "subcategory": "Clock & GPS Time",
-      "roles": [
-        "sensor",
-        "state",
-        "trigger",
-        "condition"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0): HU_Status in Byte D1[5:2] (mask 0x3C: 0x04=Booting Head Unit, 0x08=GPS Available, 0x0C=Setting Mode, 0x10=GPS Unavailable, 0x3C=Invalid)."
-      },
-      "network": {
-        "bus": 0,
-        "rx_buses": [
-          "m_can"
-        ],
-        "type": "can_rx",
-        "state_can_id": "0x4F0",
-        "state_byte": "D1",
-        "state_mask": "0x3C"
-      },
-      "options": [
-        {
-          "label": "Booting Head Unit",
-          "match": {
-            "D1": "0x04"
-          },
-          "mask": "0x3C"
-        },
-        {
-          "label": "GPS Available",
-          "match": {
-            "D1": "0x08"
-          },
-          "mask": "0x3C",
-          "default": true
-        },
-        {
-          "label": "Setting Mode",
-          "match": {
-            "D1": "0x0C"
-          },
-          "mask": "0x3C"
-        },
-        {
-          "label": "GPS Unavailable",
-          "match": {
-            "D1": "0x10"
-          },
-          "mask": "0x3C"
-        },
-        {
-          "label": "Invalid",
-          "match": {
-            "D1": "0x3C"
-          },
-          "mask": "0x3C"
-        }
-      ],
-      "state_can_id": "0x4F0"
-    },
-    {
-      "id": "vehicle_clock_time_format",
-      "ha_metadata": {
-        "name": "Vehicle Clock Time Format",
-        "domain": "sensor",
-        "icon": "mdi:clock-digital"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Vehicle State & Telematics",
-      "subcategory": "Clock & GPS Time",
-      "roles": [
-        "sensor",
-        "state",
-        "trigger",
-        "condition"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0): HU_TimeFormat in Byte D1[7:6] (mask 0xC0: 0x00=Unknown, 0x40=12-Hour, 0x80=24-Hour, 0xC0=Invalid)."
-      },
-      "network": {
-        "bus": 0,
-        "rx_buses": [
-          "m_can"
-        ],
-        "type": "can_rx",
-        "state_can_id": "0x4F0",
-        "state_byte": "D1",
-        "state_mask": "0xC0"
-      },
-      "options": [
-        {
-          "label": "Unknown",
-          "match": {
-            "D1": "0x00"
-          },
-          "mask": "0xC0"
-        },
-        {
-          "label": "12-Hour",
-          "match": {
-            "D1": "0x40"
-          },
-          "mask": "0xC0",
-          "default": true
-        },
-        {
-          "label": "24-Hour",
-          "match": {
-            "D1": "0x80"
-          },
-          "mask": "0xC0"
-        },
-        {
-          "label": "Invalid",
-          "match": {
-            "D1": "0xC0"
-          },
-          "mask": "0xC0"
-        }
-      ],
-      "state_can_id": "0x4F0"
-    },
-    {
-      "id": "vehicle_calendar_year",
-      "ha_metadata": {
-        "name": "Vehicle Calendar Year",
+        "name": "Vehicle Date",
         "domain": "sensor",
         "icon": "mdi:calendar"
       },
-      "type": "param_range",
       "tags": [
         "all_egmp"
       ],
@@ -21881,15 +21533,13 @@
       "subcategory": "Clock & GPS Time",
       "roles": [
         "sensor",
-        "state",
-        "trigger",
-        "condition"
+        "state"
       ],
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
         "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0): HU_DisplayYear2 in Byte D6 (0..99 = year % 100; 0xFF=Invalid) combined with HU_DisplayYear1 century in Byte D5[7:6] (0x00=19xx, 0x40=20xx, 0x80=21xx, 0xC0=Invalid)."
+        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0 + EV_HU_GW_P_05_C 0x4EB): composite local calendar date (YYYY-MM-DD) combining HU_DisplayYear1/Year2 (D5[7:6] + D6), HU_DisplayMonth (D5[5:2]), HU_DisplayDay (D7), and Day of Week from 0x4EB D1[6:0] (non-sequential one-hot: 0x01=Sun, 0x40=Mon, 0x20=Tue, 0x10=Wed, 0x08=Thu, 0x04=Fri, 0x02=Sat) with calendar fallback. Invalid 0xFF / standby frames are ignored."
       },
       "network": {
         "bus": 0,
@@ -21897,245 +21547,8 @@
           "m_can"
         ],
         "type": "can_rx",
-        "state_can_id": "0x4F0",
-        "state_byte": "D6",
-        "state_mask": "0xFF",
-        "factor": 1,
-        "offset": 2000,
-        "min": 2000,
-        "max": 2099,
-        "step": 1
+        "state_can_id": "0x4F0"
       },
-      "state_can_id": "0x4F0"
-    },
-    {
-      "id": "vehicle_calendar_month",
-      "ha_metadata": {
-        "name": "Vehicle Calendar Month",
-        "domain": "sensor",
-        "icon": "mdi:calendar-month"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Vehicle State & Telematics",
-      "subcategory": "Clock & GPS Time",
-      "roles": [
-        "sensor",
-        "state",
-        "trigger",
-        "condition"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0): HU_DisplayMonth in Byte D5[5:2] (mask 0x3C: 0x04=Jan through 0x30=Dec; 0x3C=Invalid)."
-      },
-      "network": {
-        "bus": 0,
-        "rx_buses": [
-          "m_can"
-        ],
-        "type": "can_rx",
-        "state_can_id": "0x4F0",
-        "state_byte": "D5",
-        "state_mask": "0x3C"
-      },
-      "options": [
-        {
-          "label": "January",
-          "match": {
-            "D5": "0x04"
-          },
-          "mask": "0x3C"
-        },
-        {
-          "label": "February",
-          "match": {
-            "D5": "0x08"
-          },
-          "mask": "0x3C"
-        },
-        {
-          "label": "March",
-          "match": {
-            "D5": "0x0C"
-          },
-          "mask": "0x3C"
-        },
-        {
-          "label": "April",
-          "match": {
-            "D5": "0x10"
-          },
-          "mask": "0x3C"
-        },
-        {
-          "label": "May",
-          "match": {
-            "D5": "0x14"
-          },
-          "mask": "0x3C"
-        },
-        {
-          "label": "June",
-          "match": {
-            "D5": "0x18"
-          },
-          "mask": "0x3C"
-        },
-        {
-          "label": "July",
-          "match": {
-            "D5": "0x1C"
-          },
-          "mask": "0x3C"
-        },
-        {
-          "label": "August",
-          "match": {
-            "D5": "0x20"
-          },
-          "mask": "0x3C"
-        },
-        {
-          "label": "September",
-          "match": {
-            "D5": "0x24"
-          },
-          "mask": "0x3C"
-        },
-        {
-          "label": "October",
-          "match": {
-            "D5": "0x28"
-          },
-          "mask": "0x3C"
-        },
-        {
-          "label": "November",
-          "match": {
-            "D5": "0x2C"
-          },
-          "mask": "0x3C"
-        },
-        {
-          "label": "December",
-          "match": {
-            "D5": "0x30"
-          },
-          "mask": "0x3C"
-        }
-      ],
-      "state_can_id": "0x4F0"
-    },
-    {
-      "id": "vehicle_calendar_day",
-      "ha_metadata": {
-        "name": "Vehicle Calendar Day",
-        "domain": "sensor",
-        "icon": "mdi:calendar-today"
-      },
-      "type": "param_range",
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Vehicle State & Telematics",
-      "subcategory": "Clock & GPS Time",
-      "roles": [
-        "sensor",
-        "state",
-        "trigger",
-        "condition"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0): HU_DisplayDay in Byte D7 (1..31; 0xFF=Invalid)."
-      },
-      "network": {
-        "bus": 0,
-        "rx_buses": [
-          "m_can"
-        ],
-        "type": "can_rx",
-        "state_can_id": "0x4F0",
-        "state_byte": "D7",
-        "state_mask": "0xFF",
-        "factor": 1,
-        "offset": 0,
-        "min": 1,
-        "max": 31,
-        "step": 1
-      },
-      "state_can_id": "0x4F0"
-    },
-    {
-      "id": "vehicle_clock_am_pm",
-      "ha_metadata": {
-        "name": "Vehicle Clock AM/PM",
-        "domain": "sensor",
-        "icon": "mdi:clock-outline"
-      },
-      "tags": [
-        "all_egmp"
-      ],
-      "category": "Vehicle State & Telematics",
-      "subcategory": "Clock & GPS Time",
-      "roles": [
-        "sensor",
-        "state",
-        "trigger",
-        "condition"
-      ],
-      "contributor": {
-        "name": "SuaveEV",
-        "github": "supersuave",
-        "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 US Kia EV6 Bus 0 M-CAN (HU_CLOCK_PE_02 0x4F0): HU_AM_PM_INFO in Byte D8[1:0] (mask 0x03: 0x00=24h / N/A, 0x01=AM, 0x02=PM, 0x03=Invalid)."
-      },
-      "network": {
-        "bus": 0,
-        "rx_buses": [
-          "m_can"
-        ],
-        "type": "can_rx",
-        "state_can_id": "0x4F0",
-        "state_byte": "D8",
-        "state_mask": "0x03"
-      },
-      "options": [
-        {
-          "label": "24h / N/A",
-          "match": {
-            "D8": "0x00"
-          },
-          "mask": "0x03"
-        },
-        {
-          "label": "AM",
-          "match": {
-            "D8": "0x01"
-          },
-          "mask": "0x03"
-        },
-        {
-          "label": "PM",
-          "match": {
-            "D8": "0x02"
-          },
-          "mask": "0x03"
-        },
-        {
-          "label": "Invalid",
-          "match": {
-            "D8": "0x03"
-          },
-          "mask": "0x03"
-        }
-      ],
       "state_can_id": "0x4F0"
     }
   ],
