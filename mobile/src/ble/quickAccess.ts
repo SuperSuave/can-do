@@ -72,7 +72,7 @@ export const QUICK_ACCESS_STATE_ENTITIES = [
   PRIMARY_DASHBOARD_ENTITY_IDS.socPrimary,
   PRIMARY_DASHBOARD_ENTITY_IDS.socFallback,
   PRIMARY_DASHBOARD_ENTITY_IDS.vbatState,
-  PRIMARY_DASHBOARD_ENTITY_IDS.comfortProfile,
+  PRIMARY_DASHBOARD_ENTITY_IDS.driverSeat,
 ] as const;
 
 export const QUICK_ACCESS_STATE_ENTITY_SET = new Set<string>(QUICK_ACCESS_STATE_ENTITIES);
@@ -139,7 +139,7 @@ export function buildQuickAccessSnapshot(params: {
     entityStates[PRIMARY_DASHBOARD_ENTITY_IDS.preconditioningState],
     entityStates[PRIMARY_DASHBOARD_ENTITY_IDS.preconditioningCmd]
   );
-  const comfortRaw = (entityStates[PRIMARY_DASHBOARD_ENTITY_IDS.comfortProfile] ?? '').trim().toLowerCase();
+  const comfortRaw = (entityStates[PRIMARY_DASHBOARD_ENTITY_IDS.driverSeat] ?? '').trim().toLowerCase();
   const comfortActive = Boolean(comfortRaw) && !comfortRaw.includes('off');
 
   const socVal =
@@ -243,10 +243,8 @@ export function resolveQuickActionCommand(
           };
     case 'comfort_warmers':
       return {
-        entity: PRIMARY_DASHBOARD_ENTITY_IDS.comfortProfile,
-        command: snapshot.comfortActive
-          ? 'All Warmers Off'
-          : 'Driver Seat Level 2 + Heated Wheel On',
+        entity: PRIMARY_DASHBOARD_ENTITY_IDS.driverSeat,
+        command: snapshot.comfortActive ? 'Off' : 'Medium Heat',
         resolvedAction: 'comfort_warmers',
       };
   }

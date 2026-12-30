@@ -60,7 +60,6 @@ export const PRIMARY_DASHBOARD_ENTITY_IDS = {
   socFallback: 'cond_hv_battery_soc',
   vbatState: 'cond_aux_12v_battery',
   doorLocks: 'door_locks',
-  doorLocksFallback: 'telematics_remote_door_locks',
   remoteClimateCmd: 'remote_climate_tmu',
   remoteClimateState: 'remote_climate_state',
   chargePort: 'charge_port_door',
@@ -68,7 +67,7 @@ export const PRIMARY_DASHBOARD_ENTITY_IDS = {
   preconditioningState: 'battery_preconditioning_state',
   driverSeat: 'drivers_seat_comfort',
   passengerSeat: 'passengers_seat_comfort',
-  comfortProfile: 'comfort_profile_seats_wheel',
+  heatedWheel: 'heated_steering_wheel_toggle',
 } as const;
 
 export const PRIMARY_ENTITY_ID_SET = new Set<string>(Object.values(PRIMARY_DASHBOARD_ENTITY_IDS));

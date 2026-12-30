@@ -252,7 +252,8 @@ test('All ABRP and Android Auto entity IDs exist in canonical catalog/can_do_cat
 
   const required = [
     ...ABRP_TELEMETRY_ENTITIES,
-    'comfort_profile_seats_wheel',
+    'drivers_seat_comfort',
+    'heated_steering_wheel_toggle',
     'battery_preconditioning',
     'remote_climate_tmu',
   ];

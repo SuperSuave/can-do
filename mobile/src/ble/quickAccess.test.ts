@@ -150,13 +150,13 @@ test('resolveQuickActionCommand maps all quick actions to verified firmware payl
 
   // Android Auto Comfort Warmers preset toggle
   assert.deepEqual(resolveQuickActionCommand('comfort_warmers', baseSnap), {
-    entity: 'comfort_profile_seats_wheel',
-    command: 'Driver Seat Level 2 + Heated Wheel On',
+    entity: 'drivers_seat_comfort',
+    command: 'Medium Heat',
     resolvedAction: 'comfort_warmers',
   });
   assert.deepEqual(resolveQuickActionCommand('comfort_warmers', { ...baseSnap, comfortActive: true }), {
-    entity: 'comfort_profile_seats_wheel',
-    command: 'All Warmers Off',
+    entity: 'drivers_seat_comfort',
+    command: 'Off',
     resolvedAction: 'comfort_warmers',
   });
 });
