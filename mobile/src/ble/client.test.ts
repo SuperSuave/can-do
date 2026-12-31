@@ -421,3 +421,34 @@ test('connect() and readDeviceInfo() surface configured 12V gate and cut-off set
   assert.equal(refreshed.low_vbat_cutoff_volts, 0);
   await client.disconnect();
 });
+
+test('syncState() avoids per-entity onStateUpdate bursts by default while supporting opt-in and live updates', async () => {
+  const transport = new MockBleTransport({ scenario: 'unprovisioned', latencyMs: 1 });
+  const client = new CanDoBleClient(transport, new MemoryCredentialStore(), new MemoryAppStateStore());
+  await client.connect(transport.getBleDeviceId());
+  await client.pair('Burst Guard Tester');
+
+  const events: Array<{ entity: string; value: string }> = [];
+  client.onStateUpdate((entity, value) => {
+    events.push({ entity, value });
+  });
+
+  // Default bulk sync should return merged states without firing per-key onStateUpdate bursts
+  const synced = await client.syncState(DASHBOARD_SYNC_ENTITY_IDS);
+  assert.equal(synced.bms_display_soc, '78.5%');
+  assert.equal(events.length, 0);
+
+  // Explicit opt-in still emits per-entity callbacks when requested
+  await client.syncState(['bms_display_soc', 'door_locks'], { notifyListeners: true });
+  assert.ok(events.length >= 2);
+  assert.ok(events.some((e) => e.entity === 'bms_display_soc'));
+
+  // Live unsolicited EVENT_STATE notifications continue firing immediately
+  events.length = 0;
+  transport.emitStateUpdate('bms_display_soc', '81.0%');
+  await new Promise((r) => setTimeout(r, 25));
+  assert.deepEqual(events, [{ entity: 'bms_display_soc', value: '81.0%' }]);
+
+  await client.disconnect();
+});
+

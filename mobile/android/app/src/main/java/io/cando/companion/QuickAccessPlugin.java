@@ -8,7 +8,9 @@ import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
+import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -22,6 +24,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @CapacitorPlugin(name = "QuickAccess")
 public class QuickAccessPlugin extends Plugin {
+    private static final String TAG = "QuickAccessPlugin";
+
     public interface ForegroundResultCallback {
         void onResult(boolean ok, String message);
     }
@@ -42,6 +46,7 @@ public class QuickAccessPlugin extends Plugin {
     protected void handleOnDestroy() {
         sForegroundConnected = false;
         sForegroundBleConnected = false;
+        sActivePlugin.clear();
         sPendingCallbacks.clear();
         super.handleOnDestroy();
     }
@@ -61,7 +66,8 @@ public class QuickAccessPlugin extends Plugin {
         ForegroundResultCallback callback
     ) {
         QuickAccessPlugin plugin = sActivePlugin.get();
-        if (plugin == null || !sForegroundConnected) {
+        Bridge bridge = plugin != null ? plugin.getBridge() : null;
+        if (plugin == null || bridge == null || !sForegroundConnected) {
             return false;
         }
         String reqId = UUID.randomUUID().toString();
@@ -72,7 +78,24 @@ public class QuickAccessPlugin extends Plugin {
         payload.put("action", actionId);
         payload.put("entity", entity);
         payload.put("command", command);
-        plugin.notifyListeners("foregroundQuickAction", payload);
+        bridge.execute(() -> {
+            if (!sForegroundConnected) {
+                ForegroundResultCallback pending = sPendingCallbacks.remove(reqId);
+                if (pending != null) {
+                    pending.onResult(false, "App disconnected");
+                }
+                return;
+            }
+            try {
+                plugin.notifyListeners("foregroundQuickAction", payload);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Failed to dispatch foreground quick action", e);
+                ForegroundResultCallback pending = sPendingCallbacks.remove(reqId);
+                if (pending != null) {
+                    pending.onResult(false, "Failed to dispatch action");
+                }
+            }
+        });
 
         // Guard against stalled WebView
         sMainHandler.postDelayed(() -> {

@@ -6,7 +6,9 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.provider.Settings;
+import android.util.Log;
 
+import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -17,12 +19,19 @@ import java.lang.ref.WeakReference;
 
 @CapacitorPlugin(name = "DrivingExtras")
 public class DrivingExtrasPlugin extends Plugin {
+    private static final String TAG = "DrivingExtrasPlugin";
     private static volatile WeakReference<DrivingExtrasPlugin> sActivePlugin = new WeakReference<>(null);
 
     @Override
     public void load() {
         super.load();
         sActivePlugin = new WeakReference<>(this);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        sActivePlugin.clear();
+        super.handleOnDestroy();
     }
 
     /**
@@ -32,10 +41,22 @@ public class DrivingExtrasPlugin extends Plugin {
     public static boolean forwardToActiveBle(String rawJson, int reqId) {
         DrivingExtrasPlugin plugin = sActivePlugin.get();
         if (plugin != null && QuickAccessPlugin.isForegroundBleConnected()) {
+            Bridge bridge = plugin.getBridge();
+            if (bridge == null) {
+                return PaakBackgroundService.executeOnActiveGatt(rawJson, reqId, false, null);
+            }
             JSObject payload = new JSObject();
             payload.put("rawJson", rawJson);
             payload.put("reqId", reqId);
-            plugin.notifyListeners("bleForwardRaw", payload);
+            bridge.execute(() -> {
+                if (QuickAccessPlugin.isForegroundBleConnected()) {
+                    try {
+                        plugin.notifyListeners("bleForwardRaw", payload);
+                    } catch (RuntimeException e) {
+                        Log.w(TAG, "Failed to forward BLE payload to foreground listeners", e);
+                    }
+                }
+            });
             return true;
         }
         return PaakBackgroundService.executeOnActiveGatt(rawJson, reqId, false, null);

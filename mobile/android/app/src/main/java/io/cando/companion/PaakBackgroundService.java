@@ -2008,7 +2008,11 @@ public class PaakBackgroundService extends Service {
     private void updateNotification(String text) {
         NotificationManager mgr = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (mgr != null && sRunning) {
-            mgr.notify(NOTIFICATION_ID, buildNotification(text));
+            try {
+                mgr.notify(NOTIFICATION_ID, buildNotification(text));
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Unable to update background service notification", e);
+            }
         }
     }
 }

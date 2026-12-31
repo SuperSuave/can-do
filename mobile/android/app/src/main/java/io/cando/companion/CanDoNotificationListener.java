@@ -64,6 +64,14 @@ public class CanDoNotificationListener extends NotificationListenerService {
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
+        try {
+            handleNotificationPosted(sbn);
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to process posted notification", t);
+        }
+    }
+
+    private void handleNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null) return;
         String pkg = sbn.getPackageName();
         Notification notif = sbn.getNotification();
@@ -150,14 +158,18 @@ public class CanDoNotificationListener extends NotificationListenerService {
 
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn) {
-        if (sbn == null) return;
-        String pkg = sbn.getPackageName();
-        if (NavNotificationParser.isNavigationPackage(pkg)) {
-            NavDebugLogger.logRemoved(this, sbn);
-        }
-        String sbnKey = sbn.getKey() != null ? sbn.getKey() : "";
-        if (!lastNavNotifKey.isEmpty() && lastNavNotifKey.equals(sbnKey) && DrivingExtrasStore.isNavEnabled(this)) {
-            clearActiveHudNav("nav notification dismissed (" + pkg + ")");
+        try {
+            if (sbn == null) return;
+            String pkg = sbn.getPackageName();
+            if (NavNotificationParser.isNavigationPackage(pkg)) {
+                NavDebugLogger.logRemoved(this, sbn);
+            }
+            String sbnKey = sbn.getKey() != null ? sbn.getKey() : "";
+            if (!lastNavNotifKey.isEmpty() && lastNavNotifKey.equals(sbnKey) && DrivingExtrasStore.isNavEnabled(this)) {
+                clearActiveHudNav("nav notification dismissed (" + pkg + ")");
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to process removed notification", t);
         }
     }
 

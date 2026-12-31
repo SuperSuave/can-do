@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Log;
 
 import androidx.core.content.ContextCompat;
 
@@ -19,6 +20,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "PaakBackground")
 public class PaakBackgroundPlugin extends Plugin {
+    private static final String TAG = "CanDoPaakPlugin";
 
     @PluginMethod
     public void configure(PluginCall call) {
@@ -95,10 +97,15 @@ public class PaakBackgroundPlugin extends Plugin {
     public void start(PluginCall call) {
         Intent intent = new Intent(getContext(), PaakBackgroundService.class);
         intent.setAction(PaakBackgroundService.ACTION_START);
-        ContextCompat.startForegroundService(getContext(), intent);
-
         JSObject ret = new JSObject();
-        ret.put("running", true);
+        try {
+            ContextCompat.startForegroundService(getContext(), intent);
+            ret.put("running", true);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Unable to start PaakBackgroundService", e);
+            ret.put("running", false);
+            ret.put("error", e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
         call.resolve(ret);
     }
 
@@ -106,7 +113,11 @@ public class PaakBackgroundPlugin extends Plugin {
     public void stop(PluginCall call) {
         Intent intent = new Intent(getContext(), PaakBackgroundService.class);
         intent.setAction(PaakBackgroundService.ACTION_STOP);
-        getContext().stopService(intent);
+        try {
+            getContext().stopService(intent);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Unable to stop PaakBackgroundService", e);
+        }
 
         JSObject ret = new JSObject();
         ret.put("running", false);

@@ -250,6 +250,8 @@ export function App() {
   const catalogRef = useRef<CatalogSummaryEntity[]>([]);
   const catalogVersionRef = useRef<string>('');
   const lastSnapshotSaveAtRef = useRef<number>(0);
+  const quickAccessBridgeRef = useRef<{ sig: string; atMs: number }>({ sig: '', atMs: 0 });
+  const quickAccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chargingSnapshotRef = useRef<ChargingStatusSnapshot | null>(null);
   const chargingBridgeRef = useRef<{ sig: string; atMs: number }>({ sig: '', atMs: 0 });
   const findMyCarGpsRef = useRef<{
@@ -661,17 +663,59 @@ export function App() {
   );
 
   const syncQuickAccessSnapshot = useCallback(
-    (info: DeviceInfo | null, states: Record<string, string>) => {
+    (info: DeviceInfo | null, states: Record<string, string>, force = false) => {
       if (!info) return;
-      const snap = buildQuickAccessSnapshot({
-        deviceInfo: info,
-        bleDeviceId: activeBleIdRef.current ?? '',
-        vehicleTitle: vehicleTitleRef.current,
-        entityStates: states,
-        unitSystem: settingsRef.current.unitSystem,
-        climateSettings: loadRemoteClimateSettings(),
-      });
-      void QuickAccessBridge.syncSnapshot(snap);
+      const flush = (targetInfo: DeviceInfo, targetStates: Record<string, string>, forceWrite: boolean) => {
+        const snap = buildQuickAccessSnapshot({
+          deviceInfo: targetInfo,
+          bleDeviceId: activeBleIdRef.current ?? '',
+          vehicleTitle: vehicleTitleRef.current,
+          entityStates: targetStates,
+          unitSystem: settingsRef.current.unitSystem,
+          climateSettings: loadRemoteClimateSettings(),
+        });
+        const sig = JSON.stringify({
+          deviceId: snap.deviceId,
+          bleDeviceId: snap.bleDeviceId,
+          vehicleTitle: snap.vehicleTitle,
+          socText: snap.socText,
+          vbatVolts: snap.vbatVolts,
+          doorLockState: snap.doorLockState,
+          climateActive: snap.climateActive,
+          preconActive: snap.preconActive,
+          unitSystem: snap.unitSystem,
+          climateSettings: snap.climateSettings,
+        });
+        const now = Date.now();
+        if (!forceWrite && sig === quickAccessBridgeRef.current.sig && now - quickAccessBridgeRef.current.atMs < 15_000) {
+          return;
+        }
+        quickAccessBridgeRef.current = { sig, atMs: now };
+        void QuickAccessBridge.syncSnapshot(snap);
+      };
+
+      if (force) {
+        if (quickAccessTimerRef.current !== null) {
+          clearTimeout(quickAccessTimerRef.current);
+          quickAccessTimerRef.current = null;
+        }
+        flush(info, states, true);
+        return;
+      }
+
+      const elapsed = Date.now() - quickAccessBridgeRef.current.atMs;
+      if (elapsed >= 400 && quickAccessTimerRef.current === null) {
+        flush(info, states, false);
+        return;
+      }
+      if (quickAccessTimerRef.current !== null) {
+        clearTimeout(quickAccessTimerRef.current);
+      }
+      quickAccessTimerRef.current = setTimeout(() => {
+        quickAccessTimerRef.current = null;
+        const latestInfo = deviceInfoRef.current ?? info;
+        flush(latestInfo, entityStatesRef.current, false);
+      }, Math.max(50, 400 - elapsed));
     },
     []
   );
@@ -1983,7 +2027,7 @@ export function App() {
 
           if (!isActive) {
             // Sync latest snapshot (including any Remote Climate setting edits) before backgrounding
-            syncQuickAccessSnapshot(info, entityStatesRef.current);
+            syncQuickAccessSnapshot(info, entityStatesRef.current, true);
             await QuickAccessBridge.setForegroundConnected(false);
 
             const needsBgBleFeatures =
@@ -2137,6 +2181,10 @@ export function App() {
       unsubState();
       unsubDisconnect();
       unsubAbrp();
+      if (quickAccessTimerRef.current !== null) {
+        clearTimeout(quickAccessTimerRef.current);
+        quickAccessTimerRef.current = null;
+      }
       void disconnectRemote();
       void appStateHandle?.remove();
       void appUrlHandle?.remove();
@@ -2592,7 +2640,7 @@ export function App() {
             const next = await appStoreRef.current.saveSettings({ unitSystem: nextUnit });
             setSettings(next);
             settingsRef.current = next;
-            syncQuickAccessSnapshot(deviceInfo, entityStatesRef.current);
+            syncQuickAccessSnapshot(deviceInfo, entityStatesRef.current, true);
           }}
           onUpdatePaakSettings={handleUpdatePaakSettings}
           onRequestBatteryExemption={() => void handleRequestBatteryExemption()}

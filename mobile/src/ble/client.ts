@@ -472,11 +472,15 @@ export class CanDoBleClient {
     return { rssi: resp.rssi, paak: resp.paak };
   }
 
-  async syncState(entities?: readonly string[]): Promise<Record<string, string>> {
+  async syncState(
+    entities?: readonly string[],
+    options?: { notifyListeners?: boolean }
+  ): Promise<Record<string, string>> {
     this.requireAuthenticated();
     if (!this.interactiveSubscribed) {
       await this.upgradeToInteractive();
     }
+    const notifyListeners = options?.notifyListeners === true;
     const batches = this.buildStateSyncBatches(entities);
     let syncedAny = false;
     let lastError: unknown = null;
@@ -493,8 +497,10 @@ export class CanDoBleClient {
         }
         syncedAny = true;
         this.entityStates = { ...this.entityStates, ...resp.states };
-        for (const [k, v] of Object.entries(resp.states)) {
-          this.notifyStateListeners(k, v);
+        if (notifyListeners) {
+          for (const [k, v] of Object.entries(resp.states)) {
+            this.notifyStateListeners(k, v);
+          }
         }
       } catch (err) {
         lastError = err;
