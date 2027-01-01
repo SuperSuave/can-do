@@ -1,5 +1,5 @@
 {
-  "version": "2027.1.1-r001",
+  "version": "2027.1.1-r002",
   "files": [
     {
       "name": "0HNwAX-1.js.gz",
@@ -17,19 +17,9 @@
       "size": 8355
     },
     {
-      "name": "BJi9FP_M.js.gz",
-      "path": "/spiffs/www/BJi9FP_M.js.gz",
-      "size": 66008
-    },
-    {
-      "name": "BQJRV0tN.js.gz",
-      "path": "/spiffs/www/BQJRV0tN.js.gz",
+      "name": "BSgPjmo0.js.gz",
+      "path": "/spiffs/www/BSgPjmo0.js.gz",
       "size": 57484
-    },
-    {
-      "name": "C3vePKxS.js.gz",
-      "path": "/spiffs/www/C3vePKxS.js.gz",
-      "size": 106963
     },
     {
       "name": "C6_mdLGN.js.gz",
@@ -37,19 +27,34 @@
       "size": 63119
     },
     {
-      "name": "D0g8hAPb.js.gz",
-      "path": "/spiffs/www/D0g8hAPb.js.gz",
-      "size": 13953
+      "name": "CcFRR_AZ.js.gz",
+      "path": "/spiffs/www/CcFRR_AZ.js.gz",
+      "size": 1581
+    },
+    {
+      "name": "CkOSnPYh.js.gz",
+      "path": "/spiffs/www/CkOSnPYh.js.gz",
+      "size": 66010
+    },
+    {
+      "name": "DJMpP17_.js.gz",
+      "path": "/spiffs/www/DJMpP17_.js.gz",
+      "size": 13954
+    },
+    {
+      "name": "DXcDYeZ1.js.gz",
+      "path": "/spiffs/www/DXcDYeZ1.js.gz",
+      "size": 106963
+    },
+    {
+      "name": "DZ0EUaKC.js.gz",
+      "path": "/spiffs/www/DZ0EUaKC.js.gz",
+      "size": 20232
     },
     {
       "name": "E2RgAP05.js.gz",
       "path": "/spiffs/www/E2RgAP05.js.gz",
       "size": 11299
-    },
-    {
-      "name": "RWn1YMdG.js.gz",
-      "path": "/spiffs/www/RWn1YMdG.js.gz",
-      "size": 20232
     },
     {
       "name": "TBjKbMpM.js.gz",
@@ -62,14 +67,9 @@
       "size": 873
     },
     {
-      "name": "_ykr_NqI.js.gz",
-      "path": "/spiffs/www/_ykr_NqI.js.gz",
-      "size": 1580
-    },
-    {
-      "name": "index-B_nwxD.js.gz",
-      "path": "/spiffs/www/index-B_nwxD.js.gz",
-      "size": 58263
+      "name": "index-CUWXNr.js.gz",
+      "path": "/spiffs/www/index-CUWXNr.js.gz",
+      "size": 58264
     },
     {
       "name": "index-DP6CzU.css.gz",
@@ -84,7 +84,7 @@
     {
       "name": "index.html.gz",
       "path": "/spiffs/www/index.html.gz",
-      "size": 2360
+      "size": 2362
     },
     {
       "name": "logo.svg",
