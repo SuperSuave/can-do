@@ -22,6 +22,9 @@
 #define HUD_NAV_EGMP_REMAINDIS_ID       0x640U // REMAINDIS / ROADEVENTINFO_C / TBT_TRAP_INFO (D7 = bar graph 0..100%)
 #define HUD_NAV_EGMP_CLU_PE14_ID        0x642U // CLU_PE_E_14 (advanced junction/pattern guidance)
 #define HUD_NAV_EGMP_THEME_ID           0x644U // THEME_E_01 (TBT color theme; passed through to preserve drive-mode theme)
+#define HUD_NAV_EGMP_CLU_PE05_ID        0x4F2U // All_HU_CLU_PE_05 (1 Hz HU status; D2[5:4] / 1-based D3:0x30 = HU_NaviStatus)
+#define HUD_NAV_EGMP_NAVI_STATUS_MASK   0x30U  // 0x4F2 D2[5:4] (HU_NaviStatus)
+#define HUD_NAV_EGMP_NAVI_STATUS_ACTIVE 0x10U  // HU_NaviStatus = 1 (empirical EV6: D3=0xCD idle -> 0xDD active)
 
 // HUD status & AR-HUD ADASIS v2.3 Electronic Horizon handshake/stream IDs
 #define HUD_NAV_EGMP_HUD_CFG_ID         0x660U // HUD status RX; D2[1:0] = Enable (0=Off, 1=On)
@@ -114,6 +117,12 @@ static volatile uint16_t s_ar_hud_adasmap_mask = 0U;
 static volatile int64_t s_ar_hud_last_seen_us = 0;
 static volatile bool s_factory_route_active = false;
 static volatile int64_t s_factory_route_last_us = 0;
+
+// Cached Head Unit 0x4F2 (All_HU_CLU_PE_05, 1 Hz) baseline — owned by can_rx_task
+// Empirical EV6 idle baseline: FF FF CD FF FF 03 00 00 (D3=0xCD idle -> 0xDD active)
+static uint8_t s_last_4f2_data[8] = { 0xFFU, 0xFFU, 0xCDU, 0xFFU, 0xFFU, 0x03U, 0x00U, 0x00U };
+static int64_t s_last_4f2_bridged_us = 0;
+static uint8_t s_4f2_keepalive_ticks = 0U;
 
 static hud_nav_instruction_t s_current_instruction = {0};
 static char s_active_street_name[HUD_MAX_STREET_CHARS * 4] = {0};
@@ -657,6 +666,10 @@ void hud_nav_init(hud_platform_type_t platform) {
     s_ar_hud_last_seen_us = 0;
     s_factory_route_active = false;
     s_factory_route_last_us = 0;
+    static const uint8_t k_default_4f2[8] = { 0xFFU, 0xFFU, 0xCDU, 0xFFU, 0xFFU, 0x03U, 0x00U, 0x00U };
+    memcpy(s_last_4f2_data, k_default_4f2, sizeof(s_last_4f2_data));
+    s_last_4f2_bridged_us = 0;
+    s_4f2_keepalive_ticks = 0U;
     s_pending_street_mask = 0U;
     s_pending_clear_street_mask = 0U;
     s_street_clu_acked = false;
@@ -792,10 +805,12 @@ void hud_nav_tick_100ms(void) {
     twai_message_t sub2_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
     twai_message_t remain_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
     twai_message_t clu14_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
+    twai_message_t clu05_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
     bool send_sub = false;
     bool send_sub2 = false;
     bool send_remain = false;
     bool send_clu14 = false;
+    bool send_clu05 = false;
 
     s_alive_counter = (s_alive_counter + 1U) & 0x0FU;
 
@@ -805,12 +820,36 @@ void hud_nav_tick_100ms(void) {
         sub2_frame.identifier = HUD_NAV_EGMP_SUB_INFO2_ID; // 0x63E
         remain_frame.identifier = HUD_NAV_EGMP_REMAINDIS_ID; // 0x640
         clu14_frame.identifier = HUD_NAV_EGMP_CLU_PE14_ID; // 0x642
+        clu05_frame.identifier = HUD_NAV_EGMP_CLU_PE05_ID; // 0x4F2
         send_sub = true;
         send_sub2 = true;
         send_remain = true;
         send_clu14 = true;
 
         if (s_nav_active) {
+            // 0x4F2 (All_HU_CLU_PE_05, 1 Hz) carries HU_NaviStatus in D2[5:4] (0xCD idle -> 0xDD active).
+            // Send an immediate patched clone on the first active tick so the HUD activates right away
+            // instead of waiting up to 1s for the Head Unit's next 1 Hz broadcast, and keep alive at 1 Hz
+            // if MITM isn't bridging HU 0x4F2 frames.
+            int64_t now_us = esp_timer_get_time();
+            bool need_4f2_kick = (s_active_tbt_ticks == 0U);
+            bool mitm_bridged_recently = can_is_mitm_bridge_active() &&
+                s_last_4f2_bridged_us > 0 && (now_us - s_last_4f2_bridged_us) <= 1500000LL;
+            if (need_4f2_kick) {
+                s_4f2_keepalive_ticks = 0U;
+                send_clu05 = true;
+            } else if (!mitm_bridged_recently) {
+                s_4f2_keepalive_ticks++;
+                if (s_4f2_keepalive_ticks >= 10U) {
+                    s_4f2_keepalive_ticks = 0U;
+                    send_clu05 = true;
+                }
+            }
+            if (send_clu05) {
+                memcpy(clu05_frame.data, s_last_4f2_data, sizeof(clu05_frame.data));
+                clu05_frame.data[2] = (uint8_t)((clu05_frame.data[2] & (uint8_t)(~HUD_NAV_EGMP_NAVI_STATUS_MASK)) |
+                                                HUD_NAV_EGMP_NAVI_STATUS_ACTIVE);
+            }
             uint16_t dist_int = 0xFFFFU;
             uint8_t dist_tenths = 0x0FU;
             uint8_t dist_unit = HUD_UNIT_INVALID;
@@ -940,6 +979,12 @@ void hud_nav_tick_100ms(void) {
             clu14_frame.data[6] = 0x00U;
             clu14_frame.data[7] = 0x00U;
 
+            if (s_clear_frames_remaining == HUD_CLEAR_FRAME_COUNT) {
+                // Immediately restore cached Head Unit 0x4F2 (HU_NaviStatus back to idle) on first clear tick
+                memcpy(clu05_frame.data, s_last_4f2_data, sizeof(clu05_frame.data));
+                send_clu05 = true;
+                s_4f2_keepalive_ticks = 0U;
+            }
             if (s_clear_frames_remaining > 0U) {
                 s_clear_frames_remaining--;
             }
@@ -990,6 +1035,9 @@ void hud_nav_tick_100ms(void) {
 
     xSemaphoreGive(s_lock);
 
+    if (send_clu05) {
+        can_send(HUD_NAV_TARGET_BUS, &clu05_frame, pdMS_TO_TICKS(10));
+    }
     can_send(HUD_NAV_TARGET_BUS, &tbt_frame, pdMS_TO_TICKS(10));
     if (send_sub) {
         can_send(HUD_NAV_TARGET_BUS, &sub_frame, pdMS_TO_TICKS(10));
@@ -1044,6 +1092,13 @@ void hud_nav_rx(const twai_message_t *msg, can_bus_t rx_bus) {
             s_factory_route_active = is_factory_tbt_icon_active(msg->data[0]);
             s_factory_route_last_us = now_us;
         }
+        // Cache latest unmodified Head Unit 0x4F2 (All_HU_CLU_PE_05) baseline so in-place/cloned
+        // HU_NaviStatus patching preserves live language, welcome, camera, EV support, and backlight PWM
+        if (msg->identifier == HUD_NAV_EGMP_CLU_PE05_ID &&
+            msg->data_length_code >= 8U &&
+            (!can_is_mitm_bridge_active() || rx_bus == HUD_NAV_SOURCE_BUS)) {
+            memcpy(s_last_4f2_data, msg->data, sizeof(s_last_4f2_data));
+        }
     }
 
     if (s_nav_active || s_clear_frames_remaining > 0U || isotp_tx_busy(&s_nav_isotp)) {
@@ -1084,6 +1139,21 @@ fwd_result_t hud_nav_fwd(twai_message_t *msg, can_bus_t fwd_bus) {
                 msg->identifier == HUD_NAV_EGMP_LANE_CLU_TX_ID ||
                 msg->identifier == HUD_NAV_EGMP_LANE_HUD_TX_ID) {
                 return FWD_BLOCK;
+            }
+            // Patch 0x4F2 (All_HU_CLU_PE_05) HU_NaviStatus (D2[5:4] = 0x10; D3 0xCD -> 0xDD) in-place
+            // while third-party guidance is active so the HUD ECU enables TBT rendering without clobbering
+            // language, welcome, camera, EV support, or 10-bit backlight PWM bytes.
+            if (s_nav_active &&
+                msg->identifier == HUD_NAV_EGMP_CLU_PE05_ID &&
+                msg->data_length_code >= 3U) {
+                uint8_t patched_d2 = (uint8_t)((msg->data[2] & (uint8_t)(~HUD_NAV_EGMP_NAVI_STATUS_MASK)) |
+                                               HUD_NAV_EGMP_NAVI_STATUS_ACTIVE);
+                s_last_4f2_bridged_us = esp_timer_get_time();
+                if (msg->data[2] != patched_d2) {
+                    msg->data[2] = patched_d2;
+                    return FWD_MODIFIED;
+                }
+                return FWD_PASSTHROUGH;
             }
             // In AR-HUD mode, suppress conflicting factory ADASIS v2.3 route geometry
             // only when factory nav also has an active route (AUTO) or explicitly blocked.

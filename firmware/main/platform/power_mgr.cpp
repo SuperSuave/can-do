@@ -11,6 +11,7 @@
 #include "ble_mgr.h"
 #include "ble_gatt_srv.h"
 #include "persistent_settings.h"
+#include "relay_link.h"
 #include "remote_climate.h"
 #include "cJSON.h"
 #include "esp_log.h"
@@ -98,12 +99,15 @@ void power_mgr_load_preferences(void) {
         fclose(f);
     }
 
-    s_low_vbat_cutoff_volts.store(cutoff, std::memory_order_relaxed);
+    const float prev_cutoff = s_low_vbat_cutoff_volts.exchange(cutoff, std::memory_order_relaxed);
     if (cutoff <= 0.0f) {
         ESP_LOGI(TAG, "Low-12V emergency deep-sleep cutoff: DISABLED");
     } else {
         ESP_LOGI(TAG, "Low-12V emergency deep-sleep cutoff: %.2fV (sustained %ds, wake every %lus)",
                  cutoff, LOW_VBAT_CUTOFF_SAMPLES * 5, (unsigned long)LOW_VBAT_WAKE_INTERVAL_SEC);
+    }
+    if (std::fabs(prev_cutoff - cutoff) > 0.001f) {
+        relay_link_notify_power_config_changed();
     }
 }
 

@@ -3,6 +3,10 @@
  */
 
 import { resolveDeviceBaseUrl } from '../utils/hostUtils';
+import {
+  createPreferencesSyncScheduler,
+  type PreferencesSyncCallback,
+} from '../utils/preferencesSync';
 import { detectBrowserTimezone, normalizeTimezoneId } from '../utils/timezone';
 import { CanPortBusId, CANONICAL_VEHICLE_BUS_IDS, VehicleBusId } from './catalog';
 
@@ -369,7 +373,10 @@ export async function savePreferencesToDevice(
   }
 }
 
-let savePrefsDebounceTimer: any = null;
+const preferencesSyncScheduler = createPreferencesSyncScheduler<UserPreferences>(
+  savePreferencesToDevice,
+  250
+);
 
 function mergeUserPreferences(current: UserPreferences, prefs: Partial<UserPreferences>): UserPreferences {
   const mergedTopology = prefs.can_topology
@@ -439,18 +446,13 @@ export function saveUserPreferencesLocalOnly(prefs: Partial<UserPreferences>): U
 
 export function saveUserPreferences(
   prefs: Partial<UserPreferences>,
-  targetHost?: string | null
+  targetHost?: string | null,
+  onSyncResult?: PreferencesSyncCallback
 ): UserPreferences {
   const updated = saveUserPreferencesLocalOnly(prefs);
 
   // Debounce push to CAN Do hardware device flash/spiffs storage asynchronously (250ms)
-  if (savePrefsDebounceTimer) {
-    clearTimeout(savePrefsDebounceTimer);
-  }
-  savePrefsDebounceTimer = setTimeout(() => {
-    savePrefsDebounceTimer = null;
-    savePreferencesToDevice(updated, targetHost).catch(() => {});
-  }, 250);
+  preferencesSyncScheduler.schedule(updated, targetHost, onSyncResult);
 
   return updated;
 }
@@ -464,10 +466,7 @@ export async function saveUserPreferencesImmediate(
   prefs: Partial<UserPreferences>,
   targetHost?: string | null
 ): Promise<{ preferences: UserPreferences; syncedToDevice: boolean }> {
-  if (savePrefsDebounceTimer) {
-    clearTimeout(savePrefsDebounceTimer);
-    savePrefsDebounceTimer = null;
-  }
+  preferencesSyncScheduler.cancel();
   const updated = saveUserPreferencesLocalOnly(prefs);
   const syncedToDevice = await savePreferencesToDevice(updated, targetHost);
   return { preferences: updated, syncedToDevice };

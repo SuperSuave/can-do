@@ -803,10 +803,17 @@ class TestRelayFirmwareScaffoldAndProfiles(unittest.TestCase):
 
         power_cpp = (RELAY_MAIN / "relay_power.cpp").read_text(encoding="utf-8")
         self.assertIn("VBAT_LOW_CUTOFF_MV         = 11500U", power_cpp)
+        self.assertIn("NVS_KEY_VBAT_CUTOFF_MV", power_cpp)
+        self.assertIn("relay_power_set_low_vbat_cutoff_mv", power_cpp)
+        self.assertIn("cutoff_mv > 0U && mv >= VBAT_CAR_MIN_MV && mv < cutoff_mv", power_cpp)
         self.assertIn("FACTORY_RESET_BOOT_COUNT   = 3", power_cpp)
         self.assertIn("esp_deep_sleep_start()", power_cpp)
         self.assertIn("esp_reset_reason()", power_cpp)
         self.assertIn("relay_plan_abort(RELAY_PLAN_ABORT_ANY)", power_cpp)
+
+        relay_proto_cpp = (RELAY_MAIN / "relay_proto.cpp").read_text(encoding="utf-8")
+        self.assertIn("relay_decode_standby_hint_ext(", relay_proto_cpp)
+        self.assertIn("relay_power_set_low_vbat_cutoff_mv(cutoff_mv)", relay_proto_cpp)
 
         ble_cpp = (RELAY_MAIN / "relay_ble.cpp").read_text(encoding="utf-8")
         self.assertIn("esp_efuse_mac_get_default(", ble_cpp)

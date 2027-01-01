@@ -855,23 +855,38 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
   };
 
   const handleSavePreferences = (updated: Partial<UserPreferences>) => {
-    const next = saveUserPreferences(updated, deviceHost);
+    const shouldRefreshUpdateStatus =
+      updated.update_policy !== undefined ||
+      updated.update_components !== undefined ||
+      updated.update_schedule !== undefined;
+
+    if (!connected) {
+      const next = saveUserPreferencesLocalOnly(updated);
+      setLocalPrefs(next);
+      if (onSyncPreferencesFromDevice) {
+        onSyncPreferencesFromDevice(updated);
+      } else if (onUpdatePreferences) {
+        onUpdatePreferences(updated);
+      }
+      showNotice('Preferences saved locally (device offline)', 'info');
+      return;
+    }
+
+    const next = saveUserPreferences(updated, deviceHost, syncedToDevice => {
+      if (syncedToDevice) {
+        showNotice('Preferences saved');
+        if (shouldRefreshUpdateStatus) {
+          refreshDeviceUpdateStatus();
+        }
+      } else {
+        showNotice('Saved locally, but failed to save preferences to the device', 'error');
+      }
+    });
     setLocalPrefs(next);
     if (onSyncPreferencesFromDevice) {
       onSyncPreferencesFromDevice(updated);
     } else if (onUpdatePreferences) {
       onUpdatePreferences(updated);
-    }
-    showNotice('Preferences saved');
-    if (
-      updated.update_policy !== undefined ||
-      updated.update_components !== undefined ||
-      updated.update_schedule !== undefined
-    ) {
-      // Refresh device autonomous updater status after debounced /api/preferences push lands
-      window.setTimeout(() => {
-        refreshDeviceUpdateStatus();
-      }, 600);
     }
   };
 
@@ -1096,7 +1111,7 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       can_topology: nextTopology,
       mitm_bridge_enabled: nextMitm,
     };
-    const merged = saveUserPreferences(patch);
+    const merged = saveUserPreferencesLocalOnly(patch);
     setLocalPrefs(merged);
     onUpdatePreferences?.(patch);
 
@@ -1642,9 +1657,22 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
               localPrefs={localPrefs}
               automationRules={automationRules}
               onUpdatePreferences={updated => {
-                const next = saveUserPreferences(updated);
+                const next = connected
+                  ? saveUserPreferences(updated, deviceHost, syncedToDevice => {
+                      if (!syncedToDevice) {
+                        showNotice(
+                          'Saved locally, but failed to save preferences to the device',
+                          'error'
+                        );
+                      }
+                    })
+                  : saveUserPreferencesLocalOnly(updated);
                 setLocalPrefs(next);
-                if (onUpdatePreferences) onUpdatePreferences(updated);
+                if (onSyncPreferencesFromDevice) {
+                  onSyncPreferencesFromDevice(updated);
+                } else if (onUpdatePreferences) {
+                  onUpdatePreferences(updated);
+                }
               }}
               onPullAutomationsFromDevice={onPullAutomationsFromDevice}
               onRefreshDevice={async () => {

@@ -200,8 +200,13 @@ static void dispatch_envelope(const uint8_t* raw, size_t len, int64_t end_rx_us)
 
         case RelayOpcode::STANDBY_HINT: {
             bool standby = false;
-            if (relay_decode_standby_hint(env.payload, env.payload_len, standby)) {
+            bool has_cutoff = false;
+            uint16_t cutoff_mv = 0;
+            if (relay_decode_standby_hint_ext(env.payload, env.payload_len, standby, has_cutoff, cutoff_mv)) {
                 relay_power_set_standby(standby);
+                if (has_cutoff) {
+                    relay_power_set_low_vbat_cutoff_mv(cutoff_mv);
+                }
             }
             break;
         }

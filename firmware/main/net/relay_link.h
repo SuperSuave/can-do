@@ -20,6 +20,7 @@
 void relay_link_init(void);
 void relay_link_tick(void);
 void relay_link_set_standby(bool standby);
+void relay_link_notify_power_config_changed(void);
 void relay_link_shutdown(void);
 
 bool relay_link_has_pending_work(void);

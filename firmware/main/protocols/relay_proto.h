@@ -700,16 +700,45 @@ inline constexpr bool relay_decode_identify(const uint8_t* in, size_t len, uint1
     return true;
 }
 
-// 0x07 STANDBY_HINT (S3 -> Relay, 1 B)
+// 0x07 STANDBY_HINT (S3 -> Relay, 1 B legacy or 3 B with optional low_vbat_cutoff_mv LE u16; 0 = disabled)
+static constexpr size_t RELAY_STANDBY_HINT_V2_LEN = 3;
+
 inline constexpr size_t relay_encode_standby_hint(bool standby, uint8_t* out, size_t cap) {
     if (!out || cap < 1) return 0;
     out[0] = standby ? 1 : 0;
     return 1;
 }
 
+inline constexpr size_t relay_encode_standby_hint_ext(bool standby,
+                                                      uint16_t low_vbat_cutoff_mv,
+                                                      uint8_t* out,
+                                                      size_t cap) {
+    if (!out || cap < RELAY_STANDBY_HINT_V2_LEN) return 0;
+    out[0] = standby ? 1 : 0;
+    relay_put_u16_le(out + 1, low_vbat_cutoff_mv);
+    return RELAY_STANDBY_HINT_V2_LEN;
+}
+
 inline constexpr bool relay_decode_standby_hint(const uint8_t* in, size_t len, bool& out_standby) {
     if (!in || len < 1) return false;
     out_standby = (in[0] != 0);
+    return true;
+}
+
+inline constexpr bool relay_decode_standby_hint_ext(const uint8_t* in,
+                                                    size_t len,
+                                                    bool& out_standby,
+                                                    bool& out_has_cutoff,
+                                                    uint16_t& out_low_vbat_cutoff_mv) {
+    if (!in || len < 1) return false;
+    out_standby = (in[0] != 0);
+    if (len >= RELAY_STANDBY_HINT_V2_LEN) {
+        out_has_cutoff = true;
+        out_low_vbat_cutoff_mv = relay_get_u16_le(in + 1);
+    } else {
+        out_has_cutoff = false;
+        out_low_vbat_cutoff_mv = 0;
+    }
     return true;
 }
 

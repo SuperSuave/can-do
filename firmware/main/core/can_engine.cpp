@@ -5082,13 +5082,19 @@ void can_rx_task(void* arg) {
         }
         uint64_t now64_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000ULL);
         uint32_t now_ms = static_cast<uint32_t>(now64_ms);
+        bool did_slow_step = false;
         if ((now_ms - last_diag_snapshot_ms) >= 1000) {
             last_diag_snapshot_ms = now_ms;
+            rtc_crash_step_label(1000, "diag_snap");
+            did_slow_step = true;
             rtc_crash_snapshot_stats();
         }
 
         // Immediate wake if MCP2518FD WAKIF asserted nINT while in CAN Standby Sleep
         if (dual_can_check_wake_interrupt()) {
+            rtc_crash_step_label(1002, "standby_wake_irq");
+            rtc_crash_record_event("can_standby_wake_irq");
+            did_slow_step = true;
             can_engine_wake_from_standby();
             power_mgr_request_active(15000U);
         }
@@ -5118,9 +5124,15 @@ void can_rx_task(void* arg) {
             if (!can_engine_is_in_standby() &&
                 (last_standby_sleep_attempt_ms == 0 || (now64_ms - last_standby_sleep_attempt_ms) >= 5000ULL)) {
                 last_standby_sleep_attempt_ms = now64_ms;
+                rtc_crash_step_label(1010, "standby_sleep");
+                rtc_crash_record_event("can_standby_enter");
+                did_slow_step = true;
                 dual_can_enter_standby_sleep_if_epoch(wake_epoch_before_check);
             }
         } else if (can_engine_is_in_standby()) {
+            rtc_crash_step_label(1011, "standby_wake");
+            rtc_crash_record_event("can_standby_wake");
+            did_slow_step = true;
             can_engine_wake_from_standby();
         }
 
@@ -5130,6 +5142,8 @@ void can_rx_task(void* arg) {
                 if (s_last_dual_reconfig_ms == 0 || (now_ms - s_last_dual_reconfig_ms) >= 100) {
                     s_last_dual_reconfig_ms = now_ms;
                     bool all_ok = true;
+                    rtc_crash_step_label(1020, "mcp_reconfig");
+                    did_slow_step = true;
                     for (int b = 0; b < CAN_BUS_COUNT; b++) {
                         can_bus_t bus = static_cast<can_bus_t>(b);
                         if (!dual_can_is_available(bus)) continue;
@@ -5148,6 +5162,8 @@ void can_rx_task(void* arg) {
             const uint32_t health_poll_ms = can_idle_standby ? 2000U : 250U;
             if ((now_ms - last_dual_can_health_ms) >= health_poll_ms) {
                 last_dual_can_health_ms = now_ms;
+                rtc_crash_step_label(1021, "mcp_health");
+                did_slow_step = true;
                 static uint32_t s_stall_last_abort_ms[CAN_BUS_COUNT] = {0};
                 static uint8_t s_stall_backoff[CAN_BUS_COUNT] = {0};
                 static uint32_t s_stall_last_rx_ms[CAN_BUS_COUNT] = {0};
@@ -5163,6 +5179,7 @@ void can_rx_task(void* arg) {
                         s_dual_tec_check_ms[b].store(now_ms, std::memory_order_relaxed);
                         if (bus_off) {
                             ESP_LOGW(TAG, "Dual-CAN bus %d in BUS_OFF (TEC=%u, REC=%u), recovering...", b, tec, rec);
+                            rtc_crash_step_label(1022, "mcp_recover");
                             if (mcp2518fd_recover(dev) == ESP_OK) {
                                 s_dual_cached_tec[b].store(0, std::memory_order_relaxed);
                                 s_dual_cached_bo[b].store(false, std::memory_order_relaxed);
@@ -5182,6 +5199,7 @@ void can_rx_task(void* arg) {
                                 } else if ((now_ms - s_stall_last_abort_ms[b]) >= wait_ms) {
                                     ESP_LOGW(TAG, "Dual-CAN bus %d Error-Passive TX stall (TEC=%u, no RX for %lums) — aborting TX FIFO",
                                              b, (unsigned)tec, (unsigned long)wait_ms);
+                                    rtc_crash_step_label(1023, "mcp_abort_tx");
                                     mcp2518fd_abort_tx_fifo(dev);
                                     s_stall_last_abort_ms[b] = now_ms;
                                     if (s_stall_backoff[b] < 5) s_stall_backoff[b]++;
@@ -5199,6 +5217,8 @@ void can_rx_task(void* arg) {
 
         if (use_onchip_twai) {
             if (reconfig_req && !twai_reconfig_done) {
+                rtc_crash_step_label(1030, "twai_reconfig");
+                did_slow_step = true;
                 twai_mode_t new_mode = g_twai_requested_mode.load();
                 ESP_LOGI(TAG, "Reconfiguring TWAI peripheral to mode %d...", (int)new_mode);
 
@@ -5256,11 +5276,14 @@ void can_rx_task(void* arg) {
             const uint32_t twai_poll_ms = can_idle_standby ? 500U : 50U;
             if (alerts != 0 || last_twai_status_poll_ms == 0 || (now_ms - last_twai_status_poll_ms) >= twai_poll_ms) {
             last_twai_status_poll_ms = now_ms;
+            rtc_crash_step_label(1032, "twai_status_poll");
+            did_slow_step = true;
             twai_status_info_t twai_status;
             if (twai_get_status_info(&twai_status) == ESP_OK) {
             s_twai_cached_rx_ovf.store(twai_status.rx_overrun_count + twai_status.rx_missed_count, std::memory_order_relaxed);
             if (twai_status.state == TWAI_STATE_BUS_OFF) {
                 ESP_LOGW(TAG, "TWAI controller in BUS_OFF! Initiating hardware recovery...");
+                rtc_crash_step_label(1033, "twai_bus_off");
                 SemaphoreHandle_t mtx = get_or_create_twai_mutex();
                 if (!mtx || xSemaphoreTake(mtx, pdMS_TO_TICKS(500)) == pdTRUE) {
                     twai_clear_transmit_queue();
@@ -5285,6 +5308,7 @@ void can_rx_task(void* arg) {
                 }
             } else if (twai_status.state == TWAI_STATE_STOPPED) {
                 ESP_LOGI(TAG, "TWAI controller STOPPED. Starting controller...");
+                rtc_crash_step_label(1034, "twai_stopped");
                 SemaphoreHandle_t mtx = get_or_create_twai_mutex();
                 if (!mtx || xSemaphoreTake(mtx, pdMS_TO_TICKS(500)) == pdTRUE) {
                     twai_clear_transmit_queue();
@@ -5302,6 +5326,7 @@ void can_rx_task(void* arg) {
                 // reinstall hardware driver cleanly without MCU reset.
                 if (now_ms - s_bus_off_or_recovering_start_ms > 3000) {
                     ESP_LOGW(TAG, "TWAI stuck in RECOVERING state (>3000ms). Reinstalling driver without MCU reset...");
+                    rtc_crash_step_label(1035, "twai_recovering");
                     SemaphoreHandle_t mtx = get_or_create_twai_mutex();
                     if (!mtx || xSemaphoreTake(mtx, pdMS_TO_TICKS(500)) == pdTRUE) {
                         twai_clear_transmit_queue();
@@ -5349,6 +5374,7 @@ void can_rx_task(void* arg) {
             if (now_ms - s_last_reinstall_attempt_ms > 1000) {
                 s_last_reinstall_attempt_ms = now_ms;
                 ESP_LOGW(TAG, "TWAI driver not running or not installed! Attempting reinstall...");
+                rtc_crash_step_label(1036, "twai_reinstall");
                 SemaphoreHandle_t mtx = get_or_create_twai_mutex();
                 if (!mtx || xSemaphoreTake(mtx, pdMS_TO_TICKS(500)) == pdTRUE) {
                     twai_clear_transmit_queue();
@@ -5400,11 +5426,16 @@ void can_rx_task(void* arg) {
         const bool was_standby_before_poll = can_engine_is_in_standby();
 
         // Poll physical buses fairly (round-robin start bus across MCP2518FD and on-chip TWAI)
+        const bool trace_poll_rtc = can_idle_standby || was_standby_before_poll || (consecutive_rx_frames == 0);
         can_bus_t order[2] = { prefer_bus1 ? CAN_BUS_1 : CAN_BUS_0, prefer_bus1 ? CAN_BUS_0 : CAN_BUS_1 };
         prefer_bus1 = !prefer_bus1;
         for (int i = 0; i < 2 && !has_frame; i++) {
             can_bus_t b = order[i];
             if (dual_can_is_available(b)) {
+                if (trace_poll_rtc) {
+                    rtc_crash_step_label(1040, b == CAN_BUS_1 ? "poll_rx_b1" : "poll_rx_b0");
+                    did_slow_step = true;
+                }
                 if (dual_can_poll_receive(b, &rx_fd_msg) == ESP_OK) {
                     has_frame = true;
                     from_physical_bus = true;
@@ -5412,6 +5443,10 @@ void can_rx_task(void* arg) {
                     can_fd_to_twai(&rx_fd_msg, &rx_msg);
                 }
             } else if (b == CAN_BUS_0 && use_onchip_twai) {
+                if (trace_poll_rtc) {
+                    rtc_crash_step_label(1040, "poll_twai");
+                    did_slow_step = true;
+                }
                 if (twai_receive(&rx_msg, 0) == ESP_OK) {
                     normalize_twai_rx(rx_msg);
                     has_frame = true;
@@ -5424,9 +5459,12 @@ void can_rx_task(void* arg) {
 
         // Reconcile if dual_can_poll_receive woke hardware on a WUP edge without returning a complete frame yet
         if (!has_frame && was_standby_before_poll && !can_engine_is_in_standby()) {
+            can_idle_standby = false;
+            rtc_crash_step_label(1050, "frame_wake");
+            rtc_crash_record_event("can_standby_wake_wup");
+            did_slow_step = true;
             can_engine_wake_from_standby();
             power_mgr_request_active(15000U);
-            can_idle_standby = false;
         }
 
         InjectedCanFrame injected = {};
@@ -5443,6 +5481,10 @@ void can_rx_task(void* arg) {
 
         if (!has_frame) {
             if (use_onchip_twai) {
+                if (trace_poll_rtc) {
+                    rtc_crash_step_label(1041, "twai_wait");
+                    did_slow_step = true;
+                }
                 const uint32_t standby_wait_ms = g_mitm_bridge_enabled.load(std::memory_order_relaxed) ? 10U : 20U;
                 TickType_t wait_ticks = can_idle_standby
                     ? pdMS_TO_TICKS(standby_wait_ms)
@@ -5455,6 +5497,10 @@ void can_rx_task(void* arg) {
                     can_twai_to_fd(&rx_msg, CAN_BUS_0, &rx_fd_msg);
                 }
             } else {
+                if (trace_poll_rtc) {
+                    rtc_crash_step_label(1042, "notify_wait");
+                    did_slow_step = true;
+                }
                 TickType_t wait_ticks = can_idle_standby ? pdMS_TO_TICKS(50) : pdMS_TO_TICKS(1);
                 ulTaskNotifyTake(pdTRUE, wait_ticks);
             }
@@ -5552,9 +5598,12 @@ void can_rx_task(void* arg) {
             // (fast-path inline check keeps the 4000+ fps driving loop free of extra timer calls).
             s_last_can_activity_ms.store(now64_ms, std::memory_order_release);
             if (was_standby_before_poll || can_engine_is_in_standby()) {
+                can_idle_standby = false;
+                rtc_crash_step_label(1050, "frame_wake");
+                rtc_crash_record_event("can_standby_wake_rx");
+                did_slow_step = true;
                 can_engine_wake_from_standby();
                 power_mgr_request_active(15000U);
-                can_idle_standby = false;
             }
             // RTC slow memory is very slow to write; sample crash breadcrumbs every 64th frame instead of every frame.
             static uint32_t s_rtc_sample_seq = 0;
@@ -5634,6 +5683,9 @@ void can_rx_task(void* arg) {
                         if (copy_len > 0) {
                             memcpy(fwd_fd.data, fwd_msg.data, copy_len);
                         }
+                    }
+                    if (rtc_sample || was_standby_before_poll) {
+                        rtc_crash_step_label(1051, "mitm_fwd");
                     }
                     esp_err_t fwd_tx_err = can_send_fd(dst_bus, &fwd_fd, pdMS_TO_TICKS(1));
                     if (fwd_tx_err != ESP_OK) {
@@ -5836,12 +5888,16 @@ void can_rx_task(void* arg) {
         if (now_ms - s_last_rtc_periodic_sync_ms >= rtc_sync_interval_ms) {
             s_last_rtc_periodic_sync_ms = now_ms;
             last_rtc_saved_frame_ms = s_last_can_frame_ms;
+            rtc_crash_step_label(1060, "rtc_save");
+            did_slow_step = true;
             rtc_can_state_save();
         }
         static uint32_t s_last_precon_tick_ms = 0;
         const uint32_t precon_interval_ms = can_idle_standby ? 250U : 40U;
         if (now_ms - s_last_precon_tick_ms >= precon_interval_ms) {
             s_last_precon_tick_ms = now_ms;
+            rtc_crash_step_label(1070, "precon_tick");
+            did_slow_step = true;
             precondition_tick();
             const char* precon_opt = precondition_get_active_option_label();
             static const char* s_last_precon_opt = nullptr;
@@ -5855,6 +5911,8 @@ void can_rx_task(void* arg) {
         const uint32_t mqtt_flush_interval_ms = can_idle_standby ? 250U : 50U;
         if (now_ms - s_last_mqtt_flush_ms >= mqtt_flush_interval_ms) {
             s_last_mqtt_flush_ms = now_ms;
+            rtc_crash_step_label(1080, "mqtt_flush");
+            did_slow_step = true;
             if (mqtt_mgr_is_connected()) {
                 for (auto& kv : s_mqtt_can_track) {
                     auto& track = kv.second;
@@ -5877,7 +5935,12 @@ void can_rx_task(void* arg) {
         const uint32_t hud_interval_ms = can_idle_standby ? 250U : 100U;
         if (now_hud_ms - s_last_hud_tick_ms >= hud_interval_ms) {
             s_last_hud_tick_ms = now_hud_ms;
+            rtc_crash_step_label(1090, "hud_tick");
+            did_slow_step = true;
             hud_nav_tick_100ms();
+        }
+        if (did_slow_step) {
+            rtc_crash_step_label(1099, "loop_done");
         }
     }
 }

@@ -24,12 +24,15 @@ static const char* TAG = "RELAY_PWR";
 
 static constexpr const char* RELAY_NVS_NS               = "relay_cfg";
 static constexpr const char* NVS_KEY_BOOT_CNT           = "boot_cnt";
+static constexpr const char* NVS_KEY_VBAT_CUTOFF_MV     = "vbat_cut_mv";
 static constexpr uint8_t     FACTORY_RESET_BOOT_COUNT   = 3;
 static constexpr uint32_t    BOOT_CNT_CLEAR_UPTIME_MS   = 10000U;
 
-// Low-12V protection (§8.4): car power (>= 5.0 V) sustained < 11.5 V for 60 s -> 30-min deep sleep
+// Low-12V protection (§8.4): default 11.5 V, synced from Primary S3 (0 = disabled)
 static constexpr uint16_t    VBAT_CAR_MIN_MV            = 5000U;
 static constexpr uint16_t    VBAT_LOW_CUTOFF_MV         = 11500U;
+static constexpr uint16_t    VBAT_CUTOFF_MIN_MV         = 9000U;
+static constexpr uint16_t    VBAT_CUTOFF_MAX_MV         = 12800U;
 static constexpr uint32_t    VBAT_SAMPLE_INTERVAL_MS    = 2000U;
 static constexpr uint8_t     VBAT_LOW_CONSEC_LIMIT      = 30; // 30 * 2s = 60s
 static constexpr uint64_t    LOW_VBAT_DEEP_SLEEP_US     = 30ULL * 60ULL * 1000000ULL;
@@ -41,11 +44,12 @@ static bool s_vbat_enabled = false;
 static bool s_vbat_calibrated = false;
 
 static std::atomic<bool>     s_standby{false};
+static std::atomic<uint16_t> s_low_vbat_cutoff_mv{VBAT_LOW_CUTOFF_MV};
 static std::atomic<uint16_t> s_last_vbat_mv{0};
 static std::atomic<bool>     s_factory_reset_req{false};
 static bool                  s_boot_cnt_cleared = false;
 static uint32_t              s_last_vbat_sample_ms = 0;
-static uint8_t               s_low_vbat_samples = 0;
+static std::atomic<uint8_t>  s_low_vbat_samples{0};
 static uint32_t              s_identify_until_ms = 0;
 static uint32_t              s_last_led_ms = 0;
 static bool                  s_led_phase = false;
@@ -236,9 +240,35 @@ static void check_boot_factory_reset(void) {
     }
 }
 
+static uint16_t normalize_low_vbat_cutoff_mv(uint16_t mv) {
+    if (mv == 0U) return 0U;
+    if (mv < VBAT_CUTOFF_MIN_MV) return VBAT_CUTOFF_MIN_MV;
+    if (mv > VBAT_CUTOFF_MAX_MV) return VBAT_CUTOFF_MAX_MV;
+    return mv;
+}
+
+static void load_low_vbat_cutoff_nvs(void) {
+    uint16_t cutoff_mv = VBAT_LOW_CUTOFF_MV;
+    nvs_handle_t h;
+    if (nvs_open(RELAY_NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        uint16_t stored = VBAT_LOW_CUTOFF_MV;
+        if (nvs_get_u16(h, NVS_KEY_VBAT_CUTOFF_MV, &stored) == ESP_OK) {
+            cutoff_mv = normalize_low_vbat_cutoff_mv(stored);
+        }
+        nvs_close(h);
+    }
+    s_low_vbat_cutoff_mv.store(cutoff_mv, std::memory_order_release);
+    if (cutoff_mv == 0U) {
+        ESP_LOGI(TAG, "Low-12V deep-sleep cutoff: DISABLED (from NVS)");
+    } else {
+        ESP_LOGI(TAG, "Low-12V deep-sleep cutoff: %umV", (unsigned)cutoff_mv);
+    }
+}
+
 void relay_power_init(void) {
     relay_board_init_button();
     check_boot_factory_reset();
+    load_low_vbat_cutoff_nvs();
     init_vbat_adc();
 
 #if CONFIG_PM_ENABLE
@@ -274,6 +304,30 @@ bool relay_power_is_standby(void) {
     return s_standby.load(std::memory_order_acquire);
 }
 
+void relay_power_set_low_vbat_cutoff_mv(uint16_t cutoff_mv) {
+    const uint16_t norm = normalize_low_vbat_cutoff_mv(cutoff_mv);
+    const uint16_t prev = s_low_vbat_cutoff_mv.exchange(norm, std::memory_order_acq_rel);
+    if (prev == norm) {
+        return;
+    }
+    s_low_vbat_samples.store(0, std::memory_order_relaxed);
+    nvs_handle_t h;
+    if (nvs_open(RELAY_NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u16(h, NVS_KEY_VBAT_CUTOFF_MV, norm);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    if (norm == 0U) {
+        ESP_LOGI(TAG, "Synced low-12V deep-sleep cutoff -> DISABLED");
+    } else {
+        ESP_LOGI(TAG, "Synced low-12V deep-sleep cutoff -> %umV", (unsigned)norm);
+    }
+}
+
+uint16_t relay_power_get_low_vbat_cutoff_mv(void) {
+    return s_low_vbat_cutoff_mv.load(std::memory_order_acquire);
+}
+
 void relay_power_start_identify(uint16_t duration_ms) {
     if (duration_ms < 500U) duration_ms = 500U;
     if (duration_ms > 30000U) duration_ms = 30000U;
@@ -290,9 +344,9 @@ uint32_t relay_power_get_uptime_s(void) {
     return static_cast<uint32_t>(esp_timer_get_time() / 1000000ULL);
 }
 
-static void enter_low_vbat_deep_sleep(uint16_t vbat_mv) {
+static void enter_low_vbat_deep_sleep(uint16_t vbat_mv, uint16_t cutoff_mv) {
     ESP_LOGE(TAG, "Sustained low 12V battery (%umV < %umV for 60s). Entering 30-min deep sleep!",
-             (unsigned)vbat_mv, (unsigned)VBAT_LOW_CUTOFF_MV);
+             (unsigned)vbat_mv, (unsigned)cutoff_mv);
     relay_plan_abort(RELAY_PLAN_ABORT_ANY);
     relay_can_hal_prepare_deep_sleep();
     board_led_power(false);
@@ -317,21 +371,25 @@ void relay_power_tick(bool ble_paired, bool ble_ready, bool ota_active) {
         s_boot_cnt_cleared = true;
     }
 
-    // 2. Sample 12V battery every 2s & enforce low-12V emergency deep sleep
+    // 2. Sample 12V battery every 2s & enforce low-12V emergency deep sleep (if enabled)
     if (s_vbat_enabled && (ts - s_last_vbat_sample_ms) >= VBAT_SAMPLE_INTERVAL_MS) {
         s_last_vbat_sample_ms = ts;
         const uint16_t mv = read_vbat_mv_once();
         s_last_vbat_mv.store(mv, std::memory_order_release);
 
-        if (mv >= VBAT_CAR_MIN_MV && mv < VBAT_LOW_CUTOFF_MV) {
-            if (++s_low_vbat_samples >= VBAT_LOW_CONSEC_LIMIT) {
-                enter_low_vbat_deep_sleep(mv);
-            } else if (s_low_vbat_samples == 1 || (s_low_vbat_samples % 10) == 0) {
-                ESP_LOGW(TAG, "Low 12V warning: %umV (%u/%u samples)",
-                         (unsigned)mv, (unsigned)s_low_vbat_samples, (unsigned)VBAT_LOW_CONSEC_LIMIT);
+        const uint16_t cutoff_mv = s_low_vbat_cutoff_mv.load(std::memory_order_acquire);
+        if (cutoff_mv > 0U && mv >= VBAT_CAR_MIN_MV && mv < cutoff_mv) {
+            const uint8_t samples = static_cast<uint8_t>(
+                s_low_vbat_samples.fetch_add(1, std::memory_order_relaxed) + 1U);
+            if (samples >= VBAT_LOW_CONSEC_LIMIT) {
+                enter_low_vbat_deep_sleep(mv, cutoff_mv);
+            } else if (samples == 1 || (samples % 10) == 0) {
+                ESP_LOGW(TAG, "Low 12V warning: %umV < %umV (%u/%u samples)",
+                         (unsigned)mv, (unsigned)cutoff_mv,
+                         (unsigned)samples, (unsigned)VBAT_LOW_CONSEC_LIMIT);
             }
         } else {
-            s_low_vbat_samples = 0;
+            s_low_vbat_samples.store(0, std::memory_order_relaxed);
         }
     }
 

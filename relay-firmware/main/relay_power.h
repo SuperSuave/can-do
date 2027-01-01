@@ -14,9 +14,11 @@ void relay_power_tick(bool ble_paired, bool ble_ready, bool ota_active = false);
 bool relay_power_factory_reset_requested(void);
 void relay_power_clear_factory_reset_flag(void);
 
-// Coordinated standby hint from Primary S3
+// Coordinated standby hint & low-12V cutoff sync from Primary S3 (0 = disabled)
 void relay_power_set_standby(bool standby);
 bool relay_power_is_standby(void);
+void relay_power_set_low_vbat_cutoff_mv(uint16_t cutoff_mv);
+uint16_t relay_power_get_low_vbat_cutoff_mv(void);
 
 // Rapid-blink LED for physical identification (IDENTIFY opcode)
 void relay_power_start_identify(uint16_t duration_ms);

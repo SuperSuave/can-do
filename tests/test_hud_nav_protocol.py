@@ -372,6 +372,30 @@ class TestHudNavProtocol(unittest.TestCase):
         for key in ('"mitm_active"', '"hud_mode"', '"clu_isotp_result"', '"hud_isotp_result"'):
             self.assertIn(key, api_cpp)
 
+    def test_0x4f2_hu_navi_status_inplace_mitm_patch(self) -> None:
+        """Verify 0x4F2 (All_HU_CLU_PE_05) patches only HU_NaviStatus (D3:0x30 = 0x10; 0xCD -> 0xDD)."""
+        # Empirical EV6 idle 0x4F2: FF FF CD FF FF 03 00 00 -> active D3 = 0xDD
+        idle_4f2 = bytearray([0xFF, 0xFF, 0xCD, 0xFF, 0xFF, 0x03, 0x00, 0x00])
+        patched = bytearray(idle_4f2)
+        patched[2] = (patched[2] & ~0x30) | 0x10
+        self.assertEqual(patched, bytearray([0xFF, 0xFF, 0xDD, 0xFF, 0xFF, 0x03, 0x00, 0x00]))
+
+        # Sibling fields (D1 language, D3 welcome/disp, D7-D8 backlight PWM) must be preserved
+        sample_pwm = bytearray([0x02, 0xFF, 0xCE, 0xFF, 0x11, 0x03, 0xC0, 0x55])
+        sample_pwm[2] = (sample_pwm[2] & ~0x30) | 0x10
+        self.assertEqual(sample_pwm, bytearray([0x02, 0xFF, 0xDE, 0xFF, 0x11, 0x03, 0xC0, 0x55]))
+
+        hud_c = (REPO_ROOT / "firmware" / "main" / "subsystems" / "hud_nav.c").read_text(encoding="utf-8")
+        for token in (
+            "HUD_NAV_EGMP_CLU_PE05_ID",
+            "0x4F2U",
+            "HUD_NAV_EGMP_NAVI_STATUS_MASK",
+            "HUD_NAV_EGMP_NAVI_STATUS_ACTIVE",
+            "return FWD_MODIFIED;",
+            "s_last_4f2_data",
+        ):
+            self.assertIn(token, hud_c)
+
 
 if __name__ == "__main__":
     unittest.main()

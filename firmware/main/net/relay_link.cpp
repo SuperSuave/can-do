@@ -11,6 +11,7 @@
 #include "can_engine.h"
 #include "cred_store.h"
 #include "parser.h"
+#include "power_mgr.h"
 #include "psram_alloc.h"
 #include "relay_ota_mgr.h"
 #include "remote_climate.h"
@@ -620,11 +621,30 @@ void relay_link_shutdown(void) {
     relay_ota_mgr_shutdown();
 }
 
+static uint16_t current_low_vbat_cutoff_mv(void) {
+    const float volts = power_mgr_get_low_vbat_cutoff();
+    if (!std::isfinite(volts) || volts <= 0.0f) {
+        return 0U;
+    }
+    long mv = std::lround(volts * 1000.0f);
+    if (mv < 9000L) mv = 9000L;
+    if (mv > 12800L) mv = 12800L;
+    return static_cast<uint16_t>(mv);
+}
+
 void relay_link_set_standby(bool standby) {
     if (s_standby.exchange(standby, std::memory_order_acq_rel) != standby) {
         s_standby_hint_dirty.store(true, std::memory_order_release);
         ble_mgr_wake_worker();
     }
+}
+
+void relay_link_notify_power_config_changed(void) {
+    if (!s_initialized.load(std::memory_order_relaxed)) {
+        return;
+    }
+    s_standby_hint_dirty.store(true, std::memory_order_release);
+    ble_mgr_wake_worker();
 }
 
 bool relay_link_has_pending_work(void) {
@@ -1905,9 +1925,10 @@ esp_err_t relay_link_send_identify(const std::string& relay_id, uint16_t duratio
 
 esp_err_t relay_link_send_standby_hint(const std::string& relay_id, bool standby) {
     const std::string norm = to_lower_hex(relay_id);
-    uint8_t buf[1];
-    relay_encode_standby_hint(standby, buf, sizeof(buf));
-    return enqueue_ctrl_cmd(norm, RelayOpcode::STANDBY_HINT, buf, sizeof(buf));
+    uint8_t buf[RELAY_STANDBY_HINT_V2_LEN];
+    size_t n = relay_encode_standby_hint_ext(standby, current_low_vbat_cutoff_mv(), buf, sizeof(buf));
+    if (n == 0) return ESP_ERR_INVALID_ARG;
+    return enqueue_ctrl_cmd(norm, RelayOpcode::STANDBY_HINT, buf, n);
 }
 
 bool relay_link_promote_fast(const std::string& relay_id, uint32_t timeout_ms) {
@@ -2393,12 +2414,12 @@ void relay_link_tick(void) {
                 }
             }
         }
-        uint8_t pl[1];
-        relay_encode_standby_hint(standby, pl, sizeof(pl));
-        uint8_t env[RELAY_ENVELOPE_OVERHEAD + 1];
+        uint8_t pl[RELAY_STANDBY_HINT_V2_LEN];
+        size_t pl_len = relay_encode_standby_hint_ext(standby, current_low_vbat_cutoff_mv(), pl, sizeof(pl));
+        uint8_t env[RELAY_ENVELOPE_OVERHEAD + RELAY_STANDBY_HINT_V2_LEN];
         for (uint16_t h : handles) {
             uint16_t mid = s_next_msg_id.fetch_add(1, std::memory_order_relaxed);
-            size_t n = relay_encode_envelope(RelayOpcode::STANDBY_HINT, mid, pl, sizeof(pl), env, sizeof(env));
+            size_t n = relay_encode_envelope(RelayOpcode::STANDBY_HINT, mid, pl, pl_len, env, sizeof(env));
             if (n > 0) {
                 ble_gatt_srv_send_relay_ctrl(h, env, n);
             }
@@ -2929,6 +2950,7 @@ bool relay_link_abort_ota(void) { return false; }
 esp_err_t relay_link_send_bus_config(const std::string&, uint8_t, uint8_t, RelayPhyMode, bool) { return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t relay_link_send_tx_single(const std::string&, uint8_t, uint8_t, uint32_t, const uint8_t*, uint8_t) { return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t relay_link_send_identify(const std::string&, uint16_t) { return ESP_ERR_NOT_SUPPORTED; }
+void relay_link_notify_power_config_changed(void) {}
 esp_err_t relay_link_send_standby_hint(const std::string&, bool) { return ESP_ERR_NOT_SUPPORTED; }
 bool relay_link_promote_fast(const std::string&, uint32_t) { return false; }
 void relay_link_release_fast(const std::string&) {}
