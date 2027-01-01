@@ -1293,15 +1293,20 @@ bool hud_nav_update(const hud_nav_instruction_t *instr) {
                 }
             }
         } else {
+            complete_inflight_isotp_unlocked();
             bool street_changed = (strcmp(instr->street_name, s_active_street_name) != 0);
             bool maneuver_changed = (!was_active || instr->icon != prev_icon || instr->direction_deg != prev_dir);
             bool already_queued_same = (s_pending_street_mask != 0U &&
                                         strcmp(instr->street_name, s_pending_street_name) == 0);
+            bool already_inflight_same =
+                ((s_inflight_op == HUD_ISOTP_OP_STREET_CLU || s_inflight_op == HUD_ISOTP_OP_STREET_HUD) &&
+                 strcmp(instr->street_name, s_inflight_street_name) == 0);
             bool hud_present = (s_platform == HUD_PLATFORM_EGMP_CANFD &&
                                 (s_hud_660_last_seen_us > 0 || s_hud_661_last_seen_us > 0));
             bool clu_missing = !s_street_clu_acked;
             bool hud_missing = (hud_present && !s_street_hud_acked);
-            if (!already_queued_same && (street_changed || maneuver_changed || clu_missing || hud_missing)) {
+            if (!already_queued_same && !already_inflight_same &&
+                (street_changed || maneuver_changed || clu_missing || hud_missing)) {
                 if (!street_changed && !maneuver_changed && !clu_missing && hud_missing) {
                     strncpy(s_pending_street_name, instr->street_name, sizeof(s_pending_street_name) - 1);
                     s_pending_street_name[sizeof(s_pending_street_name) - 1] = '\0';

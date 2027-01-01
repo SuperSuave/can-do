@@ -392,6 +392,13 @@ class TestHudNavProtocol(unittest.TestCase):
         for key in ('"mitm_active"', '"hud_mode"', '"clu_isotp_result"', '"hud_isotp_result"'):
             self.assertIn(key, api_cpp)
 
+        update_start = hud_c.index("bool hud_nav_update(")
+        update_end = hud_c.index("void hud_nav_clear(", update_start)
+        update_body = hud_c[update_start:update_end]
+        self.assertIn("complete_inflight_isotp_unlocked();", update_body)
+        self.assertIn("already_inflight_same", update_body)
+        self.assertIn("!already_queued_same && !already_inflight_same", update_body)
+
     def test_0x4f2_hu_navi_status_inplace_mitm_patch(self) -> None:
         """Verify 0x4F2 (All_HU_CLU_PE_05) patches only HU_NaviStatus (D3:0x30 = 0x10; 0xCD -> 0xDD)."""
         # Empirical EV6 idle 0x4F2: FF FF CD FF FF 03 00 00 -> active D3 = 0xDD
