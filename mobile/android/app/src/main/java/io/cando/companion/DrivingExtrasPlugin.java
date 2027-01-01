@@ -39,27 +39,71 @@ public class DrivingExtrasPlugin extends Plugin {
      * is currently connected: foreground Capacitor JS client first, else PaakBackgroundService.
      */
     public static boolean forwardToActiveBle(String rawJson, int reqId) {
+        return forwardToActiveBle(null, rawJson, reqId);
+    }
+
+    public static boolean forwardToActiveBle(Context context, String rawJson, int reqId) {
         DrivingExtrasPlugin plugin = sActivePlugin.get();
+        Context logCtx = context != null ? context : (plugin != null ? plugin.getContext() : null);
         if (plugin != null && QuickAccessPlugin.isForegroundBleConnected()) {
             Bridge bridge = plugin.getBridge();
             if (bridge == null) {
-                return PaakBackgroundService.executeOnActiveGatt(rawJson, reqId, false, null);
+                return forwardViaBackground(logCtx, rawJson, reqId, "fg_no_bridge");
             }
             JSObject payload = new JSObject();
             payload.put("rawJson", rawJson);
             payload.put("reqId", reqId);
+            NavDebugLogger.logEvent(logCtx, "FWD req=" + reqId + " route=fg_emit bytes=" + (rawJson != null ? rawJson.length() : 0));
             bridge.execute(() -> {
                 if (QuickAccessPlugin.isForegroundBleConnected()) {
                     try {
                         plugin.notifyListeners("bleForwardRaw", payload);
                     } catch (RuntimeException e) {
                         Log.w(TAG, "Failed to forward BLE payload to foreground listeners", e);
+                        NavDebugLogger.logEvent(logCtx, "FWD req=" + reqId + " route=fg_emit_err err=" + e.getMessage());
+                        forwardViaBackground(logCtx, rawJson, reqId, "fg_emit_err");
                     }
+                } else {
+                    forwardViaBackground(logCtx, rawJson, reqId, "fg_dropped_pre_emit");
                 }
             });
             return true;
         }
-        return PaakBackgroundService.executeOnActiveGatt(rawJson, reqId, false, null);
+        return forwardViaBackground(logCtx, rawJson, reqId, "fg_disconnected");
+    }
+
+    private static boolean forwardViaBackground(Context logCtx, String rawJson, int reqId, String reason) {
+        String linkState = PaakBackgroundService.getLinkDebugState();
+        boolean queued = PaakBackgroundService.executeStreamingOnActiveGatt(
+            rawJson,
+            reqId,
+            (ok, message, ignored) -> NavDebugLogger.logEvent(
+                logCtx,
+                "FWD_ACK req=" + reqId + " route=bg ok=" + ok + " msg=\"" + message + "\""
+            )
+        );
+        NavDebugLogger.logEvent(
+            logCtx,
+            "FWD req=" + reqId + " route=" + (queued ? "bg_queued" : "drop")
+                + " reason=" + reason
+                + " bytes=" + (rawJson != null ? rawJson.length() : 0)
+                + " " + linkState
+        );
+        return queued;
+    }
+
+    @PluginMethod
+    public void reportForwardResult(PluginCall call) {
+        int reqId = call.getInt("reqId", 0);
+        boolean ok = Boolean.TRUE.equals(call.getBoolean("ok", false));
+        String detail = call.getString("detail", "");
+        NavDebugLogger.logEvent(
+            getContext(),
+            "FWD_ACK req=" + reqId + " route=fg ok=" + ok + " detail=\"" + (detail != null ? detail : "") + "\""
+        );
+        JSObject ret = new JSObject();
+        ret.put("logged", true);
+        call.resolve(ret);
     }
 
     @PluginMethod

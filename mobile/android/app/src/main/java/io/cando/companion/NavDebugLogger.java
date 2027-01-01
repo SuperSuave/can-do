@@ -46,7 +46,7 @@ public final class NavDebugLogger {
     public static final String TAG = "MapsNavDebug";
     private static final String LOG_FILE_NAME = "nav_debug_log.txt";
     private static final String ENTRY_DELIM = "\n---NAV_DEBUG_ENTRY---\n";
-    private static final int MAX_ENTRIES = 30;
+    private static final int MAX_ENTRIES = 60;
     private static final int MAX_FILE_BYTES = 96 * 1024;
 
     private static final Object LOCK = new Object();
@@ -95,6 +95,13 @@ public final class NavDebugLogger {
             sLastDedupBody = "";
         }
         Log.i(TAG, entry);
+        appendEntry(context, entry);
+    }
+
+    public static void logEvent(Context context, String message) {
+        if (context == null || message == null || message.trim().isEmpty()) return;
+        String entry = ">>> @ " + formatNow() + " | " + message.trim() + "\n";
+        Log.i(TAG, entry.trim());
         appendEntry(context, entry);
     }
 

@@ -91,12 +91,14 @@ public class CanDoNotificationListener extends NotificationListenerService {
             NavDebugLogger.logNotification(this, "POSTED", sbn, parsed);
 
             if (!DrivingExtrasStore.isNavEnabled(this)) {
+                NavDebugLogger.logEvent(this, "SKIP nav forwarding disabled");
                 return;
             }
 
             if (NavNotificationParser.isTransientStatusText(title, text)) {
                 // Keep the current HUD maneuver engaged during brief route recalculation or GPS dips
                 // rather than flashing HUD guidance off mid-route.
+                NavDebugLogger.logEvent(this, "SKIP transient status=\"" + title + "\"");
                 return;
             }
 
@@ -119,7 +121,7 @@ public class CanDoNotificationListener extends NotificationListenerService {
                 if (!sig.equals(lastNavSignature) && (changedManeuver || now - lastNavSentAtMs >= NAV_MIN_INTERVAL_MS)) {
                     int reqId = sReqId.incrementAndGet();
                     String json = NavNotificationParser.buildNavJson(reqId, parsed);
-                    if (DrivingExtrasPlugin.forwardToActiveBle(json, reqId)) {
+                    if (DrivingExtrasPlugin.forwardToActiveBle(this, json, reqId)) {
                         lastNavSignature = sig;
                         lastNavKey = maneuverKey;
                         lastNavSentAtMs = now;
@@ -146,7 +148,7 @@ public class CanDoNotificationListener extends NotificationListenerService {
             if (popup != null && !popup.equals(lastMediaText) && (now - lastMediaSentAtMs >= MEDIA_MIN_INTERVAL_MS)) {
                 int reqId = sReqId.incrementAndGet();
                 String json = NavNotificationParser.buildNotifyJson(reqId, popup, "raw", 4000);
-                if (DrivingExtrasPlugin.forwardToActiveBle(json, reqId)) {
+                if (DrivingExtrasPlugin.forwardToActiveBle(this, json, reqId)) {
                     lastMediaText = popup;
                     lastMediaSentAtMs = now;
                     DrivingExtrasStore.incrementMediaCount(this);
@@ -179,7 +181,8 @@ public class CanDoNotificationListener extends NotificationListenerService {
         lastNavNotifKey = "";
         int reqId = sReqId.incrementAndGet();
         String clearJson = NavNotificationParser.buildNavClearJson(reqId);
-        DrivingExtrasPlugin.forwardToActiveBle(clearJson, reqId);
+        DrivingExtrasPlugin.forwardToActiveBle(this, clearJson, reqId);
+        NavDebugLogger.logEvent(this, "CLEAR req=" + reqId + " reason=\"" + reason + "\"");
         Log.d(TAG, "Cleared HUD nav: " + reason);
     }
 

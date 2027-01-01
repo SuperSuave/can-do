@@ -1,0 +1,1036 @@
+om.google.android.apps.maps resId=0x7f080631 Bitmap(64x64, fg=208/256, maskHash=c770eea8c599d705)
+    |...__######__...|
+    |._############_.|
+    |_##############_|
+    |################|
+    |################|
+    |^##############^|
+    |.^############^.|
+    |...^^######^^...|
+  android.reduced.images [Boolean] = true
+  android.remoteInputHistory [null] = null
+  android.requestPromotedOngoing [Boolean] = true
+  android.shortCriticalText [String] = 
+  android.showChronometer [Boolean] = false
+  android.showWhen [Boolean] = false
+  android.styledByProgress [Boolean] = false
+  android.subText [String] = Arrive 2:37 PM
+  android.template [String] = android.app.Notification$ProgressStyle
+  android.text [null] = null
+  android.title [SpannableString] = Exit the parking lot toward Ynez Rd
+  androidx.core.app.extra.COMPAT_TEMPLATE [String] = androidx.core.app.NotificationCompat$ProgressStyle
+--- contentView: null ---
+--- bigContentView: null ---
+========================================================
+================ POSTED @ 13:18:45.925 ================
+Pkg: com.google.android.apps.maps | ID: 1 | Tag: null | Key: 0|com.google.android.apps.maps|1|null|10293
+Flags: 0x4016a (Ongoing=true, FGService=true, GroupSummary=false)
+Channel ID: 1_foreground_1
+Category: navigation | Ticker: null
+SmallIcon: type=1 Bitmap(168x168, fg=36/256, maskHash=e5262fa7b0214741) | LargeIcon: type=1 Bitmap(126x126, fg=36/256, maskHash=e5262fa7b0214741)
+    |................|
+    |......_##_......|
+    |...._######_....|
+    |....^^.##.^^....|
+    |.......##.......|
+    |.......__.......|
+    |.......__.......|
+    |................|
+CurrentParser: icon=0x11 dir=45 dist=65535m bars=15 cam=false street="Ynez Rd"
+--- EXTRAS ---
+  android.appInfo [ApplicationInfo] = ApplicationInfo{c310766 com.google.android.apps.maps}
+  android.car.EXTENSIONS [Bundle] = Bundle{
+    action_icon [Integer] = 0
+    action_icon.night [Integer] = 0
+    android.largeIcon [Bitmap] = Bitmap(256x256, fg=36/256, maskHash=e5262fa7b0214741)
+    |................|
+    |......_##_......|
+    |...._######_....|
+    |....^^.##.^^....|
+    |.......##.......|
+    |.......__.......|
+    |.......__.......|
+    |................|
+    android.text [String] = 
+    android.text.night [null] = null
+    android.title [String] = toward Ynez Rd
+    android.title.night [null] = null
+    app_color [Integer] = -16749201
+    app_night_color [Integer] = -16749201
+    com.google.android.gms.car.support.CarNavExtender.EXTENDED [Boolean] = true
+    content_id [null] = null
+    content_intent [Intent] = Intent { dat=google.maps: cmp=com.google.android.apps.maps/com.google.android.apps.gmm.car.GmmCarProjectionService }
+    content_pending_intent [null] = null
+    heads_up_visibility [Boolean] = false
+    ignore_in_stream [Boolean] = true
+    stream_visibility [Boolean] = true
+    sub_text [SpannableString] = Arrive at 2:37 PM
+    sub_text.night [null] = null
+    type [Integer] = 0
+  }
+  android.infoText [null] = null
+  android.largeIcon [Icon] = type=1 Bitmap(126x126, fg=36/256, maskHash=e5262fa7b0214741)
+    |................|
+    |......_##_......|
+    |...._######_....|
+    |....^^.##.^^....|
+    |.......##.......|
+    |.......__.......|
+    |.......__.......|
+    |................|
+  android.ongoingActivityNoti.actionType [Integer] = 1
+  android.ongoingActivityNoti.chipBgColor [Integer] = -1
+  android.ongoingActivityNoti.chipExpandedText [String] = toward Ynez Rd
+  android.ongoingActivityNoti.chipIcon [Icon] = type=1 Bitmap(168x168, fg=36/256, maskHash=e5262fa7b0214741)
+    |................|
+    |......_##_......|
+    |...._######_....|
+    |....^^.##.^^....|
+    |.......##.......|
+    |.......__.......|
+    |.......__.......|
+    |................|
+  android.ongoingActivityNoti.nowbarIcon [Icon] = type=1 Bitmap(168x168, fg=36/256, maskHash=e5262fa7b0214741)
+    |................|
+    |......_##_......|
+    |...._######_....|
+    |....^^.##.^^....|
+    |.......##.......|
+    |.......__.......|
+    |.......__.......|
+    |................|
+  android.ongoingActivityNoti.nowbarPrimaryInfo [String] = toward Ynez Rd
+  android.ongoingActivityNoti.nowbarSecondaryInfo [String] = 
+  android.ongoingActivityNoti.primaryInfo [String] = toward Ynez Rd
+  android.ongoingActivityNoti.secondIcon [Icon] = type=1 Bitmap(168x168, fg=36/256, maskHash=e5262fa7b0214741)
+    |................|
+    |......_##_......|
+    |...._######_....|
+    |....^^.##.^^....|
+    |.......##.......|
+    |.......__.......|
+    |.......__.......|
+    |................|
+  android.ongoingActivityNoti.secondaryInfo [String] = 
+  android.ongoingActivityNoti.style [Integer] = 1
+  android.progress [Integer] = 108
+  android.progressIndeterminate [Boolean] = false
+  android.progressMax [Integer] = 111069
+  android.progressPoints [ArrayList] = []
+  android.progressSegments [ArrayList] = [Bundle{
+      colorInt [Integer] = -3552808
+      id [Integer] = 0
+      length [Integer] = 108
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 44241
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -24576
+      id [Integer] = 0
+      length [Integer] = 4386
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 1797
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -24576
+      id [Integer] = 0
+      length [Integer] = 804
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 5767
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -24576
+      id [Integer] = 0
+      length [Integer] = 1958
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 1058
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -24576
+      id [Integer] = 0
+      length [Integer] = 336
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 50614
+      semanticStyle [Integer] = 0
+    }]
+  android.progressTrackerIcon [Icon] = type=2 resPkg=com.google.android.apps.maps resId=0x7f080631 Bitmap(64x64, fg=208/256, maskHash=c770eea8c599d705)
+    |...__######__...|
+    |._############_.|
+    |_##############_|
+    |################|
+    |################|
+    |^##############^|
+    |.^############^.|
+    |...^^######^^...|
+  android.reduced.images [Boolean] = true
+  android.remoteInputHistory [null] = null
+  android.requestPromotedOngoing [Boolean] = true
+  android.shortCriticalText [String] = 
+  android.showChronometer [Boolean] = false
+  android.showWhen [Boolean] = false
+  android.styledByProgress [Boolean] = false
+  android.subText [String] = Arrive 2:37 PM
+  android.template [String] = android.app.Notification$ProgressStyle
+  android.text [null] = null
+  android.title [SpannableString] = Exit the parking lot toward Ynez Rd
+  androidx.core.app.extra.COMPAT_TEMPLATE [String] = androidx.core.app.NotificationCompat$ProgressStyle
+--- contentView: null ---
+--- bigContentView: null ---
+========================================================
+================ POSTED @ 13:18:46.861 ================
+Pkg: com.google.android.apps.maps | ID: 1 | Tag: null | Key: 0|com.google.android.apps.maps|1|null|10293
+Flags: 0x4016a (Ongoing=true, FGService=true, GroupSummary=false)
+Channel ID: 1_foreground_1
+Category: navigation | Ticker: null
+SmallIcon: type=1 Bitmap(72x72, fg=72/256, maskHash=822ad17e55cda54d) | LargeIcon: null
+CurrentParser: icon=0xb dir=0 dist=65535m bars=15 cam=false street="Rerouting..."
+--- EXTRAS ---
+  android.appInfo [ApplicationInfo] = ApplicationInfo{bd05d25 com.google.android.apps.maps}
+  android.car.EXTENSIONS [Bundle] = Bundle{
+    action_icon [Integer] = 0
+    action_icon.night [Integer] = 0
+    android.largeIcon [null] = null
+    android.text [String] =  
+    android.text.night [null] = null
+    android.title [String] = Rerouting...
+    android.title.night [null] = null
+    app_color [Integer] = -16749201
+    app_night_color [Integer] = -16749201
+    com.google.android.gms.car.support.CarNavExtender.EXTENDED [Boolean] = true
+    content_id [null] = null
+    content_intent [Intent] = Intent { dat=google.maps: cmp=com.google.android.apps.maps/com.google.android.apps.gmm.car.GmmCarProjectionService }
+    content_pending_intent [null] = null
+    heads_up_visibility [Boolean] = false
+    ignore_in_stream [Boolean] = true
+    stream_visibility [Boolean] = true
+    sub_text [String] =  
+    sub_text.night [null] = null
+    type [Integer] = 0
+  }
+  android.infoText [null] = null
+  android.largeIcon [null] = null
+  android.ongoingActivityNoti.actionType [Integer] = 1
+  android.ongoingActivityNoti.chipBgColor [Integer] = -1
+  android.ongoingActivityNoti.chipExpandedText [String] = Rerouting...
+  android.ongoingActivityNoti.nowbarPrimaryInfo [String] = Rerouting...
+  android.ongoingActivityNoti.nowbarSecondaryInfo [String] = 
+  android.ongoingActivityNoti.primaryInfo [String] = Rerouting...
+  android.ongoingActivityNoti.secondaryInfo [String] = 
+  android.ongoingActivityNoti.style [Integer] = 1
+  android.progress [Integer] = 0
+  android.progressIndeterminate [Boolean] = false
+  android.progressMax [Integer] = 111069
+  android.progressPoints [ArrayList] = []
+  android.progressSegments [ArrayList] = [Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 44349
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -24576
+      id [Integer] = 0
+      length [Integer] = 4386
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 1797
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -24576
+      id [Integer] = 0
+      length [Integer] = 804
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 5767
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -24576
+      id [Integer] = 0
+      length [Integer] = 1958
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 1058
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -24576
+      id [Integer] = 0
+      length [Integer] = 336
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 50614
+      semanticStyle [Integer] = 0
+    }]
+  android.progressTrackerIcon [Icon] = type=2 resPkg=com.google.android.apps.maps resId=0x7f080631 Bitmap(64x64, fg=208/256, maskHash=c770eea8c599d705)
+    |...__######__...|
+    |._############_.|
+    |_##############_|
+    |################|
+    |################|
+    |^##############^|
+    |.^############^.|
+    |...^^######^^...|
+  android.reduced.images [Boolean] = true
+  android.remoteInputHistory [null] = null
+  android.requestPromotedOngoing [Boolean] = true
+  android.shortCriticalText [String] = 
+  android.showChronometer [Boolean] = false
+  android.showWhen [Boolean] = false
+  android.styledByProgress [Boolean] = false
+  android.subText [String] = Arrive 
+  android.template [String] = android.app.Notification$ProgressStyle
+  android.text [null] = null
+  android.title [SpannableString] = Rerouting...
+  androidx.core.app.extra.COMPAT_TEMPLATE [String] = androidx.core.app.NotificationCompat$ProgressStyle
+--- contentView: null ---
+--- bigContentView: null ---
+========================================================
+================ POSTED @ 13:18:47.364 ================
+Pkg: com.google.android.apps.maps | ID: 1 | Tag: null | Key: 0|com.google.android.apps.maps|1|null|10293
+Flags: 0x4016a (Ongoing=true, FGService=true, GroupSummary=false)
+Channel ID: 1_foreground_1
+Category: navigation | Ticker: null
+SmallIcon: type=1 Bitmap(168x168, fg=36/256, maskHash=e5262fa7b0214741) | LargeIcon: type=1 Bitmap(126x126, fg=36/256, maskHash=e5262fa7b0214741)
+    |................|
+    |......_##_......|
+    |...._######_....|
+    |....^^.##.^^....|
+    |.......##.......|
+    |.......__.......|
+    |.......__.......|
+    |................|
+CurrentParser: icon=0x11 dir=45 dist=0m bars=1 cam=false street="Ynez Rd"
+--- EXTRAS ---
+  android.appInfo [ApplicationInfo] = ApplicationInfo{7645776 com.google.android.apps.maps}
+  android.car.EXTENSIONS [Bundle] = Bundle{
+    action_icon [Integer] = 0
+    action_icon.night [Integer] = 0
+    android.largeIcon [Bitmap] = Bitmap(256x256, fg=36/256, maskHash=e5262fa7b0214741)
+    |................|
+    |......_##_......|
+    |...._######_....|
+    |....^^.##.^^....|
+    |.......##.......|
+    |.......__.......|
+    |.......__.......|
+    |................|
+    android.text [String] = 0 ft
+    android.text.night [null] = null
+    android.title [String] = toward Ynez Rd
+    android.title.night [null] = null
+    app_color [Integer] = -16749201
+    app_night_color [Integer] = -16749201
+    com.google.android.gms.car.support.CarNavExtender.EXTENDED [Boolean] = true
+    content_id [null] = null
+    content_intent [Intent] = Intent { dat=google.maps: cmp=com.google.android.apps.maps/com.google.android.apps.gmm.car.GmmCarProjectionService }
+    content_pending_intent [null] = null
+    heads_up_visibility [Boolean] = false
+    ignore_in_stream [Boolean] = true
+    stream_visibility [Boolean] = true
+    sub_text [SpannableString] = Arrive at 2:37 PM
+    sub_text.night [null] = null
+    type [Integer] = 0
+  }
+  android.infoText [null] = null
+  android.largeIcon [Icon] = type=1 Bitmap(126x126, fg=36/256, maskHash=e5262fa7b0214741)
+    |................|
+    |......_##_......|
+    |...._######_....|
+    |....^^.##.^^....|
+    |.......##.......|
+    |.......__.......|
+    |.......__.......|
+    |................|
+  android.ongoingActivityNoti.actionType [Integer] = 1
+  android.ongoingActivityNoti.chipBgColor [Integer] = -1
+  android.ongoingActivityNoti.chipExpandedText [String] = 0 ft
+  android.ongoingActivityNoti.chipIcon [Icon] = type=1 Bitmap(168x168, fg=36/256, maskHash=e5262fa7b0214741)
+    |................|
+    |......_##_......|
+    |...._######_....|
+    |....^^.##.^^....|
+    |.......##.......|
+    |.......__.......|
+    |.......__.......|
+    |................|
+  android.ongoingActivityNoti.nowbarIcon [Icon] = type=1 Bitmap(168x168, fg=36/256, maskHash=e5262fa7b0214741)
+    |................|
+    |......_##_......|
+    |...._######_....|
+    |....^^.##.^^....|
+    |.......##.......|
+    |.......__.......|
+    |.......__.......|
+    |................|
+  android.ongoingActivityNoti.nowbarPrimaryInfo [String] = 0 ft
+  android.ongoingActivityNoti.nowbarSecondaryInfo [String] = toward Ynez Rd
+  android.ongoingActivityNoti.primaryInfo [String] = 0 ft
+  android.ongoingActivityNoti.secondIcon [Icon] = type=1 Bitmap(168x168, fg=36/256, maskHash=e5262fa7b0214741)
+    |................|
+    |......_##_......|
+    |...._######_....|
+    |....^^.##.^^....|
+    |.......##.......|
+    |.......__.......|
+    |.......__.......|
+    |................|
+  android.ongoingActivityNoti.secondaryInfo [String] = toward Ynez Rd
+  android.ongoingActivityNoti.style [Integer] = 1
+  android.progress [Integer] = 0
+  android.progressIndeterminate [Boolean] = false
+  android.progressMax [Integer] = 111044
+  android.progressPoints [ArrayList] = []
+  android.progressSegments [ArrayList] = [Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 44325
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -24576
+      id [Integer] = 0
+      length [Integer] = 4386
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 1797
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -24576
+      id [Integer] = 0
+      length [Integer] = 804
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 5767
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -24576
+      id [Integer] = 0
+      length [Integer] = 1958
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 1058
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -24576
+      id [Integer] = 0
+      length [Integer] = 336
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -15772673
+      id [Integer] = 0
+      length [Integer] = 50613
+      semanticStyle [Integer] = 0
+    }]
+  android.progressTrackerIcon [Icon] = type=2 resPkg=com.google.android.apps.maps resId=0x7f080631 Bitmap(64x64, fg=208/256, maskHash=c770eea8c599d705)
+    |...__######__...|
+    |._############_.|
+    |_##############_|
+    |################|
+    |################|
+    |^##############^|
+    |.^############^.|
+    |...^^######^^...|
+  android.reduced.images [Boolean] = true
+  android.remoteInputHistory [null] = null
+  android.requestPromotedOngoing [Boolean] = true
+  android.shortCriticalText [String] = 
+  android.showChronometer [Boolean] = false
+  android.showWhen [Boolean] = false
+  android.styledByProgress [Boolean] = false
+  android.subText [String] = Arrive 2:37 PM
+  android.template [String] = android.app.Notification$ProgressStyle
+  android.text [null] = null
+  android.title [SpannableString] = Exit the parking lot toward Ynez Rd
+  androidx.core.app.extra.COMPAT_TEMPLATE [String] = androidx.core.app.NotificationCompat$ProgressStyle
+--- contentView: null ---
+--- bigContentView: null ---
+========================================================
+================ POSTED @ 13:18:47.859 ================
+Pkg: com.google.android.apps.maps | ID: 1 | Tag: null | Key: 0|com.google.android.apps.maps|1|null|10293
+Flags: 0x4016a (Ongoing=true, FGService=true, GroupSummary=false)
+Channel ID: 1_foreground_1
+Category: navigation | Ticker: null
+SmallIcon: type=1 Bitmap(168x168, fg=66/256, maskHash=a0620324d8e66e07) | LargeIcon: type=1 Bitmap(126x126, fg=66/256, maskHash=a0620324d8e66e07)
+    |................|
+    |......_#####_...|
+    |.....##....^##..|
+    |.._..##._...##..|
+    |..##_####^..##..|
+    |...^###^....##..|
+    |.....^......##..|
+    |................|
+CurrentParser: icon=0x1f dir=180 dist=15m bars=1 cam=false street="Make a U-turn"
+--- EXTRAS ---
+  android.appInfo [ApplicationInfo] = ApplicationInfo{6f0b129 com.google.android.apps.maps}
+  android.car.EXTENSIONS [Bundle] = Bundle{
+    action_icon [Integer] = 0
+    action_icon.night [Integer] = 0
+    android.largeIcon [Bitmap] = Bitmap(256x256, fg=66/256, maskHash=a0620324d8e66e07)
+    |................|
+    |......_#####_...|
+    |.....##....^##..|
+    |.._..##._...##..|
+    |..##_####^..##..|
+    |...^###^....##..|
+    |.....^......##..|
+    |................|
+    android.text [String] = 50 ft
+    android.text.night [null] = null
+    android.title [String] = Make a U-turn
+    android.title.night [null] = null
+    app_color [Integer] = -16749201
+    app_night_color [Integer] = -16749201
+    com.google.android.gms.car.support.CarNavExtender.EXTENDED [Boolean] = true
+    content_id [null] = null
+    content_intent [Intent] = Intent { dat=google.maps: cmp=com.google.android.apps.maps/com.google.android.apps.gmm.car.GmmCarProjectionService }
+    content_pending_intent [null] = null
+    heads_up_visibility [Boolean] = false
+    ignore_in_stream [Boolean] = true
+    stream_visibility [Boolean] = true
+    sub_text [SpannableString] = Arrive at 2:37 PM
+    sub_text.night [null] = null
+    type [Integer] = 0
+  }
+  android.infoText [null] = null
+  android.largeIcon [Icon] = type=1 Bitmap(126x126, fg=66/256, maskHash=a0620324d8e66e07)
+    |................|
+
+
+
+
+
+
+
+
+================ POSTED @ 20:33:29.265 ================
+Pkg: com.google.android.apps.maps | ID: 1 | Tag: null | Key: 0|com.google.android.apps.maps|1|null|10293
+Flags: 0x4016a (Ongoing=true, FGService=true, GroupSummary=false)
+Channel ID: 1_foreground_1
+Category: navigation | Ticker: null
+SmallIcon: type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116) | LargeIcon: type=1 Bitmap(126x126, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+CurrentParser: icon=0xd dir=270 dist=91m bars=3 cam=false street="Vía Cali"
+--- EXTRAS ---
+  android.appInfo [ApplicationInfo] = ApplicationInfo{c199971 com.google.android.apps.maps}
+  android.car.EXTENSIONS [Bundle] = Bundle{
+    action_icon [Integer] = 0
+    action_icon.night [Integer] = 0
+    android.largeIcon [Bitmap] = Bitmap(256x256, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+    android.text [String] = 300 ft
+    android.text.night [null] = null
+    android.title [String] = Vía Cali
+    android.title.night [null] = null
+    app_color [Integer] = -16749201
+    app_night_color [Integer] = -16749201
+    com.google.android.gms.car.support.CarNavExtender.EXTENDED [Boolean] = true
+    content_id [null] = null
+    content_intent [Intent] = Intent { dat=google.maps: cmp=com.google.android.apps.maps/com.google.android.apps.gmm.car.GmmCarProjectionService }
+    content_pending_intent [null] = null
+    heads_up_visibility [Boolean] = false
+    ignore_in_stream [Boolean] = true
+    stream_visibility [Boolean] = true
+    sub_text [SpannableString] = Arrive at 8:33 PM
+    sub_text.night [null] = null
+    type [Integer] = 0
+  }
+  android.infoText [null] = null
+  android.largeIcon [Icon] = type=1 Bitmap(126x126, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.actionType [Integer] = 1
+  android.ongoingActivityNoti.chipBgColor [Integer] = -16777216
+  android.ongoingActivityNoti.chipExpandedText [String] = 300 ft
+  android.ongoingActivityNoti.chipIcon [Icon] = type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.nowbarIcon [Icon] = type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.nowbarPrimaryInfo [String] = 300 ft
+  android.ongoingActivityNoti.nowbarSecondaryInfo [String] = Vía Cali
+  android.ongoingActivityNoti.primaryInfo [String] = 300 ft
+  android.ongoingActivityNoti.secondIcon [Icon] = type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.secondaryInfo [String] = Vía Cali
+  android.ongoingActivityNoti.style [Integer] = 1
+  android.progress [Integer] = 3615
+  android.progressIndeterminate [Boolean] = false
+  android.progressMax [Integer] = 3834
+  android.progressPoints [ArrayList] = []
+  android.progressSegments [ArrayList] = [Bundle{
+      colorInt [Integer] = -9276814
+      id [Integer] = 0
+      length [Integer] = 3615
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -16731905
+      id [Integer] = 0
+      length [Integer] = 219
+      semanticStyle [Integer] = 0
+    }]
+  android.progressTrackerIcon [Icon] = type=2 resPkg=com.google.android.apps.maps resId=0x7f080631 Bitmap(64x64, fg=208/256, maskHash=c770eea8c599d705)
+    |...__######__...|
+    |._############_.|
+    |_##############_|
+    |################|
+    |################|
+    |^##############^|
+    |.^############^.|
+    |...^^######^^...|
+  android.reduced.images [Boolean] = true
+  android.remoteInputHistory [null] = null
+  android.requestPromotedOngoing [Boolean] = true
+  android.shortCriticalText [String] = 300 ft
+  android.showChronometer [Boolean] = false
+  android.showWhen [Boolean] = false
+  android.styledByProgress [Boolean] = false
+  android.subText [String] = Arrive 8:33 PM
+  android.template [String] = android.app.Notification$ProgressStyle
+  android.text [null] = null
+  android.title [SpannableString] = 300 ft · Turn left onto Vía Cali
+  androidx.core.app.extra.COMPAT_TEMPLATE [String] = androidx.core.app.NotificationCompat$ProgressStyle
+--- contentView: null ---
+--- bigContentView: null ---
+========================================================
+================ POSTED @ 20:33:30.266 ================
+Pkg: com.google.android.apps.maps | ID: 1 | Tag: null | Key: 0|com.google.android.apps.maps|1|null|10293
+Flags: 0x4016a (Ongoing=true, FGService=true, GroupSummary=false)
+Channel ID: 1_foreground_1
+Category: navigation | Ticker: null
+SmallIcon: type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116) | LargeIcon: type=1 Bitmap(126x126, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+CurrentParser: icon=0xd dir=270 dist=76m bars=3 cam=false street="Vía Cali"
+--- EXTRAS ---
+  android.appInfo [ApplicationInfo] = ApplicationInfo{5e58642 com.google.android.apps.maps}
+  android.car.EXTENSIONS [Bundle] = Bundle{
+    action_icon [Integer] = 0
+    action_icon.night [Integer] = 0
+    android.largeIcon [Bitmap] = Bitmap(256x256, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+    android.text [String] = 250 ft
+    android.text.night [null] = null
+    android.title [String] = Vía Cali
+    android.title.night [null] = null
+    app_color [Integer] = -16749201
+    app_night_color [Integer] = -16749201
+    com.google.android.gms.car.support.CarNavExtender.EXTENDED [Boolean] = true
+    content_id [null] = null
+    content_intent [Intent] = Intent { dat=google.maps: cmp=com.google.android.apps.maps/com.google.android.apps.gmm.car.GmmCarProjectionService }
+    content_pending_intent [null] = null
+    heads_up_visibility [Boolean] = false
+    ignore_in_stream [Boolean] = true
+    stream_visibility [Boolean] = true
+    sub_text [SpannableString] = Arrive at 8:33 PM
+    sub_text.night [null] = null
+    type [Integer] = 0
+  }
+  android.infoText [null] = null
+  android.largeIcon [Icon] = type=1 Bitmap(126x126, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.actionType [Integer] = 1
+  android.ongoingActivityNoti.chipBgColor [Integer] = -16777216
+  android.ongoingActivityNoti.chipExpandedText [String] = 250 ft
+  android.ongoingActivityNoti.chipIcon [Icon] = type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.nowbarIcon [Icon] = type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.nowbarPrimaryInfo [String] = 250 ft
+  android.ongoingActivityNoti.nowbarSecondaryInfo [String] = Vía Cali
+  android.ongoingActivityNoti.primaryInfo [String] = 250 ft
+  android.ongoingActivityNoti.secondIcon [Icon] = type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.secondaryInfo [String] = Vía Cali
+  android.ongoingActivityNoti.style [Integer] = 1
+  android.progress [Integer] = 3630
+  android.progressIndeterminate [Boolean] = false
+  android.progressMax [Integer] = 3834
+  android.progressPoints [ArrayList] = []
+  android.progressSegments [ArrayList] = [Bundle{
+      colorInt [Integer] = -9276814
+      id [Integer] = 0
+      length [Integer] = 3630
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -16731905
+      id [Integer] = 0
+      length [Integer] = 204
+      semanticStyle [Integer] = 0
+    }]
+  android.progressTrackerIcon [Icon] = type=2 resPkg=com.google.android.apps.maps resId=0x7f080631 Bitmap(64x64, fg=208/256, maskHash=c770eea8c599d705)
+    |...__######__...|
+    |._############_.|
+    |_##############_|
+    |################|
+    |################|
+    |^##############^|
+    |.^############^.|
+    |...^^######^^...|
+  android.reduced.images [Boolean] = true
+  android.remoteInputHistory [null] = null
+  android.requestPromotedOngoing [Boolean] = true
+  android.shortCriticalText [String] = 250 ft
+  android.showChronometer [Boolean] = false
+  android.showWhen [Boolean] = false
+  android.styledByProgress [Boolean] = false
+  android.subText [String] = Arrive 8:33 PM
+  android.template [String] = android.app.Notification$ProgressStyle
+  android.text [null] = null
+  android.title [SpannableString] = 250 ft · Turn left onto Vía Cali
+  androidx.core.app.extra.COMPAT_TEMPLATE [String] = androidx.core.app.NotificationCompat$ProgressStyle
+--- contentView: null ---
+--- bigContentView: null ---
+========================================================
+================ POSTED @ 20:33:32.039 ================
+Pkg: com.google.android.apps.maps | ID: 1 | Tag: null | Key: 0|com.google.android.apps.maps|1|null|10293
+Flags: 0x4016a (Ongoing=true, FGService=true, GroupSummary=false)
+Channel ID: 1_foreground_1
+Category: navigation | Ticker: null
+SmallIcon: type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116) | LargeIcon: type=1 Bitmap(126x126, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+CurrentParser: icon=0xd dir=270 dist=61m bars=2 cam=false street="Vía Cali"
+--- EXTRAS ---
+  android.appInfo [ApplicationInfo] = ApplicationInfo{c2da68f com.google.android.apps.maps}
+  android.car.EXTENSIONS [Bundle] = Bundle{
+    action_icon [Integer] = 0
+    action_icon.night [Integer] = 0
+    android.largeIcon [Bitmap] = Bitmap(256x256, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+    android.text [String] = 200 ft
+    android.text.night [null] = null
+    android.title [String] = Vía Cali
+    android.title.night [null] = null
+    app_color [Integer] = -16749201
+    app_night_color [Integer] = -16749201
+    com.google.android.gms.car.support.CarNavExtender.EXTENDED [Boolean] = true
+    content_id [null] = null
+    content_intent [Intent] = Intent { dat=google.maps: cmp=com.google.android.apps.maps/com.google.android.apps.gmm.car.GmmCarProjectionService }
+    content_pending_intent [null] = null
+    heads_up_visibility [Boolean] = false
+    ignore_in_stream [Boolean] = true
+    stream_visibility [Boolean] = true
+    sub_text [SpannableString] = Arrive at 8:33 PM
+    sub_text.night [null] = null
+    type [Integer] = 0
+  }
+  android.infoText [null] = null
+  android.largeIcon [Icon] = type=1 Bitmap(126x126, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.actionType [Integer] = 1
+  android.ongoingActivityNoti.chipBgColor [Integer] = -16777216
+  android.ongoingActivityNoti.chipExpandedText [String] = 200 ft
+  android.ongoingActivityNoti.chipIcon [Icon] = type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.nowbarIcon [Icon] = type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.nowbarPrimaryInfo [String] = 200 ft
+  android.ongoingActivityNoti.nowbarSecondaryInfo [String] = Vía Cali
+  android.ongoingActivityNoti.primaryInfo [String] = 200 ft
+  android.ongoingActivityNoti.secondIcon [Icon] = type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.secondaryInfo [String] = Vía Cali
+  android.ongoingActivityNoti.style [Integer] = 1
+  android.progress [Integer] = 3654
+  android.progressIndeterminate [Boolean] = false
+  android.progressMax [Integer] = 3834
+  android.progressPoints [ArrayList] = []
+  android.progressSegments [ArrayList] = [Bundle{
+      colorInt [Integer] = -9276814
+      id [Integer] = 0
+      length [Integer] = 3654
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -16731905
+      id [Integer] = 0
+      length [Integer] = 180
+      semanticStyle [Integer] = 0
+    }]
+  android.progressTrackerIcon [Icon] = type=2 resPkg=com.google.android.apps.maps resId=0x7f080631 Bitmap(64x64, fg=208/256, maskHash=c770eea8c599d705)
+    |...__######__...|
+    |._############_.|
+    |_##############_|
+    |################|
+    |################|
+    |^##############^|
+    |.^############^.|
+    |...^^######^^...|
+  android.reduced.images [Boolean] = true
+  android.remoteInputHistory [null] = null
+  android.requestPromotedOngoing [Boolean] = true
+  android.shortCriticalText [String] = 200 ft
+  android.showChronometer [Boolean] = false
+  android.showWhen [Boolean] = false
+  android.styledByProgress [Boolean] = false
+  android.subText [String] = Arrive 8:33 PM
+  android.template [String] = android.app.Notification$ProgressStyle
+  android.text [null] = null
+  android.title [SpannableString] = 200 ft · Turn left onto Vía Cali
+  androidx.core.app.extra.COMPAT_TEMPLATE [String] = androidx.core.app.NotificationCompat$ProgressStyle
+--- contentView: null ---
+--- bigContentView: null ---
+========================================================
+================ POSTED @ 20:33:33.039 ================
+Pkg: com.google.android.apps.maps | ID: 1 | Tag: null | Key: 0|com.google.android.apps.maps|1|null|10293
+Flags: 0x4016a (Ongoing=true, FGService=true, GroupSummary=false)
+Channel ID: 1_foreground_1
+Category: navigation | Ticker: null
+SmallIcon: type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116) | LargeIcon: type=1 Bitmap(126x126, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+CurrentParser: icon=0xd dir=270 dist=46m bars=2 cam=false street="Vía Cali"
+--- EXTRAS ---
+  android.appInfo [ApplicationInfo] = ApplicationInfo{b1a2168 com.google.android.apps.maps}
+  android.car.EXTENSIONS [Bundle] = Bundle{
+    action_icon [Integer] = 0
+    action_icon.night [Integer] = 0
+    android.largeIcon [Bitmap] = Bitmap(256x256, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+    android.text [String] = 150 ft
+    android.text.night [null] = null
+    android.title [String] = Vía Cali
+    android.title.night [null] = null
+    app_color [Integer] = -16749201
+    app_night_color [Integer] = -16749201
+    com.google.android.gms.car.support.CarNavExtender.EXTENDED [Boolean] = true
+    content_id [null] = null
+    content_intent [Intent] = Intent { dat=google.maps: cmp=com.google.android.apps.maps/com.google.android.apps.gmm.car.GmmCarProjectionService }
+    content_pending_intent [null] = null
+    heads_up_visibility [Boolean] = false
+    ignore_in_stream [Boolean] = true
+    stream_visibility [Boolean] = true
+    sub_text [SpannableString] = Arrive at 8:33 PM
+    sub_text.night [null] = null
+    type [Integer] = 0
+  }
+  android.infoText [null] = null
+  android.largeIcon [Icon] = type=1 Bitmap(126x126, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.actionType [Integer] = 1
+  android.ongoingActivityNoti.chipBgColor [Integer] = -16777216
+  android.ongoingActivityNoti.chipExpandedText [String] = 150 ft
+  android.ongoingActivityNoti.chipIcon [Icon] = type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.nowbarIcon [Icon] = type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.nowbarPrimaryInfo [String] = 150 ft
+  android.ongoingActivityNoti.nowbarSecondaryInfo [String] = Vía Cali
+  android.ongoingActivityNoti.primaryInfo [String] = 150 ft
+  android.ongoingActivityNoti.secondIcon [Icon] = type=1 Bitmap(168x168, fg=53/256, maskHash=9bd879202786b116)
+    |................|
+    |...._#_.........|
+    |.._###______....|
+    |.^###^^^^^^^##..|
+    |...^##_......##.|
+    |.............##.|
+    |.............##.|
+    |................|
+  android.ongoingActivityNoti.secondaryInfo [String] = Vía Cali
+  android.ongoingActivityNoti.style [Integer] = 1
+  android.progress [Integer] = 3667
+  android.progressIndeterminate [Boolean] = false
+  android.progressMax [Integer] = 3834
+  android.progressPoints [ArrayList] = []
+  android.progressSegments [ArrayList] = [Bundle{
+      colorInt [Integer] = -9276814
+      id [Integer] = 0
+      length [Integer] = 3667
+      semanticStyle [Integer] = 0
+    }, Bundle{
+      colorInt [Integer] = -16731905
+      id [Integer] = 0
+      length [Integer] = 167
+      semanticStyle [Integer] = 0
+    }]
+  android.progressTrackerIcon [Icon] = type=2 resPkg=com.google.android.apps.maps resId=0x7f080631 Bitmap(64x64, fg=208/256, maskHash=c770eea8c599d705)
+    |...__######__...|
+    |._############_.|
+    |_##############_|
+    |################|
+    |################|
+    |^##############^|
+    |.^############^.|
+    |...^^######^^...|
+  android.reduced.images [Bool

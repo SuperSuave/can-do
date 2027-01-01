@@ -121,6 +121,68 @@ public class DrivingExtrasUnitTest {
     }
 
     @Test
+    public void navParser_realDeviceLogCaptures_parkingLotExitUturnAndUtf8Street() {
+        // Real log capture: "Exit the parking lot toward Ynez Rd" must NOT trigger highway off-ramp 0x11
+        NavNotificationParser.ParsedNav exitLot = NavNotificationParser.parseRichNavigation(
+            "Exit the parking lot toward Ynez Rd",
+            "",
+            "Arrive 2:37 PM",
+            "toward Ynez Rd",
+            "0\u00a0ft",
+            "toward Ynez Rd",
+            "",
+            NavNotificationParser.ArrowHint.STRAIGHT
+        );
+        assertNotNull(exitLot);
+        assertEquals(NavNotificationParser.ICON_STRAIGHT, exitLot.icon);
+        assertEquals(0, exitLot.directionDeg);
+        assertEquals(0, exitLot.distanceMeters);
+        assertTrue(exitLot.imperial);
+        assertEquals("Ynez Rd", exitLot.street);
+
+        // Real log capture: "Make a U-turn" with 50 ft non-breaking space
+        NavNotificationParser.ParsedNav uturn = NavNotificationParser.parseRichNavigation(
+            "50\u00a0ft · Make a U-turn",
+            "",
+            "Arrive 2:38 PM",
+            "Make a U-turn",
+            "50\u00a0ft",
+            "50\u00a0ft",
+            "Make a U-turn",
+            NavNotificationParser.ArrowHint.UTURN_LEFT
+        );
+        assertNotNull(uturn);
+        assertEquals(NavNotificationParser.ICON_UTURN_LEFT, uturn.icon);
+        assertEquals(180, uturn.directionDeg);
+        assertEquals(15, uturn.distanceMeters);
+        assertTrue(uturn.imperial);
+
+        // Real log capture: accented UTF-8 street name "Vía Cali" and countdown bars
+        NavNotificationParser.ParsedNav viaCali = NavNotificationParser.parseRichNavigation(
+            "150\u00a0ft · Turn left onto Vía Cali",
+            "",
+            "Arrive at 8:33 PM",
+            "Vía Cali",
+            "150\u00a0ft",
+            "150\u00a0ft",
+            "Vía Cali",
+            NavNotificationParser.ArrowHint.LEFT
+        );
+        assertNotNull(viaCali);
+        assertEquals(NavNotificationParser.ICON_TURN_LEFT, viaCali.icon);
+        assertEquals(270, viaCali.directionDeg);
+        assertEquals(46, viaCali.distanceMeters);
+        assertEquals(2, viaCali.barGraph);
+        assertEquals("Vía Cali", viaCali.street);
+        assertTrue(viaCali.imperial);
+        String viaJson = NavNotificationParser.buildNavJson(5001, viaCali);
+        assertTrue(viaJson.contains("\"street\":\"Vía Cali\""));
+
+        // Transient status "Rerouting..." must still be recognized
+        assertTrue(NavNotificationParser.isTransientStatusText("Rerouting...", ""));
+    }
+
+    @Test
     public void navParser_arrowMaskClassifierGeometry() {
         // Straight up-arrow (matching empirical Google Maps LargeIcon silhouette)
         boolean[][] straight = new boolean[16][16];

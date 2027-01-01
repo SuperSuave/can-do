@@ -41,6 +41,11 @@ interface DrivingExtrasPlugin {
   getNavDebugLog(): Promise<{ log: string; count: number }>;
   copyNavDebugLog(): Promise<{ copied: boolean; count: number; chars: number }>;
   clearNavDebugLog(): Promise<{ cleared: boolean }>;
+  reportForwardResult(options: {
+    reqId: number;
+    ok: boolean;
+    detail: string;
+  }): Promise<{ logged: boolean }>;
   addListener(
     eventName: 'bleForwardRaw',
     listenerFunc: (event: BleForwardRawEvent) => void
@@ -127,6 +132,15 @@ export const DrivingExtrasBridge = {
       return Boolean(res?.cleared);
     } catch {
       return false;
+    }
+  },
+
+  async reportForwardResult(reqId: number, ok: boolean, detail: string): Promise<void> {
+    if (!this.isNativeSupported()) return;
+    try {
+      await NativeDrivingExtras.reportForwardResult({ reqId, ok, detail });
+    } catch {
+      // Ignore diagnostic logging failures
     }
   },
 

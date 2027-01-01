@@ -308,3 +308,8 @@ test('CapacitorAppStateStore.saveSettings serializes concurrent writes so Drivin
   assert.equal(saved.lastDeviceId, 'cando-ev6-01');
   assert.equal(saved.paak.enterRssi, -68);
 });
+
+test('DrivingExtrasBridge.reportForwardResult safely no-ops on non-native platforms', async () => {
+  const { DrivingExtrasBridge } = await import('../ble/drivingExtras');
+  await assert.doesNotReject(() => DrivingExtrasBridge.reportForwardResult(5001, false, 'fg_write_err:busy'));
+});

@@ -131,17 +131,20 @@ public class PaakBackgroundService extends Service {
         final String cmdJson;
         final int reqId;
         final boolean expectSync;
+        final boolean keepStateOpen;
         final CanDoBleCommandRunner.Callback callback;
 
         PendingQuickOp(
             String cmdJson,
             int reqId,
             boolean expectSync,
+            boolean keepStateOpen,
             CanDoBleCommandRunner.Callback callback
         ) {
             this.cmdJson = cmdJson;
             this.reqId = reqId;
             this.expectSync = expectSync;
+            this.keepStateOpen = keepStateOpen;
             this.callback = callback;
         }
     }
@@ -150,6 +153,7 @@ public class PaakBackgroundService extends Service {
         final String cmdJson;
         final int reqId;
         final boolean expectSync;
+        final boolean keepStateOpen;
         final CanDoBleCommandRunner.Callback callback;
         final Runnable timeoutRunnable;
         boolean awaitingDisable;
@@ -158,12 +162,14 @@ public class PaakBackgroundService extends Service {
             String cmdJson,
             int reqId,
             boolean expectSync,
+            boolean keepStateOpen,
             CanDoBleCommandRunner.Callback callback,
             Runnable timeoutRunnable
         ) {
             this.cmdJson = cmdJson;
             this.reqId = reqId;
             this.expectSync = expectSync;
+            this.keepStateOpen = keepStateOpen;
             this.callback = callback;
             this.timeoutRunnable = timeoutRunnable;
         }
@@ -176,6 +182,9 @@ public class PaakBackgroundService extends Service {
     private volatile ActiveQuickOp activeQuickOp;
     private boolean stateCharSubscribed = false;
     private boolean stateCharUnsubscribing = false;
+    private boolean awaitingMtuBeforeDiscovery = false;
+    private volatile int negotiatedMtu = 23;
+    private final Runnable mtuFallbackRunnable = this::proceedDiscoveryAfterMtuFallback;
     private final Runnable quickIdleUnsubRunnable = this::unsubscribeQuickStateNow;
     private int abrpParkedIdleCount = 0;
     private long abrpNextAllowedAtMs = 0L;
@@ -273,12 +282,46 @@ public class PaakBackgroundService extends Service {
         boolean expectSync,
         CanDoBleCommandRunner.Callback callback
     ) {
+        return executeOnActiveGattInternal(cmdJson, reqId, expectSync, false, callback);
+    }
+
+    /**
+     * Same as executeOnActiveGatt, but keeps EVENT_STATE open for QUICK_OP_IDLE_UNSUB_MS after
+     * completion so 1 Hz streaming updates (such as HUD navigation) can log ack outcomes without
+     * thrashing CCCD enable/disable between turns.
+     */
+    public static boolean executeStreamingOnActiveGatt(
+        String cmdJson,
+        int reqId,
+        CanDoBleCommandRunner.Callback callback
+    ) {
+        return executeOnActiveGattInternal(cmdJson, reqId, false, true, callback);
+    }
+
+    private static boolean executeOnActiveGattInternal(
+        String cmdJson,
+        int reqId,
+        boolean expectSync,
+        boolean keepStateOpen,
+        CanDoBleCommandRunner.Callback callback
+    ) {
         PaakBackgroundService svc = sInstance;
         if (svc == null || !sRunning || !sConnected || !sAuthenticated || svc.bluetoothGatt == null) {
             return false;
         }
-        svc.mainHandler.post(() -> svc.enqueueQuickOpOnMain(cmdJson, reqId, expectSync, callback));
+        svc.mainHandler.post(() -> svc.enqueueQuickOpOnMain(cmdJson, reqId, expectSync, keepStateOpen, callback));
         return true;
+    }
+
+    public static String getLinkDebugState() {
+        PaakBackgroundService svc = sInstance;
+        if (svc == null) return "bg=null";
+        return "bg(run=" + sRunning
+            + ",conn=" + sConnected
+            + ",auth=" + sAuthenticated
+            + ",gatt=" + (svc.bluetoothGatt != null)
+            + ",mtu=" + svc.negotiatedMtu
+            + ",sub=" + svc.stateCharSubscribed + ")";
     }
 
     public static void notifyDrivingConfigChanged() {
@@ -544,6 +587,21 @@ public class PaakBackgroundService extends Service {
         stopSelf();
     }
 
+    @SuppressLint("MissingPermission")
+    private void proceedDiscoveryAfterMtuFallback() {
+        if (!awaitingMtuBeforeDiscovery) return;
+        awaitingMtuBeforeDiscovery = false;
+        BluetoothGatt g = bluetoothGatt;
+        if (g != null && sConnected) {
+            Log.w(TAG, "MTU callback timed out; proceeding with service discovery (mtu=" + negotiatedMtu + ")");
+            try {
+                g.discoverServices();
+            } catch (Exception e) {
+                Log.w(TAG, "discoverServices failed after MTU timeout", e);
+            }
+        }
+    }
+
     private final BluetoothGattCallback gattCallback = new BluetoothGattCallback() {
         @SuppressLint("MissingPermission")
         @Override
@@ -551,15 +609,32 @@ public class PaakBackgroundService extends Service {
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 sConnected = true;
                 sAuthenticated = false;
-                Log.i(TAG, "Silent background BLE connected; discovering services");
+                negotiatedMtu = 23;
+                awaitingMtuBeforeDiscovery = false;
+                mainHandler.removeCallbacks(mtuFallbackRunnable);
+                Log.i(TAG, "Silent background BLE connected; requesting MTU 247");
                 updateNotification("Connected to " + deviceName + " — authenticating…");
-                gatt.discoverServices();
+                boolean mtuRequested = false;
+                try {
+                    mtuRequested = gatt.requestMtu(247);
+                } catch (Exception e) {
+                    Log.w(TAG, "requestMtu(247) failed; proceeding to service discovery", e);
+                }
+                if (mtuRequested) {
+                    awaitingMtuBeforeDiscovery = true;
+                    mainHandler.postDelayed(mtuFallbackRunnable, 1_200L);
+                } else {
+                    gatt.discoverServices();
+                }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 sConnected = false;
                 sAuthenticated = false;
                 stateCharSubscribed = false;
                 stateCharUnsubscribing = false;
+                awaitingMtuBeforeDiscovery = false;
+                negotiatedMtu = 23;
                 abrpParkedIdleCount = 0;
+                mainHandler.removeCallbacks(mtuFallbackRunnable);
                 mainHandler.removeCallbacks(quickIdleUnsubRunnable);
                 mainHandler.removeCallbacks(bgPollRunnable);
                 failActiveQuickOp("BLE disconnected");
@@ -589,6 +664,22 @@ public class PaakBackgroundService extends Service {
 
         @SuppressLint("MissingPermission")
         @Override
+        public void onMtuChanged(BluetoothGatt gatt, int mtu, int status) {
+            if (status == BluetoothGatt.GATT_SUCCESS && mtu >= 23) {
+                negotiatedMtu = mtu;
+            }
+            Log.i(TAG, "Background BLE MTU changed: mtu=" + mtu + " status=" + status);
+            if (awaitingMtuBeforeDiscovery) {
+                awaitingMtuBeforeDiscovery = false;
+                mainHandler.removeCallbacks(mtuFallbackRunnable);
+                if (sConnected) {
+                    gatt.discoverServices();
+                }
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        @Override
         public void onServicesDiscovered(BluetoothGatt gatt, int status) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 Log.w(TAG, "Service discovery failed: " + status);
@@ -609,11 +700,17 @@ public class PaakBackgroundService extends Service {
             gatt.setCharacteristicNotification(authChar, true);
             BluetoothGattDescriptor cccd = authChar.getDescriptor(CCCD_UUID);
             if (cccd != null) {
+                boolean started;
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                    started = gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                        == android.bluetooth.BluetoothStatusCodes.SUCCESS;
                 } else {
                     cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
-                    gatt.writeDescriptor(cccd);
+                    started = gatt.writeDescriptor(cccd);
+                }
+                if (!started) {
+                    Log.w(TAG, "AUTH CCCD write failed to start; reading AUTH nonce directly");
+                    gatt.readCharacteristic(authChar);
                 }
             } else {
                 gatt.readCharacteristic(authChar);
@@ -638,15 +735,31 @@ public class PaakBackgroundService extends Service {
                             ? quickOpQueue.pollFirst()
                             : null;
                         if (next != null) {
-                            startQuickOpOnMain(next.cmdJson, next.reqId, next.expectSync, next.callback);
+                            startQuickOpOnMain(next.cmdJson, next.reqId, next.expectSync, next.keepStateOpen, next.callback);
                         }
                         return;
                     }
                     ActiveQuickOp op = activeQuickOp;
                     if (op != null && !op.awaitingDisable) {
-                        writeQuickCmdNow(gatt, op);
+                        if (status != BluetoothGatt.GATT_SUCCESS) {
+                            stateCharSubscribed = false;
+                            finishQuickOp(gatt, false, "EVENT_STATE subscribe failed (status=" + status + ")", null);
+                        } else {
+                            writeQuickCmdNow(gatt, op);
+                        }
                     }
                 });
+            }
+        }
+
+        @Override
+        public void onCharacteristicWrite(
+            @NonNull BluetoothGatt gatt,
+            @NonNull BluetoothGattCharacteristic characteristic,
+            int status
+        ) {
+            if (CHAR_CMD_UUID.equals(characteristic.getUuid()) && status != BluetoothGatt.GATT_SUCCESS) {
+                finishQuickOp(gatt, false, "CMD write error (status=" + status + ")", null);
             }
         }
 
@@ -1741,6 +1854,16 @@ public class PaakBackgroundService extends Service {
         boolean expectSync,
         CanDoBleCommandRunner.Callback callback
     ) {
+        enqueueQuickOpOnMain(cmdJson, reqId, expectSync, false, callback);
+    }
+
+    private void enqueueQuickOpOnMain(
+        String cmdJson,
+        int reqId,
+        boolean expectSync,
+        boolean keepStateOpen,
+        CanDoBleCommandRunner.Callback callback
+    ) {
         if (!sConnected || !sAuthenticated || bluetoothGatt == null) {
             if (callback != null) {
                 callback.onComplete(false, "BLE not connected", null);
@@ -1755,10 +1878,10 @@ public class PaakBackgroundService extends Service {
                     dropped.callback.onComplete(false, "Superseded by newer command", null);
                 }
             }
-            quickOpQueue.addLast(new PendingQuickOp(cmdJson, reqId, expectSync, callback));
+            quickOpQueue.addLast(new PendingQuickOp(cmdJson, reqId, expectSync, keepStateOpen, callback));
             return;
         }
-        startQuickOpOnMain(cmdJson, reqId, expectSync, callback);
+        startQuickOpOnMain(cmdJson, reqId, expectSync, keepStateOpen, callback);
     }
 
     @SuppressLint("MissingPermission")
@@ -1766,6 +1889,7 @@ public class PaakBackgroundService extends Service {
         String cmdJson,
         int reqId,
         boolean expectSync,
+        boolean keepStateOpen,
         CanDoBleCommandRunner.Callback callback
     ) {
         BluetoothGatt g = bluetoothGatt;
@@ -1786,7 +1910,7 @@ public class PaakBackgroundService extends Service {
         }
 
         Runnable timeout = () -> finishQuickOp(g, false, "Timed out waiting for ack", null);
-        ActiveQuickOp op = new ActiveQuickOp(cmdJson, reqId, expectSync, callback, timeout);
+        ActiveQuickOp op = new ActiveQuickOp(cmdJson, reqId, expectSync, keepStateOpen, callback, timeout);
         activeQuickOp = op;
         quickStateReassembler.reset();
         mainHandler.postDelayed(timeout, QUICK_OP_TIMEOUT_MS);
@@ -1800,11 +1924,18 @@ public class PaakBackgroundService extends Service {
         BluetoothGattDescriptor cccd = stateChar.getDescriptor(CCCD_UUID);
         if (cccd != null) {
             stateCharSubscribed = true;
+            boolean started;
+            int statusCode = 0;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                statusCode = g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                started = (statusCode == android.bluetooth.BluetoothStatusCodes.SUCCESS);
             } else {
                 cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
-                g.writeDescriptor(cccd);
+                started = g.writeDescriptor(cccd);
+            }
+            if (!started) {
+                stateCharSubscribed = false;
+                finishQuickOp(g, false, "EVENT_STATE CCCD write failed (rc=" + statusCode + ")", null);
             }
         } else {
             stateCharSubscribed = true;
@@ -1821,12 +1952,18 @@ public class PaakBackgroundService extends Service {
             return;
         }
         byte[] payload = op.cmdJson.getBytes(StandardCharsets.UTF_8);
+        boolean started;
+        int statusCode = 0;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            g.writeCharacteristic(cmdChar, payload, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+            statusCode = g.writeCharacteristic(cmdChar, payload, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+            started = (statusCode == android.bluetooth.BluetoothStatusCodes.SUCCESS);
         } else {
             cmdChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
             cmdChar.setValue(payload);
-            g.writeCharacteristic(cmdChar);
+            started = g.writeCharacteristic(cmdChar);
+        }
+        if (!started) {
+            finishQuickOp(g, false, "CMD writeCharacteristic failed (rc=" + statusCode + ", bytes=" + payload.length + ", mtu=" + negotiatedMtu + ")", null);
         }
     }
 
@@ -1870,7 +2007,7 @@ public class PaakBackgroundService extends Service {
             // Drain next queued op on the already-subscribed EVENT_STATE channel if still connected
             PendingQuickOp next = (g != null && sConnected && sAuthenticated) ? quickOpQueue.pollFirst() : null;
             if (next != null) {
-                startQuickOpOnMain(next.cmdJson, next.reqId, next.expectSync, next.callback);
+                startQuickOpOnMain(next.cmdJson, next.reqId, next.expectSync, next.keepStateOpen, next.callback);
                 return;
             }
 
@@ -1892,7 +2029,7 @@ public class PaakBackgroundService extends Service {
             // EVENT_STATE open briefly so rapid updates don't thrash CCCD enable/disable, then
             // unsubscribe so ESP32 returns to low-power STANDBY_FAR.
             if (stateCharSubscribed) {
-                if (op.callback == null && !op.expectSync) {
+                if (op.keepStateOpen || (op.callback == null && !op.expectSync)) {
                     mainHandler.removeCallbacks(quickIdleUnsubRunnable);
                     mainHandler.postDelayed(quickIdleUnsubRunnable, QUICK_OP_IDLE_UNSUB_MS);
                 } else {

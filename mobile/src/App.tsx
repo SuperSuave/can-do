@@ -1975,9 +1975,23 @@ export function App() {
     let removeDrivingForward: (() => Promise<void>) | null = null;
     if (isNative) {
       void DrivingExtrasBridge.addBleForwardListener((ev) => {
-        if (clientRef.current.isAuthenticated && ev.rawJson) {
-          void clientRef.current.sendRawCmdJson(ev.rawJson).catch(() => {});
+        if (!ev.rawJson) {
+          void DrivingExtrasBridge.reportForwardResult(ev.reqId, false, 'empty_payload');
+          return;
         }
+        if (!clientRef.current.isAuthenticated) {
+          void DrivingExtrasBridge.reportForwardResult(ev.reqId, false, 'fg_not_authenticated');
+          return;
+        }
+        void clientRef.current
+          .sendRawCmdJson(ev.rawJson)
+          .then(() => {
+            void DrivingExtrasBridge.reportForwardResult(ev.reqId, true, 'fg_write_ok');
+          })
+          .catch((err) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            void DrivingExtrasBridge.reportForwardResult(ev.reqId, false, `fg_write_err:${msg}`);
+          });
       }).then((unsub) => {
         removeDrivingForward = unsub;
       });

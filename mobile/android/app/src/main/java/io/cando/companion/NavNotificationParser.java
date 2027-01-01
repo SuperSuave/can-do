@@ -64,6 +64,9 @@ public final class NavNotificationParser {
     private static final Pattern RE_UTURN = Pattern.compile("\\b(?:u[- ]?turn|make a u[- ]?turn)\\b");
     private static final Pattern RE_ROUNDABOUT = Pattern.compile("\\b(?:roundabout|rotary|traffic circle)\\b");
     private static final Pattern RE_EXIT = Pattern.compile("\\b(?:exit|off[- ]?ramp|ramp)\\b");
+    private static final Pattern RE_NON_HIGHWAY_EXIT = Pattern.compile(
+        "\\bexit\\s+(?:the\\s+)?(?:parking(?:\\s+(?:lot|garage|structure|area))?|garage|driveway|alley|lot|roundabout|traffic\\s+circle|rotary)\\b"
+    );
     private static final Pattern RE_KEEP_LEFT = Pattern.compile("\\b(?:keep|stay|fork|merge)\\s+left\\b");
     private static final Pattern RE_KEEP_RIGHT = Pattern.compile("\\b(?:keep|stay|fork|merge)\\s+right\\b");
     private static final Pattern RE_SHARP_LEFT = Pattern.compile("\\bsharp\\s+left\\b");
@@ -253,7 +256,7 @@ public final class NavNotificationParser {
                 icon = ICON_ROUNDABOUT_1;
                 dirDeg = 90;
             }
-        } else if (RE_EXIT.matcher(maneuverClause).find() || RE_EXIT.matcher(sCarTitle.toLowerCase(Locale.US)).find()) {
+        } else if (isHighwayExit(maneuverClause) || isHighwayExit(sCarTitle.toLowerCase(Locale.US))) {
             if (RE_WORD_LEFT.matcher(maneuverClause).find()) {
                 icon = ICON_OFFRAMP_LEFT;
                 dirDeg = 315;
@@ -484,6 +487,12 @@ public final class NavNotificationParser {
             }
         }
         return cut >= 0 ? lower.substring(0, cut).trim() : lower;
+    }
+
+    private static boolean isHighwayExit(String lower) {
+        if (lower == null || lower.isEmpty()) return false;
+        String stripped = RE_NON_HIGHWAY_EXIT.matcher(lower).replaceAll(" ");
+        return RE_EXIT.matcher(stripped).find();
     }
 
     private static String chooseCleanStreetName(
