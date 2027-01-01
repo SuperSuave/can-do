@@ -2291,7 +2291,7 @@ export default function App() {
               <span className="hidden sm:inline text-muted/60">•</span>
               <span className="text-muted font-mono text-[11px]">{catalog.can_do_version || 'unknown'}</span>
               <span className="hidden sm:inline text-muted/60">•</span>
-              <span className="text-muted">Community Message Catalog</span>
+              <span className="text-muted">Community Catalog</span>
             </div>
           </div>
         </div>

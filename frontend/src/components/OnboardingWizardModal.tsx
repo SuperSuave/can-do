@@ -38,7 +38,10 @@ import {
 } from '../utils/featureOverrides';
 import { CanBusWiringSection, CanPortHardwareInfo } from './CanBusWiringSection';
 import { VehicleFeatureOverridesSection } from './VehicleFeatureOverridesSection';
+import { useRelays } from './relays/useRelays';
+import { getOnboardingRelayHint } from '../utils/onboardingRelayHint';
 import {
+  Bluetooth,
   Car,
   Cable,
   CheckCircle2,
@@ -112,6 +115,17 @@ export function OnboardingWizardModal({
   });
   const [can0Status, setCan0Status] = useState<CanPortHardwareInfo | null>(null);
   const [can1Status, setCan1Status] = useState<CanPortHardwareInfo | null>(null);
+  const relaySnapshot = useRelays();
+
+  const relayWiringHint = useMemo(
+    () =>
+      getOnboardingRelayHint({
+        topology: canTopology,
+        pairedCount: relaySnapshot?.paired_relays?.length ?? 0,
+        discoveredCount: relaySnapshot?.discovered_relays?.length ?? 0,
+      }),
+    [canTopology, relaySnapshot]
+  );
 
   // Wi-Fi inputs (strictly held in wizard state until Step 6 completion — never switches mid-onboarding)
   const [wifiSsid, setWifiSsid] = useState<string>('');
@@ -667,6 +681,21 @@ export function OnboardingWizardModal({
                     onChangeTopology={setCanTopology}
                     onChangeMitmEnabled={setMitmBridgeEnabled}
                   />
+
+                  <div className="p-3.5 rounded-xl dash-tactile-well flex items-start gap-2.5 text-muted text-xs leading-relaxed">
+                    <Bluetooth className="w-4 h-4 text-accent shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="space-y-1">
+                      <p>
+                        <strong className="text-foreground font-semibold">{relayWiringHint.title}</strong>{' '}
+                        {relayWiringHint.body}
+                      </p>
+                      {relayWiringHint.liveStatus && (
+                        <p className="text-[11px] font-medium text-accent">
+                          {relayWiringHint.liveStatus}
+                        </p>
+                      )}
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -981,7 +1010,7 @@ export function OnboardingWizardModal({
               )}
 
               {/* =========================================================
-              STEP 5: Optional Companions (Mobile App & Home Assistant)
+              STEP 5: Optional Companions (Mobile App, Home Assistant & BLE Relays)
              ========================================================= */}
               {step === 5 && (
                 <div className="space-y-5">
@@ -991,7 +1020,7 @@ export function OnboardingWizardModal({
                       Optional Companions
                     </h3>
                     <p className="text-xs text-muted mt-1">
-                      CAN Do works standalone in your car. Add the mobile app or Home Assistant anytime.
+                      CAN Do works standalone in your car. Add the mobile app, Home Assistant, or a wireless BLE relay anytime.
                     </p>
                   </div>
 
@@ -1012,7 +1041,7 @@ export function OnboardingWizardModal({
                         <ul className="space-y-2 text-xs text-foreground">
                           <li className="flex items-start gap-2">
                             <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
-                            <span>Phone-as-a-Key walk-up unlock &amp; walk-away lock</span>
+                            <span>Configurable Walk-away lock &amp; walk-up unlock</span>
                           </li>
                           <li className="flex items-start gap-2">
                             <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
@@ -1057,7 +1086,7 @@ export function OnboardingWizardModal({
                         <ul className="space-y-2 text-xs text-foreground">
                           <li className="flex items-start gap-2">
                             <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
-                            <span>Real-time battery, speed, doors &amp; tire pressure</span>
+                            <span>Selectable real-time sensors and actions</span>
                           </li>
                           <li className="flex items-start gap-2">
                             <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
@@ -1081,6 +1110,49 @@ export function OnboardingWizardModal({
                           className="dash-tactile-btn w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-foreground text-xs font-semibold no-underline"
                         >
                           <span>Home Assistant Guide</span>
+                          <ExternalLink className="w-3.5 h-3.5 text-muted" />
+                        </a>
+                      </div>
+                    </div>
+
+                    {/* Remote BLE Relays Card */}
+                    <div className="sm:col-span-2 p-4 rounded-2xl dash-tactile-well flex flex-col gap-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-accent-soft border border-accent/30 flex items-center justify-center text-accent shrink-0">
+                          <Bluetooth className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0">
+                          <h4 className="text-sm font-bold text-foreground">Remote BLE Relays</h4>
+                          <p className="text-[11px] text-muted">Optional wireless CAN bus expansion</p>
+                        </div>
+                      </div>
+
+                      <ul className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs text-foreground">
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
+                          <span>Add buses beyond the 2 local ports (I-CAN, D-CAN, or CAN FD)</span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
+                          <span>Keep M-CAN in-line MITM active while controlling remote climate</span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
+                          <span>Auto-discovers when powered on nearby, with wireless BLE updates</span>
+                        </li>
+                      </ul>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-3 border-t border-separator/70">
+                        <p className="text-[11px] text-muted">
+                          Pair &amp; assign buses in <strong className="text-foreground font-semibold">Settings → Vehicle &amp; Wiring</strong>
+                        </p>
+                        <a
+                          href="https://github.com/SuperSuave/can-do/blob/main/docs/relay_architecture.md"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="dash-tactile-btn w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-foreground text-xs font-semibold no-underline shrink-0"
+                        >
+                          <span>Relay Guide</span>
                           <ExternalLink className="w-3.5 h-3.5 text-muted" />
                         </a>
                       </div>

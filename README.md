@@ -99,6 +99,14 @@ It transforms an ESP32 (such as the ESP32-S3 Dual CAN FD HAT prototype or WiCAN-
 
 ---
 
+## 🔌 Hardware & Plug-and-Play M-CAN Harness
+
+CAN Do runs on **ESP32-S3** dual-CAN hardware (such as the WiCAN-EB-S3 or an ESP32-S3 DevKit with a Dual CAN FD HAT).
+
+* **Easy, no-cut M-CAN MITM wiring:** Features like HUD turn-by-turn navigation, OEM steering-wheel/star button blocking, and collision-free command injection use an **in-line M-CAN bridge (MITM)** across `CAN0` and `CAN1`. If you want a clean, reversible install without cutting or splicing factory vehicle wires, use the **[Electroniq Buttons Hyundai/Kia CAN-to-OBD Wiring Harness](https://electroniqbuttons.com/products/hyundai-kia-can-to-obd-dongle-pre-order)** — it plugs inline into the M-CAN connector and routes both sides straight to your CAN Do module.
+
+---
+
 ## 🚀 Getting Started
 
 ### 1. Catalog & Automation Builder (`frontend/`)

@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   Cable,
   CheckCircle2,
+  ExternalLink,
   HelpCircle,
   Lock,
   Radio,
@@ -42,6 +43,9 @@ import {
   isFdBus,
   isMitmEligible,
 } from '../utils/busTopology';
+
+const MCAN_MITM_HARNESS_URL =
+  'https://electroniqbuttons.com/products/hyundai-kia-can-to-obd-dongle-pre-order';
 
 export interface CanPortHardwareInfo {
   fd_capable?: boolean;
@@ -518,28 +522,56 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
 
             <div className="flex items-start gap-2 px-2.5 py-2 rounded-lg bg-warning-soft/60 border border-warning/40 text-[11px] text-warning-soft-foreground">
               <ShieldAlert className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5" />
-              <span className="leading-relaxed">{MITM_UNCUT_BUS_WARNING}</span>
+              <span className="leading-relaxed">
+                {MITM_UNCUT_BUS_WARNING}{' '}
+                <a
+                  href={MCAN_MITM_HARNESS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-0.5 font-semibold text-foreground underline underline-offset-2 hover:text-accent transition-colors"
+                >
+                  <span>Plug-and-play M-CAN harness (no wire cutting)</span>
+                  <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                </a>
+              </span>
             </div>
           </div>
         )
       ) : (
-        <div className="rounded-xl dash-tactile-well px-3.5 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Lock className="w-4 h-4 text-muted shrink-0" />
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-foreground/80">In-line bridge (MITM)</div>
-              <div className="text-[11px] text-muted">{MITM_MISMATCH_LOCK_REASON}</div>
+        <div className="rounded-xl dash-tactile-well px-3.5 py-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Lock className="w-4 h-4 text-muted shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-foreground/80">In-line bridge (MITM)</div>
+                <div className="text-[11px] text-muted">{MITM_MISMATCH_LOCK_REASON}</div>
+              </div>
             </div>
+            <Switch
+              aria-label="In-line bridge unavailable"
+              isSelected={false}
+              isDisabled={true}
+            >
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch>
           </div>
-          <Switch
-            aria-label="In-line bridge unavailable"
-            isSelected={false}
-            isDisabled={true}
-          >
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-          </Switch>
+
+          <div className="pt-2.5 border-t border-separator/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+            <span>
+              Want M-CAN MITM without cutting factory wires?
+            </span>
+            <a
+              href={MCAN_MITM_HARNESS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold text-accent hover:underline underline-offset-2 shrink-0"
+            >
+              <span>Electroniq Buttons plug-and-play harness</span>
+              <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+            </a>
+          </div>
         </div>
       )}
 
