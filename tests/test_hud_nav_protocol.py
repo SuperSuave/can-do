@@ -341,6 +341,37 @@ class TestHudNavProtocol(unittest.TestCase):
         self.assertIn("ICON_ROUNDABOUT_1 = 0x1B;", parser_java)
         self.assertIn("ICON_UTURN_LEFT = 0x1F;", parser_java)
 
+    def test_firmware_isotp_settle_order_and_hud_status_diagnostics(self) -> None:
+        """Verify 0x4CC transmits and settles before 0x6E7/0x6DF ISO-TP and results/HUD mode are tracked."""
+        hud_c = (REPO_ROOT / "firmware" / "main" / "subsystems" / "hud_nav.c").read_text(encoding="utf-8")
+        hud_h = (REPO_ROOT / "firmware" / "main" / "subsystems" / "hud_nav.h").read_text(encoding="utf-8")
+        api_cpp = (REPO_ROOT / "firmware" / "main" / "net" / "api.cpp").read_text(encoding="utf-8")
+
+        # 0x6E7/0x6DF must wait for active 0x4CC settle ticks and run after periodic can_send(0x4CC)
+        self.assertIn("HUD_NAV_ISOTP_SETTLE_TICKS", hud_c)
+        self.assertIn("HUD_NAV_ISOTP_HUD_FC_TIMEOUT_US", hud_c)
+        self.assertIn("complete_inflight_isotp_unlocked", hud_c)
+        self.assertIn("isotp_tx_result(&s_nav_isotp)", hud_c)
+        self.assertIn("HUD_NAV_EGMP_HUD_CFG_ID", hud_c)
+        self.assertIn("0x660U", hud_c)
+
+        tick_start = hud_c.index("void hud_nav_tick_100ms(void)")
+        tick_end = hud_c.index("void hud_nav_rx(", tick_start)
+        tick_body = hud_c[tick_start:tick_end]
+        tbt_send_pos = tick_body.index("can_send(HUD_NAV_TARGET_BUS, &tbt_frame")
+        post_send_isotp_pos = tick_body.rindex("service_pending_isotp_unlocked();")
+        self.assertGreater(
+            post_send_isotp_pos,
+            tbt_send_pos,
+            "Active hud_nav_tick_100ms must transmit 0x4CC before dispatching 0x6E7/0x6DF ISO-TP",
+        )
+
+        # Diagnostics exposed in hud_nav_status_t and GET /api/nav
+        for field in ("mitm_active", "hud_mode_status", "clu_isotp_result", "hud_isotp_result"):
+            self.assertIn(field, hud_h)
+        for key in ('"mitm_active"', '"hud_mode"', '"clu_isotp_result"', '"hud_isotp_result"'):
+            self.assertIn(key, api_cpp)
+
 
 if __name__ == "__main__":
     unittest.main()

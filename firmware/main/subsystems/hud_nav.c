@@ -23,8 +23,9 @@
 #define HUD_NAV_EGMP_CLU_PE14_ID        0x642U // CLU_PE_E_14 (advanced junction/pattern guidance)
 #define HUD_NAV_EGMP_THEME_ID           0x644U // THEME_E_01 (TBT color theme; passed through to preserve drive-mode theme)
 
-// AR-HUD ADASIS v2.3 Electronic Horizon handshake & stream IDs (EV6 Micom FUN_0007417c / FUN_000cfcd8)
-#define HUD_NAV_EGMP_HUD_STATUS_ID      0x661U // HUD status RX; D3..D4 LE = HUD_REQUIRED_ADASMAP_MSG
+// HUD status & AR-HUD ADASIS v2.3 Electronic Horizon handshake/stream IDs
+#define HUD_NAV_EGMP_HUD_CFG_ID         0x660U // HUD status RX; D2[1:0] = Enable (0=Off, 1=On)
+#define HUD_NAV_EGMP_HUD_STATUS_ID      0x661U // HUD mode/AR RX; D0[2:0] = Mode (1=Off,2=Std,3=AR), D3..D4 LE = ADASMAP
 #define HUD_NAV_EGMP_V23_POS_ID         0x4B4U // V2_3_POS_PE (live position/offset along route)
 #define HUD_NAV_EGMP_V23_PATH_ID        0x4B5U // V2_3_PATH_PE_00 (path geometry, turn angle, lanes, slope)
 #define HUD_NAV_EGMP_V23_META_ID        0x4B8U // V2_3_META_E
@@ -39,8 +40,9 @@
 #define HUD_NAV_EGMP_V23_PROSH_SUB_ID   0x4DCU // V2_3_PROSHORT_SUB_E
 #define HUD_NAV_EGMP_V23_PROLN_SUB_ID   0x4DEU // V2_3_PROLONG_SUB_E
 
-#define HUD_FACTORY_ROUTE_STALE_US      3000000LL // 3s without active factory 0x4CC -> assume idle
-#define HUD_AR_HUD_STALE_US             5000000LL // 5s without 0x661 -> stale
+#define HUD_FACTORY_ROUTE_STALE_US      3000000LL  // 3s without active factory 0x4CC -> assume idle
+#define HUD_AR_HUD_STALE_US             5000000LL  // 5s without 0x661 -> stale
+#define HUD_STATUS_STALE_US             10000000LL // 10s without 0x660/0x661 -> stale
 
 // Mirrored E-GMP M-CAN ISO-TP channels (Cluster + HUD)
 #define HUD_NAV_EGMP_TEXT_CLU_TX_ID     0x6E7U // Crossroad/Dest text -> Cluster (opcode 0xF0/0xF2/0xF4)
@@ -52,6 +54,12 @@
 #define HUD_NAV_EGMP_LANE_HUD_TX_ID     0x681U // 81-byte 0xF1 lane guidance -> HUD (mirrored)
 #define HUD_NAV_EGMP_LANE_HUD_FC_ID     0x6AAU // HUD lane flow control
 #define HUD_NAV_EGMP_ISOTP_PADDING      0xAAU
+
+// ISO-TP settle & flow-control timeouts (matches track_popup's 3-frame trigger settle & 300ms HUD timeout)
+#define HUD_NAV_ISOTP_SETTLE_TICKS      3U         // Wait 3x 100ms active 0x4CC ticks before sending 0x6E7/0x6DF
+#define HUD_NAV_ISOTP_CLU_FC_TIMEOUT_US 1000000U
+#define HUD_NAV_ISOTP_HUD_FC_TIMEOUT_US 300000U
+#define HUD_NAV_ISOTP_MAX_RETRIES       1U
 
 // Legacy Gen 2 C-CAN IDs (only when explicitly overridden via platform="gen2")
 #define HUD_NAV_GEN2_FRAME_ID           0x562U
@@ -80,13 +88,28 @@
 #define PENDING_CH_CLU                  (1U << 0)
 #define PENDING_CH_HUD                  (1U << 1)
 
+typedef enum {
+    HUD_ISOTP_OP_NONE = 0,
+    HUD_ISOTP_OP_CLEAR_CLU,
+    HUD_ISOTP_OP_CLEAR_HUD,
+    HUD_ISOTP_OP_STREET_CLU,
+    HUD_ISOTP_OP_STREET_HUD,
+    HUD_ISOTP_OP_LANE_CLU,
+    HUD_ISOTP_OP_LANE_HUD,
+} hud_isotp_op_t;
+
 static hud_platform_type_t s_platform = HUD_PLATFORM_EGMP_CANFD;
 static volatile hud_ar_horizon_mode_t s_ar_horizon_mode = HUD_AR_HORIZON_AUTO;
 static volatile bool s_nav_active = false;
 static uint8_t s_clear_frames_remaining = 0U;
+static uint8_t s_active_tbt_ticks = 0U;
 static uint8_t s_alive_counter = 0U;
 
-// Lock-free telemetry sniffed on can_rx_task for AR-HUD / dual-route conflict detection
+// Lock-free telemetry sniffed on can_rx_task for HUD status, AR-HUD & dual-route conflict detection
+static volatile uint8_t s_hud_mode_status = 0U;     // 0x661 D0[2:0]: 1=Disabled, 2=Std, 3=AR
+static volatile uint8_t s_hud_enable_status = 0U;   // 0x660 D2[1:0]: 0=Off, 1=On
+static volatile int64_t s_hud_660_last_seen_us = 0;
+static volatile int64_t s_hud_661_last_seen_us = 0;
 static volatile uint16_t s_ar_hud_adasmap_mask = 0U;
 static volatile int64_t s_ar_hud_last_seen_us = 0;
 static volatile bool s_factory_route_active = false;
@@ -95,8 +118,13 @@ static volatile int64_t s_factory_route_last_us = 0;
 static hud_nav_instruction_t s_current_instruction = {0};
 static char s_active_street_name[HUD_MAX_STREET_CHARS * 4] = {0};
 static char s_pending_street_name[HUD_MAX_STREET_CHARS * 4] = {0};
+static char s_inflight_street_name[HUD_MAX_STREET_CHARS * 4] = {0};
 static uint8_t s_pending_street_mask = 0U;
 static uint8_t s_pending_clear_street_mask = 0U;
+static bool s_street_clu_acked = false;
+static bool s_street_hud_acked = false;
+static uint8_t s_street_clu_retries = 0U;
+static uint8_t s_street_hud_retries = 0U;
 
 // Multi-lane guidance state
 static uint8_t s_active_num_lanes = 0U;
@@ -106,6 +134,17 @@ static uint8_t s_pending_num_lanes = 0U;
 static uint8_t s_pending_lane_directions[HUD_MAX_LANES] = {0};
 static uint8_t s_pending_lane_recommended[HUD_MAX_LANES] = {0};
 static uint8_t s_pending_lane_mask = 0U;
+static uint8_t s_lane_clu_retries = 0U;
+static uint8_t s_lane_hud_retries = 0U;
+
+// In-flight ISO-TP tracking & diagnostics
+static hud_isotp_op_t s_inflight_op = HUD_ISOTP_OP_NONE;
+static uint8_t s_last_clu_isotp_result = (uint8_t)ISOTP_TX_RESULT_IDLE;
+static uint8_t s_last_hud_isotp_result = (uint8_t)ISOTP_TX_RESULT_IDLE;
+static uint16_t s_clu_isotp_ok_count = 0U;
+static uint16_t s_clu_isotp_err_count = 0U;
+static uint16_t s_hud_isotp_ok_count = 0U;
+static uint16_t s_hud_isotp_err_count = 0U;
 
 static SemaphoreHandle_t s_lock = NULL;
 static isotp_tx_t s_nav_isotp;
@@ -215,7 +254,21 @@ static bool should_suppress_adasis_v23_now(int64_t now_us) {
     return is_factory_route_active_now(now_us);
 }
 
+static const char *isotp_result_name(isotp_tx_result_t result) {
+    switch (result) {
+        case ISOTP_TX_RESULT_IDLE: return "idle";
+        case ISOTP_TX_RESULT_IN_PROGRESS: return "in_progress";
+        case ISOTP_TX_RESULT_SUCCESS: return "success";
+        case ISOTP_TX_RESULT_TIMEOUT: return "timeout";
+        case ISOTP_TX_RESULT_OVERFLOW: return "overflow";
+        case ISOTP_TX_RESULT_PROTOCOL_ERROR: return "protocol_error";
+        case ISOTP_TX_RESULT_SEND_ERROR: return "send_error";
+        default: return "unknown";
+    }
+}
+
 static bool start_isotp_on_channel_unlocked(uint32_t tx_id, uint32_t fc_id, uint8_t padding,
+                                            uint32_t fc_timeout_us,
                                             const uint8_t *payload, size_t len) {
     if (isotp_tx_busy(&s_nav_isotp)) {
         return false;
@@ -223,13 +276,15 @@ static bool start_isotp_on_channel_unlocked(uint32_t tx_id, uint32_t fc_id, uint
     s_nav_isotp.config.bus = HUD_NAV_TARGET_BUS;
     s_nav_isotp.config.tx_id = tx_id;
     s_nav_isotp.config.flow_control_id = fc_id;
+    s_nav_isotp.config.flow_control_timeout_us = fc_timeout_us;
     s_nav_isotp.config.padding_byte = padding;
     return isotp_tx_start(&s_nav_isotp, payload, len);
 }
 
-static bool send_street_channel_unlocked(const char *name, uint32_t tx_id, uint32_t fc_id, bool egmp_framed) {
+static bool send_street_channel_unlocked(const char *name, uint32_t tx_id, uint32_t fc_id,
+                                         uint32_t fc_timeout_us, bool egmp_framed) {
     if (!name || name[0] == '\0') {
-        return true;
+        return false;
     }
     utf16_t utf16[HUD_MAX_STREET_CHARS];
     size_t utf16_size = utf8_to_utf16((const utf8_t *)name,
@@ -237,7 +292,7 @@ static bool send_street_channel_unlocked(const char *name, uint32_t tx_id, uint3
                                       utf16,
                                       HUD_MAX_STREET_CHARS);
     if (utf16_size == 0) {
-        return true;
+        return false;
     }
 
     uint8_t payload[1 + HUD_MAX_STREET_CHARS * 2];
@@ -252,11 +307,11 @@ static bool send_street_channel_unlocked(const char *name, uint32_t tx_id, uint3
     }
 
     uint8_t pad = egmp_framed ? HUD_NAV_EGMP_ISOTP_PADDING : 0x00U;
-    return start_isotp_on_channel_unlocked(tx_id, fc_id, pad, payload, offset);
+    return start_isotp_on_channel_unlocked(tx_id, fc_id, pad, fc_timeout_us, payload, offset);
 }
 
 static bool send_lane_channel_unlocked(uint8_t num_lanes, const uint8_t *directions, const uint8_t *recommended,
-                                       uint32_t tx_id, uint32_t fc_id, bool egmp_format) {
+                                       uint32_t tx_id, uint32_t fc_id, uint32_t fc_timeout_us, bool egmp_format) {
     if (num_lanes > HUD_MAX_LANES) {
         num_lanes = HUD_MAX_LANES;
     }
@@ -280,7 +335,7 @@ static bool send_lane_channel_unlocked(uint8_t num_lanes, const uint8_t *directi
             payload[19U + (i * 3U)] = dir;
         }
         return start_isotp_on_channel_unlocked(tx_id, fc_id, HUD_NAV_EGMP_ISOTP_PADDING,
-                                               payload, sizeof(payload));
+                                               fc_timeout_us, payload, sizeof(payload));
     }
 
     // Legacy Gen 2 24-byte 0xF1 payload on 0x6E2 / 0x6C0
@@ -293,56 +348,186 @@ static bool send_lane_channel_unlocked(uint8_t num_lanes, const uint8_t *directi
         payload[4U + i] = (directions && i < num_lanes) ? directions[i] : 0x00U;
         payload[12U + i] = (recommended && i < num_lanes) ? recommended[i] : 0x00U;
     }
-    return start_isotp_on_channel_unlocked(tx_id, fc_id, 0x00U, payload, sizeof(payload));
+    return start_isotp_on_channel_unlocked(tx_id, fc_id, 0x00U, fc_timeout_us, payload, sizeof(payload));
+}
+
+static void complete_inflight_isotp_unlocked(void) {
+    if (s_inflight_op == HUD_ISOTP_OP_NONE || isotp_tx_busy(&s_nav_isotp)) {
+        return;
+    }
+
+    hud_isotp_op_t op = s_inflight_op;
+    s_inflight_op = HUD_ISOTP_OP_NONE;
+    isotp_tx_result_t res = isotp_tx_result(&s_nav_isotp);
+    bool ok = (res == ISOTP_TX_RESULT_SUCCESS);
+
+    switch (op) {
+        case HUD_ISOTP_OP_CLEAR_CLU:
+            s_last_clu_isotp_result = (uint8_t)res;
+            if (ok) {
+                s_clu_isotp_ok_count++;
+            } else {
+                s_clu_isotp_err_count++;
+                ESP_LOGW(TAG, "Cluster crossroad clear ISO-TP (0x6E7) failed: %s", isotp_result_name(res));
+            }
+            break;
+        case HUD_ISOTP_OP_CLEAR_HUD:
+            s_last_hud_isotp_result = (uint8_t)res;
+            if (ok) {
+                s_hud_isotp_ok_count++;
+            } else {
+                s_hud_isotp_err_count++;
+                ESP_LOGW(TAG, "HUD crossroad clear ISO-TP (0x6DF) failed: %s", isotp_result_name(res));
+            }
+            break;
+        case HUD_ISOTP_OP_STREET_CLU:
+            s_last_clu_isotp_result = (uint8_t)res;
+            if (ok) {
+                s_clu_isotp_ok_count++;
+                s_street_clu_acked = true;
+                strncpy(s_active_street_name, s_inflight_street_name, sizeof(s_active_street_name) - 1);
+                s_active_street_name[sizeof(s_active_street_name) - 1] = '\0';
+                ESP_LOGI(TAG, "Cluster street ISO-TP (0x6E7) complete: %s", s_inflight_street_name);
+            } else {
+                s_clu_isotp_err_count++;
+                if (s_nav_active && s_street_clu_retries < HUD_NAV_ISOTP_MAX_RETRIES &&
+                    strcmp(s_pending_street_name, s_inflight_street_name) == 0) {
+                    s_street_clu_retries++;
+                    s_pending_street_mask |= PENDING_CH_CLU;
+                    ESP_LOGW(TAG, "Cluster street ISO-TP (0x6E7) failed (%s), retrying (%u/%u): %s",
+                             isotp_result_name(res), (unsigned)s_street_clu_retries,
+                             (unsigned)HUD_NAV_ISOTP_MAX_RETRIES, s_inflight_street_name);
+                } else {
+                    ESP_LOGW(TAG, "Cluster street ISO-TP (0x6E7) failed (%s): %s",
+                             isotp_result_name(res), s_inflight_street_name);
+                }
+            }
+            break;
+        case HUD_ISOTP_OP_STREET_HUD:
+            s_last_hud_isotp_result = (uint8_t)res;
+            if (ok) {
+                s_hud_isotp_ok_count++;
+                s_street_hud_acked = true;
+                if (!s_street_clu_acked && s_active_street_name[0] == '\0') {
+                    strncpy(s_active_street_name, s_inflight_street_name, sizeof(s_active_street_name) - 1);
+                    s_active_street_name[sizeof(s_active_street_name) - 1] = '\0';
+                }
+                ESP_LOGI(TAG, "HUD street ISO-TP (0x6DF) complete: %s", s_inflight_street_name);
+            } else {
+                s_hud_isotp_err_count++;
+                if (s_nav_active && s_street_hud_retries < HUD_NAV_ISOTP_MAX_RETRIES &&
+                    strcmp(s_pending_street_name, s_inflight_street_name) == 0) {
+                    s_street_hud_retries++;
+                    s_pending_street_mask |= PENDING_CH_HUD;
+                    ESP_LOGW(TAG, "HUD street ISO-TP (0x6DF) failed (%s), retrying (%u/%u): %s",
+                             isotp_result_name(res), (unsigned)s_street_hud_retries,
+                             (unsigned)HUD_NAV_ISOTP_MAX_RETRIES, s_inflight_street_name);
+                } else {
+                    ESP_LOGW(TAG, "HUD street ISO-TP (0x6DF) failed (%s): %s",
+                             isotp_result_name(res), s_inflight_street_name);
+                }
+            }
+            break;
+        case HUD_ISOTP_OP_LANE_CLU:
+            s_last_clu_isotp_result = (uint8_t)res;
+            if (ok) {
+                s_clu_isotp_ok_count++;
+                s_active_num_lanes = s_pending_num_lanes;
+                memcpy(s_active_lane_directions, s_pending_lane_directions, sizeof(s_active_lane_directions));
+                memcpy(s_active_lane_recommended, s_pending_lane_recommended, sizeof(s_active_lane_recommended));
+                ESP_LOGI(TAG, "Cluster lane ISO-TP (0x680) complete: %u lanes", (unsigned)s_active_num_lanes);
+            } else {
+                s_clu_isotp_err_count++;
+                if (s_nav_active && s_lane_clu_retries < HUD_NAV_ISOTP_MAX_RETRIES) {
+                    s_lane_clu_retries++;
+                    s_pending_lane_mask |= PENDING_CH_CLU;
+                    ESP_LOGW(TAG, "Cluster lane ISO-TP (0x680) failed (%s), retrying (%u/%u)",
+                             isotp_result_name(res), (unsigned)s_lane_clu_retries,
+                             (unsigned)HUD_NAV_ISOTP_MAX_RETRIES);
+                } else {
+                    ESP_LOGW(TAG, "Cluster lane ISO-TP (0x680) failed (%s)", isotp_result_name(res));
+                }
+            }
+            break;
+        case HUD_ISOTP_OP_LANE_HUD:
+            s_last_hud_isotp_result = (uint8_t)res;
+            if (ok) {
+                s_hud_isotp_ok_count++;
+                ESP_LOGI(TAG, "HUD lane ISO-TP (0x681) complete: %u lanes", (unsigned)s_pending_num_lanes);
+            } else {
+                s_hud_isotp_err_count++;
+                if (s_nav_active && s_lane_hud_retries < HUD_NAV_ISOTP_MAX_RETRIES) {
+                    s_lane_hud_retries++;
+                    s_pending_lane_mask |= PENDING_CH_HUD;
+                    ESP_LOGW(TAG, "HUD lane ISO-TP (0x681) failed (%s), retrying (%u/%u)",
+                             isotp_result_name(res), (unsigned)s_lane_hud_retries,
+                             (unsigned)HUD_NAV_ISOTP_MAX_RETRIES);
+                } else {
+                    ESP_LOGW(TAG, "HUD lane ISO-TP (0x681) failed (%s)", isotp_result_name(res));
+                }
+            }
+            break;
+        default:
+            break;
+    }
 }
 
 static void service_pending_isotp_unlocked(void) {
+    complete_inflight_isotp_unlocked();
     if (isotp_tx_busy(&s_nav_isotp)) {
         return;
     }
 
     if (s_platform == HUD_PLATFORM_EGMP_CANFD) {
-        // 1. Crossroad clear frames (3-byte single frame: F0 00 00)
+        // 1. Crossroad clear frames (3-byte single frame: F0 00 00) — no settle delay needed
         if (s_pending_clear_street_mask != 0U) {
             static const uint8_t clear_crossroad[3] = { HUD_ISOTP_OPCODE_CROSSROAD, 0x00U, 0x00U };
             if (s_pending_clear_street_mask & PENDING_CH_CLU) {
                 if (start_isotp_on_channel_unlocked(HUD_NAV_EGMP_TEXT_CLU_TX_ID, HUD_NAV_EGMP_TEXT_CLU_FC_ID,
-                                                    HUD_NAV_EGMP_ISOTP_PADDING, clear_crossroad, sizeof(clear_crossroad))) {
+                                                    HUD_NAV_EGMP_ISOTP_PADDING, HUD_NAV_ISOTP_CLU_FC_TIMEOUT_US,
+                                                    clear_crossroad, sizeof(clear_crossroad))) {
                     s_pending_clear_street_mask &= (uint8_t)(~PENDING_CH_CLU);
+                    s_inflight_op = HUD_ISOTP_OP_CLEAR_CLU;
                 }
                 return;
             }
             if (s_pending_clear_street_mask & PENDING_CH_HUD) {
                 if (start_isotp_on_channel_unlocked(HUD_NAV_EGMP_TEXT_HUD_TX_ID, HUD_NAV_EGMP_TEXT_HUD_FC_ID,
-                                                    HUD_NAV_EGMP_ISOTP_PADDING, clear_crossroad, sizeof(clear_crossroad))) {
+                                                    HUD_NAV_EGMP_ISOTP_PADDING, HUD_NAV_ISOTP_HUD_FC_TIMEOUT_US,
+                                                    clear_crossroad, sizeof(clear_crossroad))) {
                     s_pending_clear_street_mask &= (uint8_t)(~PENDING_CH_HUD);
+                    s_inflight_op = HUD_ISOTP_OP_CLEAR_HUD;
                 }
                 return;
             }
+        }
+
+        // Wait until active 0x4CC + companion TBT frames have settled on the bus before sending
+        // street name (0x6E7/0x6DF) or lane guidance (0x680/0x681), so Cluster and HUD ECUs are
+        // already in active TBT mode and do not discard/wipe ISO-TP text arriving during idle.
+        if (s_nav_active && s_active_tbt_ticks < HUD_NAV_ISOTP_SETTLE_TICKS) {
+            return;
         }
 
         // 2. Street / crossroad name (mirrored to Cluster 0x6E7 and HUD 0x6DF)
         if (s_pending_street_mask != 0U) {
             if (s_pending_street_mask & PENDING_CH_CLU) {
                 if (send_street_channel_unlocked(s_pending_street_name, HUD_NAV_EGMP_TEXT_CLU_TX_ID,
-                                                 HUD_NAV_EGMP_TEXT_CLU_FC_ID, true)) {
+                                                 HUD_NAV_EGMP_TEXT_CLU_FC_ID, HUD_NAV_ISOTP_CLU_FC_TIMEOUT_US, true)) {
                     s_pending_street_mask &= (uint8_t)(~PENDING_CH_CLU);
-                    if (s_pending_street_mask == 0U) {
-                        strncpy(s_active_street_name, s_pending_street_name, sizeof(s_active_street_name) - 1);
-                        s_active_street_name[sizeof(s_active_street_name) - 1] = '\0';
-                    }
+                    strncpy(s_inflight_street_name, s_pending_street_name, sizeof(s_inflight_street_name) - 1);
+                    s_inflight_street_name[sizeof(s_inflight_street_name) - 1] = '\0';
+                    s_inflight_op = HUD_ISOTP_OP_STREET_CLU;
                 }
                 return;
             }
             if (s_pending_street_mask & PENDING_CH_HUD) {
                 if (send_street_channel_unlocked(s_pending_street_name, HUD_NAV_EGMP_TEXT_HUD_TX_ID,
-                                                 HUD_NAV_EGMP_TEXT_HUD_FC_ID, true)) {
+                                                 HUD_NAV_EGMP_TEXT_HUD_FC_ID, HUD_NAV_ISOTP_HUD_FC_TIMEOUT_US, true)) {
                     s_pending_street_mask &= (uint8_t)(~PENDING_CH_HUD);
-                    if (s_pending_street_mask == 0U) {
-                        strncpy(s_active_street_name, s_pending_street_name, sizeof(s_active_street_name) - 1);
-                        s_active_street_name[sizeof(s_active_street_name) - 1] = '\0';
-                        ESP_LOGI(TAG, "Transmitted street name (0x6E7/0x6DF): %s", s_active_street_name);
-                    }
+                    strncpy(s_inflight_street_name, s_pending_street_name, sizeof(s_inflight_street_name) - 1);
+                    s_inflight_street_name[sizeof(s_inflight_street_name) - 1] = '\0';
+                    s_inflight_op = HUD_ISOTP_OP_STREET_HUD;
                 }
                 return;
             }
@@ -353,43 +538,46 @@ static void service_pending_isotp_unlocked(void) {
             if (s_pending_lane_mask & PENDING_CH_CLU) {
                 if (send_lane_channel_unlocked(s_pending_num_lanes, s_pending_lane_directions,
                                                s_pending_lane_recommended,
-                                               HUD_NAV_EGMP_LANE_CLU_TX_ID, HUD_NAV_EGMP_LANE_CLU_FC_ID, true)) {
+                                               HUD_NAV_EGMP_LANE_CLU_TX_ID, HUD_NAV_EGMP_LANE_CLU_FC_ID,
+                                               HUD_NAV_ISOTP_CLU_FC_TIMEOUT_US, true)) {
                     s_pending_lane_mask &= (uint8_t)(~PENDING_CH_CLU);
+                    s_inflight_op = HUD_ISOTP_OP_LANE_CLU;
                 }
                 return;
             }
             if (s_pending_lane_mask & PENDING_CH_HUD) {
                 if (send_lane_channel_unlocked(s_pending_num_lanes, s_pending_lane_directions,
                                                s_pending_lane_recommended,
-                                               HUD_NAV_EGMP_LANE_HUD_TX_ID, HUD_NAV_EGMP_LANE_HUD_FC_ID, true)) {
+                                               HUD_NAV_EGMP_LANE_HUD_TX_ID, HUD_NAV_EGMP_LANE_HUD_FC_ID,
+                                               HUD_NAV_ISOTP_HUD_FC_TIMEOUT_US, true)) {
                     s_pending_lane_mask &= (uint8_t)(~PENDING_CH_HUD);
-                    s_active_num_lanes = s_pending_num_lanes;
-                    memcpy(s_active_lane_directions, s_pending_lane_directions, sizeof(s_active_lane_directions));
-                    memcpy(s_active_lane_recommended, s_pending_lane_recommended, sizeof(s_active_lane_recommended));
-                    ESP_LOGI(TAG, "Transmitted lane guidance (0x680/0x681): %u lanes", (unsigned int)s_active_num_lanes);
+                    s_inflight_op = HUD_ISOTP_OP_LANE_HUD;
                 }
                 return;
             }
         }
     } else {
+        if (s_nav_active && s_active_tbt_ticks < HUD_NAV_ISOTP_SETTLE_TICKS) {
+            return;
+        }
         // Legacy Gen 2 single ISO-TP channel (0x6E2 / 0x6C0)
         if (s_pending_street_mask != 0U) {
             if (send_street_channel_unlocked(s_pending_street_name, HUD_NAV_GEN2_ISOTP_TX_ID,
-                                             HUD_NAV_GEN2_ISOTP_FC_ID, false)) {
+                                             HUD_NAV_GEN2_ISOTP_FC_ID, HUD_NAV_ISOTP_CLU_FC_TIMEOUT_US, false)) {
                 s_pending_street_mask = 0U;
-                strncpy(s_active_street_name, s_pending_street_name, sizeof(s_active_street_name) - 1);
-                s_active_street_name[sizeof(s_active_street_name) - 1] = '\0';
+                strncpy(s_inflight_street_name, s_pending_street_name, sizeof(s_inflight_street_name) - 1);
+                s_inflight_street_name[sizeof(s_inflight_street_name) - 1] = '\0';
+                s_inflight_op = HUD_ISOTP_OP_STREET_CLU;
             }
             return;
         }
         if (s_pending_lane_mask != 0U) {
             if (send_lane_channel_unlocked(s_pending_num_lanes, s_pending_lane_directions,
                                            s_pending_lane_recommended,
-                                           HUD_NAV_GEN2_ISOTP_TX_ID, HUD_NAV_GEN2_ISOTP_FC_ID, false)) {
+                                           HUD_NAV_GEN2_ISOTP_TX_ID, HUD_NAV_GEN2_ISOTP_FC_ID,
+                                           HUD_NAV_ISOTP_CLU_FC_TIMEOUT_US, false)) {
                 s_pending_lane_mask = 0U;
-                s_active_num_lanes = s_pending_num_lanes;
-                memcpy(s_active_lane_directions, s_pending_lane_directions, sizeof(s_active_lane_directions));
-                memcpy(s_active_lane_recommended, s_pending_lane_recommended, sizeof(s_active_lane_recommended));
+                s_inflight_op = HUD_ISOTP_OP_LANE_CLU;
             }
             return;
         }
@@ -400,13 +588,22 @@ static void queue_street_name_unlocked(const char *name) {
     if (!name || name[0] == '\0') {
         return;
     }
+    if (utf8_to_utf16((const utf8_t *)name, strlen(name), NULL, 0U) == 0U) {
+        return;
+    }
     strncpy(s_pending_street_name, name, sizeof(s_pending_street_name) - 1);
     s_pending_street_name[sizeof(s_pending_street_name) - 1] = '\0';
     s_pending_clear_street_mask = 0U;
+    s_street_clu_acked = false;
+    s_street_hud_acked = false;
+    s_street_clu_retries = 0U;
+    s_street_hud_retries = 0U;
     s_pending_street_mask = (s_platform == HUD_PLATFORM_EGMP_CANFD)
         ? (uint8_t)(PENDING_CH_CLU | PENDING_CH_HUD)
         : PENDING_CH_CLU;
-    service_pending_isotp_unlocked();
+    if (s_active_tbt_ticks >= HUD_NAV_ISOTP_SETTLE_TICKS) {
+        service_pending_isotp_unlocked();
+    }
 }
 
 static bool queue_lane_guidance_unlocked(uint8_t num_lanes, const uint8_t *directions, const uint8_t *recommended) {
@@ -422,10 +619,14 @@ static bool queue_lane_guidance_unlocked(uint8_t num_lanes, const uint8_t *direc
     if (recommended && num_lanes > 0) {
         memcpy(s_pending_lane_recommended, recommended, num_lanes);
     }
+    s_lane_clu_retries = 0U;
+    s_lane_hud_retries = 0U;
     s_pending_lane_mask = (s_platform == HUD_PLATFORM_EGMP_CANFD)
         ? (uint8_t)(PENDING_CH_CLU | PENDING_CH_HUD)
         : PENDING_CH_CLU;
-    service_pending_isotp_unlocked();
+    if (!s_nav_active || s_active_tbt_ticks >= HUD_NAV_ISOTP_SETTLE_TICKS) {
+        service_pending_isotp_unlocked();
+    }
     return true;
 }
 
@@ -446,15 +647,36 @@ void hud_nav_init(hud_platform_type_t platform) {
     s_ar_horizon_mode = HUD_AR_HORIZON_AUTO;
     s_nav_active = false;
     s_clear_frames_remaining = 0U;
+    s_active_tbt_ticks = 0U;
     s_alive_counter = 0U;
+    s_hud_mode_status = 0U;
+    s_hud_enable_status = 0U;
+    s_hud_660_last_seen_us = 0;
+    s_hud_661_last_seen_us = 0;
     s_ar_hud_adasmap_mask = 0U;
     s_ar_hud_last_seen_us = 0;
     s_factory_route_active = false;
     s_factory_route_last_us = 0;
     s_pending_street_mask = 0U;
     s_pending_clear_street_mask = 0U;
+    s_street_clu_acked = false;
+    s_street_hud_acked = false;
+    s_street_clu_retries = 0U;
+    s_street_hud_retries = 0U;
     s_pending_lane_mask = 0U;
+    s_lane_clu_retries = 0U;
+    s_lane_hud_retries = 0U;
     s_active_num_lanes = 0U;
+    s_inflight_op = HUD_ISOTP_OP_NONE;
+    s_last_clu_isotp_result = (uint8_t)ISOTP_TX_RESULT_IDLE;
+    s_last_hud_isotp_result = (uint8_t)ISOTP_TX_RESULT_IDLE;
+    s_clu_isotp_ok_count = 0U;
+    s_clu_isotp_err_count = 0U;
+    s_hud_isotp_ok_count = 0U;
+    s_hud_isotp_err_count = 0U;
+    s_active_street_name[0] = '\0';
+    s_pending_street_name[0] = '\0';
+    s_inflight_street_name[0] = '\0';
     memset(&s_current_instruction, 0, sizeof(s_current_instruction));
 
     if (s_lock == NULL) {
@@ -465,7 +687,7 @@ void hud_nav_init(hud_platform_type_t platform) {
         .bus = HUD_NAV_TARGET_BUS,
         .tx_id = (platform == HUD_PLATFORM_GEN2_CCAN) ? HUD_NAV_GEN2_ISOTP_TX_ID : HUD_NAV_EGMP_TEXT_CLU_TX_ID,
         .flow_control_id = (platform == HUD_PLATFORM_GEN2_CCAN) ? HUD_NAV_GEN2_ISOTP_FC_ID : HUD_NAV_EGMP_TEXT_CLU_FC_ID,
-        .flow_control_timeout_us = 1000000U,
+        .flow_control_timeout_us = HUD_NAV_ISOTP_CLU_FC_TIMEOUT_US,
         .can_send_wait_ticks = 1,
         .max_wait_frames = 3,
         .padding_byte = (platform == HUD_PLATFORM_GEN2_CCAN) ? 0x00U : HUD_NAV_EGMP_ISOTP_PADDING,
@@ -501,18 +723,40 @@ void hud_nav_get_status(hud_nav_status_t *out_status) {
     if (!out_status) {
         return;
     }
+    memset(out_status, 0, sizeof(*out_status));
     int64_t now_us = esp_timer_get_time();
     int64_t ar_last = s_ar_hud_last_seen_us;
     bool ar_fresh = (ar_last > 0 && (now_us - ar_last) <= HUD_AR_HUD_STALE_US);
     uint16_t ar_mask = ar_fresh ? s_ar_hud_adasmap_mask : 0U;
 
+    int64_t hud660_last = s_hud_660_last_seen_us;
+    int64_t hud661_last = s_hud_661_last_seen_us;
+    bool has_660 = (hud660_last > 0 && (now_us - hud660_last) <= HUD_STATUS_STALE_US);
+    bool has_661 = (hud661_last > 0 && (now_us - hud661_last) <= HUD_STATUS_STALE_US);
+
     out_status->active = s_nav_active;
+    out_status->mitm_active = can_is_mitm_bridge_active();
     out_status->platform = s_platform;
     out_status->ar_horizon_mode = s_ar_horizon_mode;
+    out_status->hud_telemetry_seen = (has_660 || has_661);
+    out_status->hud_mode_status = has_661 ? s_hud_mode_status : 0U;
+    out_status->hud_enable_status = has_660 ? s_hud_enable_status : 0U;
     out_status->ar_hud_detected = (ar_mask != 0U);
     out_status->ar_hud_adasmap_mask = ar_mask;
     out_status->factory_route_active = is_factory_route_active_now(now_us);
     out_status->adasis_suppressed = should_suppress_adasis_v23_now(now_us);
+
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(10)) == pdTRUE) {
+        out_status->clu_isotp_result = s_last_clu_isotp_result;
+        out_status->hud_isotp_result = s_last_hud_isotp_result;
+        out_status->clu_isotp_ok_count = s_clu_isotp_ok_count;
+        out_status->clu_isotp_err_count = s_clu_isotp_err_count;
+        out_status->hud_isotp_ok_count = s_hud_isotp_ok_count;
+        out_status->hud_isotp_err_count = s_hud_isotp_err_count;
+        strncpy(out_status->active_street, s_active_street_name, sizeof(out_status->active_street) - 1);
+        out_status->active_street[sizeof(out_status->active_street) - 1] = '\0';
+        xSemaphoreGive(s_lock);
+    }
 }
 
 void hud_nav_tick_100ms(void) {
@@ -521,8 +765,10 @@ void hud_nav_tick_100ms(void) {
     }
 
     if ((!s_nav_active && s_clear_frames_remaining == 0U &&
-         s_pending_street_mask == 0U && s_pending_clear_street_mask == 0U && s_pending_lane_mask == 0U) ||
+         s_pending_street_mask == 0U && s_pending_clear_street_mask == 0U &&
+         s_pending_lane_mask == 0U && s_inflight_op == HUD_ISOTP_OP_NONE) ||
         (!can_engine_is_bus_awake(1500) && (s_nav_active = false, s_clear_frames_remaining = 0U,
+                                            s_active_tbt_ticks = 0U,
                                             s_pending_street_mask = 0U, s_pending_clear_street_mask = 0U,
                                             s_pending_lane_mask = 0U, true))) {
         return;
@@ -532,11 +778,10 @@ void hud_nav_tick_100ms(void) {
         return;
     }
 
-    // Service pending ISO-TP transfers even if only clear/mirror frames remain
-    service_pending_isotp_unlocked();
-
     bool send_periodic = (s_nav_active || s_clear_frames_remaining > 0U);
+    bool was_active_tick = s_nav_active;
     if (!send_periodic) {
+        service_pending_isotp_unlocked();
         xSemaphoreGive(s_lock);
         return;
     }
@@ -758,6 +1003,15 @@ void hud_nav_tick_100ms(void) {
     if (send_clu14) {
         can_send(HUD_NAV_TARGET_BUS, &clu14_frame, pdMS_TO_TICKS(10));
     }
+
+    // Service ISO-TP transfers AFTER periodic 0x4CC/0x4E8/0x63E/0x640/0x642 frames are on the bus
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(5)) == pdTRUE) {
+        if (was_active_tick && s_nav_active && s_active_tbt_ticks < UINT8_MAX) {
+            s_active_tbt_ticks++;
+        }
+        service_pending_isotp_unlocked();
+        xSemaphoreGive(s_lock);
+    }
 }
 
 void hud_nav_rx(const twai_message_t *msg, can_bus_t rx_bus) {
@@ -766,19 +1020,29 @@ void hud_nav_rx(const twai_message_t *msg, can_bus_t rx_bus) {
     }
 
     if (s_platform == HUD_PLATFORM_EGMP_CANFD) {
-        // Track AR-HUD ADASIS v2.3 handshake from HUD ECU on vehicle bus (0x661 D3..D4 LE)
-        if (rx_bus == HUD_NAV_TARGET_BUS &&
-            msg->identifier == HUD_NAV_EGMP_HUD_STATUS_ID &&
-            msg->data_length_code >= 5U) {
-            s_ar_hud_adasmap_mask = (uint16_t)msg->data[3] | ((uint16_t)msg->data[4] << 8U);
-            s_ar_hud_last_seen_us = esp_timer_get_time();
+        int64_t now_us = esp_timer_get_time();
+        // Track HUD enable / mode & AR-HUD ADASIS v2.3 handshake from HUD ECU on vehicle bus (0x660 / 0x661)
+        if (rx_bus == HUD_NAV_TARGET_BUS) {
+            if (msg->identifier == HUD_NAV_EGMP_HUD_CFG_ID &&
+                msg->data_length_code >= 3U) {
+                s_hud_enable_status = (uint8_t)(msg->data[2] & 0x03U);
+                s_hud_660_last_seen_us = now_us;
+            } else if (msg->identifier == HUD_NAV_EGMP_HUD_STATUS_ID &&
+                       msg->data_length_code >= 1U) {
+                s_hud_mode_status = (uint8_t)(msg->data[0] & 0x07U);
+                s_hud_661_last_seen_us = now_us;
+                if (msg->data_length_code >= 5U) {
+                    s_ar_hud_adasmap_mask = (uint16_t)msg->data[3] | ((uint16_t)msg->data[4] << 8U);
+                    s_ar_hud_last_seen_us = now_us;
+                }
+            }
         }
         // Track whether factory Head Unit navigation currently has an active route (source-bus 0x4CC)
         if (rx_bus == HUD_NAV_SOURCE_BUS &&
             msg->identifier == HUD_NAV_EGMP_TBT_ID &&
             msg->data_length_code >= 1U) {
             s_factory_route_active = is_factory_tbt_icon_active(msg->data[0]);
-            s_factory_route_last_us = esp_timer_get_time();
+            s_factory_route_last_us = now_us;
         }
     }
 
@@ -865,20 +1129,49 @@ bool hud_nav_update(const hud_nav_instruction_t *instr) {
         return false;
     }
 
+    bool was_active = s_nav_active;
+    hud_maneuver_icon_t prev_icon = s_current_instruction.icon;
+    uint16_t prev_dir = s_current_instruction.direction_deg;
+
     s_current_instruction = *instr;
     s_current_instruction.street_name = s_active_street_name;
     s_nav_active = true;
     s_clear_frames_remaining = 0U;
+    if (!was_active) {
+        s_active_tbt_ticks = 0U;
+        s_street_clu_acked = false;
+        s_street_hud_acked = false;
+    }
 
-    // If a new street name was provided, queue mirrored 0xF0 ISO-TP transfer
-    if (instr->street_name && strcmp(instr->street_name, s_active_street_name) != 0) {
-        queue_street_name_unlocked(instr->street_name);
-        s_current_instruction.street_name = s_active_street_name;
+    // Queue mirrored 0xF0 ISO-TP street transfer when entering guidance, street changes,
+    // maneuver changes, or prior Cluster street transfer did not receive Flow Control ACK.
+    if (instr->street_name) {
+        if (instr->street_name[0] == '\0') {
+            if (s_active_street_name[0] != '\0' || s_pending_street_mask != 0U) {
+                s_active_street_name[0] = '\0';
+                s_pending_street_name[0] = '\0';
+                s_pending_street_mask = 0U;
+                s_street_clu_acked = false;
+                s_street_hud_acked = false;
+                if (s_platform == HUD_PLATFORM_EGMP_CANFD) {
+                    s_pending_clear_street_mask = (uint8_t)(PENDING_CH_CLU | PENDING_CH_HUD);
+                }
+            }
+        } else {
+            bool street_changed = (strcmp(instr->street_name, s_active_street_name) != 0);
+            bool maneuver_changed = (!was_active || instr->icon != prev_icon || instr->direction_deg != prev_dir);
+            bool already_queued_same = (s_pending_street_mask != 0U &&
+                                        strcmp(instr->street_name, s_pending_street_name) == 0);
+            if (!already_queued_same && (street_changed || maneuver_changed || !s_street_clu_acked)) {
+                queue_street_name_unlocked(instr->street_name);
+                s_current_instruction.street_name = s_active_street_name;
+            }
+        }
     }
 
     // If multi-lane guidance was explicitly provided, queue mirrored 0xF1 ISO-TP transfer
     if (instr->has_lane_guidance) {
-        bool lane_changed = false;
+        bool lane_changed = !was_active;
         if (instr->num_lanes != s_active_num_lanes) {
             lane_changed = true;
         } else if (instr->num_lanes > 0) {
@@ -900,14 +1193,20 @@ void hud_nav_clear(void) {
     if (s_lock == NULL) return;
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
         if (s_nav_active) {
-            bool had_street = (s_active_street_name[0] != '\0' || s_pending_street_mask != 0U);
+            bool had_street = (s_active_street_name[0] != '\0' || s_pending_street_mask != 0U ||
+                               s_inflight_op == HUD_ISOTP_OP_STREET_CLU || s_inflight_op == HUD_ISOTP_OP_STREET_HUD);
             bool had_lanes = (s_active_num_lanes > 0U || s_pending_lane_mask != 0U);
             s_nav_active = false;
             s_clear_frames_remaining = HUD_CLEAR_FRAME_COUNT;
+            s_active_tbt_ticks = 0U;
             memset(&s_current_instruction, 0, sizeof(s_current_instruction));
             s_active_street_name[0] = '\0';
             s_pending_street_name[0] = '\0';
             s_pending_street_mask = 0U;
+            s_street_clu_acked = false;
+            s_street_hud_acked = false;
+            s_street_clu_retries = 0U;
+            s_street_hud_retries = 0U;
             s_active_num_lanes = 0U;
             memset(s_active_lane_directions, 0, sizeof(s_active_lane_directions));
             memset(s_active_lane_recommended, 0, sizeof(s_active_lane_recommended));
@@ -915,6 +1214,8 @@ void hud_nav_clear(void) {
             memset(s_pending_lane_directions, 0, sizeof(s_pending_lane_directions));
             memset(s_pending_lane_recommended, 0, sizeof(s_pending_lane_recommended));
             s_pending_lane_mask = 0U;
+            s_lane_clu_retries = 0U;
+            s_lane_hud_retries = 0U;
             if (s_platform == HUD_PLATFORM_EGMP_CANFD) {
                 if (had_street) {
                     s_pending_clear_street_mask = (uint8_t)(PENDING_CH_CLU | PENDING_CH_HUD);

@@ -4862,20 +4862,58 @@ static esp_err_t api_nav_get_handler(httpd_req_t *req) {
     const char *ar_mode_str = (st.ar_horizon_mode == HUD_AR_HORIZON_BLOCK) ? "block"
                             : (st.ar_horizon_mode == HUD_AR_HORIZON_PASSTHROUGH) ? "passthrough"
                             : "auto";
-    char resp[256];
-    snprintf(resp, sizeof(resp),
-             "{\"active\":%s,\"platform\":\"%s\",\"ar_horizon\":\"%s\","
-             "\"ar_hud_detected\":%s,\"ar_hud_adasmap_mask\":\"0x%04X\","
-             "\"factory_route_active\":%s,\"adasis_suppressed\":%s}",
-             st.active ? "true" : "false",
-             plat_str,
-             ar_mode_str,
-             st.ar_hud_detected ? "true" : "false",
-             (unsigned int)st.ar_hud_adasmap_mask,
-             st.factory_route_active ? "true" : "false",
-             st.adasis_suppressed ? "true" : "false");
+    const char *hud_mode_str = (st.hud_mode_status == 1U) ? "disabled"
+                             : (st.hud_mode_status == 2U) ? "standard"
+                             : (st.hud_mode_status == 3U) ? "ar"
+                             : "unknown";
+    auto isotp_res_str = [](uint8_t r) -> const char * {
+        switch (r) {
+            case 0: return "idle";
+            case 1: return "in_progress";
+            case 2: return "success";
+            case 3: return "timeout";
+            case 4: return "overflow";
+            case 5: return "protocol_error";
+            case 6: return "send_error";
+            default: return "unknown";
+        }
+    };
+    char adas_hex[16];
+    snprintf(adas_hex, sizeof(adas_hex), "0x%04X", (unsigned int)st.ar_hud_adasmap_mask);
+
+    cJSON *root = cJSON_CreateObject();
+    if (!root) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OOM");
+        return ESP_OK;
+    }
+    cJSON_AddBoolToObject(root, "active", st.active);
+    cJSON_AddBoolToObject(root, "mitm_active", st.mitm_active);
+    cJSON_AddStringToObject(root, "platform", plat_str);
+    cJSON_AddStringToObject(root, "ar_horizon", ar_mode_str);
+    cJSON_AddBoolToObject(root, "hud_telemetry_seen", st.hud_telemetry_seen);
+    cJSON_AddStringToObject(root, "hud_mode", hud_mode_str);
+    cJSON_AddBoolToObject(root, "hud_enabled", st.hud_enable_status == 1U || st.hud_mode_status == 2U || st.hud_mode_status == 3U);
+    cJSON_AddBoolToObject(root, "ar_hud_detected", st.ar_hud_detected);
+    cJSON_AddStringToObject(root, "ar_hud_adasmap_mask", adas_hex);
+    cJSON_AddBoolToObject(root, "factory_route_active", st.factory_route_active);
+    cJSON_AddBoolToObject(root, "adasis_suppressed", st.adasis_suppressed);
+    cJSON_AddStringToObject(root, "clu_isotp_result", isotp_res_str(st.clu_isotp_result));
+    cJSON_AddNumberToObject(root, "clu_isotp_ok", st.clu_isotp_ok_count);
+    cJSON_AddNumberToObject(root, "clu_isotp_err", st.clu_isotp_err_count);
+    cJSON_AddStringToObject(root, "hud_isotp_result", isotp_res_str(st.hud_isotp_result));
+    cJSON_AddNumberToObject(root, "hud_isotp_ok", st.hud_isotp_ok_count);
+    cJSON_AddNumberToObject(root, "hud_isotp_err", st.hud_isotp_err_count);
+    cJSON_AddStringToObject(root, "street", st.active_street);
+
+    char *resp = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!resp) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OOM");
+        return ESP_OK;
+    }
     httpd_resp_set_type(req, "application/json");
     httpd_resp_sendstr(req, resp);
+    free(resp);
     return ESP_OK;
 }
 

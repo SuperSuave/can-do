@@ -66,12 +66,23 @@ typedef enum {
 
 typedef struct {
     bool active;
+    bool mitm_active;
     hud_platform_type_t platform;
     hud_ar_horizon_mode_t ar_horizon_mode;
+    bool hud_telemetry_seen;        // Observed fresh 0x660 or 0x661 on vehicle bus
+    uint8_t hud_mode_status;        // 0x661 D0[2:0]: 0=unknown, 1=Disabled, 2=Standard, 3=AR
+    uint8_t hud_enable_status;      // 0x660 D2[1:0]: 0=Off/unknown, 1=On
     bool ar_hud_detected;           // Observed 0x661 D3..D4 (HUD_REQUIRED_ADASMAP_MSG) != 0
     uint16_t ar_hud_adasmap_mask;   // Latest 16-bit LE bitmask from 0x661 D3..D4
     bool factory_route_active;      // Observed active factory route on source-bus 0x4CC
     bool adasis_suppressed;         // True when ADASIS v2.3 is actively being suppressed in MITM
+    uint8_t clu_isotp_result;       // Latest isotp_tx_result_t for Cluster (0x6E7 / 0x680)
+    uint8_t hud_isotp_result;       // Latest isotp_tx_result_t for HUD (0x6DF / 0x681)
+    uint16_t clu_isotp_ok_count;
+    uint16_t clu_isotp_err_count;
+    uint16_t hud_isotp_ok_count;
+    uint16_t hud_isotp_err_count;
+    char active_street[64];
 } hud_nav_status_t;
 
 typedef struct {
