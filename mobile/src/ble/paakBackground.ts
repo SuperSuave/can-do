@@ -26,6 +26,7 @@ export interface PaakBackgroundConfig {
 export interface PaakBackgroundStatus {
   supported: boolean;
   running: boolean;
+  standby?: boolean;
   connected: boolean;
   authenticated: boolean;
   bleActive?: boolean;
@@ -37,6 +38,7 @@ export interface PaakBackgroundStatus {
 
 export interface PaakBackgroundPlugin {
   configure(options: PaakBackgroundConfig): Promise<{ configured: boolean }>;
+  enterStandby(): Promise<{ running: boolean; standby?: boolean }>;
   start(): Promise<{ running: boolean }>;
   stop(): Promise<{ running: boolean }>;
   getStatus(): Promise<PaakBackgroundStatus>;
@@ -49,6 +51,7 @@ const NativePaakBackground = registerPlugin<PaakBackgroundPlugin>('PaakBackgroun
 const WEB_FALLBACK_STATUS: PaakBackgroundStatus = {
   supported: false,
   running: false,
+  standby: false,
   connected: false,
   authenticated: false,
   ignoringBatteryOptimizations: true,
@@ -73,6 +76,16 @@ export const PaakBackgroundBridge = {
     try {
       const res = await NativePaakBackground.configure(config);
       return Boolean(res?.configured);
+    } catch {
+      return false;
+    }
+  },
+
+  async enterStandby(): Promise<boolean> {
+    if (!this.isNativeSupported()) return false;
+    try {
+      const res = await NativePaakBackground.enterStandby();
+      return Boolean(res?.running);
     } catch {
       return false;
     }

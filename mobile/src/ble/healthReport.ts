@@ -20,6 +20,7 @@ export interface HealthReportInput {
   bgStatus: {
     supported: boolean;
     running: boolean;
+    standby?: boolean;
     connected: boolean;
     authenticated: boolean;
     bleActive?: boolean;
@@ -140,17 +141,19 @@ function buildPhoneKeyItem(input: HealthReportInput): HealthCheckItem {
     const remoteBackgroundRunning =
       input.bgStatus.running && isRemoteBackgroundMode(input.bgStatus.transportMode);
     const serviceNote = input.bgStatus.running
-      ? input.bgStatus.authenticated
-        ? 'Background service is connected over Bluetooth and waiting.'
-        : remoteBackgroundRunning
-          ? input.bgStatus.bleActive
-            ? `Bluetooth phone key is listening alongside Remote (${
-                input.bgStatus.transportMode === 'lan' ? 'Local Wi-Fi (LAN)' : 'MQTT'
-              }) background monitoring.`
-            : `Remote background monitor is running over ${
-                input.bgStatus.transportMode === 'lan' ? 'Local Wi-Fi (LAN)' : 'MQTT'
-              }. Bluetooth phone key is not active in the background.`
-          : 'Background service is listening.'
+      ? input.bgStatus.standby
+        ? 'Background service is pre-armed in standby and takes over automatically when the screen locks.'
+        : input.bgStatus.authenticated
+          ? 'Background service is connected over Bluetooth and waiting.'
+          : remoteBackgroundRunning
+            ? input.bgStatus.bleActive
+              ? `Bluetooth phone key is listening alongside Remote (${
+                  input.bgStatus.transportMode === 'lan' ? 'Local Wi-Fi (LAN)' : 'MQTT'
+                }) background monitoring.`
+              : `Remote background monitor is running over ${
+                  input.bgStatus.transportMode === 'lan' ? 'Local Wi-Fi (LAN)' : 'MQTT'
+                }. Bluetooth phone key is not active in the background.`
+            : 'Background service is listening.'
       : 'Background service starts when the app goes to the background.';
     return {
       id: 'phone-key',

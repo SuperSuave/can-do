@@ -71,7 +71,7 @@ typedef struct {
     hud_ar_horizon_mode_t ar_horizon_mode;
     bool hud_telemetry_seen;        // Observed fresh 0x660 or 0x661 on vehicle bus
     uint8_t hud_mode_status;        // 0x661 D0[2:0]: 0=unknown, 1=Disabled, 2=Standard, 3=AR
-    uint8_t hud_enable_status;      // 0x660 D2[1:0]: 0=Off/unknown, 1=On
+    uint8_t hud_enable_status;      // 0x660 D2[1:0]: 0=Off/unknown, 1/3=On (live EV6 0x2B -> 3)
     bool ar_hud_detected;           // Observed 0x661 D3..D4 (HUD_REQUIRED_ADASMAP_MSG) != 0
     uint16_t ar_hud_adasmap_mask;   // Latest 16-bit LE bitmask from 0x661 D3..D4
     bool factory_route_active;      // Observed active factory route on source-bus 0x4CC

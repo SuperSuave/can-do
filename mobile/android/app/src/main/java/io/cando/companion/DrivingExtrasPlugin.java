@@ -47,27 +47,32 @@ public class DrivingExtrasPlugin extends Plugin {
         Context logCtx = context != null ? context : (plugin != null ? plugin.getContext() : null);
         if (plugin != null && QuickAccessPlugin.isForegroundBleConnected()) {
             Bridge bridge = plugin.getBridge();
-            if (bridge == null) {
+            if (bridge == null || bridge.getWebView() == null) {
                 return forwardViaBackground(logCtx, rawJson, reqId, "fg_no_bridge");
             }
             JSObject payload = new JSObject();
             payload.put("rawJson", rawJson);
             payload.put("reqId", reqId);
             NavDebugLogger.logEvent(logCtx, "FWD req=" + reqId + " route=fg_emit bytes=" + (rawJson != null ? rawJson.length() : 0));
-            bridge.execute(() -> {
-                if (QuickAccessPlugin.isForegroundBleConnected()) {
-                    try {
-                        plugin.notifyListeners("bleForwardRaw", payload);
-                    } catch (RuntimeException e) {
-                        Log.w(TAG, "Failed to forward BLE payload to foreground listeners", e);
-                        NavDebugLogger.logEvent(logCtx, "FWD req=" + reqId + " route=fg_emit_err err=" + e.getMessage());
-                        forwardViaBackground(logCtx, rawJson, reqId, "fg_emit_err");
+            try {
+                bridge.execute(() -> {
+                    if (QuickAccessPlugin.isForegroundBleConnected() && bridge.getWebView() != null) {
+                        try {
+                            plugin.notifyListeners("bleForwardRaw", payload);
+                        } catch (RuntimeException e) {
+                            Log.w(TAG, "Failed to forward BLE payload to foreground listeners", e);
+                            NavDebugLogger.logEvent(logCtx, "FWD req=" + reqId + " route=fg_emit_err err=" + e.getMessage());
+                            forwardViaBackground(logCtx, rawJson, reqId, "fg_emit_err");
+                        }
+                    } else {
+                        forwardViaBackground(logCtx, rawJson, reqId, "fg_dropped_pre_emit");
                     }
-                } else {
-                    forwardViaBackground(logCtx, rawJson, reqId, "fg_dropped_pre_emit");
-                }
-            });
-            return true;
+                });
+                return true;
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Bridge execute failed while forwarding BLE payload", e);
+                return forwardViaBackground(logCtx, rawJson, reqId, "fg_bridge_err");
+            }
         }
         return forwardViaBackground(logCtx, rawJson, reqId, "fg_disconnected");
     }

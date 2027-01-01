@@ -147,6 +147,35 @@ const MOCK_PRE_ENROLLED_PHONE = {
   name: 'Preview Phone',
 };
 
+function needsBackgroundService(s: MobileSettings): boolean {
+  return (
+    s.paak.enabled ||
+    s.paak.driverProfile !== 'none' ||
+    s.driving.navForwardingEnabled ||
+    s.driving.mediaPopupEnabled ||
+    s.driving.abrpEnabled ||
+    s.findMyCarEnabled ||
+    s.chargingStatus.enabled ||
+    s.chargingStatus.notifyComplete
+  );
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+      }),
+    ]);
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
 export function App() {
   const isNative = Capacitor.isNativePlatform();
   const [mockScenario, setMockScenario] = useState<MockScenario>('unprovisioned');
@@ -233,6 +262,7 @@ export function App() {
 
   const activeBleIdRef = useRef<string | null>(null);
   const appActiveRef = useRef<boolean>(true);
+  const appStateGenRef = useRef<number>(0);
   const bleSwitchInFlightRef = useRef<boolean>(false);
   const settingsRef = useRef<MobileSettings>(DEFAULT_MOBILE_SETTINGS);
   const screenRef = useRef<Screen>('scanner');
@@ -1113,16 +1143,17 @@ export function App() {
       const s = settingsRef.current;
       const remoteDeviceId = remoteCfg.deviceId || targetDeviceId || 'can_do';
       const effectiveDeviceId = cred?.deviceId || (isRemote ? remoteDeviceId : targetDeviceId);
+      const bgEnabled =
+        paak.enabled ||
+        paak.driverProfile !== 'none' ||
+        s.driving.navForwardingEnabled ||
+        s.driving.mediaPopupEnabled ||
+        s.driving.abrpEnabled ||
+        s.findMyCarEnabled ||
+        s.chargingStatus.enabled ||
+        s.chargingStatus.notifyComplete;
       await PaakBackgroundBridge.configure({
-        enabled:
-          paak.enabled ||
-          paak.driverProfile !== 'none' ||
-          s.driving.navForwardingEnabled ||
-          s.driving.mediaPopupEnabled ||
-          s.driving.abrpEnabled ||
-          s.findMyCarEnabled ||
-          s.chargingStatus.enabled ||
-          s.chargingStatus.notifyComplete,
+        enabled: bgEnabled,
         deviceId: effectiveDeviceId,
         bleDeviceId: effectiveBleId,
         deviceName: effectiveDeviceId,
@@ -1142,6 +1173,16 @@ export function App() {
         remoteMqttTopicPrefix: remoteCfg.mqttTopicPrefix,
         remoteDeviceId: remoteCfg.deviceId,
       });
+      // Pre-arm Android foreground service in quiet STANDBY while Activity is visibly
+      // in foreground so screen lock activates background BLE in-process without
+      // triggering Android 14-16 background FGS restrictions.
+      if (appActiveRef.current && Capacitor.getPlatform() === 'android') {
+        if (bgEnabled) {
+          await PaakBackgroundBridge.enterStandby();
+        } else {
+          await PaakBackgroundBridge.stop();
+        }
+      }
       setBgStatus(await PaakBackgroundBridge.getStatus());
     },
     [resolveBleTarget]
@@ -1347,22 +1388,37 @@ export function App() {
           unitSystem: saved.unitSystem,
         });
       }
+      const targetId = deviceInfoRef.current?.id || saved.remote.deviceId || saved.lastDeviceId || '';
+      if (targetId && PaakBackgroundBridge.isNativeSupported()) {
+        const bgMode: 'ble' | 'lan' | 'mqtt' =
+          saved.remote.enabled && isRemoteConfigReady(saved.remote) ? saved.remote.mode : 'ble';
+        void syncNativePaakConfig(targetId, activeBleIdRef.current ?? '', saved.paak, bgMode, saved.remote);
+      }
     },
-    []
+    [syncNativePaakConfig]
   );
 
-  const handleToggleFindMyCar = useCallback(async (enabled: boolean) => {
-    const saved = await appStoreRef.current.saveSettings({ findMyCarEnabled: enabled });
-    settingsRef.current = saved;
-    setSettings(saved);
-    if (enabled) {
-      findMyCarParkCapturedRef.current = false;
-    } else {
-      findMyCarGpsRef.current = null;
-      phoneLocationLastPushRef.current = null;
-      findMyCarParkPushPendingRef.current = false;
-    }
-  }, []);
+  const handleToggleFindMyCar = useCallback(
+    async (enabled: boolean) => {
+      const saved = await appStoreRef.current.saveSettings({ findMyCarEnabled: enabled });
+      settingsRef.current = saved;
+      setSettings(saved);
+      if (enabled) {
+        findMyCarParkCapturedRef.current = false;
+      } else {
+        findMyCarGpsRef.current = null;
+        phoneLocationLastPushRef.current = null;
+        findMyCarParkPushPendingRef.current = false;
+      }
+      const targetId = deviceInfoRef.current?.id || saved.remote.deviceId || saved.lastDeviceId || '';
+      if (targetId && PaakBackgroundBridge.isNativeSupported()) {
+        const bgMode: 'ble' | 'lan' | 'mqtt' =
+          saved.remote.enabled && isRemoteConfigReady(saved.remote) ? saved.remote.mode : 'ble';
+        void syncNativePaakConfig(targetId, activeBleIdRef.current ?? '', saved.paak, bgMode, saved.remote);
+      }
+    },
+    [syncNativePaakConfig]
+  );
 
   const handleDeleteParkedLocation = useCallback(async () => {
     const deviceId = deviceInfoRef.current?.id;
@@ -1941,6 +1997,7 @@ export function App() {
         credStoreRef.current.getSecret(ABRP_TOKEN_SECRET_KEY),
         credStoreRef.current.getSecret(ABRP_API_KEY_SECRET_KEY),
       ]);
+      settingsRef.current = loadedSettings;
       setSettings(loadedSettings);
       setSavedDeviceIds(savedIds);
       setBgStatus(nativeBgStatus);
@@ -1966,7 +2023,46 @@ export function App() {
         abrpUserToken: abrpTok ?? '',
         abrpApiKey: abrpKey ?? '',
       });
-      await startScan();
+
+      // If the app was reopened while PaakBackgroundService was holding the car's BLE GATT
+      // slot, transition the background service into standby first so the ESP32 releases
+      // the slot and accepts our foreground connection cleanly.
+      let reconnectedFromBg = false;
+      if (PaakBackgroundBridge.isNativeSupported() && nativeBgStatus.running && !nativeBgStatus.standby) {
+        if (needsBackgroundService(loadedSettings) && Capacitor.getPlatform() === 'android') {
+          await PaakBackgroundBridge.enterStandby();
+        } else {
+          await PaakBackgroundBridge.stop();
+        }
+        setBgStatus(await PaakBackgroundBridge.getStatus());
+        if (nativeBgStatus.connected) {
+          await new Promise((r) => setTimeout(r, 250));
+          const bleTarget = await resolveBleTarget(loadedSettings.lastDeviceId);
+          if (bleTarget) {
+            try {
+              await client.initialize();
+              const res = await client.connect(bleTarget.bleDeviceId);
+              if (res.authenticated) {
+                activeBleIdRef.current = bleTarget.bleDeviceId;
+                deviceInfoRef.current = res.deviceInfo;
+                setDeviceInfo(res.deviceInfo);
+                setAuthenticated(true);
+                setDisconnected(false);
+                setScreen('dashboard');
+                screenRef.current = 'dashboard';
+                void syncNativePaakConfig(res.deviceInfo.id, bleTarget.bleDeviceId, loadedSettings.paak, 'ble');
+                await hydrateDashboard();
+                reconnectedFromBg = true;
+              }
+            } catch {
+              // Fall back to scanner below
+            }
+          }
+        }
+      }
+      if (!reconnectedFromBg) {
+        await startScan();
+      }
     })();
 
     let appStateHandle: { remove: () => Promise<void> } | null = null;
@@ -2026,6 +2122,8 @@ export function App() {
 
       void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
         appActiveRef.current = isActive;
+        const gen = ++appStateGenRef.current;
+        const isStale = () => appStateGenRef.current !== gen;
         void (async () => {
           const info = deviceInfoRef.current ?? clientRef.current.currentDeviceInfo;
           const currentSettings = settingsRef.current;
@@ -2043,21 +2141,17 @@ export function App() {
             // Sync latest snapshot (including any Remote Climate setting edits) before backgrounding
             syncQuickAccessSnapshot(info, entityStatesRef.current, true);
             await QuickAccessBridge.setForegroundConnected(false);
+            if (isStale()) return;
 
-            const needsBgBleFeatures =
-              paakCfg.enabled ||
-              paakCfg.driverProfile !== 'none' ||
-              drivingCfg.navForwardingEnabled ||
-              drivingCfg.mediaPopupEnabled ||
-              drivingCfg.abrpEnabled;
             const needsBgMonitor =
               currentSettings.findMyCarEnabled ||
               currentSettings.chargingStatus.enabled ||
               currentSettings.chargingStatus.notifyComplete ||
               drivingCfg.abrpEnabled;
-            const needsBg = needsBgBleFeatures || needsBgMonitor;
+            const needsBg = needsBackgroundService(currentSettings);
 
             const bleTarget = await resolveBleTarget(info?.id);
+            if (isStale()) return;
             const canBgRemote =
               isAndroidNative &&
               needsBgMonitor &&
@@ -2066,10 +2160,6 @@ export function App() {
             const bgTransportMode: 'ble' | 'lan' | 'mqtt' = canBgRemote ? remoteCfg.mode : 'ble';
 
             if (transportModeRef.current === 'ble') {
-              // Going to background: unsubscribe EVENT_STATE so ESP32 enters STANDBY_FAR (~18mA)
-              if (clientRef.current.isAuthenticated) {
-                await clientRef.current.downgradeToStandby();
-              }
               if (needsBg && bleTarget && PaakBackgroundBridge.isNativeSupported()) {
                 await syncNativePaakConfig(
                   bleTarget.deviceId,
@@ -2078,9 +2168,17 @@ export function App() {
                   bgTransportMode,
                   remoteCfg
                 );
-                await clientRef.current.disconnect();
+                if (isStale()) return;
+                // Release foreground BLE directly (bounded timeout) so the ESP32 frees its
+                // GATT slot immediately for the pre-armed background service.
+                await withTimeout(clientRef.current.disconnect(), 1_500);
+                if (isStale()) return;
                 await PaakBackgroundBridge.start();
+                if (isStale()) return;
                 setBgStatus(await PaakBackgroundBridge.getStatus());
+              } else if (clientRef.current.isAuthenticated) {
+                // No background service needed: unsubscribe EVENT_STATE so ESP32 enters STANDBY_FAR
+                await withTimeout(clientRef.current.downgradeToStandby(), 1_500);
               }
               return;
             }
@@ -2101,23 +2199,34 @@ export function App() {
                 bgTransportMode,
                 remoteCfg
               );
+              if (isStale()) return;
               if (canBgRemote) {
                 await disconnectRemote();
+                if (isStale()) return;
               }
               await PaakBackgroundBridge.start();
+              if (isStale()) return;
               setBgStatus(await PaakBackgroundBridge.getStatus());
             }
             return;
           }
 
-          // Returning to foreground: capture background BLE status before stopping the service
+          // Returning to foreground: transition background service back to quiet standby
+          // (keeping FGS pre-armed for the next screen lock) before reconnecting foreground BLE.
           let prevBgStatus: PaakBackgroundStatus | null = null;
           if (PaakBackgroundBridge.isNativeSupported()) {
             prevBgStatus = await PaakBackgroundBridge.getStatus();
-            await PaakBackgroundBridge.stop();
+            if (isStale()) return;
+            if (needsBackgroundService(currentSettings) && isAndroidNative) {
+              await PaakBackgroundBridge.enterStandby();
+            } else {
+              await PaakBackgroundBridge.stop();
+            }
+            if (isStale()) return;
             setBgStatus(await PaakBackgroundBridge.getStatus());
-            if (prevBgStatus.running) {
+            if (prevBgStatus.running && !prevBgStatus.standby) {
               await new Promise((r) => setTimeout(r, 250));
+              if (isStale()) return;
             }
           }
           if (DrivingExtrasBridge.isNativeSupported()) {
@@ -2131,7 +2240,7 @@ export function App() {
                 direct: Boolean(prevBgStatus?.connected),
                 scanTimeoutMs: 3_000,
               });
-              if (switchedToBle) {
+              if (switchedToBle || isStale()) {
                 return;
               }
             }
@@ -2147,7 +2256,7 @@ export function App() {
             await QuickAccessBridge.setForegroundConnected(Boolean(activeRemote.connected), false);
             if (activeRemote.connected) {
               const states = await activeRemote.refreshStates().catch(() => null);
-              if (states) {
+              if (states && !isStale()) {
                 entityStatesRef.current = states;
                 setEntityStates(states);
                 handleLiveTelemetryUpdate(deviceInfoRef.current, null, states);
@@ -2158,29 +2267,51 @@ export function App() {
 
           if (clientRef.current.isAuthenticated) {
             await clientRef.current.upgradeToInteractive();
+            if (isStale()) return;
             await hydrateDashboard();
           } else {
             const bleTarget = await resolveBleTarget(info?.id);
+            if (isStale()) return;
             if (bleTarget) {
-              try {
+              const attemptConnect = async () => {
                 const res = await clientRef.current.connect(bleTarget.bleDeviceId);
+                if (isStale()) return true;
                 activeBleIdRef.current = bleTarget.bleDeviceId;
                 deviceInfoRef.current = res.deviceInfo;
                 setDeviceInfo(res.deviceInfo);
                 setAuthenticated(res.authenticated);
                 setDisconnected(!res.authenticated);
                 if (res.authenticated) {
+                  void syncNativePaakConfig(res.deviceInfo.id, bleTarget.bleDeviceId, settingsRef.current.paak, 'ble');
                   await hydrateDashboard();
                 }
+                return res.authenticated;
+              };
+              try {
+                await attemptConnect();
               } catch {
-                setDisconnected(true);
-                if (
-                  screenRef.current === 'dashboard' &&
-                  remoteCfg.enabled &&
-                  remoteCfg.autoFallback &&
-                  isRemoteConfigReady(remoteCfg)
-                ) {
-                  void connectRemote(remoteCfg);
+                // One quick retry if ESP32 was still finishing background GATT teardown
+                let recovered = false;
+                if (prevBgStatus?.connected && !isStale()) {
+                  await new Promise((r) => setTimeout(r, 600));
+                  if (!isStale()) {
+                    try {
+                      recovered = await attemptConnect();
+                    } catch {
+                      recovered = false;
+                    }
+                  }
+                }
+                if (!recovered && !isStale()) {
+                  setDisconnected(true);
+                  if (
+                    screenRef.current === 'dashboard' &&
+                    remoteCfg.enabled &&
+                    remoteCfg.autoFallback &&
+                    isRemoteConfigReady(remoteCfg)
+                  ) {
+                    void connectRemote(remoteCfg);
+                  }
                 }
               }
             }

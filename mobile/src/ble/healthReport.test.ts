@@ -220,3 +220,32 @@ test('formatHealthReportText includes all sections and tags', () => {
   assert.match(text, /\[INFO\] Remote link: Local Wi-Fi \(LAN\) · Ready/);
   assert.match(text, /\[OK\] Firmware: 2026\.12\.22-r001/);
 });
+
+test('pre-armed background standby reports standby status label and detail', () => {
+  assert.equal(
+    describeBackgroundServiceStatus({
+      running: true,
+      standby: true,
+      authenticated: false,
+      transportMode: 'ble',
+    }),
+    'Standby (ready)'
+  );
+  const report = buildHealthReport(
+    baseInput({
+      bgStatus: {
+        supported: true,
+        running: true,
+        standby: true,
+        connected: false,
+        authenticated: false,
+        ignoringBatteryOptimizations: true,
+        transportMode: 'ble',
+        platform: 'android',
+      },
+    })
+  );
+  const byId = Object.fromEntries(report.items.map((item) => [item.id, item]));
+  assert.equal(byId['phone-key'].tone, 'ok');
+  assert.match(byId['phone-key'].detail ?? '', /pre-armed in standby/);
+});

@@ -4892,7 +4892,7 @@ static esp_err_t api_nav_get_handler(httpd_req_t *req) {
     cJSON_AddStringToObject(root, "ar_horizon", ar_mode_str);
     cJSON_AddBoolToObject(root, "hud_telemetry_seen", st.hud_telemetry_seen);
     cJSON_AddStringToObject(root, "hud_mode", hud_mode_str);
-    cJSON_AddBoolToObject(root, "hud_enabled", st.hud_enable_status == 1U || st.hud_mode_status == 2U || st.hud_mode_status == 3U);
+    cJSON_AddBoolToObject(root, "hud_enabled", st.hud_enable_status == 1U || st.hud_enable_status == 3U || st.hud_mode_status == 2U || st.hud_mode_status == 3U);
     cJSON_AddBoolToObject(root, "ar_hud_detected", st.ar_hud_detected);
     cJSON_AddStringToObject(root, "ar_hud_adasmap_mask", adas_hex);
     cJSON_AddBoolToObject(root, "factory_route_active", st.factory_route_active);

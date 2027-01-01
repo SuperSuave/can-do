@@ -33,6 +33,7 @@ public class QuickAccessPlugin extends Plugin {
     private static volatile WeakReference<QuickAccessPlugin> sActivePlugin = new WeakReference<>(null);
     private static volatile boolean sForegroundConnected = false;
     private static volatile boolean sForegroundBleConnected = false;
+    private static volatile boolean sActivityResumed = false;
     private static final Map<String, ForegroundResultCallback> sPendingCallbacks = new ConcurrentHashMap<>();
     private static final Handler sMainHandler = new Handler(Looper.getMainLooper());
 
@@ -40,10 +41,31 @@ public class QuickAccessPlugin extends Plugin {
     public void load() {
         super.load();
         sActivePlugin = new WeakReference<>(this);
+        sActivityResumed = true;
+    }
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        sActivePlugin = new WeakReference<>(this);
+        sActivityResumed = true;
+    }
+
+    @Override
+    protected void handleOnPause() {
+        sActivityResumed = false;
+        super.handleOnPause();
+    }
+
+    @Override
+    protected void handleOnStop() {
+        sActivityResumed = false;
+        super.handleOnStop();
     }
 
     @Override
     protected void handleOnDestroy() {
+        sActivityResumed = false;
         sForegroundConnected = false;
         sForegroundBleConnected = false;
         sActivePlugin.clear();
@@ -51,12 +73,16 @@ public class QuickAccessPlugin extends Plugin {
         super.handleOnDestroy();
     }
 
+    public static boolean isForegroundUiResumed() {
+        return sActivityResumed && sActivePlugin.get() != null;
+    }
+
     public static boolean isForegroundConnected() {
-        return sForegroundConnected && sActivePlugin.get() != null;
+        return sForegroundConnected && sActivityResumed && sActivePlugin.get() != null;
     }
 
     public static boolean isForegroundBleConnected() {
-        return sForegroundBleConnected && sActivePlugin.get() != null;
+        return sForegroundBleConnected && sActivityResumed && sActivePlugin.get() != null;
     }
 
     public static boolean dispatchForegroundAction(
@@ -67,7 +93,7 @@ public class QuickAccessPlugin extends Plugin {
     ) {
         QuickAccessPlugin plugin = sActivePlugin.get();
         Bridge bridge = plugin != null ? plugin.getBridge() : null;
-        if (plugin == null || bridge == null || !sForegroundConnected) {
+        if (plugin == null || bridge == null || bridge.getWebView() == null || !isForegroundConnected()) {
             return false;
         }
         String reqId = UUID.randomUUID().toString();
@@ -79,7 +105,7 @@ public class QuickAccessPlugin extends Plugin {
         payload.put("entity", entity);
         payload.put("command", command);
         bridge.execute(() -> {
-            if (!sForegroundConnected) {
+            if (!isForegroundConnected() || bridge.getWebView() == null) {
                 ForegroundResultCallback pending = sPendingCallbacks.remove(reqId);
                 if (pending != null) {
                     pending.onResult(false, "App disconnected");

@@ -81,6 +81,7 @@ public class PaakBackgroundService extends Service {
     private static final String TAG = "CanDoPaakSvc";
 
     public static final String ACTION_START = "io.cando.companion.PAAK_START";
+    public static final String ACTION_STANDBY = "io.cando.companion.PAAK_STANDBY";
     public static final String ACTION_STOP = "io.cando.companion.PAAK_STOP";
 
     static final String PREFS_NAME = "can_do_paak_bg_prefs";
@@ -122,6 +123,7 @@ public class PaakBackgroundService extends Service {
 
     private static volatile PaakBackgroundService sInstance = null;
     private static volatile boolean sRunning = false;
+    private static volatile boolean sStandbyMode = false;
     private static volatile boolean sConnected = false;
     private static volatile boolean sAuthenticated = false;
     private static volatile boolean sBleActive = false;
@@ -212,6 +214,10 @@ public class PaakBackgroundService extends Service {
     };
     private final Runnable bgPollRunnable = this::runBackgroundPollTick;
     private final Runnable bleReconnectRunnable = this::runBleReconnect;
+    private final Runnable directConnectTimeoutRunnable = this::handleDirectConnectTimeout;
+    private static final long DIRECT_CONNECT_TIMEOUT_MS = 8_000L;
+    private boolean foregroundPromoted = false;
+    private boolean directConnectAttemptActive = false;
     private Map<String, String> lastMonitorStates = null;
     private boolean lastChargingActive = false;
     private boolean chargingOngoingShown = false;
@@ -255,6 +261,10 @@ public class PaakBackgroundService extends Service {
         return sRunning;
     }
 
+    public static boolean isStandbyMode() {
+        return sRunning && sStandbyMode;
+    }
+
     public static boolean isConnected() {
         return sConnected;
     }
@@ -269,6 +279,65 @@ public class PaakBackgroundService extends Service {
 
     public static boolean isRemoteActive() {
         return sRemoteActive;
+    }
+
+    /**
+     * Checks whether stored configuration has either valid BLE credentials + permission
+     * or a complete Remote (LAN/MQTT) config so callers avoid calling startForegroundService()
+     * when the service cannot legally run.
+     */
+    public static boolean canStartWithCurrentConfig(Context context) {
+        if (context == null) return false;
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String bleId = prefs.getString(KEY_BLE_DEVICE_ID, "");
+        String pid = prefs.getString(KEY_PHONE_ID, "");
+        String key = prefs.getString(KEY_SECRET_HEX, "");
+        boolean bleCredsReady = bleId != null && !bleId.isEmpty()
+            && pid != null && !pid.isEmpty()
+            && key != null && key.length() == 64;
+        boolean blePermReady = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+            || ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT)
+                == PackageManager.PERMISSION_GRANTED;
+        if (bleCredsReady && blePermReady) {
+            return true;
+        }
+        String mode = BackgroundRemoteStore.getTransportMode(context);
+        if ("lan".equals(mode)) {
+            return !BackgroundRemoteStore.getLanBaseUrl(context).isEmpty();
+        }
+        if ("mqtt".equals(mode)) {
+            return !BackgroundRemoteStore.getMqttUrl(context).isEmpty()
+                && !BackgroundRemoteStore.getMqttDeviceId(context).isEmpty();
+        }
+        return false;
+    }
+
+    /**
+     * Transitions an already-running foreground service from STANDBY into active background
+     * BLE/Remote operation strictly in-process without needing a background
+     * ContextCompat.startForegroundService() call (which Android 12-16 blocks on screen lock).
+     */
+    public static boolean activateFromStandby(Context context) {
+        PaakBackgroundService svc = sInstance;
+        if (svc == null || !sRunning) {
+            return false;
+        }
+        svc.mainHandler.post(svc::activateBackgroundTransportOnMain);
+        return true;
+    }
+
+    /**
+     * Transitions an already-running foreground service into quiet STANDBY mode (closing
+     * background GATT/Remote transports so the foreground UI has exclusive BLE access, while
+     * keeping the foreground service alive for instant lock-screen handoff).
+     */
+    public static boolean enterStandbyIfRunning() {
+        PaakBackgroundService svc = sInstance;
+        if (svc == null || !sRunning) {
+            return false;
+        }
+        svc.mainHandler.post(svc::enterStandbyOnMain);
+        return true;
     }
 
     /**
@@ -317,6 +386,7 @@ public class PaakBackgroundService extends Service {
         PaakBackgroundService svc = sInstance;
         if (svc == null) return "bg=null";
         return "bg(run=" + sRunning
+            + ",stby=" + sStandbyMode
             + ",conn=" + sConnected
             + ",auth=" + sAuthenticated
             + ",gatt=" + (svc.bluetoothGatt != null)
@@ -355,7 +425,8 @@ public class PaakBackgroundService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+        String action = intent != null ? intent.getAction() : null;
+        if (ACTION_STOP.equals(action)) {
             cleanupAndStop();
             return START_NOT_STICKY;
         }
@@ -384,24 +455,51 @@ public class PaakBackgroundService extends Service {
             return START_NOT_STICKY;
         }
 
+        boolean requestedStandby = ACTION_STANDBY.equals(action);
+        String initialText = requestedStandby
+            ? ("Connected in app · " + deviceName)
+            : (blePaakEnabled
+                ? (sAuthenticated ? ("Phone-as-a-Key active · " + deviceName) : ("Connecting to " + deviceName + "…"))
+                : "Monitoring in background");
+
+        if (!ensureForegroundPromoted(initialText)) {
+            cleanupAndStop();
+            return START_NOT_STICKY;
+        }
+
         sRunning = true;
-        sBleActive = blePaakEnabled;
-        sRemoteActive = remoteMonitorEnabled;
-        String initialText = blePaakEnabled
-            ? (sAuthenticated ? ("Phone-as-a-Key active · " + deviceName) : ("Listening for " + deviceName + "…"))
-            : "Monitoring in background";
-        Notification notif = buildNotification(initialText);
+        if (requestedStandby) {
+            enterStandbyOnMain();
+        } else {
+            activateBackgroundTransportOnMain();
+        }
+        // START_NOT_STICKY prevents Android 14-16 from restarting a killed FGS from the background
+        // with a null Intent on lock screen (which throws ForegroundServiceStartNotAllowedException).
+        return START_NOT_STICKY;
+    }
+
+    private boolean needsBackgroundLocation() {
+        return BackgroundMonitorStore.isFindMyCarEnabled(this)
+            || (DrivingExtrasStore.isAbrpReady(this) && DrivingExtrasStore.isAbrpIncludeGps(this));
+    }
+
+    private boolean ensureForegroundPromoted(String notificationText) {
+        Notification notif = buildNotification(notificationText);
+        if (foregroundPromoted) {
+            updateNotification(notificationText);
+            return true;
+        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 int fgType = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE;
-                if (hasLocationPermission()) {
+                if (needsBackgroundLocation() && hasLocationPermission()) {
                     fgType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
                 }
                 try {
                     startForeground(NOTIFICATION_ID, notif, fgType);
                 } catch (RuntimeException locationErr) {
                     if ((fgType & ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) != 0) {
-                        Log.w(TAG, "Location foreground type not allowed; continuing without background location", locationErr);
+                        Log.w(TAG, "Location foreground type not allowed; continuing with connectedDevice only", locationErr);
                         startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
                     } else {
                         throw locationErr;
@@ -410,17 +508,62 @@ public class PaakBackgroundService extends Service {
             } else {
                 startForeground(NOTIFICATION_ID, notif);
             }
+            foregroundPromoted = true;
+            return true;
         } catch (RuntimeException se) {
             Log.e(TAG, "Cannot start background foreground service", se);
+            return false;
+        }
+    }
+
+    private void enterStandbyOnMain() {
+        if (!sRunning) return;
+        sStandbyMode = true;
+        sBleActive = false;
+        sRemoteActive = false;
+        failActiveQuickOp("Switched to foreground app");
+        stopRemoteTransport();
+        stopAbrpLocationUpdates();
+        cancelParkLocationRequest();
+        closeGatt();
+        sConnected = false;
+        sAuthenticated = false;
+        stateCharSubscribed = false;
+        stateCharUnsubscribing = false;
+        awaitingMtuBeforeDiscovery = false;
+        negotiatedMtu = 23;
+        updateNotification("Connected in app · " + deviceName);
+        Log.i(TAG, "PaakBackgroundService entered standby (foreground owns BLE)");
+    }
+
+    private void activateBackgroundTransportOnMain() {
+        if (!sRunning) return;
+        loadConfig();
+        loadRemoteConfig();
+        boolean bleCredsReady = !bleDeviceId.isEmpty() && !phoneId.isEmpty() && keyHex.length() == 64;
+        blePaakEnabled = bleCredsReady && hasBleConnectPermission();
+        remoteMonitorEnabled = remoteMode && ("lan".equals(transportMode)
+            ? !remoteLanBaseUrl.isEmpty()
+            : (!remoteMqttUrl.isEmpty() && !remoteMqttDeviceId.isEmpty()));
+
+        if (!blePaakEnabled && !remoteMonitorEnabled) {
             cleanupAndStop();
-            return START_NOT_STICKY;
+            return;
         }
 
-        // Always keep BLE PaaK autoConnect running when paired credentials exist, even if
-        // remote monitoring (MQTT/LAN) is also configured for out-of-range status tracking.
+        sStandbyMode = false;
+        sBleActive = blePaakEnabled;
+        sRemoteActive = remoteMonitorEnabled;
+
         if (blePaakEnabled) {
             if (bluetoothGatt == null) {
-                connectAutoGatt();
+                updateNotification("Connecting to " + deviceName + "…");
+                // Use fast direct connect (autoConnect=false) on initial foreground-to-background
+                // handoff so driving nav/media resumes in <1s; fall back to autoConnect=true if
+                // the car is out of immediate range.
+                connectAutoGatt(true);
+            } else if (sAuthenticated) {
+                updateNotification("Phone-as-a-Key active · " + deviceName);
             }
         } else {
             closeGatt();
@@ -435,12 +578,13 @@ public class PaakBackgroundService extends Service {
         } else {
             stopRemoteTransport();
         }
-        return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
         sRunning = false;
+        sStandbyMode = false;
+        foregroundPromoted = false;
         sBleActive = false;
         sRemoteActive = false;
         blePaakEnabled = false;
@@ -508,13 +652,23 @@ public class PaakBackgroundService extends Service {
     }
 
     private void runBleReconnect() {
-        if (sRunning && blePaakEnabled) {
-            connectAutoGatt();
+        if (sRunning && !sStandbyMode && blePaakEnabled) {
+            connectAutoGatt(false);
+        }
+    }
+
+    private void handleDirectConnectTimeout() {
+        if (!directConnectAttemptActive) return;
+        directConnectAttemptActive = false;
+        if (sRunning && !sStandbyMode && blePaakEnabled && !sConnected) {
+            Log.i(TAG, "Direct background handoff timed out; switching to passive autoConnect=true");
+            updateNotification("Listening for " + deviceName + "…");
+            connectAutoGatt(false);
         }
     }
 
     @SuppressLint("MissingPermission")
-    private void connectAutoGatt() {
+    private void connectAutoGatt(boolean directConnect) {
         if (!hasBleConnectPermission()) {
             Log.w(TAG, "Missing BLUETOOTH_CONNECT permission; cannot auto-connect");
             updateNotification("Bluetooth permission required for Phone-as-a-Key");
@@ -531,13 +685,20 @@ public class PaakBackgroundService extends Service {
         closeGatt();
         try {
             BluetoothDevice device = adapter.getRemoteDevice(bleDeviceId);
-            Log.i(TAG, "Starting autoConnect=true GATT link to " + bleDeviceId);
+            boolean useAutoConnect = !directConnect;
+            directConnectAttemptActive = directConnect;
+            Log.i(TAG, "Starting BLE GATT link (autoConnect=" + useAutoConnect + ") to " + bleDeviceId);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                bluetoothGatt = device.connectGatt(this, true, gattCallback, BluetoothDevice.TRANSPORT_LE);
+                bluetoothGatt = device.connectGatt(this, useAutoConnect, gattCallback, BluetoothDevice.TRANSPORT_LE);
             } else {
-                bluetoothGatt = device.connectGatt(this, true, gattCallback);
+                bluetoothGatt = device.connectGatt(this, useAutoConnect, gattCallback);
+            }
+            if (directConnect) {
+                mainHandler.removeCallbacks(directConnectTimeoutRunnable);
+                mainHandler.postDelayed(directConnectTimeoutRunnable, DIRECT_CONNECT_TIMEOUT_MS);
             }
         } catch (IllegalArgumentException e) {
+            directConnectAttemptActive = false;
             Log.e(TAG, "Invalid BLE device address: " + bleDeviceId, e);
             blePaakEnabled = false;
             sBleActive = false;
@@ -551,19 +712,24 @@ public class PaakBackgroundService extends Service {
     private void closeGatt() {
         mainHandler.removeCallbacks(bgPollRunnable);
         mainHandler.removeCallbacks(bleReconnectRunnable);
+        mainHandler.removeCallbacks(directConnectTimeoutRunnable);
+        mainHandler.removeCallbacks(mtuFallbackRunnable);
+        mainHandler.removeCallbacks(quickIdleUnsubRunnable);
+        directConnectAttemptActive = false;
         if (!remoteRunning) {
             cancelParkLocationRequest();
         }
-        if (bluetoothGatt != null) {
+        BluetoothGatt g = bluetoothGatt;
+        bluetoothGatt = null;
+        if (g != null) {
             try {
-                bluetoothGatt.disconnect();
+                g.disconnect();
             } catch (Exception ignored) {
             }
             try {
-                bluetoothGatt.close();
+                g.close();
             } catch (Exception ignored) {
             }
-            bluetoothGatt = null;
         }
     }
 
@@ -575,14 +741,19 @@ public class PaakBackgroundService extends Service {
         closeGatt();
         mainHandler.removeCallbacksAndMessages(null);
         sRunning = false;
+        sStandbyMode = false;
+        foregroundPromoted = false;
         sConnected = false;
         sAuthenticated = false;
         sBleActive = false;
         sRemoteActive = false;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-        } else {
-            stopForeground(true);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+            } else {
+                stopForeground(true);
+            }
+        } catch (RuntimeException ignored) {
         }
         stopSelf();
     }
@@ -606,7 +777,19 @@ public class PaakBackgroundService extends Service {
         @SuppressLint("MissingPermission")
         @Override
         public void onConnectionStateChange(BluetoothGatt gatt, int status, int newState) {
+            if (gatt != bluetoothGatt || sStandbyMode) {
+                // Ignore callbacks from a previously closed/replaced GATT handle
+                if (gatt != bluetoothGatt) {
+                    try {
+                        gatt.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+                return;
+            }
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                directConnectAttemptActive = false;
+                mainHandler.removeCallbacks(directConnectTimeoutRunnable);
                 sConnected = true;
                 sAuthenticated = false;
                 negotiatedMtu = 23;
@@ -627,6 +810,9 @@ public class PaakBackgroundService extends Service {
                     gatt.discoverServices();
                 }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                boolean wasDirect = directConnectAttemptActive;
+                directConnectAttemptActive = false;
+                mainHandler.removeCallbacks(directConnectTimeoutRunnable);
                 sConnected = false;
                 sAuthenticated = false;
                 stateCharSubscribed = false;
@@ -638,7 +824,7 @@ public class PaakBackgroundService extends Service {
                 mainHandler.removeCallbacks(quickIdleUnsubRunnable);
                 mainHandler.removeCallbacks(bgPollRunnable);
                 failActiveQuickOp("BLE disconnected");
-                Log.i(TAG, "Background BLE disconnected (status=" + status + "); waiting for autoConnect");
+                Log.i(TAG, "Background BLE disconnected (status=" + status + ", wasDirect=" + wasDirect + ")");
                 if (remoteMonitorEnabled && sRunning) {
                     // Hand off out-of-range status monitoring to LAN/MQTT while autoConnect keeps listening
                     lastMonitorStates = null;
@@ -654,10 +840,10 @@ public class PaakBackgroundService extends Service {
                     cancelOngoingChargingNotification();
                     updateNotification("Listening for " + deviceName + "…");
                 }
-                if (status != BluetoothGatt.GATT_SUCCESS && sRunning && blePaakEnabled) {
-                    // Recover from Android GATT 133 / link errors with a clean delayed autoConnect
+                if ((wasDirect || status != BluetoothGatt.GATT_SUCCESS) && sRunning && !sStandbyMode && blePaakEnabled) {
+                    // Direct connect failed/disconnected or GATT 133 error: transition cleanly to passive autoConnect=true
                     mainHandler.removeCallbacks(bleReconnectRunnable);
-                    mainHandler.postDelayed(bleReconnectRunnable, 3000);
+                    mainHandler.postDelayed(bleReconnectRunnable, wasDirect ? 800L : 3_000L);
                 }
             }
         }

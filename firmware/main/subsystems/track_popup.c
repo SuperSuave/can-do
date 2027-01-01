@@ -286,7 +286,7 @@ static sending_ctx_t sending_ctx;  // owned by SENDING state
 // Live HUD telemetry observed on M-CAN (0x660 status + 0x661 mode)
 static _Atomic int64_t s_hud_660_seen_us = 0;
 static _Atomic int64_t s_hud_661_seen_us = 0;
-static _Atomic uint8_t s_hud_enable_status = 0U;   // 0x660 D2[1:0]: 0=Off, 1=On
+static _Atomic uint8_t s_hud_enable_status = 0U;   // 0x660 D2[1:0]: 0=Off, 1/3=On (live EV6 0x2B -> 3)
 static _Atomic uint8_t s_hud_hw_type = 0U;         // 0x660 D3[1:0]: 0=Std, 2=AR-HUD
 static _Atomic bool s_hud_av_info_enabled = false; // 0x660 D5[3:2]: 0=Off, 1=On
 static _Atomic uint8_t s_hud_mode_status = 0U;     // 0x661 D0[2:0]: 1=Disabled, 2=Std, 3=AR
@@ -670,7 +670,7 @@ static bool hud_is_av_available_at(int64_t now_us) {
         }
     } else {
         uint8_t en = atomic_load_explicit(&s_hud_enable_status, memory_order_relaxed);
-        if (en != 1U) {
+        if (en != 1U && en != 3U) {
             return false;
         }
     }

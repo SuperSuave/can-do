@@ -21,6 +21,42 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "PaakBackground")
 public class PaakBackgroundPlugin extends Plugin {
     private static final String TAG = "CanDoPaakPlugin";
+    private static final long LOCK_HANDOFF_FAILSAFE_MS = 1_200L;
+
+    private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private volatile boolean activityStopped = false;
+    private final Runnable standbyActivateFailsafe = () -> {
+        if (activityStopped && PaakBackgroundService.isStandbyMode()) {
+            Log.i(TAG, "Activity remained stopped while FGS in standby; activating background BLE natively");
+            PaakBackgroundService.activateFromStandby(getContext());
+        }
+    };
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        activityStopped = false;
+        mainHandler.removeCallbacks(standbyActivateFailsafe);
+    }
+
+    @Override
+    protected void handleOnStop() {
+        super.handleOnStop();
+        activityStopped = true;
+        if (PaakBackgroundService.isStandbyMode()) {
+            // If Android freezes WebView JS immediately on screen lock before appStateChange
+            // finishes disconnecting foreground BLE, activate PaakBackgroundService natively
+            // so Google Maps HUD nav, media popups, and PaaK keep working with the screen off.
+            mainHandler.removeCallbacks(standbyActivateFailsafe);
+            mainHandler.postDelayed(standbyActivateFailsafe, LOCK_HANDOFF_FAILSAFE_MS);
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        mainHandler.removeCallbacks(standbyActivateFailsafe);
+        super.handleOnDestroy();
+    }
 
     @PluginMethod
     public void configure(PluginCall call) {
@@ -93,11 +129,61 @@ public class PaakBackgroundPlugin extends Plugin {
         call.resolve(ret);
     }
 
+    /**
+     * Pre-arms PaakBackgroundService in quiet STANDBY mode while the Activity is visibly in the
+     * foreground (PROCESS_STATE_TOP). This satisfies Android 12-16 FGS launch rules up front so
+     * subsequent lock-screen or app-switch handoffs activate in-process with zero FGS errors.
+     */
+    @PluginMethod
+    public void enterStandby(PluginCall call) {
+        mainHandler.removeCallbacks(standbyActivateFailsafe);
+        JSObject ret = new JSObject();
+        if (PaakBackgroundService.enterStandbyIfRunning()) {
+            ret.put("running", true);
+            ret.put("standby", true);
+            call.resolve(ret);
+            return;
+        }
+        if (!PaakBackgroundService.canStartWithCurrentConfig(getContext())) {
+            ret.put("running", false);
+            ret.put("standby", false);
+            call.resolve(ret);
+            return;
+        }
+        Intent intent = new Intent(getContext(), PaakBackgroundService.class);
+        intent.setAction(PaakBackgroundService.ACTION_STANDBY);
+        try {
+            ContextCompat.startForegroundService(getContext(), intent);
+            ret.put("running", true);
+            ret.put("standby", true);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Unable to enter PaakBackgroundService standby", e);
+            ret.put("running", false);
+            ret.put("standby", false);
+            ret.put("error", e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+        call.resolve(ret);
+    }
+
     @PluginMethod
     public void start(PluginCall call) {
+        mainHandler.removeCallbacks(standbyActivateFailsafe);
+        JSObject ret = new JSObject();
+        // Fast path: FGS is already running (e.g. pre-armed in STANDBY while app was visible).
+        // Activate BLE/Remote directly in-process without calling startForegroundService() again.
+        if (PaakBackgroundService.activateFromStandby(getContext())) {
+            ret.put("running", true);
+            call.resolve(ret);
+            return;
+        }
+        if (!PaakBackgroundService.canStartWithCurrentConfig(getContext())) {
+            ret.put("running", false);
+            ret.put("error", "Background credentials or Bluetooth permission incomplete");
+            call.resolve(ret);
+            return;
+        }
         Intent intent = new Intent(getContext(), PaakBackgroundService.class);
         intent.setAction(PaakBackgroundService.ACTION_START);
-        JSObject ret = new JSObject();
         try {
             ContextCompat.startForegroundService(getContext(), intent);
             ret.put("running", true);
@@ -111,6 +197,7 @@ public class PaakBackgroundPlugin extends Plugin {
 
     @PluginMethod
     public void stop(PluginCall call) {
+        mainHandler.removeCallbacks(standbyActivateFailsafe);
         Intent intent = new Intent(getContext(), PaakBackgroundService.class);
         intent.setAction(PaakBackgroundService.ACTION_STOP);
         try {
@@ -129,6 +216,7 @@ public class PaakBackgroundPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("supported", true);
         ret.put("running", PaakBackgroundService.isRunning());
+        ret.put("standby", PaakBackgroundService.isStandbyMode());
         ret.put("connected", PaakBackgroundService.isConnected());
         ret.put("authenticated", PaakBackgroundService.isAuthenticated());
         ret.put("bleActive", PaakBackgroundService.isBleActive());

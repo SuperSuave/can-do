@@ -12,19 +12,13 @@ import android.os.Build;
 import android.os.Bundle;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
-import android.view.LayoutInflater;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.ImageView;
 import android.widget.RemoteViews;
-import android.widget.TextView;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.lang.reflect.Array;
-import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
@@ -33,26 +27,43 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Diagnostic logger for capturing real Google Maps / Waze / ABRP notification metadata,
- * extras, LargeIcon bitmap hashes/silhouettes, and RemoteViews hierarchies (both during
- * standalone phone nav and Android Auto projection).
+ * extras, and LargeIcon bitmap hashes/silhouettes (both during standalone phone nav and
+ * Android Auto projection).
  *
  * Output goes to Logcat tag "MapsNavDebug" (`adb logcat -s MapsNavDebug:D`) and a rolling
- * cache file readable from the in-app "Copy Nav Debug Log" button (no laptop needed).
+ * cache file written asynchronously on a background thread, readable from the in-app
+ * "Copy Nav Debug Log" button (no laptop needed).
  */
 public final class NavDebugLogger {
     public static final String TAG = "MapsNavDebug";
     private static final String LOG_FILE_NAME = "nav_debug_log.txt";
+    private static final String LOG_TMP_FILE_NAME = "nav_debug_log.txt.tmp";
     private static final String ENTRY_DELIM = "\n---NAV_DEBUG_ENTRY---\n";
     private static final int MAX_ENTRIES = 60;
     private static final int MAX_FILE_BYTES = 96 * 1024;
+    private static final long MAX_LOAD_FILE_BYTES = 256L * 1024L;
+    private static final long PERSIST_DEBOUNCE_MS = 2_000L;
 
     private static final Object LOCK = new Object();
     private static final ArrayDeque<String> sEntries = new ArrayDeque<>();
     private static boolean sLoadedFromDisk = false;
+    private static boolean sPersistDirty = false;
     private static String sLastDedupBody = "";
+    private static ScheduledFuture<?> sPendingPersist = null;
+
+    private static final ScheduledExecutorService sPersistExecutor =
+        Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "CanDoNavDebugPersist");
+            t.setDaemon(true);
+            return t;
+        });
 
     private NavDebugLogger() {
     }
@@ -65,7 +76,7 @@ public final class NavDebugLogger {
     ) {
         if (context == null || sbn == null || sbn.getNotification() == null) return;
         try {
-            String body = buildNotificationDumpBody(context, event, sbn, parsed);
+            String body = buildNotificationDumpBody(context, sbn, parsed);
             String dedupKey = event + "|" + sbn.getPackageName() + "|" + body;
             synchronized (LOCK) {
                 if ("POSTED".equals(event) && dedupKey.equals(sLastDedupBody)) {
@@ -125,16 +136,23 @@ public final class NavDebugLogger {
     }
 
     public static void clear(Context context) {
+        final Context appCtx = context != null ? context.getApplicationContext() : null;
         synchronized (LOCK) {
             sEntries.clear();
             sLastDedupBody = "";
             sLoadedFromDisk = true;
-            if (context != null) {
-                File f = new File(context.getCacheDir(), LOG_FILE_NAME);
-                if (f.exists()) {
-                    //noinspection ResultOfMethodCallIgnored
-                    f.delete();
-                }
+            sPersistDirty = false;
+            if (sPendingPersist != null) {
+                sPendingPersist.cancel(false);
+                sPendingPersist = null;
+            }
+        }
+        if (appCtx != null) {
+            try {
+                File cacheDir = appCtx.getCacheDir();
+                deleteQuietly(new File(cacheDir, LOG_FILE_NAME));
+                deleteQuietly(new File(cacheDir, LOG_TMP_FILE_NAME));
+            } catch (Throwable ignored) {
             }
         }
     }
@@ -146,7 +164,7 @@ public final class NavDebugLogger {
             while (sEntries.size() > MAX_ENTRIES) {
                 sEntries.pollFirst();
             }
-            persistLocked(context);
+            schedulePersistLocked(context);
         }
     }
 
@@ -154,12 +172,26 @@ public final class NavDebugLogger {
         if (sLoadedFromDisk || context == null) return;
         sLoadedFromDisk = true;
         File f = new File(context.getCacheDir(), LOG_FILE_NAME);
-        if (!f.exists() || f.length() <= 0) return;
+        if (!f.exists()) return;
+        long fileLen = f.length();
+        if (fileLen <= 0) return;
+        if (fileLen > MAX_LOAD_FILE_BYTES) {
+            Log.w(TAG, "Cached nav debug log exceeded safe size (" + fileLen + " bytes); resetting");
+            deleteQuietly(f);
+            return;
+        }
         try (FileInputStream fis = new FileInputStream(f)) {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            ByteArrayOutputStream baos = new ByteArrayOutputStream((int) Math.min(fileLen, MAX_FILE_BYTES));
             byte[] buf = new byte[4096];
             int n;
+            int total = 0;
             while ((n = fis.read(buf)) != -1) {
+                total += n;
+                if (total > MAX_LOAD_FILE_BYTES) {
+                    Log.w(TAG, "Cached nav debug log grew beyond safe limit while reading; resetting");
+                    deleteQuietly(f);
+                    return;
+                }
                 baos.write(buf, 0, n);
             }
             String content = new String(baos.toByteArray(), StandardCharsets.UTF_8);
@@ -172,40 +204,96 @@ public final class NavDebugLogger {
             while (sEntries.size() > MAX_ENTRIES) {
                 sEntries.pollFirst();
             }
-        } catch (Exception e) {
-            Log.w(TAG, "Failed to load cached nav debug log", e);
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to load cached nav debug log; deleting corrupt file", t);
+            sEntries.clear();
+            deleteQuietly(f);
         }
     }
 
-    private static void persistLocked(Context context) {
+    private static void schedulePersistLocked(Context context) {
         if (context == null) return;
-        File f = new File(context.getCacheDir(), LOG_FILE_NAME);
+        final Context appCtx = context.getApplicationContext();
+        sPersistDirty = true;
+        if (sPendingPersist != null && !sPendingPersist.isDone()) {
+            return;
+        }
         try {
-            StringBuilder sb = new StringBuilder();
-            boolean first = true;
-            for (String e : sEntries) {
-                if (!first) sb.append(ENTRY_DELIM);
-                sb.append(e);
-                first = false;
+            sPendingPersist = sPersistExecutor.schedule(
+                () -> flushPendingPersist(appCtx),
+                PERSIST_DEBOUNCE_MS,
+                TimeUnit.MILLISECONDS
+            );
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to schedule async nav debug log flush", t);
+        }
+    }
+
+    private static void flushPendingPersist(Context appCtx) {
+        if (appCtx == null) return;
+        byte[] data;
+        synchronized (LOCK) {
+            sPendingPersist = null;
+            if (!sPersistDirty) return;
+            sPersistDirty = false;
+            if (sEntries.isEmpty()) {
+                data = new byte[0];
+            } else {
+                StringBuilder sb = new StringBuilder();
+                boolean first = true;
+                for (String e : sEntries) {
+                    if (!first) sb.append(ENTRY_DELIM);
+                    sb.append(e);
+                    first = false;
+                }
+                data = sb.toString().getBytes(StandardCharsets.UTF_8);
             }
-            byte[] data = sb.toString().getBytes(StandardCharsets.UTF_8);
+        }
+
+        try {
+            File cacheDir = appCtx.getCacheDir();
+            File target = new File(cacheDir, LOG_FILE_NAME);
+            File tmp = new File(cacheDir, LOG_TMP_FILE_NAME);
+            if (data.length == 0) {
+                deleteQuietly(target);
+                deleteQuietly(tmp);
+                return;
+            }
             if (data.length > MAX_FILE_BYTES) {
                 int start = data.length - MAX_FILE_BYTES;
                 byte[] trimmed = new byte[MAX_FILE_BYTES];
                 System.arraycopy(data, start, trimmed, 0, MAX_FILE_BYTES);
                 data = trimmed;
             }
-            try (FileOutputStream fos = new FileOutputStream(f, false)) {
+            try (FileOutputStream fos = new FileOutputStream(tmp, false)) {
                 fos.write(data);
+                fos.flush();
             }
-        } catch (Exception e) {
-            Log.w(TAG, "Failed to persist nav debug log", e);
+            if (!tmp.renameTo(target)) {
+                try (FileOutputStream fos = new FileOutputStream(target, false)) {
+                    fos.write(data);
+                    fos.flush();
+                }
+                deleteQuietly(tmp);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to persist nav debug log asynchronously", t);
+        }
+    }
+
+    private static void deleteQuietly(File file) {
+        if (file == null) return;
+        try {
+            if (file.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        } catch (Throwable ignored) {
         }
     }
 
     private static String buildNotificationDumpBody(
         Context context,
-        String event,
         StatusBarNotification sbn,
         NavNotificationParser.ParsedNav parsed
     ) {
@@ -264,7 +352,7 @@ public final class NavDebugLogger {
             sb.append("  (null)\n");
         }
 
-        // 2. Inflate and inspect RemoteViews
+        // 2. Record RemoteViews metadata safely without cross-package inflation on Binder threads
         @SuppressWarnings("deprecation")
         RemoteViews contentView = n.contentView;
         @SuppressWarnings("deprecation")
@@ -272,10 +360,10 @@ public final class NavDebugLogger {
         @SuppressWarnings("deprecation")
         RemoteViews headsUpView = n.headsUpContentView;
 
-        inspectRemoteViews(context, sb, "contentView", contentView);
-        inspectRemoteViews(context, sb, "bigContentView", bigContentView);
+        inspectRemoteViews(sb, "contentView", contentView);
+        inspectRemoteViews(sb, "bigContentView", bigContentView);
         if (headsUpView != null) {
-            inspectRemoteViews(context, sb, "headsUpContentView", headsUpView);
+            inspectRemoteViews(sb, "headsUpContentView", headsUpView);
         }
 
         return sb.toString();
@@ -364,12 +452,20 @@ public final class NavDebugLogger {
             }
             Drawable d = icon.loadDrawable(context);
             if (d != null) {
-                Bitmap bmp = drawableToBitmap(d, 64);
-                if (bmp != null) {
-                    sb.append(" ").append(describeBitmap(bmp, includeSilhouette));
-                } else {
-                    sb.append(" drawable=").append(d.getClass().getSimpleName())
-                        .append("(").append(d.getIntrinsicWidth()).append("x").append(d.getIntrinsicHeight()).append(")");
+                Bitmap existingBmp = (d instanceof BitmapDrawable) ? ((BitmapDrawable) d).getBitmap() : null;
+                boolean ownsBitmap = existingBmp == null;
+                Bitmap bmp = existingBmp != null ? existingBmp : drawableToBitmap(d, 64);
+                try {
+                    if (bmp != null) {
+                        sb.append(" ").append(describeBitmap(bmp, includeSilhouette));
+                    } else {
+                        sb.append(" drawable=").append(d.getClass().getSimpleName())
+                            .append("(").append(d.getIntrinsicWidth()).append("x").append(d.getIntrinsicHeight()).append(")");
+                    }
+                } finally {
+                    if (ownsBitmap && bmp != null && !bmp.isRecycled()) {
+                        bmp.recycle();
+                    }
                 }
             }
         } catch (Throwable t) {
@@ -380,10 +476,6 @@ public final class NavDebugLogger {
 
     private static Bitmap drawableToBitmap(Drawable d, int maxDim) {
         if (d == null) return null;
-        if (d instanceof BitmapDrawable) {
-            Bitmap b = ((BitmapDrawable) d).getBitmap();
-            if (b != null) return b;
-        }
         int w = d.getIntrinsicWidth();
         int h = d.getIntrinsicHeight();
         if (w <= 0) w = maxDim;
@@ -416,65 +508,68 @@ public final class NavDebugLogger {
 
         try {
             Bitmap scaled = Bitmap.createScaledBitmap(bmp, 16, 16, true);
-            // Sample corner pixels to estimate background vs foreground
-            int[] corners = new int[] {
-                scaled.getPixel(0, 0),
-                scaled.getPixel(15, 0),
-                scaled.getPixel(0, 15),
-                scaled.getPixel(15, 15)
-            };
-            int bgAlphaSum = 0;
-            int bgLumSum = 0;
-            for (int c : corners) {
-                bgAlphaSum += Color.alpha(c);
-                bgLumSum += luminance(c);
-            }
-            boolean transparentBg = (bgAlphaSum / 4) < 64;
-            int bgLum = bgLumSum / 4;
-
-            long hash = 0xcbf29ce484222325L;
-            int fgCount = 0;
-            boolean[][] mask = new boolean[16][16];
-            for (int y = 0; y < 16; y++) {
-                for (int x = 0; x < 16; x++) {
-                    int px = scaled.getPixel(x, y);
-                    boolean fg;
-                    if (transparentBg) {
-                        fg = Color.alpha(px) >= 80;
-                    } else {
-                        fg = Color.alpha(px) >= 80 && Math.abs(luminance(px) - bgLum) >= 40;
-                    }
-                    mask[y][x] = fg;
-                    if (fg) fgCount++;
-                    hash ^= (fg ? 1L : 0L);
-                    hash *= 0x100000001b3L;
+            try {
+                // Sample corner pixels to estimate background vs foreground
+                int[] corners = new int[] {
+                    scaled.getPixel(0, 0),
+                    scaled.getPixel(15, 0),
+                    scaled.getPixel(0, 15),
+                    scaled.getPixel(15, 15)
+                };
+                int bgAlphaSum = 0;
+                int bgLumSum = 0;
+                for (int c : corners) {
+                    bgAlphaSum += Color.alpha(c);
+                    bgLumSum += luminance(c);
                 }
-            }
-            if (scaled != bmp) {
-                scaled.recycle();
-            }
+                boolean transparentBg = (bgAlphaSum / 4) < 64;
+                int bgLum = bgLumSum / 4;
 
-            StringBuilder sb = new StringBuilder();
-            sb.append("Bitmap(").append(origW).append("x").append(origH)
-                .append(", fg=").append(fgCount).append("/256")
-                .append(", maskHash=").append(String.format(Locale.US, "%016x", hash)).append(")");
-            if (includeSilhouette && fgCount > 0 && fgCount < 256) {
-                sb.append('\n');
-                // Downsample 16x16 to 16x8 lines (2 vertical rows per char) for compact readability
-                for (int y = 0; y < 16; y += 2) {
-                    sb.append("    |");
+                long hash = 0xcbf29ce484222325L;
+                int fgCount = 0;
+                boolean[][] mask = new boolean[16][16];
+                for (int y = 0; y < 16; y++) {
                     for (int x = 0; x < 16; x++) {
-                        boolean top = mask[y][x];
-                        boolean bot = mask[y + 1][x];
-                        char ch = (top && bot) ? '#' : (top ? '^' : (bot ? '_' : '.'));
-                        sb.append(ch);
+                        int px = scaled.getPixel(x, y);
+                        boolean fg;
+                        if (transparentBg) {
+                            fg = Color.alpha(px) >= 80;
+                        } else {
+                            fg = Color.alpha(px) >= 80 && Math.abs(luminance(px) - bgLum) >= 40;
+                        }
+                        mask[y][x] = fg;
+                        if (fg) fgCount++;
+                        hash ^= (fg ? 1L : 0L);
+                        hash *= 0x100000001b3L;
                     }
-                    sb.append("|\n");
                 }
-                // Trim final newline since caller appends one
-                sb.setLength(sb.length() - 1);
+
+                StringBuilder sb = new StringBuilder();
+                sb.append("Bitmap(").append(origW).append("x").append(origH)
+                    .append(", fg=").append(fgCount).append("/256")
+                    .append(", maskHash=").append(String.format(Locale.US, "%016x", hash)).append(")");
+                if (includeSilhouette && fgCount > 0 && fgCount < 256) {
+                    sb.append('\n');
+                    // Downsample 16x16 to 16x8 lines (2 vertical rows per char) for compact readability
+                    for (int y = 0; y < 16; y += 2) {
+                        sb.append("    |");
+                        for (int x = 0; x < 16; x++) {
+                            boolean top = mask[y][x];
+                            boolean bot = mask[y + 1][x];
+                            char ch = (top && bot) ? '#' : (top ? '^' : (bot ? '_' : '.'));
+                            sb.append(ch);
+                        }
+                        sb.append("|\n");
+                    }
+                    // Trim final newline since caller appends one
+                    sb.setLength(sb.length() - 1);
+                }
+                return sb.toString();
+            } finally {
+                if (scaled != bmp && !scaled.isRecycled()) {
+                    scaled.recycle();
+                }
             }
-            return sb.toString();
         } catch (Throwable t) {
             return "Bitmap(" + origW + "x" + origH + ", err=" + t.getMessage() + ")";
         }
@@ -485,7 +580,6 @@ public final class NavDebugLogger {
     }
 
     private static void inspectRemoteViews(
-        Context context,
         StringBuilder sb,
         String label,
         RemoteViews remoteViews
@@ -498,102 +592,6 @@ public final class NavDebugLogger {
         int layoutId = remoteViews.getLayoutId();
         sb.append("--- ").append(label).append(" (package=").append(rvPkg)
             .append(", layoutId=0x").append(Integer.toHexString(layoutId)).append(") ---\n");
-        try {
-            Context pkgCtx = context.createPackageContext(rvPkg, 0);
-            LayoutInflater inflater = LayoutInflater.from(pkgCtx);
-            View rootView = inflater.inflate(layoutId, null);
-            if (rootView instanceof ViewGroup) {
-                remoteViews.reapply(pkgCtx, rootView);
-                traverseViewTree(sb, rootView, 1);
-            } else {
-                sb.append("  [Inflated non-ViewGroup: ").append(rootView != null ? rootView.getClass().getSimpleName() : "null").append("]\n");
-            }
-        } catch (Throwable e) {
-            sb.append("  [Failed to inflate ").append(label).append(": ")
-                .append(e.getClass().getSimpleName()).append(": ").append(e.getMessage()).append("]\n");
-            inspectRemoteViewsActionsReflection(sb, remoteViews);
-        }
-    }
-
-    private static void traverseViewTree(StringBuilder sb, View view, int depth) {
-        StringBuilder indentSb = new StringBuilder();
-        for (int i = 0; i < depth; i++) indentSb.append("  ");
-        String indent = indentSb.toString();
-
-        String idName = "NO_ID";
-        if (view.getId() != View.NO_ID) {
-            try {
-                idName = view.getResources().getResourceEntryName(view.getId());
-            } catch (Exception ignored) {
-                idName = "0x" + Integer.toHexString(view.getId());
-            }
-        }
-
-        if (view instanceof TextView) {
-            TextView tv = (TextView) view;
-            sb.append(indent).append("[TextView] id=").append(idName)
-                .append(" | text=\"").append(tv.getText()).append("\"")
-                .append(" | vis=").append(tv.getVisibility()).append('\n');
-        } else if (view instanceof ImageView) {
-            ImageView iv = (ImageView) view;
-            Drawable d = iv.getDrawable();
-            String dims = d != null ? (d.getIntrinsicWidth() + "x" + d.getIntrinsicHeight()) : "null";
-            sb.append(indent).append("[ImageView] id=").append(idName)
-                .append(" | drawable=").append(d != null ? d.getClass().getSimpleName() : "null")
-                .append(" (").append(dims).append(")")
-                .append(" | desc=\"").append(iv.getContentDescription()).append("\"")
-                .append(" | vis=").append(iv.getVisibility());
-            if (d != null && iv.getVisibility() == View.VISIBLE) {
-                Bitmap bmp = drawableToBitmap(d, 64);
-                if (bmp != null) {
-                    sb.append(" | ").append(describeBitmap(bmp, true));
-                }
-            }
-            sb.append('\n');
-        } else if (view instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) view;
-            sb.append(indent).append("[").append(vg.getClass().getSimpleName()).append("] id=").append(idName)
-                .append(" | childCount=").append(vg.getChildCount()).append('\n');
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                traverseViewTree(sb, vg.getChildAt(i), depth + 1);
-            }
-        } else {
-            sb.append(indent).append("[").append(view.getClass().getSimpleName()).append("] id=").append(idName).append('\n');
-        }
-    }
-
-    private static void inspectRemoteViewsActionsReflection(StringBuilder sb, RemoteViews remoteViews) {
-        try {
-            Field actionsField = RemoteViews.class.getDeclaredField("mActions");
-            actionsField.setAccessible(true);
-            Object raw = actionsField.get(remoteViews);
-            if (!(raw instanceof List<?>)) {
-                sb.append("  [Reflection mActions is null or not a List]\n");
-                return;
-            }
-            List<?> actions = (List<?>) raw;
-            sb.append("  [Reflection mActions count=").append(actions.size()).append("]\n");
-            for (Object action : actions) {
-                if (action == null) continue;
-                sb.append("    ").append(action.getClass().getSimpleName()).append(": {");
-                Field[] fields = action.getClass().getDeclaredFields();
-                boolean first = true;
-                for (Field f : fields) {
-                    try {
-                        f.setAccessible(true);
-                        Object v = f.get(action);
-                        if (!first) sb.append(", ");
-                        sb.append(f.getName()).append("=").append(v);
-                        first = false;
-                    } catch (Throwable ignored) {
-                    }
-                }
-                sb.append("}\n");
-            }
-        } catch (Throwable e) {
-            sb.append("  [Reflection fallback blocked: ").append(e.getClass().getSimpleName())
-                .append(": ").append(e.getMessage()).append("]\n");
-        }
     }
 
     private static String formatNow() {

@@ -67,9 +67,9 @@ public class QuickActionService extends Service {
             } else {
                 startForeground(NOTIFICATION_ID, notif);
             }
-        } catch (SecurityException se) {
-            Log.e(TAG, "Missing FGS connectedDevice permission", se);
-            QuickAccessStore.setTransientStatus(this, "Bluetooth permission required", false);
+        } catch (RuntimeException se) {
+            Log.e(TAG, "Unable to promote QuickActionService to foreground", se);
+            QuickAccessStore.setTransientStatus(this, "Open CAN Do to run command", false);
             QuickAccessUiUpdater.refreshAll(this);
             stopSelf(startId);
             return START_NOT_STICKY;

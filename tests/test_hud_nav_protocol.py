@@ -396,6 +396,34 @@ class TestHudNavProtocol(unittest.TestCase):
         ):
             self.assertIn(token, hud_c)
 
+    def test_0x4d8_hu_navi_state_inplace_mitm_patch_and_0x660_enable(self) -> None:
+        """Verify 0x4D8 patches D0[7:6]+D0[1:0] (0xC3 -> 0x41) while preserving sibling fields and 0x660 accepts 3."""
+        # Empirical EV6 idle 0x4D8: C3 3C F6 F0 C0 FF FE 3C -> active D0 = 0x41
+        idle_4d8 = bytearray([0xC3, 0x3C, 0xF6, 0xF0, 0xC0, 0xFF, 0xFE, 0x3C])
+        patched = bytearray(idle_4d8)
+        patched[0] = (patched[0] & ~0xC3) | 0x41
+        self.assertEqual(patched, bytearray([0x41, 0x3C, 0xF6, 0xF0, 0xC0, 0xFF, 0xFE, 0x3C]))
+
+        # Preserve D0[5:2] and D1..D7 (RSPA HMI, Hazard D5[5:4], Driver Profile D5[3:0])
+        sample_sib = bytearray([0xFF, 0x10, 0xF0, 0xF0, 0x40, 0xD2, 0xFE, 0x3C])
+        sample_sib[0] = (sample_sib[0] & ~0xC3) | 0x41
+        self.assertEqual(sample_sib, bytearray([0x7D, 0x10, 0xF0, 0xF0, 0x40, 0xD2, 0xFE, 0x3C]))
+
+        hud_c = (REPO_ROOT / "firmware" / "main" / "subsystems" / "hud_nav.c").read_text(encoding="utf-8")
+        api_cpp = (REPO_ROOT / "firmware" / "main" / "net" / "api.cpp").read_text(encoding="utf-8")
+        tp_c = (REPO_ROOT / "firmware" / "main" / "subsystems" / "track_popup.c").read_text(encoding="utf-8")
+        for token in (
+            "HUD_NAV_EGMP_HU_STAT_ID",
+            "0x4D8U",
+            "HUD_NAV_EGMP_4D8_NAVI_MASK",
+            "HUD_NAV_EGMP_4D8_NAVI_ACTIVE",
+            "s_last_4d8_data",
+            "s_last_4d8_bridged_us",
+        ):
+            self.assertIn(token, hud_c)
+        self.assertIn("st.hud_enable_status == 3U", api_cpp)
+        self.assertIn("en != 1U && en != 3U", tp_c)
+
 
 if __name__ == "__main__":
     unittest.main()

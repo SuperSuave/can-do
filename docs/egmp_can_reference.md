@@ -1510,10 +1510,14 @@ Replaces legacy `0x115` (`HU_CLU_PE_02`). Note that `ClusterService` sends big-e
   * `D2` (`1`): `(tbt_arrow_color << 4) | car_mark_color`
   * `D3` (`2`): `(route_color << 4) | bar_graph_color`
   * Intentionally passed through by `hud_nav` MITM so drive-mode TBT color themes remain intact.
-* **`0x4F2` (`All_HU_CLU_PE_05`, 1 Hz from Head Unit)**: Carries `HU_NaviStatus` (`D3:0x30`, 0-indexed `D2[5:4]`, corresponding to `ClusterService.updateOperationStatus`) alongside `HU_LanguageInfo` (`D1`), `HU_WelcomeReady` (`D3:0x03`), `HU_NaviDisp` (`D3:0xC0`), `HU_NaviCamSettingStatus` (`D5`), `EV_HU_EVSUPPORT_C` (`D6:0x03`), and 10-bit backlight PWM (`D7:0xC0+D8`):
+* **`0x4F2` (`All_HU_CLU_PE_05`, 1 Hz idle / 5 Hz active nav from Head Unit)**: Carries `HU_NaviStatus` (`D3:0x30`, 0-indexed `D2[5:4]`, corresponding to `ClusterService.updateOperationStatus`) alongside `HU_LanguageInfo` (`D1`), `HU_WelcomeReady` (`D3:0x03`), `HU_NaviDisp` (`D3:0xC0`), `HU_NaviCamSettingStatus` (`D5`), `EV_HU_EVSUPPORT_C` (`D6:0x03`), and 10-bit backlight PWM (`D7:0xC0+D8`):
   * Empirical Idle (no route): `FF FF CD FF FF 03 00 00` (`D3 = 0xCD`, `HU_NaviStatus = 0`)
   * Empirical Active Guidance: `D3 = 0xDD` (`HU_NaviStatus = 1`, `D3:0x30 = 0x10`)
   * `hud_nav` patches `0x4F2` `D3:0x30` in-place (`FWD_MODIFIED`) to `0x10` while guidance is active (and emits an immediate cloned frame on activation/clear) so the HUD ECU enables TBT rendering without clobbering sibling fields.
+* **`0x4D8` (Head Unit Status, 200 ms / 5 Hz from Head Unit)**: Flipped by MICOM `FUN_00074aac` together with `0x4CC` and `0x4F2`; carries nav-active status bits in 1-based `D1[7:6]` (`0xC0`) and `D1[1:0]` (`0x03`, mask `0xC3`) alongside RSPA HMI (`D3`–`D5`), Hazard (`D6[5:4]`), and Driver Profile (`D6[3:0]`):
+  * Empirical Idle (no route): `C3 3C F6 F0 C0 FF FE 3C` (`D1 = 0xC3`, `D1[7:6]=3`, `D1[1:0]=3`)
+  * Empirical Active Guidance: `41 10 F0 F0 40 F2 FE 3C` (`D1 = 0x41`, `D1[7:6]=1`, `D1[1:0]=1`)
+  * `hud_nav` patches `0x4D8` `D1` in-place (`(D1 & ~0xC3) | 0x41`, `FWD_MODIFIED`) while guidance is active and emits an immediate kick/restore clone on activation and clear without clobbering `D1[5:2]` or `D2`–`D8`.
 
 ---
 

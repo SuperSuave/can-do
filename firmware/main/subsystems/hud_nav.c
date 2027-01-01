@@ -22,12 +22,15 @@
 #define HUD_NAV_EGMP_REMAINDIS_ID       0x640U // REMAINDIS / ROADEVENTINFO_C / TBT_TRAP_INFO (D7 = bar graph 0..100%)
 #define HUD_NAV_EGMP_CLU_PE14_ID        0x642U // CLU_PE_E_14 (advanced junction/pattern guidance)
 #define HUD_NAV_EGMP_THEME_ID           0x644U // THEME_E_01 (TBT color theme; passed through to preserve drive-mode theme)
-#define HUD_NAV_EGMP_CLU_PE05_ID        0x4F2U // All_HU_CLU_PE_05 (1 Hz HU status; D2[5:4] / 1-based D3:0x30 = HU_NaviStatus)
+#define HUD_NAV_EGMP_CLU_PE05_ID        0x4F2U // All_HU_CLU_PE_05 (1 Hz idle / 5 Hz nav; D2[5:4] / 1-based D3:0x30 = HU_NaviStatus)
 #define HUD_NAV_EGMP_NAVI_STATUS_MASK   0x30U  // 0x4F2 D2[5:4] (HU_NaviStatus)
 #define HUD_NAV_EGMP_NAVI_STATUS_ACTIVE 0x10U  // HU_NaviStatus = 1 (empirical EV6: D3=0xCD idle -> 0xDD active)
+#define HUD_NAV_EGMP_HU_STAT_ID         0x4D8U // HU status (200ms); D0[7:6] & D0[1:0] (1-based D1:0xC3) = Navi state
+#define HUD_NAV_EGMP_4D8_NAVI_MASK      0xC3U  // 0x4D8 D0[7:6] (0xC0) + D0[1:0] (0x03)
+#define HUD_NAV_EGMP_4D8_NAVI_ACTIVE    0x41U  // 0x4D8 D0[7:6]=1, D0[1:0]=1 (empirical EV6: D1=0xC3 idle -> 0x41 active)
 
 // HUD status & AR-HUD ADASIS v2.3 Electronic Horizon handshake/stream IDs
-#define HUD_NAV_EGMP_HUD_CFG_ID         0x660U // HUD status RX; D2[1:0] = Enable (0=Off, 1=On)
+#define HUD_NAV_EGMP_HUD_CFG_ID         0x660U // HUD status RX; D2[1:0] = Enable (0=Off, 1/3=On; live EV6 0x2B -> 3)
 #define HUD_NAV_EGMP_HUD_STATUS_ID      0x661U // HUD mode/AR RX; D0[2:0] = Mode (1=Off,2=Std,3=AR), D3..D4 LE = ADASMAP
 #define HUD_NAV_EGMP_V23_POS_ID         0x4B4U // V2_3_POS_PE (live position/offset along route)
 #define HUD_NAV_EGMP_V23_PATH_ID        0x4B5U // V2_3_PATH_PE_00 (path geometry, turn angle, lanes, slope)
@@ -110,7 +113,7 @@ static uint8_t s_alive_counter = 0U;
 
 // Lock-free telemetry sniffed on can_rx_task for HUD status, AR-HUD & dual-route conflict detection
 static volatile uint8_t s_hud_mode_status = 0U;     // 0x661 D0[2:0]: 1=Disabled, 2=Std, 3=AR
-static volatile uint8_t s_hud_enable_status = 0U;   // 0x660 D2[1:0]: 0=Off, 1=On
+static volatile uint8_t s_hud_enable_status = 0U;   // 0x660 D2[1:0]: 0=Off, 1/3=On
 static volatile int64_t s_hud_660_last_seen_us = 0;
 static volatile int64_t s_hud_661_last_seen_us = 0;
 static volatile uint16_t s_ar_hud_adasmap_mask = 0U;
@@ -118,11 +121,16 @@ static volatile int64_t s_ar_hud_last_seen_us = 0;
 static volatile bool s_factory_route_active = false;
 static volatile int64_t s_factory_route_last_us = 0;
 
-// Cached Head Unit 0x4F2 (All_HU_CLU_PE_05, 1 Hz) baseline — owned by can_rx_task
-// Empirical EV6 idle baseline: FF FF CD FF FF 03 00 00 (D3=0xCD idle -> 0xDD active)
+// Cached Head Unit 0x4F2 (All_HU_CLU_PE_05) & 0x4D8 (200 ms HU status) baselines — owned by can_rx_task
+// Empirical EV6 idle baselines:
+//   0x4F2: FF FF CD FF FF 03 00 00 (D3=0xCD idle -> 0xDD active)
+//   0x4D8: C3 3C F6 F0 C0 FF FE 3C (D1=0xC3 idle -> 0x41 active)
 static uint8_t s_last_4f2_data[8] = { 0xFFU, 0xFFU, 0xCDU, 0xFFU, 0xFFU, 0x03U, 0x00U, 0x00U };
 static int64_t s_last_4f2_bridged_us = 0;
 static uint8_t s_4f2_keepalive_ticks = 0U;
+static uint8_t s_last_4d8_data[8] = { 0xC3U, 0x3CU, 0xF6U, 0xF0U, 0xC0U, 0xFFU, 0xFEU, 0x3CU };
+static int64_t s_last_4d8_bridged_us = 0;
+static uint8_t s_4d8_keepalive_ticks = 0U;
 
 static hud_nav_instruction_t s_current_instruction = {0};
 static char s_active_street_name[HUD_MAX_STREET_CHARS * 4] = {0};
@@ -670,6 +678,10 @@ void hud_nav_init(hud_platform_type_t platform) {
     memcpy(s_last_4f2_data, k_default_4f2, sizeof(s_last_4f2_data));
     s_last_4f2_bridged_us = 0;
     s_4f2_keepalive_ticks = 0U;
+    static const uint8_t k_default_4d8[8] = { 0xC3U, 0x3CU, 0xF6U, 0xF0U, 0xC0U, 0xFFU, 0xFEU, 0x3CU };
+    memcpy(s_last_4d8_data, k_default_4d8, sizeof(s_last_4d8_data));
+    s_last_4d8_bridged_us = 0;
+    s_4d8_keepalive_ticks = 0U;
     s_pending_street_mask = 0U;
     s_pending_clear_street_mask = 0U;
     s_street_clu_acked = false;
@@ -806,11 +818,13 @@ void hud_nav_tick_100ms(void) {
     twai_message_t remain_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
     twai_message_t clu14_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
     twai_message_t clu05_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
+    twai_message_t hu_stat_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
     bool send_sub = false;
     bool send_sub2 = false;
     bool send_remain = false;
     bool send_clu14 = false;
     bool send_clu05 = false;
+    bool send_hu_stat = false;
 
     s_alive_counter = (s_alive_counter + 1U) & 0x0FU;
 
@@ -821,26 +835,27 @@ void hud_nav_tick_100ms(void) {
         remain_frame.identifier = HUD_NAV_EGMP_REMAINDIS_ID; // 0x640
         clu14_frame.identifier = HUD_NAV_EGMP_CLU_PE14_ID; // 0x642
         clu05_frame.identifier = HUD_NAV_EGMP_CLU_PE05_ID; // 0x4F2
+        hu_stat_frame.identifier = HUD_NAV_EGMP_HU_STAT_ID; // 0x4D8
         send_sub = true;
         send_sub2 = true;
         send_remain = true;
         send_clu14 = true;
 
         if (s_nav_active) {
-            // 0x4F2 (All_HU_CLU_PE_05, 1 Hz) carries HU_NaviStatus in D2[5:4] (0xCD idle -> 0xDD active).
-            // Send an immediate patched clone on the first active tick so the HUD activates right away
-            // instead of waiting up to 1s for the Head Unit's next 1 Hz broadcast, and keep alive at 1 Hz
-            // if MITM isn't bridging HU 0x4F2 frames.
+            // MICOM nav-periodic function (FUN_00074aac) flips 0x4CC D0, 0x4F2 D2[5:4] (HU_NaviStatus),
+            // and 0x4D8 D0[7:6]+D0[1:0] (0xC3 idle -> 0x41 active) together.
+            // Kick immediate patched clones on the first active tick so the HUD activates immediately,
+            // and keep alive at 5 Hz (200 ms) if MITM isn't bridging the HU's native frames.
             int64_t now_us = esp_timer_get_time();
-            bool need_4f2_kick = (s_active_tbt_ticks == 0U);
-            bool mitm_bridged_recently = can_is_mitm_bridge_active() &&
+            bool need_kick = (s_active_tbt_ticks == 0U);
+            bool mitm_4f2_recent = can_is_mitm_bridge_active() &&
                 s_last_4f2_bridged_us > 0 && (now_us - s_last_4f2_bridged_us) <= 1500000LL;
-            if (need_4f2_kick) {
+            if (need_kick) {
                 s_4f2_keepalive_ticks = 0U;
                 send_clu05 = true;
-            } else if (!mitm_bridged_recently) {
+            } else if (!mitm_4f2_recent) {
                 s_4f2_keepalive_ticks++;
-                if (s_4f2_keepalive_ticks >= 10U) {
+                if (s_4f2_keepalive_ticks >= 2U) {
                     s_4f2_keepalive_ticks = 0U;
                     send_clu05 = true;
                 }
@@ -849,6 +864,24 @@ void hud_nav_tick_100ms(void) {
                 memcpy(clu05_frame.data, s_last_4f2_data, sizeof(clu05_frame.data));
                 clu05_frame.data[2] = (uint8_t)((clu05_frame.data[2] & (uint8_t)(~HUD_NAV_EGMP_NAVI_STATUS_MASK)) |
                                                 HUD_NAV_EGMP_NAVI_STATUS_ACTIVE);
+            }
+
+            bool mitm_4d8_recent = can_is_mitm_bridge_active() &&
+                s_last_4d8_bridged_us > 0 && (now_us - s_last_4d8_bridged_us) <= 500000LL;
+            if (need_kick) {
+                s_4d8_keepalive_ticks = 0U;
+                send_hu_stat = true;
+            } else if (!mitm_4d8_recent) {
+                s_4d8_keepalive_ticks++;
+                if (s_4d8_keepalive_ticks >= 2U) {
+                    s_4d8_keepalive_ticks = 0U;
+                    send_hu_stat = true;
+                }
+            }
+            if (send_hu_stat) {
+                memcpy(hu_stat_frame.data, s_last_4d8_data, sizeof(hu_stat_frame.data));
+                hu_stat_frame.data[0] = (uint8_t)((hu_stat_frame.data[0] & (uint8_t)(~HUD_NAV_EGMP_4D8_NAVI_MASK)) |
+                                                  HUD_NAV_EGMP_4D8_NAVI_ACTIVE);
             }
             uint16_t dist_int = 0xFFFFU;
             uint8_t dist_tenths = 0x0FU;
@@ -980,10 +1013,13 @@ void hud_nav_tick_100ms(void) {
             clu14_frame.data[7] = 0x00U;
 
             if (s_clear_frames_remaining == HUD_CLEAR_FRAME_COUNT) {
-                // Immediately restore cached Head Unit 0x4F2 (HU_NaviStatus back to idle) on first clear tick
+                // Immediately restore cached Head Unit 0x4F2 & 0x4D8 back to idle on first clear tick
                 memcpy(clu05_frame.data, s_last_4f2_data, sizeof(clu05_frame.data));
                 send_clu05 = true;
                 s_4f2_keepalive_ticks = 0U;
+                memcpy(hu_stat_frame.data, s_last_4d8_data, sizeof(hu_stat_frame.data));
+                send_hu_stat = true;
+                s_4d8_keepalive_ticks = 0U;
             }
             if (s_clear_frames_remaining > 0U) {
                 s_clear_frames_remaining--;
@@ -1037,6 +1073,9 @@ void hud_nav_tick_100ms(void) {
 
     if (send_clu05) {
         can_send(HUD_NAV_TARGET_BUS, &clu05_frame, pdMS_TO_TICKS(10));
+    }
+    if (send_hu_stat) {
+        can_send(HUD_NAV_TARGET_BUS, &hu_stat_frame, pdMS_TO_TICKS(10));
     }
     can_send(HUD_NAV_TARGET_BUS, &tbt_frame, pdMS_TO_TICKS(10));
     if (send_sub) {
@@ -1092,12 +1131,17 @@ void hud_nav_rx(const twai_message_t *msg, can_bus_t rx_bus) {
             s_factory_route_active = is_factory_tbt_icon_active(msg->data[0]);
             s_factory_route_last_us = now_us;
         }
-        // Cache latest unmodified Head Unit 0x4F2 (All_HU_CLU_PE_05) baseline so in-place/cloned
-        // HU_NaviStatus patching preserves live language, welcome, camera, EV support, and backlight PWM
+        // Cache latest unmodified Head Unit 0x4F2 (All_HU_CLU_PE_05) and 0x4D8 (200 ms HU status)
+        // baselines so in-place/cloned nav-state patching preserves live sibling signals (language,
+        // backlight PWM, RSPA HMI, hazard state, and active driver profile).
         if (msg->identifier == HUD_NAV_EGMP_CLU_PE05_ID &&
             msg->data_length_code >= 8U &&
             (!can_is_mitm_bridge_active() || rx_bus == HUD_NAV_SOURCE_BUS)) {
             memcpy(s_last_4f2_data, msg->data, sizeof(s_last_4f2_data));
+        } else if (msg->identifier == HUD_NAV_EGMP_HU_STAT_ID &&
+                   msg->data_length_code >= 8U &&
+                   (!can_is_mitm_bridge_active() || rx_bus == HUD_NAV_SOURCE_BUS)) {
+            memcpy(s_last_4d8_data, msg->data, sizeof(s_last_4d8_data));
         }
     }
 
@@ -1151,6 +1195,20 @@ fwd_result_t hud_nav_fwd(twai_message_t *msg, can_bus_t fwd_bus) {
                 s_last_4f2_bridged_us = esp_timer_get_time();
                 if (msg->data[2] != patched_d2) {
                     msg->data[2] = patched_d2;
+                    return FWD_MODIFIED;
+                }
+                return FWD_PASSTHROUGH;
+            }
+            // Patch 0x4D8 (200 ms HU status) nav-state bits D0[7:6] & D0[1:0] (0xC3 idle -> 0x41 active)
+            // in-place while preserving D0[5:2] and D1..D7 (RSPA HMI, Hazard, Driver Profile).
+            if (s_nav_active &&
+                msg->identifier == HUD_NAV_EGMP_HU_STAT_ID &&
+                msg->data_length_code >= 1U) {
+                uint8_t patched_d0 = (uint8_t)((msg->data[0] & (uint8_t)(~HUD_NAV_EGMP_4D8_NAVI_MASK)) |
+                                               HUD_NAV_EGMP_4D8_NAVI_ACTIVE);
+                s_last_4d8_bridged_us = esp_timer_get_time();
+                if (msg->data[0] != patched_d0) {
+                    msg->data[0] = patched_d0;
                     return FWD_MODIFIED;
                 }
                 return FWD_PASSTHROUGH;
