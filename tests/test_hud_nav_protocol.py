@@ -69,18 +69,22 @@ def encode_egmp_tbt_sub_0x4e8(
     ])
 
 
-def encode_egmp_tbt_sub2_0x63e(distance_meters: int, active: bool = True) -> bytes:
-    """Encode verified E-GMP M-CAN TBT_SUB_INFO2_C frame (0x63E)."""
+def encode_egmp_tbt_sub2_0x63e(
+    distance_meters: int,
+    active: bool = True,
+    use_imperial: bool = False,
+) -> bytes:
+    """Encode verified E-GMP M-CAN TBT_SUB_INFO2_C frame (0x63E, Point 1 + Point 2 HUD distance)."""
     if not active:
         return bytes([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00])
-    dist_int, tenths, unit = scale_egmp_distance(distance_meters)
+    dist_int, tenths, unit = scale_egmp_distance(distance_meters, use_imperial=use_imperial)
     return bytes([
         0xFF if dist_int == 0xFFFF else ((tenths & 0x0F) << 4) | (unit & 0x0F),
-        0xFF,
+        0xFF if dist_int == 0xFFFF else ((unit & 0x0F) << 4) | (tenths & 0x0F),
         dist_int & 0xFF,
         (dist_int >> 8) & 0xFF,
-        0xFF,
-        0xFF,
+        dist_int & 0xFF,
+        (dist_int >> 8) & 0xFF,
         0x00,
         0x00,
     ])
@@ -216,7 +220,23 @@ class TestHudNavProtocol(unittest.TestCase):
         )
 
         sub2_active = encode_egmp_tbt_sub2_0x63e(distance_meters=1900, active=True)
-        self.assertEqual(sub2_active, bytes([0x91, 0xFF, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x00]))
+        # 1.9 km -> Point 1 D0=(9<<4)|1=0x91, Point 2 (HUD) D1=(1<<4)|9=0x19, both distances 01 00
+        self.assertEqual(sub2_active, bytes([0x91, 0x19, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00]))
+        # Empirical live EV6 factory nav capture (200 ft / 61 m left turn):
+        #   0x4CC = 0D 00 00 24 C8 00 03 00
+        #   0x63E = 03 30 C8 00 C8 00 00 00
+        self.assertEqual(
+            encode_egmp_tbt_0x4cc(icon=0x0D, direction_deg=270, distance_meters=61, active=True, use_imperial=True),
+            bytes([0x0D, 0x00, 0x00, 0x24, 0xC8, 0x00, 0x03, 0x00]),
+        )
+        self.assertEqual(
+            encode_egmp_tbt_sub2_0x63e(distance_meters=61, active=True, use_imperial=True),
+            bytes([0x03, 0x30, 0xC8, 0x00, 0xC8, 0x00, 0x00, 0x00]),
+        )
+        self.assertEqual(
+            encode_egmp_tbt_sub2_0x63e(0xFFFF, active=True),
+            bytes([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00]),
+        )
         self.assertEqual(
             encode_egmp_tbt_sub2_0x63e(0, active=False),
             bytes([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00]),
@@ -423,6 +443,10 @@ class TestHudNavProtocol(unittest.TestCase):
             self.assertIn(token, hud_c)
         self.assertIn("st.hud_enable_status == 3U", api_cpp)
         self.assertIn("en != 1U && en != 3U", tp_c)
+        # Verify firmware populates 0x63E Point 2 (HUD distance) with swapped unit/tenths nibbles
+        self.assertIn("sub2_frame.data[1] = (dist_int == 0xFFFFU)", hud_c)
+        self.assertIn("sub2_frame.data[4] = (uint8_t)(dist_int & 0xFFU);", hud_c)
+        self.assertIn("sub2_frame.data[5] = (uint8_t)((dist_int >> 8U) & 0xFFU);", hud_c)
 
 
 if __name__ == "__main__":

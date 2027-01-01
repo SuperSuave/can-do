@@ -1483,13 +1483,13 @@ Replaces legacy `0x115` (`HU_CLU_PE_02`). Note that `ClusterService` sends big-e
   * `D7` (`6`): High nibble status (`0x50` active), low nibble destination flag (`0`=Destination, `1–4`=Blue 1–4, `0xF`=None)
   * `D8` (`7`): `0x00`
   * Idle: `FF FF FF 3F FF FF FF 00`
-* **`0x63E` (`TBT_SUB_INFO2_C`, Function `2` via `sendTBTSubInfo2C`)**: Actively updates 10–20 ms after every `0x4CC` distance change with Point 1 & Point 2 distances:
+* **`0x63E` (`TBT_SUB_INFO2_C`, Function `2` via `sendTBTSubInfo2C`, 200 ms)**: Carries Point 1 & Point 2 (**HUD distance**) — **both** points must be populated for the windshield HUD to render TBT:
   * `D1` (`0`): Point 1 `(tenths << 4) | unit` (`0xFF` invalid)
-  * `D2` (`1`): Point 2 `(tenths << 4) | unit` (`0xFF` invalid)
+  * `D2` (`1`): Point 2 **`(unit << 4) | tenths`** (**nibbles swapped vs. `D1`**; `0xFF` invalid — proven by live EV6 `F3 3F FF FF FF FF 00 00` transition and `03 30 C8 00 C8 00 00 00` active 200 ft frames)
   * `D3–D4` (`2–3`): Point 1 distance integer, 16-bit LE (`0xFFFF` invalid)
-  * `D5–D6` (`4–5`): Point 2 distance integer, 16-bit LE (`0xFFFF` invalid)
+  * `D5–D6` (`4–5`): Point 2 (**HUD**) distance integer, 16-bit LE (`0xFFFF` invalid)
   * `D7–D8` (`6–7`): `0x00 0x00`
-  * Idle: `FF FF FF FF FF FF 00 00`
+  * Empirical Active (200 ft): `03 30 C8 00 C8 00 00 00` | Empirical Active (1.9 mi / 100 ft): `92 30 01 00 64 00 00 00` | Idle: `FF FF FF FF FF FF 00 00`
 * **`0x640` (`REMAINDIS` / `ROADEVENTINFO_C` / `TBT_TRAP_INFO`)**: Empirically verified in live EV6 captures to carry remaining maneuver distance, road event alerts, and the **E-GMP proximity countdown bar graph**:
   * `D1–D2` (`0–1`): `remained_distance` integer, 16-bit LE (`0xFFFF` invalid)
   * `D3` (`2`): `(scale_unit << 4) | under_decimal` (`0xFF` invalid; note MICOM swaps nibbles vs. `0x4E8`/`0x63E`, e.g., `0x30` = ft `.0`, `0x23` = mi `.3`)

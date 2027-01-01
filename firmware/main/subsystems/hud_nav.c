@@ -64,7 +64,7 @@
 // ISO-TP settle & flow-control timeouts (matches track_popup's 3-frame trigger settle & 300ms HUD timeout)
 #define HUD_NAV_ISOTP_SETTLE_TICKS      3U         // Wait 3x 100ms active 0x4CC ticks before sending 0x6E7/0x6DF
 #define HUD_NAV_ISOTP_CLU_FC_TIMEOUT_US 1000000U
-#define HUD_NAV_ISOTP_HUD_FC_TIMEOUT_US 300000U
+#define HUD_NAV_ISOTP_HUD_FC_TIMEOUT_US 500000U    // Live EV6 HUD 0x6F4 FC latency observed at 99-125 ms
 #define HUD_NAV_ISOTP_MAX_RETRIES       1U
 
 // Legacy Gen 2 C-CAN IDs (only when explicitly overridden via platform="gen2")
@@ -924,18 +924,25 @@ void hud_nav_tick_100ms(void) {
             sub_frame.data[6] = (dist_int == 0xFFFFU) ? 0xFFU : 0x50U;
             sub_frame.data[7] = 0x00U;
 
-            // 0x63E (TBT_SUB_INFO2_C):
+            // 0x63E (TBT_SUB_INFO2_C — Point 1 + Point 2 / HUD distance):
             //   D0: Point 1 (tenths << 4) | unit (0xFF if invalid)
-            //   D1: Point 2 unit/tenths (0xFF unused)
-            //   D2-D3: Point 1 distance integer, 16-bit LE
-            //   D4-D5: Point 2 distance integer (0xFFFF unused)
+            //   D1: Point 2 (unit << 4) | tenths (SWAPPED nibbles vs D0; 0xFF if invalid)
+            //   D2-D3: Point 1 distance integer, 16-bit LE (0xFFFF if invalid)
+            //   D4-D5: Point 2 distance integer, 16-bit LE (0xFFFF if invalid)
             //   D6-D7: 0x00, 0x00
-            sub2_frame.data[0] = (dist_int == 0xFFFFU) ? 0xFFU : (uint8_t)(((dist_tenths & 0x0FU) << 4U) | (dist_unit & 0x0FU));
-            sub2_frame.data[1] = 0xFFU;
+            // Empirical live EV6 proof:
+            //   200 ft left turn: 03 30 C8 00 C8 00 00 00 (D0=0x03, D1=0x30, D2-D3=200, D4-D5=200)
+            //   1.9 mi / 100 ft:  92 30 01 00 64 00 00 00 (D0=0x92, D1=0x30, D2-D3=1,   D4-D5=100)
+            sub2_frame.data[0] = (dist_int == 0xFFFFU)
+                ? 0xFFU
+                : (uint8_t)(((dist_tenths & 0x0FU) << 4U) | (dist_unit & 0x0FU));
+            sub2_frame.data[1] = (dist_int == 0xFFFFU)
+                ? 0xFFU
+                : (uint8_t)(((dist_unit & 0x0FU) << 4U) | (dist_tenths & 0x0FU));
             sub2_frame.data[2] = (uint8_t)(dist_int & 0xFFU);
             sub2_frame.data[3] = (uint8_t)((dist_int >> 8U) & 0xFFU);
-            sub2_frame.data[4] = 0xFFU;
-            sub2_frame.data[5] = 0xFFU;
+            sub2_frame.data[4] = (uint8_t)(dist_int & 0xFFU);
+            sub2_frame.data[5] = (uint8_t)((dist_int >> 8U) & 0xFFU);
             sub2_frame.data[6] = 0x00U;
             sub2_frame.data[7] = 0x00U;
 
@@ -1290,8 +1297,23 @@ bool hud_nav_update(const hud_nav_instruction_t *instr) {
             bool maneuver_changed = (!was_active || instr->icon != prev_icon || instr->direction_deg != prev_dir);
             bool already_queued_same = (s_pending_street_mask != 0U &&
                                         strcmp(instr->street_name, s_pending_street_name) == 0);
-            if (!already_queued_same && (street_changed || maneuver_changed || !s_street_clu_acked)) {
-                queue_street_name_unlocked(instr->street_name);
+            bool hud_present = (s_platform == HUD_PLATFORM_EGMP_CANFD &&
+                                (s_hud_660_last_seen_us > 0 || s_hud_661_last_seen_us > 0));
+            bool clu_missing = !s_street_clu_acked;
+            bool hud_missing = (hud_present && !s_street_hud_acked);
+            if (!already_queued_same && (street_changed || maneuver_changed || clu_missing || hud_missing)) {
+                if (!street_changed && !maneuver_changed && !clu_missing && hud_missing) {
+                    strncpy(s_pending_street_name, instr->street_name, sizeof(s_pending_street_name) - 1);
+                    s_pending_street_name[sizeof(s_pending_street_name) - 1] = '\0';
+                    s_pending_clear_street_mask = 0U;
+                    s_street_hud_retries = 0U;
+                    s_pending_street_mask |= PENDING_CH_HUD;
+                    if (s_active_tbt_ticks >= HUD_NAV_ISOTP_SETTLE_TICKS) {
+                        service_pending_isotp_unlocked();
+                    }
+                } else {
+                    queue_street_name_unlocked(instr->street_name);
+                }
                 s_current_instruction.street_name = s_active_street_name;
             }
         }
