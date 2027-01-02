@@ -1,7 +1,7 @@
 """Constants for the CAN Do integration."""
 
 DOMAIN = "can_do"
-VERSION = "2027.1.1-r004"
+VERSION = "2027.1.2-r001"
 
 CONF_DEVICE_ID = "device_id"
 CONF_VEHICLE_ID = "vehicle_id"

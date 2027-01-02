@@ -11,7 +11,7 @@ import type { DeviceInfo } from './protocol';
 function makeConnectResult(overrides: Partial<ConnectResult> = {}): ConnectResult {
   const deviceInfo: DeviceInfo = {
     v: 1,
-    fw: '2027.1.1-r004',
+    fw: '2027.1.2-r001',
     cat_ver: '2027.1.1',
     id: 'can_do_a1b2',
     paired: true,
@@ -75,13 +75,13 @@ test('buildCachedDeviceInfo hydrates firmware and catalog version from snapshot 
       deviceId: 'can_do_a1b2',
       updatedAtMs: 1700000000000,
       states: { bms_display_soc: '78%' },
-      firmware: '2027.1.1-r004',
+      firmware: '2027.1.2-r001',
       catalogVersion: '2027.1.0',
     },
     cachedCatalogVersion: '2027.1.1',
   });
   assert.equal(info.id, 'can_do_a1b2');
-  assert.equal(info.fw, '2027.1.1-r004');
+  assert.equal(info.fw, '2027.1.2-r001');
   assert.equal(info.cat_ver, '2027.1.1');
   assert.equal(info.paired, true);
   assert.equal(info.unprov, false);
