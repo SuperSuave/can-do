@@ -596,6 +596,8 @@ struct AutomationRule {
     PsramVector<ActionStep> actions;
 };
 
+struct TraceSession;
+
 struct CanBurstCmd {
     uint32_t can_id = 0;
     uint32_t delay_ms = 20;
@@ -603,4 +605,5 @@ struct CanBurstCmd {
     PsramVector<ActionStep> inline_steps;
     bool async = false;
     std::shared_ptr<std::atomic<bool>> rule_is_running = nullptr;
+    std::shared_ptr<TraceSession> trace_session = nullptr;
 };

@@ -159,6 +159,7 @@ function renderStepNodeIcon(step: AutomationTraceStep): React.ReactNode {
   if (step.phase === 'branch') return <GitBranch className={cls} />;
   if (step.phase === 'result') {
     if (step.status === 'failed') return <XCircle className={cls} />;
+    if (step.status === 'skipped') return <ShieldAlert className={cls} />;
     return <CheckCircle2 className={cls} />;
   }
   // Action
@@ -218,8 +219,14 @@ export const AutomationTracesModal: React.FC<AutomationTracesModalProps> = ({
     return activeTrace.steps.find(s => s.id === selectedStepId) || activeTrace.steps[0] || null;
   }, [activeTrace, selectedStepId]);
 
-  const hasClearableLocalTraces = useMemo(
-    () => traces.some(t => t.triggerSource === 'manual' || t.triggerSource === 'device_ws'),
+  const hasClearableTraces = useMemo(
+    () =>
+      traces.some(
+        t =>
+          t.triggerSource === 'manual' ||
+          t.triggerSource === 'device_ws' ||
+          t.triggerSource === 'device_trace'
+      ),
     [traces]
   );
 
@@ -349,7 +356,7 @@ export const AutomationTracesModal: React.FC<AutomationTracesModalProps> = ({
                       <span className="font-mono">{formatDurationMs(activeTrace.durationMs)}</span>
                     </>
                   )}
-                  {hasClearableLocalTraces && onClearHistory && (
+                  {hasClearableTraces && onClearHistory && (
                     <>
                       <span aria-hidden="true">·</span>
                       <button

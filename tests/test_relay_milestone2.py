@@ -138,8 +138,11 @@ class TestRelayApi(unittest.TestCase):
         self.assertIn('reg_uri("/api/relays/control", HTTP_POST, api_relays_control_handler);', self.api)
 
     def test_uri_budget_not_exceeded(self):
-        self.assertIn("config.max_uri_handlers = 64;", self.api)
-        self.assertLessEqual(len(re.findall(r"\breg_uri\(", self.api)), 64)
+        m = re.search(r"config\.max_uri_handlers\s*=\s*(\d+)\s*;", self.api)
+        self.assertIsNotNone(m, "config.max_uri_handlers must be configured")
+        max_handlers = int(m.group(1))
+        self.assertGreaterEqual(max_handlers, 64)
+        self.assertLessEqual(len(re.findall(r"\breg_uri\(", self.api)), max_handlers)
 
     def test_control_actions(self):
         body = function_body(self.api, "static esp_err_t api_relays_control_handler")

@@ -19,6 +19,7 @@ endif()
 idf_component_register(
     SRCS 
         "main.cpp"
+        "core/automation_traces.cpp"
         "core/parser.cpp"
         "core/can_engine.cpp"
         "core/mcp2518fd.cpp"

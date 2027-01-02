@@ -387,4 +387,87 @@ describe('automationTraces pure execution trace engine', () => {
     assert.ok(failTrace.steps.some(s => s.phase === 'branch' && s.status === 'failed'));
     assert.ok(failTrace.steps.some(s => s.phase === 'action' && s.status === 'skipped'));
   });
+
+  it('parses ESP32 hardware trace branch_kind, context snapshot, and prefers device_trace over browser estimates', () => {
+    const baseTime = 1_700_000_600_000;
+    const hwTraces = parseDeviceTracesResponse(
+      {
+        traces: [
+          {
+            run_id: 'esp_7_rule_warm_seat',
+            rule_id: TEST_RULE.id,
+            rule_name: TEST_RULE.name,
+            trigger_id: 'trig_1',
+            trigger_source: 'device_trace',
+            trigger_label: 'CAN 0x200 D1&0xFF=0x04 (Bus 0)',
+            outcome: 'completed',
+            summary: 'Ran 1 action on ESP32 in 12 ms',
+            started_at_ms: baseTime,
+            age_ms: 250,
+            duration_ms: 12,
+            context: {
+              executed_on: 'device',
+              voltage: '14.21',
+              wifi_connected: true,
+              wifi_ssid: 'GarageWiFi',
+            },
+            steps: [
+              { id: 'trigger', phase: 'trigger', status: 'executed', title: 'CAN 0x200 D1&0xFF=0x04', offset_ms: 0, indent: 0 },
+              { id: 'branch/0', phase: 'branch', status: 'passed', title: 'If / Then -> Took THEN branch', offset_ms: 1, indent: 0, branch_kind: 'then' },
+              { id: 'action/0', phase: 'action', status: 'executed', title: 'TX 0x4A2 (Bus 0)', offset_ms: 2, duration_ms: 5, indent: 1 },
+              { id: 'result', phase: 'result', status: 'passed', title: 'Finished on ESP32', offset_ms: 12, indent: 0 },
+            ],
+          },
+          {
+            run_id: 'esp_6_rule_warm_seat',
+            rule_id: TEST_RULE.id,
+            rule_name: TEST_RULE.name,
+            trigger_source: 'device_trace',
+            trigger_label: 'CAN 0x200 D1&0xFF=0x04 (Bus 0)',
+            outcome: 'stopped_condition',
+            summary: 'Stopped — guard condition not met',
+            started_at_ms: baseTime - 30_000,
+            age_ms: 30_250,
+            duration_ms: 0,
+            context: { executed_on: 'device', voltage: '12.50', wifi_connected: false },
+            steps: [
+              { id: 'trigger', phase: 'trigger', status: 'executed', title: 'CAN 0x200 matched', offset_ms: 0, indent: 0 },
+              { id: 'condition/0', phase: 'condition', status: 'failed', title: 'CAN 0x130 D5&0x0F == 0x00', detail: 'Actual D5=0x05', offset_ms: 0, indent: 0 },
+              { id: 'result', phase: 'result', status: 'skipped', title: 'Stopped at guard condition', offset_ms: 0, indent: 0 },
+            ],
+          },
+        ],
+      },
+      TEST_RULE
+    );
+
+    assert.equal(hwTraces.length, 2);
+    assert.equal(hwTraces[0].steps[1].branchKind, 'then');
+    assert.equal(hwTraces[0].contextSnapshot?.executedOn, 'device');
+    assert.equal(hwTraces[0].contextSnapshot?.voltage, '14.21');
+    assert.equal(hwTraces[0].contextSnapshot?.wifiConnected, true);
+    assert.equal(hwTraces[0].contextSnapshot?.wifiSsid, 'GarageWiFi');
+    assert.equal(hwTraces[1].outcome, 'stopped_condition');
+
+    // A browser WS estimate 600ms away from the real ESP32 hardware trace should be suppressed in favor of device_trace
+    const wsEstimate = buildLiveDeviceRunTrace({
+      rule: TEST_RULE,
+      firedAtMs: baseTime + 600,
+      firedTriggerId: 'trig_1',
+      context: { catalog: TEST_CATALOG },
+    });
+    const manualOptimistic = buildManualRunTrace({
+      rule: TEST_RULE,
+      startedAtMs: baseTime - 400,
+      finishedAtMs: baseTime - 380,
+      executedOn: 'device',
+      context: { catalog: TEST_CATALOG },
+    });
+
+    const merged = mergeRuleTraces([wsEstimate, manualOptimistic], hwTraces, null);
+    assert.equal(merged.length, 2, 'Authoritative device_trace should replace nearby browser WS/manual estimates');
+    assert.equal(merged[0].runId, 'esp_7_rule_warm_seat');
+    assert.equal(merged[1].runId, 'esp_6_rule_warm_seat');
+  });
 });
+

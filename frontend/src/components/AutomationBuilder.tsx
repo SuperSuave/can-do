@@ -416,6 +416,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     () => loadPersistedTraces()
   );
   const [deviceTracesMap, setDeviceTracesMap] = useState<Record<string, AutomationRunTrace[]>>({});
+  const [clearedTracesAtMap, setClearedTracesAtMap] = useState<Record<string, number>>({});
   const [showCommunityModal, setShowCommunityModal] = useState(false);
   const [ruleFireStats, setRuleFireStats] = useState<Record<string, RuleFireRecord>>({});
   const [ruleDiagnosticsMap, setRuleDiagnosticsMap] = useState<Record<string, RuleDiagnosticRecord>>({});
@@ -450,6 +451,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   } | null>(null);
 
   const isMountedRef = useRef<boolean>(true);
+  const fetchDeviceTracesForRuleRef = useRef<(rule: AutomationRule) => Promise<void>>(async () => {});
+  const fetchAllDeviceTracesRef = useRef<() => Promise<void>>(async () => {});
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncStatusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeMqttClientsRef = useRef<Set<mqtt.MqttClient>>(new Set());
@@ -1394,6 +1397,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
     void fetchInitialStates();
     void fetchLiveNetworkAndBle();
+    void fetchAllDeviceTracesRef.current();
     const pollInterval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       void fetchLiveNetworkAndBle();
@@ -1403,6 +1407,7 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       if (isCancelled) return;
       if (connected) {
         hadWsConnection = true;
+        void fetchAllDeviceTracesRef.current();
       } else if (hadWsConnection) {
         // WebSocket dropped: mark LAN telemetry unknown/stale, but preserve external BLE/MQTT states
         clearPendingWsFlush();
@@ -1443,6 +1448,11 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
               },
             });
             setRuleTracesMap(prev => appendRuleTrace(prev, wsTrace));
+            window.setTimeout(() => {
+              if (!isCancelled) {
+                void fetchDeviceTracesForRuleRef.current(firedRule);
+              }
+            }, 400);
           }
           void fetchAutomationDiagnostics();
         }
@@ -2461,6 +2471,13 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       });
       setRuleTracesMap(prev => appendRuleTrace(prev, manualTrace));
       recordRuleFired(targetRule.id);
+      if (handledByDevice) {
+        window.setTimeout(() => {
+          if (isMountedRef.current) {
+            void fetchDeviceTracesForRule(targetRule);
+          }
+        }, 400);
+      }
       showToast(
         handledByDevice
           ? `The device ran the actions for "${targetRule.name}".`
@@ -2548,15 +2565,41 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         const payload = await res.json();
         if (!isMountedRef.current) return;
         const parsed = parseDeviceTracesResponse(payload, targetRule);
-        if (parsed.length > 0) {
-          setDeviceTracesMap(prev => ({ ...prev, [targetRule.id]: parsed }));
-        }
+        setDeviceTracesMap(prev => ({ ...prev, [targetRule.id]: parsed }));
       } catch {
         // Older firmware without /api/automations/traces — fall back seamlessly to local + diagnostics traces
       }
     },
     [getLanBaseUrl]
   );
+
+  const fetchAllDeviceTraces = useCallback(async () => {
+    const base = getLanBaseUrl();
+    if (!base) return;
+    try {
+      const res = await fetch(`${base}/api/automations/traces?limit=40`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!res.ok) return;
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) return;
+      const payload = await res.json();
+      if (!isMountedRef.current) return;
+      const parsed = parseDeviceTracesResponse(payload);
+      const grouped: Record<string, AutomationRunTrace[]> = {};
+      for (const trace of parsed) {
+        if (!grouped[trace.ruleId]) grouped[trace.ruleId] = [];
+        grouped[trace.ruleId].push(trace);
+      }
+      setDeviceTracesMap(grouped);
+    } catch {
+      // Older firmware without /api/automations/traces
+    }
+  }, [getLanBaseUrl]);
+
+  fetchDeviceTracesForRuleRef.current = fetchDeviceTracesForRule;
+  fetchAllDeviceTracesRef.current = fetchAllDeviceTraces;
 
   const handleShowTraces = (targetRule?: AutomationRule) => {
     const target = targetRule || activeRule;
@@ -2584,31 +2627,37 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     const local = ruleTracesMap[tracesRule.id] || [];
     const dev = deviceTracesMap[tracesRule.id] || [];
     const diag = ruleDiagnosticsMap[tracesRule.id];
-    const diagFallback = diag
+    const clearedAt = clearedTracesAtMap[tracesRule.id] || 0;
+    const rawDiagFallback = diag
       ? buildDiagnosticsFallbackTrace({
           rule: tracesRule,
           diagnostic: diag,
           catalog,
         })
       : null;
+    const diagFallback =
+      rawDiagFallback && rawDiagFallback.startedAtMs > clearedAt ? rawDiagFallback : null;
     return mergeRuleTraces(local, dev, diagFallback);
-  }, [tracesRule, ruleTracesMap, deviceTracesMap, ruleDiagnosticsMap, catalog]);
+  }, [tracesRule, ruleTracesMap, deviceTracesMap, ruleDiagnosticsMap, clearedTracesAtMap, catalog]);
 
   const getRuleTraceCount = useCallback(
     (rule: AutomationRule): number => {
       const local = ruleTracesMap[rule.id] || [];
       const dev = deviceTracesMap[rule.id] || [];
       const diag = ruleDiagnosticsMap[rule.id];
-      const diagFallback = diag
+      const clearedAt = clearedTracesAtMap[rule.id] || 0;
+      const rawDiagFallback = diag
         ? buildDiagnosticsFallbackTrace({
             rule,
             diagnostic: diag,
             catalog,
           })
         : null;
+      const diagFallback =
+        rawDiagFallback && rawDiagFallback.startedAtMs > clearedAt ? rawDiagFallback : null;
       return mergeRuleTraces(local, dev, diagFallback).length;
     },
-    [ruleTracesMap, deviceTracesMap, ruleDiagnosticsMap, catalog]
+    [ruleTracesMap, deviceTracesMap, ruleDiagnosticsMap, clearedTracesAtMap, catalog]
   );
 
   const handleAddRule = () => {
@@ -4341,9 +4390,27 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         isRunningActions={isRunningRuleActions}
         onRunActions={handleRunAllRuleActions}
         onOpenSimulator={handleSimulateRule}
-        onClearHistory={(ruleId) => {
+        onClearHistory={async (ruleId) => {
+          setClearedTracesAtMap(prev => ({ ...prev, [ruleId]: Date.now() }));
           setRuleTracesMap(prev => clearRuleTraces(prev, ruleId));
-          showToast('Cleared local trace history for this automation.', 'info', 3000);
+          setDeviceTracesMap(prev => {
+            if (!(ruleId in prev)) return prev;
+            const next = { ...prev };
+            delete next[ruleId];
+            return next;
+          });
+          const base = getLanBaseUrl();
+          if (base) {
+            try {
+              await fetch(`${base}/api/automations/traces?id=${encodeURIComponent(ruleId)}`, {
+                method: 'DELETE',
+                signal: AbortSignal.timeout(2000),
+              });
+            } catch {
+              // Best-effort clear on older firmware without DELETE /api/automations/traces
+            }
+          }
+          showToast('Cleared trace history for this automation.', 'info', 3000);
         }}
       />
 

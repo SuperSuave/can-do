@@ -1,4 +1,5 @@
 #include "can_engine.h"
+#include "automation_traces.h"
 #include "ble_gatt_srv.h"
 #include "psram_alloc.h"
 #include "parser.h"
@@ -523,6 +524,7 @@ struct EvalContext {
     uint32_t wait_for_start_ms = 0;
     uint32_t wait_for_start_ble_seq = 0;
     bool mutate_sustained = true;
+    std::shared_ptr<TraceSession> trace_session = nullptr;
 };
 
 static std::mutex s_ble_mutex;
@@ -1219,6 +1221,7 @@ void init_can_engine(void) {
         }
     }
     hud_nav_init(HUD_PLATFORM_EGMP_CANFD);
+    automation_traces_init();
 }
 
 static bool exchange_cached_can_frame(uint8_t bus, uint32_t can_id, const uint8_t* new_data, uint8_t new_dlc,
@@ -2293,10 +2296,214 @@ static bool is_trigger_match(const uint8_t* incoming_data, uint8_t dlc,
     return is_can_target_match(incoming_data, dlc, trig);
 }
 
+static inline uint32_t trace_now_uptime_ms() {
+    return static_cast<uint32_t>(esp_timer_get_time() / 1000ULL);
+}
+
+static inline int64_t trace_now_epoch_ms() {
+    time_t now = time(nullptr);
+    return (now > 1700000000) ? (static_cast<int64_t>(now) * 1000LL) : 0LL;
+}
+
+static inline uint16_t trace_current_vbat_mv() {
+    if (!vbat_sensor_is_fresh()) return 0;
+    float v = vbat_sensor_get_last();
+    if (v <= 0.5f || v > 30.0f) return 0;
+    return static_cast<uint16_t>(v * 1000.0f + 0.5f);
+}
+
+static inline uint32_t trace_offset_ms(const std::shared_ptr<TraceSession>& session, uint32_t now_ms) {
+    if (!session || !session->rec) return 0;
+    return (now_ms >= session->rec->started_uptime_ms) ? (now_ms - session->rec->started_uptime_ms) : 0;
+}
+
+static const char* trace_op_str(ConditionOperator op) {
+    switch (op) {
+        case ConditionOperator::NOT_EQUAL:             return "!=";
+        case ConditionOperator::LESS_THAN:             return "<";
+        case ConditionOperator::LESS_THAN_OR_EQUAL:    return "<=";
+        case ConditionOperator::GREATER_THAN:          return ">";
+        case ConditionOperator::GREATER_THAN_OR_EQUAL: return ">=";
+        case ConditionOperator::EQUAL:
+        default:                                       return "==";
+    }
+}
+
+static void format_trigger_for_trace(const AutomationTrigger& trig, const char* source_label,
+                                     char* label_out, size_t label_sz,
+                                     char* detail_out, size_t detail_sz) {
+    if (trig.type == "can_rx" || trig.type == "byte_transition") {
+        if (trig.byte_index >= 0) {
+            std::snprintf(label_out, label_sz, "CAN 0x%03lX D%d=0x%02X (Bus %u)",
+                          static_cast<unsigned long>(trig.can_id),
+                          trig.byte_index + 1,
+                          static_cast<unsigned>(trig.to_value),
+                          static_cast<unsigned>(trig.bus));
+            std::snprintf(detail_out, detail_sz, "CAN 0x%03lX Bus %u · D%d & 0x%02X %s 0x%02X%s",
+                          static_cast<unsigned long>(trig.can_id),
+                          static_cast<unsigned>(trig.bus),
+                          trig.byte_index + 1,
+                          static_cast<unsigned>(trig.byte_mask),
+                          trace_op_str(trig.op),
+                          static_cast<unsigned>(trig.to_value),
+                          trig.click_count > 1 ? " (multi-press)" : "");
+        } else {
+            std::snprintf(label_out, label_sz, "CAN 0x%03lX (Bus %u)",
+                          static_cast<unsigned long>(trig.can_id),
+                          static_cast<unsigned>(trig.bus));
+            std::snprintf(detail_out, detail_sz, "CAN 0x%03lX frame match on Bus %u (mask 0x%02X)",
+                          static_cast<unsigned long>(trig.can_id),
+                          static_cast<unsigned>(trig.bus),
+                          static_cast<unsigned>(trig.match_mask));
+        }
+    } else if (trig.type == "time_schedule") {
+        std::snprintf(label_out, label_sz, "Schedule %02u:%02u",
+                      static_cast<unsigned>(trig.schedule_time_min / 60),
+                      static_cast<unsigned>(trig.schedule_time_min % 60));
+        std::snprintf(detail_out, detail_sz, "Scheduled time %02u:%02u (weekdays mask 0x%02X)",
+                      static_cast<unsigned>(trig.schedule_time_min / 60),
+                      static_cast<unsigned>(trig.schedule_time_min % 60),
+                      static_cast<unsigned>(trig.weekdays_mask));
+    } else if (trig.type == "ble_button" || trig.type == "ble_key" || trig.type == "ble") {
+        std::snprintf(label_out, label_sz, "BLE %s (%s)",
+                      trig.ble_button.empty() ? "button" : trig.ble_button.c_str(),
+                      trig.ble_action.empty() ? "press" : trig.ble_action.c_str());
+        std::snprintf(detail_out, detail_sz, "BLE device=%s · button=%s · action=%s",
+                      trig.ble_device.empty() ? "any" : trig.ble_device.c_str(),
+                      trig.ble_button.empty() ? "any" : trig.ble_button.c_str(),
+                      trig.ble_action.empty() ? "press" : trig.ble_action.c_str());
+    } else if (trig.type == "ble_beacon" || trig.type == "ble_device" || trig.type == "ble_presence") {
+        std::snprintf(label_out, label_sz, "BLE %s (%s)",
+                      trig.ble_event.empty() ? "proximity" : trig.ble_event.c_str(),
+                      !trig.beacon_uuid.empty() ? trig.beacon_uuid.c_str()
+                                                : (!trig.ble_device.empty() ? trig.ble_device.c_str() : "any"));
+        std::snprintf(detail_out, detail_sz, "Event=%s · target RSSI %d dBm",
+                      trig.ble_event.empty() ? "proximity" : trig.ble_event.c_str(),
+                      static_cast<int>(trig.target_rssi));
+    } else if (trig.type == "location") {
+        std::snprintf(label_out, label_sz, "Location %s (%.0fm)",
+                      trig.location_event.empty() ? "enter" : trig.location_event.c_str(),
+                      static_cast<double>(trig.location_radius_m));
+        std::snprintf(detail_out, detail_sz, "Phone geofence %s (radius %.0f m)",
+                      trig.location_event.empty() ? "enter" : trig.location_event.c_str(),
+                      static_cast<double>(trig.location_radius_m));
+    } else if (trig.type == "wifi" || trig.type == "device_event" || !trig.wifi_event.empty()) {
+        std::snprintf(label_out, label_sz, "Wi-Fi %s",
+                      trig.wifi_event.empty() ? "event" : trig.wifi_event.c_str());
+        std::snprintf(detail_out, detail_sz, "Wi-Fi event=%s · SSID=%s",
+                      trig.wifi_event.empty() ? "event" : trig.wifi_event.c_str(),
+                      trig.ssid.empty() ? "any" : trig.ssid.c_str());
+    } else {
+        std::snprintf(label_out, label_sz, "%s",
+                      (source_label && source_label[0]) ? source_label : trig.type.c_str());
+        std::snprintf(detail_out, detail_sz, "Trigger type=%s · id=%s",
+                      trig.type.c_str(),
+                      trig.id.empty() ? "default" : trig.id.c_str());
+    }
+}
+
+static void format_condition_for_trace(const AutomationCondition& cond, size_t idx,
+                                       char* title_out, size_t title_sz,
+                                       char* detail_out, size_t detail_sz) {
+    if (cond.logic == ConditionLogic::AND_GROUP) {
+        std::snprintf(title_out, title_sz, "AND group #%u (%u rules)",
+                      static_cast<unsigned>(idx + 1), static_cast<unsigned>(cond.sub_conditions.size()));
+        std::snprintf(detail_out, detail_sz, "All %u nested conditions must pass",
+                      static_cast<unsigned>(cond.sub_conditions.size()));
+    } else if (cond.logic == ConditionLogic::OR_GROUP) {
+        std::snprintf(title_out, title_sz, "OR group #%u (%u rules)",
+                      static_cast<unsigned>(idx + 1), static_cast<unsigned>(cond.sub_conditions.size()));
+        std::snprintf(detail_out, detail_sz, "At least one of %u nested conditions must pass",
+                      static_cast<unsigned>(cond.sub_conditions.size()));
+    } else if (cond.logic == ConditionLogic::NOT_GROUP) {
+        std::snprintf(title_out, title_sz, "NOT group #%u", static_cast<unsigned>(idx + 1));
+        std::snprintf(detail_out, detail_sz, "Negated condition group (%u nested)",
+                      static_cast<unsigned>(cond.sub_conditions.size()));
+    } else if (cond.type == "triggered_by") {
+        std::snprintf(title_out, title_sz, "Triggered by %s",
+                      cond.trigger_id.empty() ? "any" : cond.trigger_id.c_str());
+        std::snprintf(detail_out, detail_sz, "Requires firing trigger ID == '%s'", cond.trigger_id.c_str());
+    } else if (cond.type == "time_condition" || cond.type == "time") {
+        std::snprintf(title_out, title_sz, "Time %02u:%02u-%02u:%02u",
+                      static_cast<unsigned>(cond.start_time_min / 60),
+                      static_cast<unsigned>(cond.start_time_min % 60),
+                      static_cast<unsigned>(cond.end_time_min / 60),
+                      static_cast<unsigned>(cond.end_time_min % 60));
+        std::snprintf(detail_out, detail_sz, "Time window %02u:%02u-%02u:%02u (weekdays 0x%02X)",
+                      static_cast<unsigned>(cond.start_time_min / 60),
+                      static_cast<unsigned>(cond.start_time_min % 60),
+                      static_cast<unsigned>(cond.end_time_min / 60),
+                      static_cast<unsigned>(cond.end_time_min % 60),
+                      static_cast<unsigned>(cond.weekdays_mask));
+    } else if (cond.type == "voltage") {
+        const float cur_v = vbat_sensor_get_last();
+        std::snprintf(title_out, title_sz, "12V battery %s %.2fV",
+                      trace_op_str(cond.op), static_cast<double>(cond.target_float));
+        std::snprintf(detail_out, detail_sz, "Actual %.2fV %s target %.2fV",
+                      static_cast<double>(cur_v), trace_op_str(cond.op), static_cast<double>(cond.target_float));
+    } else if (cond.type == "location") {
+        std::snprintf(title_out, title_sz, "Phone %s %.0fm geofence",
+                      cond.target_bool ? "inside" : "outside",
+                      static_cast<double>(cond.location_radius_m));
+        std::snprintf(detail_out, detail_sz, "Expected %s radius %.0f m",
+                      cond.target_bool ? "inside" : "outside",
+                      static_cast<double>(cond.location_radius_m));
+    } else if (cond.type == "device_state" || cond.type == "wifi" || cond.type == "wifi_condition") {
+        std::snprintf(title_out, title_sz, "Wi-Fi (%s)",
+                      cond.device_property.empty() ? "wifi_connected" : cond.device_property.c_str());
+        std::snprintf(detail_out, detail_sz, "Property=%s · expected=%s",
+                      cond.device_property.empty() ? "wifi_connected" : cond.device_property.c_str(),
+                      !cond.target_string.empty() ? cond.target_string.c_str()
+                                                  : (cond.target_bool ? "true" : "false"));
+    } else if (cond.type == "ble_presence" || cond.type == "ble_beacon" || cond.type == "ble_device") {
+        std::snprintf(title_out, title_sz, "BLE %s",
+                      !cond.beacon_uuid.empty() ? cond.beacon_uuid.c_str()
+                                                : (!cond.ble_device.empty() ? cond.ble_device.c_str() : "presence"));
+        std::snprintf(detail_out, detail_sz, "Property=%s · target=%s · RSSI=%d",
+                      cond.device_property.empty() ? "present" : cond.device_property.c_str(),
+                      cond.target_bool ? "true" : "false",
+                      static_cast<int>(cond.target_rssi));
+    } else {
+        uint8_t frame[8] = {0};
+        uint8_t dlc = 0;
+        const bool seen = (cond.can_id != 0) &&
+                          get_cached_can_frame(cond.can_id, frame, &dlc, cond.bus, true) &&
+                          (cond.byte_index < dlc);
+        std::snprintf(title_out, title_sz, "CAN 0x%03lX D%u %s 0x%02X",
+                      static_cast<unsigned long>(cond.can_id),
+                      static_cast<unsigned>(cond.byte_index + 1),
+                      trace_op_str(cond.op),
+                      static_cast<unsigned>(cond.target_value));
+        if (seen) {
+            const uint8_t cur_raw = frame[cond.byte_index];
+            const uint8_t cur_masked = cur_raw & cond.byte_mask;
+            std::snprintf(detail_out, detail_sz,
+                          "CAN 0x%03lX D%u & 0x%02X %s 0x%02X (actual D%u=0x%02X -> 0x%02X)",
+                          static_cast<unsigned long>(cond.can_id),
+                          static_cast<unsigned>(cond.byte_index + 1),
+                          static_cast<unsigned>(cond.byte_mask),
+                          trace_op_str(cond.op),
+                          static_cast<unsigned>(cond.target_value),
+                          static_cast<unsigned>(cond.byte_index + 1),
+                          static_cast<unsigned>(cur_raw),
+                          static_cast<unsigned>(cur_masked));
+        } else {
+            std::snprintf(detail_out, detail_sz,
+                          "CAN 0x%03lX D%u & 0x%02X %s 0x%02X (no frame cached yet)",
+                          static_cast<unsigned long>(cond.can_id),
+                          static_cast<unsigned>(cond.byte_index + 1),
+                          static_cast<unsigned>(cond.byte_mask),
+                          trace_op_str(cond.op),
+                          static_cast<unsigned>(cond.target_value));
+        }
+    }
+}
+
 static CanBurstCmd* prepare_action_burst(uint32_t can_id, uint32_t delay_ms,
                                          const PsramVector<ActionStep>& steps,
                                          const std::string& trigger_id,
-                                         std::shared_ptr<std::atomic<bool>> rule_is_running);
+                                         std::shared_ptr<std::atomic<bool>> rule_is_running,
+                                         std::shared_ptr<TraceSession> trace_session = nullptr);
 static bool submit_action_burst(CanBurstCmd* cmd, TickType_t wait_ticks);
 
 struct FiredRuleEvent {
@@ -2336,6 +2543,10 @@ struct FiredRuleEvent {
     }
     void release_pending() {
         if (pending_cmd) {
+            if (pending_cmd->trace_session) {
+                automation_traces_commit(pending_cmd->trace_session, TraceOutcome::FAILED,
+                                         trace_now_uptime_ms(), "Action burst canceled before dispatch");
+            }
             if (pending_cmd->rule_is_running) {
                 pending_cmd->rule_is_running->store(false, std::memory_order_release);
             }
@@ -2356,7 +2567,7 @@ static void dispatch_fired_rule_events(std::vector<FiredRuleEvent>& events, Tick
             }
         }
         ESP_LOGI(TAG, "%s fired rule: %s (trigger: %s)", ev.source_label, ev.rule_name.c_str(), ev.trig_id.c_str());
-        broadcast_ws_automation_event(ev.rule_id, ev.rule_name);
+        broadcast_ws_automation_event(ev.rule_id, ev.rule_name, ev.trig_id);
     }
 }
 
@@ -2455,17 +2666,95 @@ static bool try_fire_rule_trigger(AutomationRule& rule, const AutomationTrigger&
     EvalContext eval_ctx;
     eval_ctx.firing_trigger_id = trig.id.c_str();
     bool passed = true;
-    for (const auto& cond : rule.conditions) {
-        if (!evaluate_condition_ctx(cond, eval_ctx)) {
+    int failed_cond_idx = -1;
+    for (size_t c_idx = 0; c_idx < rule.conditions.size(); ++c_idx) {
+        if (!evaluate_condition_ctx(rule.conditions[c_idx], eval_ctx)) {
             passed = false;
+            failed_cond_idx = static_cast<int>(c_idx);
             break;
         }
     }
 
-    if (!passed) return false;
+    if (!passed) {
+        if (automation_traces_should_record_blocked(rule.id.c_str(), now_ms, 1000)) {
+            char trig_label[80];
+            char trig_detail[120];
+            format_trigger_for_trace(trig, source_label, trig_label, sizeof(trig_label), trig_detail, sizeof(trig_detail));
+            auto blocked_session = automation_traces_begin(
+                rule.id.c_str(),
+                rule.name.c_str(),
+                trig.id.c_str(),
+                trig_label,
+                TraceSource::DEVICE_TRACE,
+                now_ms,
+                trace_now_epoch_ms(),
+                trace_current_vbat_mv());
+            if (blocked_session) {
+                char trig_title[72];
+                std::snprintf(trig_title, sizeof(trig_title), "Triggered by %s", trig_label);
+                automation_traces_add_step(blocked_session, TracePhase::TRIGGER, TraceStatus::EXECUTED,
+                                           0, TraceBranchKind::NONE, 0, 0,
+                                           "trigger", trig_title, source_label, trig_detail);
+                for (size_t c_idx = 0; c_idx < rule.conditions.size(); ++c_idx) {
+                    char cid[28];
+                    char ctitle[72];
+                    char cdetail[120];
+                    std::snprintf(cid, sizeof(cid), "condition/%u", static_cast<unsigned>(c_idx));
+                    format_condition_for_trace(rule.conditions[c_idx], c_idx, ctitle, sizeof(ctitle), cdetail, sizeof(cdetail));
+                    const TraceStatus st = (static_cast<int>(c_idx) < failed_cond_idx)
+                                               ? TraceStatus::PASSED
+                                               : (static_cast<int>(c_idx) == failed_cond_idx ? TraceStatus::FAILED : TraceStatus::SKIPPED);
+                    const char* sub = (st == TraceStatus::PASSED)
+                                          ? "Condition passed"
+                                          : (st == TraceStatus::FAILED ? "Condition failed (stopped)" : "Not evaluated");
+                    automation_traces_add_step(blocked_session, TracePhase::CONDITION, st,
+                                               0, TraceBranchKind::NONE, 0, 0,
+                                               cid, ctitle, sub, cdetail);
+                }
+                char summary_buf[96];
+                std::snprintf(summary_buf, sizeof(summary_buf), "Stopped at guard condition #%d", failed_cond_idx + 1);
+                automation_traces_commit(blocked_session, TraceOutcome::STOPPED_CONDITION, now_ms, summary_buf);
+            }
+        }
+        return false;
+    }
 
-    CanBurstCmd* cmd = prepare_action_burst(0, 20, rule.actions, trig.id, rule.is_running);
+    char trig_label[80];
+    char trig_detail[120];
+    format_trigger_for_trace(trig, source_label, trig_label, sizeof(trig_label), trig_detail, sizeof(trig_detail));
+    auto trace_session = automation_traces_begin(
+        rule.id.c_str(),
+        rule.name.c_str(),
+        trig.id.c_str(),
+        trig_label,
+        TraceSource::DEVICE_TRACE,
+        now_ms,
+        trace_now_epoch_ms(),
+        trace_current_vbat_mv());
+    if (trace_session) {
+        char trig_title[72];
+        std::snprintf(trig_title, sizeof(trig_title), "Triggered by %s", trig_label);
+        automation_traces_add_step(trace_session, TracePhase::TRIGGER, TraceStatus::EXECUTED,
+                                   0, TraceBranchKind::NONE, 0, 0,
+                                   "trigger", trig_title, source_label, trig_detail);
+        for (size_t c_idx = 0; c_idx < rule.conditions.size(); ++c_idx) {
+            char cid[28];
+            char ctitle[72];
+            char cdetail[120];
+            std::snprintf(cid, sizeof(cid), "condition/%u", static_cast<unsigned>(c_idx));
+            format_condition_for_trace(rule.conditions[c_idx], c_idx, ctitle, sizeof(ctitle), cdetail, sizeof(cdetail));
+            automation_traces_add_step(trace_session, TracePhase::CONDITION, TraceStatus::PASSED,
+                                       0, TraceBranchKind::NONE, 0, 0,
+                                       cid, ctitle, "Condition passed", cdetail);
+        }
+    }
+
+    CanBurstCmd* cmd = prepare_action_burst(0, 20, rule.actions, trig.id, rule.is_running, trace_session);
     if (!cmd) {
+        if (trace_session) {
+            automation_traces_commit(trace_session, TraceOutcome::FAILED, trace_now_uptime_ms(),
+                                     "Could not queue action burst");
+        }
         return false;
     }
     if (fired_out) {
@@ -2736,6 +3025,9 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
 
 static __attribute__((noinline)) void execute_entity_command_step(const ActionStep& step,
                                                                   const EvalContext& ctx, int depth) {
+    const uint32_t step_start_ms = ctx.trace_session ? trace_now_uptime_ms() : 0;
+    const uint8_t indent = static_cast<uint8_t>(depth > 3 ? 3 : depth);
+
     if (is_ambient_entity_id(step.entity_id)) {
         if (ambient_anim_start_by_name(step.command)) {
             std::string new_state = ambient_anim_get_effect_name();
@@ -2751,10 +3043,26 @@ static __attribute__((noinline)) void execute_entity_command_step(const ActionSt
             }
             mqtt_mgr_publish_entity_state("ambient_light_colors", new_state);
             broadcast_ws_state("ambient_light_colors", new_state);
+            if (ctx.trace_session) {
+                char title[72];
+                std::snprintf(title, sizeof(title), "%s -> %s", step.entity_id.c_str(), new_state.c_str());
+                automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::EXECUTED,
+                                           indent, TraceBranchKind::NONE,
+                                           trace_offset_ms(ctx.trace_session, step_start_ms),
+                                           trace_now_uptime_ms() - step_start_ms,
+                                           nullptr, title, "Ambient animation", "Started ambient lighting effect");
+            }
             return;
         }
         if (strcasecmp(step.command.c_str(), "stop") == 0) {
             ambient_anim_stop();
+            if (ctx.trace_session) {
+                automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::EXECUTED,
+                                           indent, TraceBranchKind::NONE,
+                                           trace_offset_ms(ctx.trace_session, step_start_ms),
+                                           trace_now_uptime_ms() - step_start_ms,
+                                           nullptr, "Stop ambient lighting animation", "Ambient animation");
+            }
             return;
         }
     }
@@ -2785,18 +3093,70 @@ static __attribute__((noinline)) void execute_entity_command_step(const ActionSt
             ambient_anim_stop();
         }
         mitm_arm_entity(step.entity_id);
+        if (ctx.trace_session) {
+            char title[72];
+            char detail[120];
+            std::snprintf(title, sizeof(title), "%s -> %s",
+                          step.entity_id.c_str(),
+                          step.command.empty() ? "Trigger" : step.command.c_str());
+            std::snprintf(detail, sizeof(detail), "Entity command on 0x%03lX (%u CAN step%s)",
+                          static_cast<unsigned long>(tx_can_id),
+                          static_cast<unsigned>(tx_steps.size()),
+                          tx_steps.size() == 1 ? "" : "s");
+            automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::EXECUTED,
+                                       indent, TraceBranchKind::NONE,
+                                       trace_offset_ms(ctx.trace_session, step_start_ms), 0,
+                                       nullptr, title, "Entity command", detail);
+        }
         execute_can_burst_ctx(tx_can_id, tx_steps, tx_delay_ms, ctx, depth + 1);
-    } else if (!queue_entity_command(step.entity_id, step.command)) {
+    } else if (queue_entity_command(step.entity_id, step.command)) {
+        if (ctx.trace_session) {
+            char title[72];
+            std::snprintf(title, sizeof(title), "%s -> %s",
+                          step.entity_id.c_str(),
+                          step.command.empty() ? "Trigger" : step.command.c_str());
+            automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::EXECUTED,
+                                       indent, TraceBranchKind::NONE,
+                                       trace_offset_ms(ctx.trace_session, step_start_ms),
+                                       trace_now_uptime_ms() - step_start_ms,
+                                       nullptr, title, "Queued entity command");
+        }
+    } else {
         ESP_LOGW(TAG, "Entity '%s' command '%s' not found for inline execution",
                  step.entity_id.c_str(), step.command.c_str());
+        if (ctx.trace_session) {
+            char title[72];
+            char detail[120];
+            std::snprintf(title, sizeof(title), "%s -> %s",
+                          step.entity_id.c_str(),
+                          step.command.empty() ? "Trigger" : step.command.c_str());
+            std::snprintf(detail, sizeof(detail), "Entity '%s' command '%s' not found in catalog",
+                          step.entity_id.c_str(), step.command.c_str());
+            automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::FAILED,
+                                       indent, TraceBranchKind::NONE,
+                                       trace_offset_ms(ctx.trace_session, step_start_ms),
+                                       trace_now_uptime_ms() - step_start_ms,
+                                       nullptr, title, "Command not found", detail);
+        }
     }
 }
 
 static __attribute__((noinline)) void execute_cycle_entity_step(const ActionStep& step,
                                                                 const EvalContext& ctx, int depth) {
+    const uint32_t step_start_ms = ctx.trace_session ? trace_now_uptime_ms() : 0;
+    const uint8_t indent = static_cast<uint8_t>(depth > 3 ? 3 : depth);
+
     CanEntity entity;
     if (!find_entity_in_catalog(step.entity_id, entity)) {
         ESP_LOGW(TAG, "CYCLE_ENTITY: Entity '%s' not found in catalog", step.entity_id.c_str());
+        if (ctx.trace_session) {
+            char title[72];
+            std::snprintf(title, sizeof(title), "Cycle %s", step.entity_id.c_str());
+            automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::FAILED,
+                                       indent, TraceBranchKind::NONE,
+                                       trace_offset_ms(ctx.trace_session, step_start_ms), 0,
+                                       nullptr, title, "Entity not found in catalog");
+        }
         return;
     }
 
@@ -2808,6 +3168,14 @@ static __attribute__((noinline)) void execute_cycle_entity_step(const ActionStep
     }
     if (states.empty()) {
         ESP_LOGW(TAG, "CYCLE_ENTITY: Entity '%s' has no states to cycle", step.entity_id.c_str());
+        if (ctx.trace_session) {
+            char title[72];
+            std::snprintf(title, sizeof(title), "Cycle %s", entity.ha_name.empty() ? step.entity_id.c_str() : entity.ha_name.c_str());
+            automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::FAILED,
+                                       indent, TraceBranchKind::NONE,
+                                       trace_offset_ms(ctx.trace_session, step_start_ms), 0,
+                                       nullptr, title, "No states configured");
+        }
         return;
     }
 
@@ -2843,11 +3211,23 @@ static __attribute__((noinline)) void execute_cycle_entity_step(const ActionStep
         }
     }
 
+    const char* prev_label = (cur_idx >= 0 && cur_idx < (int)states.size())
+                                 ? states[cur_idx].c_str()
+                                 : (entity.current_state.empty() ? "unknown" : entity.current_state.c_str());
+
     std::string target_label;
     const int n = (int)states.size();
     if (cur_idx < 0) {
         if (step.cycle_fallback_state == "__none__") {
             ESP_LOGI(TAG, "CYCLE_ENTITY: '%s' current state unknown/outside sequence and fallback is none", step.entity_id.c_str());
+            if (ctx.trace_session) {
+                char title[72];
+                std::snprintf(title, sizeof(title), "Cycle %s (skipped)", entity.ha_name.empty() ? step.entity_id.c_str() : entity.ha_name.c_str());
+                automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::SKIPPED,
+                                           indent, TraceBranchKind::NONE,
+                                           trace_offset_ms(ctx.trace_session, step_start_ms), 0,
+                                           nullptr, title, "State outside sequence (fallback: none)");
+            }
             return;
         }
         if (step.cycle_fallback_state.empty() || step.cycle_fallback_state == "__first__") {
@@ -2889,13 +3269,47 @@ static __attribute__((noinline)) void execute_cycle_entity_step(const ActionStep
         }
         uint32_t tx_can_id = entity.action_can_id ? entity.action_can_id : entity.state_can_id;
         mitm_arm_entity(entity.id);
-        execute_can_burst_ctx(tx_can_id, catalog_steps_to_action_steps(target_opt->steps), entity.delay_ms, ctx, depth + 1);
         resolved_label = target_opt->label;
+        if (ctx.trace_session) {
+            char title[72];
+            char detail[120];
+            std::snprintf(title, sizeof(title), "Cycle %s -> %s",
+                          entity.ha_name.empty() ? step.entity_id.c_str() : entity.ha_name.c_str(),
+                          resolved_label.c_str());
+            std::snprintf(detail, sizeof(detail), "Transition: %s -> %s (%s)",
+                          prev_label, resolved_label.c_str(), step.cycle_direction.c_str());
+            automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::EXECUTED,
+                                       indent, TraceBranchKind::NONE,
+                                       trace_offset_ms(ctx.trace_session, step_start_ms), 0,
+                                       nullptr, title, step.cycle_direction.c_str(), detail);
+        }
+        execute_can_burst_ctx(tx_can_id, catalog_steps_to_action_steps(target_opt->steps), entity.delay_ms, ctx, depth + 1);
     } else if (is_ambient_entity_id(entity.id) && ambient_anim_start_by_name(target_label)) {
         resolved_label = ambient_anim_get_effect_name();
         mitm_arm_entity(entity.id);
+        if (ctx.trace_session) {
+            char title[72];
+            std::snprintf(title, sizeof(title), "Cycle %s -> %s",
+                          entity.ha_name.empty() ? step.entity_id.c_str() : entity.ha_name.c_str(),
+                          resolved_label.c_str());
+            automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::EXECUTED,
+                                       indent, TraceBranchKind::NONE,
+                                       trace_offset_ms(ctx.trace_session, step_start_ms),
+                                       trace_now_uptime_ms() - step_start_ms,
+                                       nullptr, title, "Ambient animation");
+        }
     } else {
         ESP_LOGW(TAG, "CYCLE_ENTITY: Target state '%s' not found in entity '%s'", target_label.c_str(), step.entity_id.c_str());
+        if (ctx.trace_session) {
+            char title[72];
+            char detail[120];
+            std::snprintf(title, sizeof(title), "Cycle %s", entity.ha_name.empty() ? step.entity_id.c_str() : entity.ha_name.c_str());
+            std::snprintf(detail, sizeof(detail), "Target state '%s' not found in entity options", target_label.c_str());
+            automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::FAILED,
+                                       indent, TraceBranchKind::NONE,
+                                       trace_offset_ms(ctx.trace_session, step_start_ms), 0,
+                                       nullptr, title, "Target state missing", detail);
+        }
         return;
     }
 
@@ -2994,16 +3408,34 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
     if (depth > MAX_BURST_RECURSION_DEPTH) {
         ESP_LOGW(TAG, "execute_can_burst: max recursion depth (%d) exceeded, aborting nested steps",
                  MAX_BURST_RECURSION_DEPTH);
+        if (ctx.trace_session) {
+            automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::FAILED,
+                                       static_cast<uint8_t>(depth > 3 ? 3 : depth), TraceBranchKind::NONE,
+                                       trace_offset_ms(ctx.trace_session, trace_now_uptime_ms()), 0,
+                                       nullptr, "Aborted nested actions", "Max recursion depth exceeded");
+        }
         return;
     }
 
+    const uint8_t indent = static_cast<uint8_t>(depth > 3 ? 3 : depth);
     twai_message_t tx_msg = {};
     tx_msg.extd = 0;
     tx_msg.data_length_code = 8;
 
     for (const auto& step : steps) {
+        const uint32_t step_start_ms = ctx.trace_session ? trace_now_uptime_ms() : 0;
+
         if (step.type == ActionType::DELAY) {
             vTaskDelay(pdMS_TO_TICKS(step.delay_ms));
+            if (ctx.trace_session) {
+                char title[72];
+                std::snprintf(title, sizeof(title), "Wait %lu ms", static_cast<unsigned long>(step.delay_ms));
+                automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::EXECUTED,
+                                           indent, TraceBranchKind::NONE,
+                                           trace_offset_ms(ctx.trace_session, step_start_ms),
+                                           trace_now_uptime_ms() - step_start_ms,
+                                           nullptr, title, "Delay");
+            }
             continue;
         }
 
@@ -3028,20 +3460,59 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
                     track_popup_show_info_2line(txt.c_str(), sub, hold_ms);
                 }
             }
+            if (ctx.trace_session) {
+                char title[72];
+                std::snprintf(title, sizeof(title), "Head unit popup: \"%s\"", txt.empty() ? "(empty)" : txt.c_str());
+                automation_traces_add_step(ctx.trace_session, TracePhase::ACTION,
+                                           txt.empty() ? TraceStatus::SKIPPED : TraceStatus::EXECUTED,
+                                           indent, TraceBranchKind::NONE,
+                                           trace_offset_ms(ctx.trace_session, step_start_ms),
+                                           trace_now_uptime_ms() - step_start_ms,
+                                           nullptr, title, step.popup_level.c_str(),
+                                           step.popup_subtitle.empty() ? txt.c_str() : step.popup_subtitle.c_str());
+            }
             continue;
         }
 
 
         if (step.type == ActionType::PRECONDITION) {
             precondition_execute_action(step.precon_mode.c_str(), step.precon_action.c_str());
+            if (ctx.trace_session) {
+                char title[72];
+                std::snprintf(title, sizeof(title), "Battery preconditioning: %s",
+                              step.precon_action.empty() ? "start" : step.precon_action.c_str());
+                automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::EXECUTED,
+                                           indent, TraceBranchKind::NONE,
+                                           trace_offset_ms(ctx.trace_session, step_start_ms),
+                                           trace_now_uptime_ms() - step_start_ms,
+                                           nullptr, title, step.precon_mode.c_str());
+            }
             continue;
         }
 
         if (step.type == ActionType::CLIMATE_TARGET) {
             float temp_c = step.target_temp_c > 0 ? step.target_temp_c : 22.0f;
             uint32_t dur_sec = step.duration_minutes > 0 ? step.duration_minutes * 60 : 900;
-            if (remote_climate_start(temp_c, step.defrost, dur_sec) != ESP_OK) {
+            esp_err_t clim_err = remote_climate_start(temp_c, step.defrost, dur_sec);
+            if (clim_err != ESP_OK) {
                 ESP_LOGW(TAG, "CLIMATE_TARGET action skipped: I-CAN bus is not configured/available");
+            }
+            if (ctx.trace_session) {
+                char title[72];
+                char detail[120];
+                std::snprintf(title, sizeof(title), "Set climate to %.1f C", static_cast<double>(temp_c));
+                std::snprintf(detail, sizeof(detail),
+                              clim_err == ESP_OK ? "Defrost %s · %lu min" : "Failed (%s): I-CAN bus not available",
+                              clim_err == ESP_OK ? (step.defrost ? "On" : "Off") : esp_err_to_name(clim_err),
+                              static_cast<unsigned long>(dur_sec / 60));
+                automation_traces_add_step(ctx.trace_session, TracePhase::ACTION,
+                                           clim_err == ESP_OK ? TraceStatus::EXECUTED : TraceStatus::FAILED,
+                                           indent, TraceBranchKind::NONE,
+                                           trace_offset_ms(ctx.trace_session, step_start_ms),
+                                           trace_now_uptime_ms() - step_start_ms,
+                                           nullptr, title,
+                                           clim_err == ESP_OK ? (step.defrost ? "With defrost" : "Remote climate") : "I-CAN unavailable",
+                                           detail);
             }
             continue;
         }
@@ -3067,6 +3538,27 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
                 memcpy(instr.lane_recommended, step.nav_lane_recommended, 8);
                 hud_nav_update(&instr);
             }
+            if (ctx.trace_session) {
+                const bool is_clear = (step.nav_action == "clear");
+                char detail[120];
+                if (is_clear) {
+                    std::snprintf(detail, sizeof(detail), "Cleared active HUD navigation guidance");
+                } else {
+                    std::snprintf(detail, sizeof(detail), "Icon 0x%02X · %u m%s%s",
+                                  static_cast<unsigned>(step.nav_icon),
+                                  static_cast<unsigned>(step.nav_distance_meters),
+                                  step.nav_street.empty() ? "" : " · ",
+                                  step.nav_street.c_str());
+                }
+                automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::EXECUTED,
+                                           indent, TraceBranchKind::NONE,
+                                           trace_offset_ms(ctx.trace_session, step_start_ms),
+                                           trace_now_uptime_ms() - step_start_ms,
+                                           nullptr,
+                                           is_clear ? "Clear HUD turn-by-turn" : "Update HUD turn-by-turn",
+                                           is_clear ? "Clear display" : (step.nav_street.empty() ? "HUD nav" : step.nav_street.c_str()),
+                                           detail);
+            }
             continue;
         }
 
@@ -3079,6 +3571,26 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
                         break;
                     }
                 }
+            }
+            if (ctx.trace_session) {
+                char detail[120];
+                if (step.if_conditions_invalid) {
+                    std::snprintf(detail, sizeof(detail), "IF condition invalid/unresolved; defaulted to ELSE");
+                } else if (!step.if_conditions.empty()) {
+                    char ctitle[72];
+                    format_condition_for_trace(step.if_conditions[0], 0, ctitle, sizeof(ctitle), detail, sizeof(detail));
+                } else {
+                    std::snprintf(detail, sizeof(detail), "No conditions (always true)");
+                }
+                automation_traces_add_step(ctx.trace_session, TracePhase::BRANCH,
+                                           passed ? TraceStatus::PASSED : TraceStatus::INFO,
+                                           indent,
+                                           passed ? TraceBranchKind::THEN : TraceBranchKind::ELSE,
+                                           trace_offset_ms(ctx.trace_session, step_start_ms), 0,
+                                           nullptr,
+                                           passed ? "If / Then -> Took THEN branch" : "If / Then -> Took ELSE branch",
+                                           passed ? "Condition matched" : "Condition false",
+                                           detail);
             }
             if (passed) {
                 execute_can_burst_ctx(can_id, step.then_steps, delay_ms, ctx, depth + 1);
@@ -3105,6 +3617,17 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
                     }
                 }
                 if (branch_passed) {
+                    if (ctx.trace_session) {
+                        char title[72];
+                        char sub[56];
+                        std::snprintf(title, sizeof(title), "Choose -> Matched Option #%u", static_cast<unsigned>(idx + 1));
+                        std::snprintf(sub, sizeof(sub), "Option %u of %u",
+                                      static_cast<unsigned>(idx + 1), static_cast<unsigned>(state_count));
+                        automation_traces_add_step(ctx.trace_session, TracePhase::BRANCH, TraceStatus::PASSED,
+                                                   indent, TraceBranchKind::CHOICE,
+                                                   trace_offset_ms(ctx.trace_session, step_start_ms), 0,
+                                                   nullptr, title, sub);
+                    }
                     if (step.cycle_ping_pong && step.ping_pong_dir && state_count >= 2 && (idx + state_count) < total_choices) {
                         int dir = step.ping_pong_dir->load();
                         if (idx == 0) {
@@ -3129,11 +3652,26 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
                     break;
                 }
             }
-            if (!matched && !step.default_steps.empty()) {
-                if (step.cycle_ping_pong && step.ping_pong_dir) {
-                    step.ping_pong_dir->store(1);
+            if (!matched) {
+                const bool has_default = !step.default_steps.empty();
+                if (ctx.trace_session) {
+                    char sub[56];
+                    std::snprintf(sub, sizeof(sub), "Checked %u option%s",
+                                  static_cast<unsigned>(state_count), state_count == 1 ? "" : "s");
+                    automation_traces_add_step(ctx.trace_session, TracePhase::BRANCH,
+                                               has_default ? TraceStatus::INFO : TraceStatus::SKIPPED,
+                                               indent, TraceBranchKind::DEFAULT,
+                                               trace_offset_ms(ctx.trace_session, step_start_ms), 0,
+                                               nullptr,
+                                               has_default ? "Choose -> Took default branch" : "Choose -> No option matched",
+                                               sub);
                 }
-                execute_can_burst_ctx(can_id, step.default_steps, delay_ms, ctx, depth + 1);
+                if (has_default) {
+                    if (step.cycle_ping_pong && step.ping_pong_dir) {
+                        step.ping_pong_dir->store(1);
+                    }
+                    execute_can_burst_ctx(can_id, step.default_steps, delay_ms, ctx, depth + 1);
+                }
             }
             continue;
         }
@@ -3161,6 +3699,7 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
 
             bool condition_met = false;
             bool aborted = false;
+            uint32_t iterations = 0;
             while (!condition_met) {
                 if (should_abort_loop()) {
                     aborted = true;
@@ -3188,8 +3727,14 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
                     continue;
                 }
 
+                iterations++;
                 if (!step.sequence.empty()) {
-                    execute_can_burst_ctx(can_id, step.sequence, delay_ms, ctx, depth + 1);
+                    // Trace only the first loop pass so repeated polling does not fill the 24-step buffer
+                    EvalContext pass_ctx = ctx;
+                    if (iterations > 1) {
+                        pass_ctx.trace_session = nullptr;
+                    }
+                    execute_can_burst_ctx(can_id, step.sequence, delay_ms, pass_ctx, depth + 1);
                 }
 
                 if (should_abort_loop()) {
@@ -3231,6 +3776,37 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
                     break;
                 }
             }
+            if (ctx.trace_session) {
+                const uint32_t elapsed = trace_now_uptime_ms() - start_ms;
+                const bool is_wait = (step.type == ActionType::WAIT_FOR);
+                char detail[120];
+                if (is_wait) {
+                    std::snprintf(detail, sizeof(detail), "%s after %lu ms (timeout %lu ms)",
+                                  condition_met ? "Condition met" : (aborted ? "Aborted" : "Timed out"),
+                                  static_cast<unsigned long>(elapsed),
+                                  static_cast<unsigned long>(effective_timeout_ms));
+                } else {
+                    std::snprintf(detail, sizeof(detail), "%s after %lu pass%s (%lu ms)",
+                                  condition_met ? "Stop condition met" : (aborted ? "Aborted" : "Timed out"),
+                                  static_cast<unsigned long>(iterations),
+                                  iterations == 1 ? "" : "es",
+                                  static_cast<unsigned long>(elapsed));
+                }
+                const TraceStatus st = condition_met
+                                           ? TraceStatus::PASSED
+                                           : (aborted ? TraceStatus::SKIPPED : TraceStatus::FAILED);
+                automation_traces_add_step(ctx.trace_session,
+                                           is_wait ? TracePhase::ACTION : TracePhase::BRANCH,
+                                           st,
+                                           indent,
+                                           is_wait ? TraceBranchKind::NONE : TraceBranchKind::REPEAT,
+                                           trace_offset_ms(ctx.trace_session, step_start_ms),
+                                           elapsed,
+                                           nullptr,
+                                           is_wait ? "Wait for condition" : "Repeat until condition",
+                                           condition_met ? "Condition met" : (aborted ? "Aborted" : "Timed out"),
+                                           detail);
+            }
             if (aborted) {
                 break;
             }
@@ -3245,6 +3821,12 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
         tx_msg.data_length_code = (step.dlc <= 8) ? step.dlc : 8;
         if (tx_msg.identifier == 0 && step.mask == 0) {
             ESP_LOGW(TAG, "Refusing to transmit empty CAN frame (ID 0x000, mask 0x00)");
+            if (ctx.trace_session) {
+                automation_traces_add_step(ctx.trace_session, TracePhase::ACTION, TraceStatus::FAILED,
+                                           indent, TraceBranchKind::NONE,
+                                           trace_offset_ms(ctx.trace_session, step_start_ms), 0,
+                                           nullptr, "Empty CAN TX skipped", "ID 0x000 / empty payload");
+            }
             continue;
         }
         memset(tx_msg.data, 0, 8);
@@ -3265,14 +3847,38 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
 
         uint32_t frame_delay_ms = (step.delay_ms > 0) ? step.delay_ms : delay_ms;
         if (step.bus >= CAN_BUS_COUNT) {
-            if (!try_remote_can_tx(step, tx_msg, frame_delay_ms)) {
+            const bool remote_ok = try_remote_can_tx(step, tx_msg, frame_delay_ms);
+            if (!remote_ok) {
                 ESP_LOGW(TAG, "Suppressing CAN TX for ID 0x%03lX: required vehicle bus is not wired to CAN0/CAN1 or a remote relay",
                          (unsigned long)tx_msg.identifier);
+            }
+            if (ctx.trace_session) {
+                char title[72];
+                char detail[120];
+                std::snprintf(title, sizeof(title), "CAN TX 0x%03lX (%s)",
+                              static_cast<unsigned long>(tx_msg.identifier),
+                              remote_ok ? "remote relay" : "bus unwired");
+                std::snprintf(detail, sizeof(detail),
+                              remote_ok ? "Dispatched via BLE relay (%s) · %02X %02X %02X %02X %02X %02X %02X %02X"
+                                        : "Bus %s is not wired to CAN0/CAN1 or a paired relay",
+                              logical_bus_to_str(step.logical_bus),
+                              tx_msg.data[0], tx_msg.data[1], tx_msg.data[2], tx_msg.data[3],
+                              tx_msg.data[4], tx_msg.data[5], tx_msg.data[6], tx_msg.data[7]);
+                automation_traces_add_step(ctx.trace_session, TracePhase::ACTION,
+                                           remote_ok ? TraceStatus::EXECUTED : TraceStatus::FAILED,
+                                           indent, TraceBranchKind::NONE,
+                                           trace_offset_ms(ctx.trace_session, step_start_ms),
+                                           trace_now_uptime_ms() - step_start_ms,
+                                           nullptr, title,
+                                           remote_ok ? "Remote relay" : "Bus not wired", detail);
             }
             continue;
         }
         can_bus_t target_bus = (step.bus == 1) ? CAN_BUS_1 : CAN_BUS_0;
         mitm_arm_can_id(tx_msg.identifier);
+        int tx_ok_count = 0;
+        int tx_fail_count = 0;
+        esp_err_t last_tx_err = ESP_OK;
         for (int r = 0; r < step.repeat; r++) {
             twai_message_t msg_to_send = tx_msg;
             fwd_result_t fwd_res = precondition_fwd_hook(&msg_to_send, target_bus);
@@ -3286,19 +3892,53 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
             }
             esp_err_t tx_err = can_send(target_bus, &msg_to_send, pdMS_TO_TICKS(10));
             if (tx_err == ESP_OK) {
+                tx_ok_count++;
                 board_led_can_activity();
                 if (frame_delay_ms > 0) {
                     vTaskDelay(pdMS_TO_TICKS(frame_delay_ms));
                 }
             } else if (tx_err == ESP_ERR_INVALID_STATE) {
+                tx_fail_count++;
+                last_tx_err = tx_err;
                 ESP_LOGW(TAG, "CAN TX suppressed/unavailable for ID 0x%03lX (bus %d); aborting remaining %d repeats",
                          (unsigned long)msg_to_send.identifier, (int)target_bus, step.repeat - r - 1);
                 break;
             } else {
+                tx_fail_count++;
+                last_tx_err = tx_err;
                 ESP_LOGW(TAG, "CAN TX failed or queue full for ID 0x%03lX (%s)",
                          (unsigned long)msg_to_send.identifier, esp_err_to_name(tx_err));
                 vTaskDelay(pdMS_TO_TICKS(frame_delay_ms > 0 ? frame_delay_ms : 2));
             }
+        }
+        if (ctx.trace_session) {
+            char title[72];
+            char sub[56];
+            char detail[120];
+            std::snprintf(title, sizeof(title), "CAN TX 0x%03lX (Bus %d)",
+                          static_cast<unsigned long>(tx_msg.identifier), static_cast<int>(target_bus));
+            if (tx_fail_count == 0) {
+                std::snprintf(sub, sizeof(sub), "Bus %d · %dx sent",
+                              static_cast<int>(target_bus), tx_ok_count > 0 ? tx_ok_count : static_cast<int>(step.repeat));
+                std::snprintf(detail, sizeof(detail), "0x%03lX [%02X %02X %02X %02X %02X %02X %02X %02X]",
+                              static_cast<unsigned long>(tx_msg.identifier),
+                              tx_msg.data[0], tx_msg.data[1], tx_msg.data[2], tx_msg.data[3],
+                              tx_msg.data[4], tx_msg.data[5], tx_msg.data[6], tx_msg.data[7]);
+            } else {
+                std::snprintf(sub, sizeof(sub),
+                              last_tx_err == ESP_ERR_INVALID_STATE ? "TX blocked/listen-only" : "CAN TX failed");
+                std::snprintf(detail, sizeof(detail), "0x%03lX on Bus %d failed (%s; %d/%d sent)",
+                              static_cast<unsigned long>(tx_msg.identifier),
+                              static_cast<int>(target_bus),
+                              esp_err_to_name(last_tx_err),
+                              tx_ok_count, static_cast<int>(step.repeat));
+            }
+            automation_traces_add_step(ctx.trace_session, TracePhase::ACTION,
+                                       tx_fail_count > 0 ? TraceStatus::FAILED : TraceStatus::EXECUTED,
+                                       indent, TraceBranchKind::NONE,
+                                       trace_offset_ms(ctx.trace_session, step_start_ms),
+                                       trace_now_uptime_ms() - step_start_ms,
+                                       nullptr, title, sub, detail);
         }
     }
 }
@@ -3369,12 +4009,41 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
                         matched_state = "ON";
                     } else {
                         trigger_manual = true;
-                        uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
+                        uint32_t now_ms = trace_now_uptime_ms();
                         rule.last_exec_time_ms = now_ms;
                         if (rule.is_running && rule.is_running->load()) {
                             ESP_LOGW(TAG, "Rule '%s' is already executing; skipping manual trigger", rule.name.c_str());
                         } else {
-                            pending_manual_cmd = prepare_action_burst(0, 20, rule.actions, "manual_ha", rule.is_running);
+                            auto manual_session = automation_traces_begin(
+                                rule.id.c_str(),
+                                rule.name.c_str(),
+                                "manual_ha",
+                                "Manual run (Home Assistant / MQTT)",
+                                TraceSource::MANUAL,
+                                now_ms,
+                                trace_now_epoch_ms(),
+                                trace_current_vbat_mv());
+                            if (manual_session) {
+                                automation_traces_add_step(manual_session, TracePhase::TRIGGER, TraceStatus::EXECUTED,
+                                                           0, TraceBranchKind::NONE, 0, 0,
+                                                           "trigger", "Manually triggered via Home Assistant / MQTT",
+                                                           command_label.c_str(), "Guard conditions bypassed for manual run");
+                                for (size_t c_idx = 0; c_idx < rule.conditions.size(); ++c_idx) {
+                                    char cid[28];
+                                    char ctitle[72];
+                                    char cdetail[120];
+                                    std::snprintf(cid, sizeof(cid), "condition/%u", static_cast<unsigned>(c_idx));
+                                    format_condition_for_trace(rule.conditions[c_idx], c_idx, ctitle, sizeof(ctitle), cdetail, sizeof(cdetail));
+                                    automation_traces_add_step(manual_session, TracePhase::CONDITION, TraceStatus::BYPASSED,
+                                                               0, TraceBranchKind::NONE, 0, 0,
+                                                               cid, ctitle, "Bypassed (manual run)", cdetail);
+                                }
+                            }
+                            pending_manual_cmd = prepare_action_burst(0, 20, rule.actions, "manual_ha", rule.is_running, manual_session);
+                            if (!pending_manual_cmd && manual_session) {
+                                automation_traces_commit(manual_session, TraceOutcome::FAILED, trace_now_uptime_ms(),
+                                                         "Could not queue manual action burst");
+                            }
                         }
                     }
                     break;
@@ -3385,7 +4054,7 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
             if (trigger_manual) {
                 bool manual_ok = pending_manual_cmd ? submit_action_burst(pending_manual_cmd, pdMS_TO_TICKS(10)) : false;
                 ESP_LOGI(TAG, "Triggering automation rule '%s' manually via command '%s'", matched_rule_id.c_str(), command_label.c_str());
-                broadcast_ws_automation_event(matched_rule_id, matched_rule_name);
+                broadcast_ws_automation_event(matched_rule_id, matched_rule_name, "manual_ha");
                 return manual_ok;
             }
             parser_rebuild_trigger_mitm_rules();
@@ -4057,6 +4726,9 @@ static void execute_can_burst_async_task(void* arg) {
             AsyncCleanup(CanBurstCmd* cmd_ptr) : c(cmd_ptr) {}
             ~AsyncCleanup() {
                 if (c) {
+                    if (c->trace_session) {
+                        automation_traces_commit(c->trace_session, TraceOutcome::COMPLETED, trace_now_uptime_ms());
+                    }
                     if (c->rule_is_running) {
                         c->rule_is_running->store(false, std::memory_order_release);
                     }
@@ -4068,6 +4740,7 @@ static void execute_can_burst_async_task(void* arg) {
 
         EvalContext ctx;
         ctx.firing_trigger_id = cmd->trigger_id.c_str();
+        ctx.trace_session = cmd->trace_session;
         if (!cmd->inline_steps.empty()) {
             execute_can_burst_ctx(cmd->can_id, cmd->inline_steps, cmd->delay_ms, ctx, 0);
         }
@@ -4078,7 +4751,8 @@ static void execute_can_burst_async_task(void* arg) {
 static CanBurstCmd* prepare_action_burst(uint32_t can_id, uint32_t delay_ms,
                                          const PsramVector<ActionStep>& steps,
                                          const std::string& trigger_id,
-                                         std::shared_ptr<std::atomic<bool>> rule_is_running) {
+                                         std::shared_ptr<std::atomic<bool>> rule_is_running,
+                                         std::shared_ptr<TraceSession> trace_session) {
     if (!tx_command_queue) {
         if (rule_is_running) rule_is_running->store(false, std::memory_order_release);
         return nullptr;
@@ -4097,12 +4771,17 @@ static CanBurstCmd* prepare_action_burst(uint32_t can_id, uint32_t delay_ms,
     cmd->inline_steps = steps;
     cmd->async = steps_contain_async(steps, delay_ms);
     cmd->rule_is_running = rule_is_running;
+    cmd->trace_session = std::move(trace_session);
     return cmd;
 }
 
 static bool submit_action_burst(CanBurstCmd* cmd, TickType_t wait_ticks) {
     if (!cmd) return false;
     if (!tx_command_queue || xQueueSend(tx_command_queue, &cmd, wait_ticks) != pdTRUE) {
+        if (cmd->trace_session) {
+            automation_traces_commit(cmd->trace_session, TraceOutcome::FAILED, trace_now_uptime_ms(),
+                                     "TX command queue full");
+        }
         if (cmd->rule_is_running) cmd->rule_is_running->store(false, std::memory_order_release);
         delete cmd;
         return false;
@@ -4110,9 +4789,13 @@ static bool submit_action_burst(CanBurstCmd* cmd, TickType_t wait_ticks) {
     return true;
 }
 
-bool queue_action_steps(uint32_t can_id, uint32_t delay_ms, const PsramVector<ActionStep>& steps, const std::string& trigger_id, std::shared_ptr<std::atomic<bool>> rule_is_running) {
-    CanBurstCmd* cmd = prepare_action_burst(can_id, delay_ms, steps, trigger_id, rule_is_running);
+bool queue_action_steps(uint32_t can_id, uint32_t delay_ms, const PsramVector<ActionStep>& steps, const std::string& trigger_id, std::shared_ptr<std::atomic<bool>> rule_is_running, std::shared_ptr<TraceSession> trace_session) {
+    CanBurstCmd* cmd = prepare_action_burst(can_id, delay_ms, steps, trigger_id, rule_is_running, trace_session);
     if (!cmd) {
+        if (trace_session) {
+            automation_traces_commit(trace_session, TraceOutcome::FAILED, trace_now_uptime_ms(),
+                                     "Could not prepare action burst");
+        }
         return false;
     }
     return submit_action_burst(cmd, pdMS_TO_TICKS(10));
@@ -5962,6 +6645,10 @@ void can_tx_task(void* arg) {
             if (cmd->async) {
                 if (s_active_async_tasks.load() >= MAX_CONCURRENT_ASYNC_TASKS) {
                     ESP_LOGW(TAG, "Dropping async action burst: max concurrent tasks (%d) reached", MAX_CONCURRENT_ASYNC_TASKS);
+                    if (cmd->trace_session) {
+                        automation_traces_commit(cmd->trace_session, TraceOutcome::FAILED, trace_now_uptime_ms(),
+                                                 "Dropped: max concurrent async tasks reached");
+                    }
                     if (cmd->rule_is_running) {
                         cmd->rule_is_running->store(false, std::memory_order_release);
                     }
@@ -5973,6 +6660,10 @@ void can_tx_task(void* arg) {
                 if (res != pdPASS) {
                     ESP_LOGE(TAG, "Failed to create can_tx_async task (out of memory?)");
                     s_active_async_tasks.fetch_sub(1);
+                    if (cmd->trace_session) {
+                        automation_traces_commit(cmd->trace_session, TraceOutcome::FAILED, trace_now_uptime_ms(),
+                                                 "Failed to spawn async task (low internal heap)");
+                    }
                     if (cmd->rule_is_running) {
                         cmd->rule_is_running->store(false, std::memory_order_release);
                     }
@@ -5981,8 +6672,12 @@ void can_tx_task(void* arg) {
             } else {
                 EvalContext ctx;
                 ctx.firing_trigger_id = cmd->trigger_id.c_str();
+                ctx.trace_session = cmd->trace_session;
                 if (!cmd->inline_steps.empty()) {
                     execute_can_burst_ctx(cmd->can_id, cmd->inline_steps, cmd->delay_ms, ctx, 0);
+                }
+                if (cmd->trace_session) {
+                    automation_traces_commit(cmd->trace_session, TraceOutcome::COMPLETED, trace_now_uptime_ms());
                 }
                 if (cmd->rule_is_running) {
                     cmd->rule_is_running->store(false, std::memory_order_release);

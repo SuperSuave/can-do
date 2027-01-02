@@ -1131,33 +1131,83 @@ export function parseDeviceTracesResponse(
         ? Math.max(0, item.durationMs)
         : 0;
     const rawSteps = Array.isArray(item.steps) ? item.steps : [];
-    const steps: AutomationTraceStep[] = rawSteps.map((s: any, idx: number) => ({
-      id: String(s.id || `step_${idx}`),
-      phase:
-        s.phase === 'trigger' ||
-        s.phase === 'condition' ||
-        s.phase === 'branch' ||
-        s.phase === 'action' ||
-        s.phase === 'result'
-          ? s.phase
-          : 'action',
-      status:
-        s.status === 'executed' ||
-        s.status === 'passed' ||
-        s.status === 'failed' ||
-        s.status === 'skipped' ||
-        s.status === 'bypassed' ||
-        s.status === 'info'
-          ? s.status
-          : 'executed',
-      title: String(s.title || `Step #${idx + 1}`),
-      subtitle: typeof s.subtitle === 'string' ? s.subtitle : undefined,
-      detail: typeof s.detail === 'string' ? s.detail : undefined,
-      offsetMs: typeof s.offset_ms === 'number' ? s.offset_ms : typeof s.offsetMs === 'number' ? s.offsetMs : undefined,
-      durationMs: typeof s.duration_ms === 'number' ? s.duration_ms : typeof s.durationMs === 'number' ? s.durationMs : undefined,
-      indent: typeof s.indent === 'number' ? s.indent : 0,
-      metadata: s.metadata && typeof s.metadata === 'object' ? s.metadata : undefined,
-    }));
+    const steps: AutomationTraceStep[] = rawSteps.map((s: any, idx: number) => {
+      const rawBranch = s.branch_kind || s.branchKind;
+      const branchKind: AutomationTraceStep['branchKind'] =
+        rawBranch === 'then' ||
+        rawBranch === 'else' ||
+        rawBranch === 'choice' ||
+        rawBranch === 'default' ||
+        rawBranch === 'repeat'
+          ? rawBranch
+          : undefined;
+      return {
+        id: String(s.id || `step_${idx}`),
+        phase:
+          s.phase === 'trigger' ||
+          s.phase === 'condition' ||
+          s.phase === 'branch' ||
+          s.phase === 'action' ||
+          s.phase === 'result'
+            ? s.phase
+            : 'action',
+        status:
+          s.status === 'executed' ||
+          s.status === 'passed' ||
+          s.status === 'failed' ||
+          s.status === 'skipped' ||
+          s.status === 'bypassed' ||
+          s.status === 'info'
+            ? s.status
+            : 'executed',
+        title: String(s.title || `Step #${idx + 1}`),
+        subtitle: typeof s.subtitle === 'string' ? s.subtitle : undefined,
+        detail: typeof s.detail === 'string' ? s.detail : undefined,
+        offsetMs:
+          typeof s.offset_ms === 'number'
+            ? s.offset_ms
+            : typeof s.offsetMs === 'number'
+            ? s.offsetMs
+            : undefined,
+        durationMs:
+          typeof s.duration_ms === 'number'
+            ? s.duration_ms
+            : typeof s.durationMs === 'number'
+            ? s.durationMs
+            : undefined,
+        indent: typeof s.indent === 'number' ? s.indent : 0,
+        branchKind,
+        metadata: s.metadata && typeof s.metadata === 'object' ? s.metadata : undefined,
+      };
+    });
+
+    const rawCtx = item.context && typeof item.context === 'object' ? item.context : null;
+    const rawExecOn = rawCtx?.executed_on ?? rawCtx?.executedOn;
+    const contextSnapshot: TraceContextSnapshot = {
+      executedOn:
+        rawExecOn === 'device' || rawExecOn === 'local' || rawExecOn === 'unknown'
+          ? rawExecOn
+          : 'device',
+      voltage: typeof rawCtx?.voltage === 'string' && rawCtx.voltage.trim() ? rawCtx.voltage.trim() : undefined,
+      wifiConnected:
+        typeof rawCtx?.wifi_connected === 'boolean'
+          ? rawCtx.wifi_connected
+          : typeof rawCtx?.wifiConnected === 'boolean'
+          ? rawCtx.wifiConnected
+          : undefined,
+      wifiSsid:
+        typeof rawCtx?.wifi_ssid === 'string' && rawCtx.wifi_ssid.trim()
+          ? rawCtx.wifi_ssid.trim()
+          : typeof rawCtx?.wifiSsid === 'string' && rawCtx.wifiSsid.trim()
+          ? rawCtx.wifiSsid.trim()
+          : undefined,
+      entityStates:
+        rawCtx?.entity_states && typeof rawCtx.entity_states === 'object'
+          ? rawCtx.entity_states
+          : rawCtx?.entityStates && typeof rawCtx.entityStates === 'object'
+          ? rawCtx.entityStates
+          : undefined,
+    };
 
     out.push({
       runId: String(item.run_id || item.runId || `dev_${ruleId}_${startedAtMs}`),
@@ -1174,6 +1224,7 @@ export function parseDeviceTracesResponse(
       triggerLabel: String(item.trigger_label || item.triggerLabel || 'ESP32 execution trace'),
       summary: String(item.summary || `${steps.length} steps traced on device`),
       steps,
+      contextSnapshot,
     });
   }
 
@@ -1191,15 +1242,23 @@ export function mergeRuleTraces(
 ): AutomationRunTrace[] {
   const combined: AutomationRunTrace[] = [...deviceTraces, ...localTraces];
 
-  // Deduplicate by runId or near-identical timestamps (< 1.5s) from the same source
+  // Deduplicate by runId, near-identical timestamps (< 1.5s) from the same source,
+  // or browser-estimated traces (device_ws / manual) already covered by an authoritative ESP32 device_trace (< 3.5s)
   const deduped: AutomationRunTrace[] = [];
   for (const trace of combined) {
-    const duplicate = deduped.some(
-      existing =>
-        existing.runId === trace.runId ||
-        (Math.abs(existing.startedAtMs - trace.startedAtMs) < 1500 &&
-          existing.triggerSource === trace.triggerSource)
-    );
+    const duplicate = deduped.some((existing) => {
+      if (existing.runId === trace.runId) return true;
+      const deltaMs = Math.abs(existing.startedAtMs - trace.startedAtMs);
+      if (deltaMs < 1500 && existing.triggerSource === trace.triggerSource) return true;
+      if (
+        existing.triggerSource === 'device_trace' &&
+        (trace.triggerSource === 'device_ws' || trace.triggerSource === 'manual') &&
+        deltaMs < 3500
+      ) {
+        return true;
+      }
+      return false;
+    });
     if (!duplicate) deduped.push(trace);
   }
 

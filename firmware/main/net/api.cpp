@@ -7,6 +7,7 @@
 #include <dirent.h>
 #include "parser.h"
 #include "can_engine.h"
+#include "automation_traces.h"
 #include "can.h"
 #include "mcp2518fd.h"
 #include "network_mgr.h"
@@ -303,14 +304,18 @@ void broadcast_ws_state(const std::string& entity_id, const std::string& state) 
     broadcast_ws_raw(build_ws_state_json(entity_id, state));
 }
 
-void broadcast_ws_automation_event(const std::string& id, const std::string& name) {
+void broadcast_ws_automation_event(const std::string& id, const std::string& name, const std::string& trigger_id) {
     if (!s_has_ws_clients_cached.load(std::memory_order_relaxed)) return;
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
     std::string out = "{\"type\":\"automation_fired\",\"id\":\"";
-    out.reserve(id.length() + name.length() + 64);
+    out.reserve(id.length() + name.length() + trigger_id.length() + 96);
     append_json_escaped(out, id);
     out += "\",\"name\":\"";
     append_json_escaped(out, name);
+    if (!trigger_id.empty()) {
+        out += "\",\"trigger_id\":\"";
+        append_json_escaped(out, trigger_id);
+    }
     char ts_buf[32];
     snprintf(ts_buf, sizeof(ts_buf), "\",\"ts\":%lu}", (unsigned long)now_ms);
     out += ts_buf;
@@ -425,6 +430,98 @@ static esp_err_t send_reboot_json_response(httpd_req_t *req, const char *json_bo
     httpd_resp_set_hdr(req, "Connection", "close");
     httpd_resp_sendstr(req, json_body);
     power_mgr_schedule_restart(delay_ms);
+    return ESP_OK;
+}
+
+static void url_decode_query_param(const char* src, char* dst, size_t dst_size) {
+    if (!dst || dst_size == 0) return;
+    dst[0] = '\0';
+    if (!src) return;
+    size_t out = 0;
+    auto hex_nibble = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+        if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+        return -1;
+    };
+    for (size_t i = 0; src[i] != '\0' && out + 1 < dst_size; ++i) {
+        if (src[i] == '%' && src[i + 1] != '\0' && src[i + 2] != '\0') {
+            int hi = hex_nibble(src[i + 1]);
+            int lo = hex_nibble(src[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                char decoded = (char)((hi << 4) | lo);
+                if (decoded != '\0') {
+                    dst[out++] = decoded;
+                }
+                i += 2;
+                continue;
+            }
+        } else if (src[i] == '+') {
+            dst[out++] = ' ';
+            continue;
+        }
+        dst[out++] = src[i];
+    }
+    dst[out] = '\0';
+}
+
+static esp_err_t api_automations_traces_get_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    char id_filter[64] = {0};
+    size_t limit = AUTOMATION_TRACE_DEFAULT_LIMIT;
+
+    size_t qlen = httpd_req_get_url_query_len(req);
+    if (qlen > 0 && qlen < 256) {
+        char query[256] = {0};
+        if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+            char raw_id[128] = {0};
+            if (httpd_query_key_value(query, "id", raw_id, sizeof(raw_id)) == ESP_OK) {
+                url_decode_query_param(raw_id, id_filter, sizeof(id_filter));
+            }
+            char limit_buf[16] = {0};
+            if (httpd_query_key_value(query, "limit", limit_buf, sizeof(limit_buf)) == ESP_OK) {
+                int parsed = atoi(limit_buf);
+                if (parsed >= 1) {
+                    limit = (size_t)parsed;
+                    if (limit > AUTOMATION_TRACE_RING_CAPACITY) {
+                        limit = AUTOMATION_TRACE_RING_CAPACITY;
+                    }
+                }
+            }
+        }
+    }
+
+    uint32_t now_uptime_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
+    TraceJsonString json = automation_traces_to_json(
+        id_filter[0] != '\0' ? id_filter : nullptr,
+        limit,
+        now_uptime_ms);
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_send(req, json.c_str(), (ssize_t)json.size());
+    return ESP_OK;
+}
+
+static esp_err_t api_automations_traces_delete_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    char id_filter[64] = {0};
+
+    size_t qlen = httpd_req_get_url_query_len(req);
+    if (qlen > 0 && qlen < 256) {
+        char query[256] = {0};
+        if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+            char raw_id[128] = {0};
+            if (httpd_query_key_value(query, "id", raw_id, sizeof(raw_id)) == ESP_OK) {
+                url_decode_query_param(raw_id, id_filter, sizeof(id_filter));
+            }
+        }
+    }
+
+    size_t cleared = automation_traces_clear(id_filter[0] != '\0' ? id_filter : nullptr);
+    char resp[64];
+    snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"cleared\":%u}", (unsigned)cleared);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, resp);
     return ESP_OK;
 }
 
@@ -1180,6 +1277,7 @@ static esp_err_t api_test_automation_handler(httpd_req_t *req) {
         PsramVector<ActionStep> matched_steps;
         std::shared_ptr<std::atomic<bool>> matched_running;
         PsramVector<AutomationCondition> dry_conditions;
+        size_t bypassed_condition_count = 0;
         if (has_inline_steps) {
             found = true;
         }
@@ -1189,6 +1287,7 @@ static esp_err_t api_test_automation_handler(httpd_req_t *req) {
                 if (rule.id == req_id) {
                     found = true;
                     fired_name = rule.name.empty() ? rule.id : rule.name;
+                    bypassed_condition_count = rule.conditions.size();
                     if (is_dry_run) {
                         dry_conditions = rule.conditions;
                     } else if (!has_inline_steps) {
@@ -1212,13 +1311,77 @@ static esp_err_t api_test_automation_handler(httpd_req_t *req) {
         }
 
         if (is_live_fire && found) {
+            std::shared_ptr<TraceSession> manual_session;
+            uint32_t now_uptime_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
+            if (req_id[0] != '\0') {
+                struct timeval tv = {};
+                gettimeofday(&tv, nullptr);
+                int64_t epoch_ms = (int64_t)tv.tv_sec * 1000LL + (int64_t)(tv.tv_usec / 1000);
+                float vbat_v = vbat_sensor_get_last();
+                uint16_t vbat_mv = (vbat_v > 0.5f && vbat_v < 65.0f)
+                    ? (uint16_t)(vbat_v * 1000.0f + 0.5f)
+                    : 0;
+                NetworkStatusInfo net_info = network_mgr_get_status();
+                manual_session = automation_traces_begin(
+                    req_id,
+                    fired_name.c_str(),
+                    "manual_test",
+                    "Manually triggered via Run actions",
+                    TraceSource::MANUAL,
+                    now_uptime_ms,
+                    epoch_ms,
+                    vbat_mv,
+                    true,
+                    net_info.sta_connected,
+                    net_info.sta_ssid.c_str());
+                if (manual_session) {
+                    automation_traces_add_step(
+                        manual_session,
+                        TracePhase::TRIGGER,
+                        TraceStatus::EXECUTED,
+                        0,
+                        TraceBranchKind::NONE,
+                        0,
+                        0,
+                        "trigger",
+                        "Manually triggered via Run actions",
+                        has_inline_steps ? "Inline test actions" : "Manual test API",
+                        "Enabled state, cooldown, and guard conditions bypassed");
+                    if (bypassed_condition_count > 0) {
+                        char cond_detail[96];
+                        snprintf(cond_detail, sizeof(cond_detail),
+                                 "%u guard condition%s bypassed during manual run",
+                                 (unsigned)bypassed_condition_count,
+                                 bypassed_condition_count == 1 ? "" : "s");
+                        automation_traces_add_step(
+                            manual_session,
+                            TracePhase::CONDITION,
+                            TraceStatus::BYPASSED,
+                            0,
+                            TraceBranchKind::NONE,
+                            0,
+                            0,
+                            "conditions",
+                            "Guard conditions bypassed",
+                            "Manual run",
+                            cond_detail);
+                    }
+                }
+            }
+
             if (has_inline_steps) {
-                queue_action_steps(0, 20, inline_steps, "manual_test");
+                queue_action_steps(0, 20, inline_steps, "manual_test", nullptr, manual_session);
             } else if (!matched_steps.empty()) {
-                queue_action_steps(0, 20, matched_steps, "manual_test", matched_running);
+                queue_action_steps(0, 20, matched_steps, "manual_test", matched_running, manual_session);
+            } else if (manual_session) {
+                automation_traces_commit(
+                    manual_session,
+                    TraceOutcome::COMPLETED,
+                    now_uptime_ms,
+                    "Rule has no actions configured");
             }
             if (req_id[0] != '\0') {
-                broadcast_ws_automation_event(req_id, fired_name);
+                broadcast_ws_automation_event(req_id, fired_name, "manual_test");
             }
         }
     }
@@ -5621,7 +5784,7 @@ httpd_handle_t start_webserver(void) {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 8192;
     config.uri_match_fn = httpd_uri_match_wildcard;
-    config.max_uri_handlers = 64;
+    config.max_uri_handlers = 72;
     config.lru_purge_enable = true;
     config.keep_alive_enable = true;
     config.keep_alive_idle = 10;
@@ -5653,6 +5816,8 @@ httpd_handle_t start_webserver(void) {
         reg_uri("/api/test_automation", HTTP_POST, api_test_automation_handler);
         reg_uri("/api/automations/test", HTTP_POST, api_test_automation_handler);
         reg_uri("/api/automations/diagnostics", HTTP_GET, api_automations_diagnostics_handler);
+        reg_uri("/api/automations/traces", HTTP_GET, api_automations_traces_get_handler);
+        reg_uri("/api/automations/traces", HTTP_DELETE, api_automations_traces_delete_handler);
         reg_uri("/api/automations", HTTP_GET, api_get_automations_handler);
         reg_uri("/api/automations", HTTP_POST, api_post_automations_handler);
         reg_uri("/api/preferences", HTTP_GET, api_get_preferences_handler);
