@@ -17,12 +17,29 @@ notify:
       selector:
         text:
     subtitle:
-      name: Subtitle (HUD line 2)
-      description: 'Optional second line shown on a 2-line Head-Up Display (artist/subtitle, up to 32 chars). Cluster shows "message: subtitle".'
+      name: Subtitle (HUD line 2 / Call line 2)
+      description: 'Optional second line shown on a 2-line Head-Up Display (up to 32 chars in media mode) or on both Cluster & HUD in Call Modal mode (up to 64 chars).'
       example: "Front gate"
       required: false
       selector:
         text:
+    style:
+      name: Popup Style
+      description: Choose between the default Media OSD banner or a 2-line Handsfree Call modal on Cluster & HUD (requires inline MITM on 0x4CE).
+      example: "media"
+      default: "media"
+      required: false
+      selector:
+        select:
+          options:
+            - label: Media Banner (Default)
+              value: media
+            - label: Incoming Call Modal (MITM)
+              value: call_incoming
+            - label: Active Call Modal (MITM)
+              value: call_active
+            - label: Outgoing Call Modal (MITM)
+              value: call_outgoing
     level:
       name: Severity Level
       description: Popup severity level (controls cluster icon / color).
@@ -160,6 +177,53 @@ set_hud_nav:
               value: passthrough
             - label: Block Always While Active
               value: block
+    speed_limit:
+      name: Speed Limit (SLIF 0x4A3 / Trap 0x4E7)
+      description: Optional map/camera speed limit value (km/h or mph per unit setting; 0 = inactive).
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 254
+    camera_alert:
+      name: Speed Camera Alert (0x4E7)
+      description: Trigger native speed camera alert icon on Cluster & HUD (0x4E7 + 0x641).
+      required: false
+      selector:
+        boolean:
+    warning_zone:
+      name: Hazard / Warning Zone (0x4E7)
+      description: Primary hazard zone enum (1=Black Spot, 4=Falling Rocks, 15=None).
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 15
+    curve_warning:
+      name: Curve Warning (0x4E7)
+      description: Upcoming curve warning icon (0=None, 1=Right, 2=Left, 3=Right Continuous, 4=Left Continuous).
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 4
+    warn_distance:
+      name: Camera / Hazard Countdown Distance (0x641)
+      description: Optional countdown distance in meters to the speed camera or hazard (defaults to maneuver distance when camera_alert is true).
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 65534
+          unit_of_measurement: m
+    isla_flash_mode:
+      name: ISLA Speed Limit Flash Mode (0x4E7)
+      description: Optional ISLA speed-limit icon flashing mode (0–7).
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 7
 
 clear_hud_nav:
   name: Clear HUD Navigation

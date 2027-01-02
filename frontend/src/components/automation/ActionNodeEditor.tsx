@@ -3349,15 +3349,34 @@ export function ActionNodeEditor({
 
             {(act.type === 'track_popup' || act.type === 'popup') && (() => {
               const popupText = act.text || act.popup_message || '';
+              const popupStyle = act.style || 'media';
+              const isCallModal = popupStyle === 'call_incoming' || popupStyle === 'call_active' || popupStyle === 'call_outgoing';
               const hasSeverityIcon = popupLevelHasSeverityIcon(act.level);
-              const maxTextChars = getClusterPopupMaxTextCodeUnits(act.level);
+              const maxClusterLimit = isCallModal ? 64 : CLUSTER_POPUP_MAX_CODE_UNITS;
+              const maxTextChars = isCallModal
+                ? (hasSeverityIcon ? 62 : 64)
+                : getClusterPopupMaxTextCodeUnits(act.level);
+              const maxSubtitleChars = isCallModal ? 64 : 32;
               const totalToastChars = getClusterPopupTotalCodeUnits(popupText, hasSeverityIcon);
-              const isOverClusterLimit = totalToastChars > CLUSTER_POPUP_MAX_CODE_UNITS;
+              const isOverClusterLimit = totalToastChars > maxClusterLimit;
               const hasExplicitSubtitle = Boolean((act.subtitle || '').trim());
               const isLongForStdHudLine1 =
-                hasExplicitSubtitle && totalToastChars > HUD_POPUP_STD_LINE1_WRAP_UNITS;
+                !isCallModal && hasExplicitSubtitle && totalToastChars > HUD_POPUP_STD_LINE1_WRAP_UNITS;
               return (
                 <>
+                  <div>
+                    <label className="block text-[11px] font-sans text-muted">Popup style</label>
+                    <select
+                      value={popupStyle}
+                      onChange={e => onUpdate({ ...act, style: e.target.value as any })}
+                      className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-foreground font-sans"
+                    >
+                      <option value="media">Media banner</option>
+                      <option value="call_incoming">Incoming call modal (MITM)</option>
+                      <option value="call_active">Active call modal (MITM)</option>
+                      <option value="call_outgoing">Outgoing call modal (MITM)</option>
+                    </select>
+                  </div>
                   <div>
                     <label className="block text-[11px] font-sans text-muted">Message level</label>
                     <select
@@ -3373,22 +3392,24 @@ export function ActionNodeEditor({
                   </div>
                   <div className="sm:col-span-2">
                     <div className="flex items-center justify-between">
-                      <label className="block text-[11px] font-sans text-muted">Message text</label>
+                      <label className="block text-[11px] font-sans text-muted">
+                        {isCallModal ? 'Caller name / Line 1' : 'Message text'}
+                      </label>
                       <span
                         className={`text-[11px] font-mono ${
                           isOverClusterLimit
                             ? 'text-danger font-bold'
-                            : totalToastChars >= 45
+                            : totalToastChars >= maxClusterLimit - 5
                             ? 'text-warning font-semibold'
                             : 'text-muted'
                         }`}
                         title={
                           hasSeverityIcon
-                            ? `Includes a 2-character icon. Max ${maxTextChars} text characters = ${CLUSTER_POPUP_MAX_CODE_UNITS} total on the cluster.`
-                            : `No severity icon prefix. Full ${CLUSTER_POPUP_MAX_CODE_UNITS} characters available on the cluster.`
+                            ? `Includes a 2-character icon. Max ${maxTextChars} text characters = ${maxClusterLimit} total on the cluster.`
+                            : `No severity icon prefix. Full ${maxClusterLimit} characters available on the cluster.`
                         }
                       >
-                        {totalToastChars}/{CLUSTER_POPUP_MAX_CODE_UNITS}
+                        {totalToastChars}/{maxClusterLimit}
                         {hasSeverityIcon ? ' (with icon)' : ''}
                       </span>
                     </div>
@@ -3397,15 +3418,19 @@ export function ActionNodeEditor({
                       maxLength={maxTextChars}
                       value={popupText}
                       onChange={e => onUpdate({ ...act, text: e.target.value, popup_message: e.target.value })}
-                      placeholder={`Message text (max ${maxTextChars} chars)...`}
+                      placeholder={
+                        isCallModal
+                          ? `Caller name / title (max ${maxTextChars} chars)...`
+                          : `Message text (max ${maxTextChars} chars)...`
+                      }
                       className={`w-full bg-surface-tertiary border rounded px-2 py-1 text-warning font-medium ${
                         isOverClusterLimit ? 'border-danger focus:outline-none focus:ring-1 focus:ring-danger' : 'border-border'
                       }`}
                     />
                     {isOverClusterLimit && (
                       <p className="text-xs font-sans text-danger mt-1">
-                        Message is {totalToastChars}/{CLUSTER_POPUP_MAX_CODE_UNITS} characters
-                        {hasSeverityIcon ? ' (including the 2-character icon)' : ''}. The device drops messages over {CLUSTER_POPUP_MAX_CODE_UNITS} characters — shorten to {maxTextChars} or less.
+                        Message is {totalToastChars}/{maxClusterLimit} characters
+                        {hasSeverityIcon ? ' (including the 2-character icon)' : ''}. The device drops messages over {maxClusterLimit} characters — shorten to {maxTextChars} or less.
                       </p>
                     )}
                     {!isOverClusterLimit && isLongForStdHudLine1 && (
@@ -3416,17 +3441,30 @@ export function ActionNodeEditor({
                   </div>
                   <div className="sm:col-span-2">
                     <div className="flex items-center justify-between">
-                      <label className="block text-[11px] font-sans text-muted">HUD line 2 (optional)</label>
-                      <span className="text-[11px] font-mono text-muted">{(act.subtitle || '').length}/32</span>
+                      <label className="block text-[11px] font-sans text-muted">
+                        {isCallModal ? 'Caller number / Line 2 (optional)' : 'HUD line 2 (optional)'}
+                      </label>
+                      <span className="text-[11px] font-mono text-muted">
+                        {(act.subtitle || '').length}/{maxSubtitleChars}
+                      </span>
                     </div>
                     <input
                       type="text"
-                      maxLength={32}
+                      maxLength={maxSubtitleChars}
                       value={act.subtitle || ''}
                       onChange={e => onUpdate({ ...act, subtitle: e.target.value })}
-                      placeholder="Leave empty to auto-wrap onto HUD line 2 (~13 chars/line in Standard HUD)"
+                      placeholder={
+                        isCallModal
+                          ? 'Optional second line shown on Cluster & HUD (up to 64 chars)'
+                          : 'Leave empty to auto-wrap onto HUD line 2 (~13 chars/line in Standard HUD)'
+                      }
                       className="w-full bg-surface-tertiary border border-border rounded px-2 py-1 text-foreground"
                     />
+                    {isCallModal && (
+                      <p className="text-[11px] font-sans text-muted mt-1">
+                        Renders a 2-line Handsfree Call modal on Cluster &amp; HUD (0x6DD/0x6DE + 0x66E/0x66D). Requires inline MITM on 0x4CE.
+                      </p>
+                    )}
                   </div>
                 </>
               );

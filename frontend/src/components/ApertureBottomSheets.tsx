@@ -99,13 +99,22 @@ export interface WindowsBottomSheetProps {
   defaultPreset: WindowPreset;
   driverWindow: WindowPosition;
   passengerWindow: WindowPosition;
+  rearLeftWindow?: WindowPosition;
+  rearRightWindow?: WindowPosition;
+  hasRearAutoWindows?: boolean;
   frontAvail: CommandAvailability;
   driverAvail: CommandAvailability;
   passengerAvail: CommandAvailability;
+  allWindowsAvail?: CommandAvailability;
+  rearLeftAvail?: CommandAvailability;
+  rearRightAvail?: CommandAvailability;
   onChangeDefaultPreset: (preset: WindowPreset) => void;
   onSetFrontWindows: (pos: WindowPosition) => void;
   onSetDriverWindow: (pos: WindowPosition) => void;
   onSetPassengerWindow: (pos: WindowPosition) => void;
+  onSetAllWindows?: (pos: WindowPosition) => void;
+  onSetRearLeftWindow?: (pos: WindowPosition) => void;
+  onSetRearRightWindow?: (pos: WindowPosition) => void;
   onNavigateToSettings?: () => void;
   onDismiss: () => void;
 }
@@ -114,17 +123,32 @@ export const WindowsBottomSheet: React.FC<WindowsBottomSheetProps> = ({
   defaultPreset,
   driverWindow,
   passengerWindow,
+  rearLeftWindow = 'closed',
+  rearRightWindow = 'closed',
+  hasRearAutoWindows = false,
   frontAvail,
   driverAvail,
   passengerAvail,
+  allWindowsAvail,
+  rearLeftAvail,
+  rearRightAvail,
   onChangeDefaultPreset,
   onSetFrontWindows,
   onSetDriverWindow,
   onSetPassengerWindow,
+  onSetAllWindows,
+  onSetRearLeftWindow,
+  onSetRearRightWindow,
   onNavigateToSettings,
   onDismiss,
 }) => {
-  const combined = resolveCombinedWindowState(driverWindow, passengerWindow);
+  const combinedFront = resolveCombinedWindowState(driverWindow, passengerWindow);
+  const combinedAll = resolveCombinedWindowState(
+    driverWindow,
+    passengerWindow,
+    rearLeftWindow,
+    rearRightWindow
+  );
 
   const renderPositionRow = (
     idPrefix: string,
@@ -175,7 +199,7 @@ export const WindowsBottomSheet: React.FC<WindowsBottomSheetProps> = ({
   return (
     <div id="windows-control-sheet" className="p-5 space-y-4">
       <UnavailableBanner
-        label="Front Windows"
+        label={hasRearAutoWindows ? 'Windows' : 'Front Windows'}
         avail={frontAvail}
         onNavigateToSettings={onNavigateToSettings}
         onDismiss={onDismiss}
@@ -217,12 +241,24 @@ export const WindowsBottomSheet: React.FC<WindowsBottomSheetProps> = ({
         </p>
       </div>
 
+      {/* All 4 Windows (only on trims equipped with rear auto safety windows) */}
+      {hasRearAutoWindows && onSetAllWindows && (
+        renderPositionRow(
+          'windows-all',
+          'All 4 Windows',
+          getWindowStateLabel(combinedAll),
+          combinedAll,
+          !(allWindowsAvail?.available ?? false),
+          onSetAllWindows
+        )
+      )}
+
       {/* Both Front Windows */}
       {renderPositionRow(
         'windows-both',
         'Both Front Windows',
-        getWindowStateLabel(combined),
-        combined,
+        getWindowStateLabel(combinedFront),
+        combinedFront,
         !frontAvail.available,
         onSetFrontWindows
       )}
@@ -247,6 +283,29 @@ export const WindowsBottomSheet: React.FC<WindowsBottomSheetProps> = ({
           !passengerAvail.available,
           onSetPassengerWindow
         )}
+
+        {/* Rear Windows (gated behind rear_auto_windows) */}
+        {hasRearAutoWindows && onSetRearLeftWindow && (
+          renderPositionRow(
+            'windows-rear-left',
+            'Rear Left Window',
+            getWindowStateLabel(rearLeftWindow),
+            rearLeftWindow,
+            !(rearLeftAvail?.available ?? false),
+            onSetRearLeftWindow
+          )
+        )}
+
+        {hasRearAutoWindows && onSetRearRightWindow && (
+          renderPositionRow(
+            'windows-rear-right',
+            'Rear Right Window',
+            getWindowStateLabel(rearRightWindow),
+            rearRightWindow,
+            !(rearRightAvail?.available ?? false),
+            onSetRearRightWindow
+          )
+        )}
       </div>
     </div>
   );
@@ -256,8 +315,13 @@ export interface WindowsBottomSheetFooterProps {
   defaultPreset: WindowPreset;
   driverWindow: WindowPosition;
   passengerWindow: WindowPosition;
+  rearLeftWindow?: WindowPosition;
+  rearRightWindow?: WindowPosition;
+  hasRearAutoWindows?: boolean;
   frontAvail: CommandAvailability;
+  allWindowsAvail?: CommandAvailability;
   onSetFrontWindows: (pos: WindowPosition) => void;
+  onSetAllWindows?: (pos: WindowPosition) => void;
   onDismiss: () => void;
 }
 
@@ -265,11 +329,21 @@ export const WindowsBottomSheetFooter: React.FC<WindowsBottomSheetFooterProps> =
   defaultPreset,
   driverWindow,
   passengerWindow,
+  rearLeftWindow = 'closed',
+  rearRightWindow = 'closed',
+  hasRearAutoWindows = false,
   frontAvail,
+  allWindowsAvail,
   onSetFrontWindows,
+  onSetAllWindows,
   onDismiss,
 }) => {
-  const anyOpen = isAnyWindowOpen(driverWindow, passengerWindow);
+  const useAllWindows = Boolean(hasRearAutoWindows && onSetAllWindows && allWindowsAvail?.available);
+  const anyOpen = useAllWindows
+    ? isAnyWindowOpen(driverWindow, passengerWindow, rearLeftWindow, rearRightWindow)
+    : isAnyWindowOpen(driverWindow, passengerWindow);
+  const primaryDisabled = useAllWindows ? !allWindowsAvail?.available : !frontAvail.available;
+  const runPrimary = useAllWindows && onSetAllWindows ? onSetAllWindows : onSetFrontWindows;
   return (
     <>
       <button
@@ -283,27 +357,29 @@ export const WindowsBottomSheetFooter: React.FC<WindowsBottomSheetFooterProps> =
         <button
           type="button"
           id="windows-close-all-btn"
-          disabled={!frontAvail.available}
+          disabled={primaryDisabled}
           onClick={() => {
-            onSetFrontWindows('closed');
+            runPrimary('closed');
             onDismiss();
           }}
           className="flex-1 min-h-[44px] px-5 py-2.5 rounded-full dash-tactile-lock-active text-xs font-bold hover:opacity-95 disabled:opacity-50 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
-          Close Both Windows
+          {useAllWindows ? 'Close All Windows' : 'Close Both Windows'}
         </button>
       ) : (
         <button
           type="button"
           id="windows-open-default-btn"
-          disabled={!frontAvail.available}
+          disabled={primaryDisabled}
           onClick={() => {
-            onSetFrontWindows(defaultPreset);
+            runPrimary(defaultPreset);
             onDismiss();
           }}
           className="flex-1 min-h-[44px] px-5 py-2.5 rounded-full border bg-accent-soft text-accent-soft-foreground border-accent/45 dash-tactile-raised-accent text-xs font-bold hover:opacity-95 disabled:opacity-50 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
-          {`Open Windows · ${getWindowPresetLabel(defaultPreset)}`}
+          {useAllWindows
+            ? `Open All Windows · ${getWindowPresetLabel(defaultPreset)}`
+            : `Open Windows · ${getWindowPresetLabel(defaultPreset)}`}
         </button>
       )}
     </>

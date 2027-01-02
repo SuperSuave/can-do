@@ -199,14 +199,15 @@ export function decodeWindowPositionState(stateStr: string): WindowPosition | nu
 }
 
 export function resolveCombinedWindowState(
-  driver: WindowPosition,
-  passenger: WindowPosition
+  ...positions: WindowPosition[]
 ): CombinedWindowState {
-  return driver === passenger ? driver : 'mixed';
+  if (positions.length === 0) return 'closed';
+  const first = positions[0];
+  return positions.every((pos) => pos === first) ? first : 'mixed';
 }
 
-export function isAnyWindowOpen(driver: WindowPosition, passenger: WindowPosition): boolean {
-  return driver !== 'closed' || passenger !== 'closed';
+export function isAnyWindowOpen(...positions: WindowPosition[]): boolean {
+  return positions.some((pos) => pos !== 'closed');
 }
 
 export function decodeSunroofState(stateStr: string): SunroofState | null {

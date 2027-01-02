@@ -261,7 +261,9 @@ def get_monitored_can_ids(
     has_charging_power = False
     has_bms_or_charging = False
     has_dte = False
+    has_efficiency = False
     has_vehicle_clock = False
+    has_vcu_schedules = False
     for c in commands:
         net = c.get("network", {})
         cid = net.get("state_can_id") or c.get("state_can_id")
@@ -284,8 +286,19 @@ def get_monitored_can_ids(
             has_bms_or_charging = True
         if cmd_id == "ev_distance_to_empty":
             has_dte = True
+        if cmd_id in ("ev_trip_efficiency", "ev_accumulated_efficiency"):
+            has_efficiency = True
         if cmd_id in ("vehicle_time", "vehicle_date"):
             has_vehicle_clock = True
+        if cmd_id in (
+            "ev_departure_schedule_1",
+            "ev_departure_schedule_2",
+            "ev_off_peak_window",
+            "ev_scheduled_climate_target_temp",
+            "scheduled_charging_departure",
+            "ev_scheduled_cabin_climate",
+        ):
+            has_vcu_schedules = True
 
     if has_climate:
         ids.update(("0x226", "0x227", "0x31c", "0x2ad", "0x2ae", "0x444", "0x036", "0x475"))
@@ -301,8 +314,12 @@ def get_monitored_can_ids(
         ids.update(("0x152", "0x237", "0x258", "0x259", "0x2fb", "0x2fc", "0x30b", "0x326"))
     if has_dte:
         ids.update(("0x2b7", "0x200"))
+    if has_efficiency:
+        ids.update(("0x2ff", "0x226"))
     if has_vehicle_clock:
         ids.update(("0x4f0", "0x4eb"))
+    if has_vcu_schedules:
+        ids.update(("0x2ab", "0x2ac", "0x2ad"))
 
     return sorted(ids)
 

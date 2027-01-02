@@ -1741,7 +1741,12 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
           res = await fetch(`${base}/api/notify`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: msg, level: act.level || 'info', ...(act.subtitle ? { subtitle: act.subtitle } : {}) }),
+            body: JSON.stringify({
+              message: msg,
+              level: act.level || 'info',
+              ...(act.subtitle ? { subtitle: act.subtitle } : {}),
+              ...(act.style && act.style !== 'media' ? { style: act.style } : {})
+            }),
             signal: AbortSignal.timeout(2000)
           });
         } catch {
@@ -1780,6 +1785,11 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                 distance_meters: distMeters,
                 bars: act.bars ?? 4,
                 street: act.street || '',
+                ...(act.speed_limit ? { speed_limit: act.speed_limit } : {}),
+                ...(act.camera_alert ? { camera_alert: true } : {}),
+                ...(act.warning_zone ? { warning_zone: act.warning_zone } : {}),
+                ...(act.curve_warning ? { curve_warning: act.curve_warning } : {}),
+                ...(act.warn_distance_meters !== undefined ? { warn_distance_meters: act.warn_distance_meters } : {}),
                 ...(act.num_lanes || act.lanes
                   ? {
                       num_lanes: act.num_lanes ?? act.lanes,

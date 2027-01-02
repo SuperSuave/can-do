@@ -1087,7 +1087,9 @@ class TestMultiDeviceIsolationAndLifecycle(unittest.TestCase):
             call_b.data = {"device_id": "ev6_b", "message": "Gate Open", "title": "Home", "level": "warning"}
             await hass._services_reg[("can_do", "notify")](call_b)
             coord1.async_send_notification.assert_not_awaited()
-            coord2.async_send_notification.assert_awaited_once_with("Home: Gate Open", level="warning", hold_ms=None, subtitle=None)
+            coord2.async_send_notification.assert_awaited_once_with(
+                "Home: Gate Open", level="warning", hold_ms=None, subtitle=None, style=None
+            )
 
             # Untargeted can_do.notify broadcasts to both
             coord2.async_send_notification.reset_mock()
@@ -1170,6 +1172,12 @@ class TestMultiDeviceIsolationAndLifecycle(unittest.TestCase):
                 street=None,
                 speed_limit_kph=0,
                 camera_alert=False,
+                camera_alert_type=None,
+                overspeed_alarm=None,
+                warning_zone=None,
+                curve_warning=None,
+                warn_distance=None,
+                isla_flash_mode=None,
                 direction=90,
                 lanes=2,
                 lane_directions=[1, 3],
@@ -1493,23 +1501,25 @@ class TestStateParsingAliasingAndCommands(unittest.TestCase):
 
         _run(_scenario())
 
-        # services.yaml valid and includes critical level & new set_hud_nav fields (without unencoded speed_limit/camera_alert)
+        # services.yaml valid and includes critical level & set_hud_nav fields (including encoded 0x4A3/0x4E7/0x641 fields)
         svc_path = can_do_dir / "services.yaml"
         if yaml is not None:
             svc_data = yaml.safe_load(svc_path.read_text(encoding="utf-8"))
             level_opts = svc_data["notify"]["fields"]["level"]["selector"]["select"]["options"]
             self.assertIn("critical", [o["value"] for o in level_opts])
-            for field in ("direction", "lanes", "lane_directions", "lane_recommended", "platform", "ar_horizon"):
+            for field in (
+                "direction", "lanes", "lane_directions", "lane_recommended", "platform", "ar_horizon",
+                "speed_limit", "camera_alert", "warning_zone", "curve_warning", "warn_distance", "isla_flash_mode",
+            ):
                 self.assertIn(field, svc_data["set_hud_nav"]["fields"])
-            for dead_field in ("speed_limit", "camera_alert"):
-                self.assertNotIn(dead_field, svc_data["set_hud_nav"]["fields"])
         else:
             svc_text = svc_path.read_text(encoding="utf-8")
             self.assertIn("critical", svc_text)
-            for field in ("direction", "lanes", "lane_directions", "lane_recommended", "platform", "ar_horizon"):
+            for field in (
+                "direction", "lanes", "lane_directions", "lane_recommended", "platform", "ar_horizon",
+                "speed_limit", "camera_alert", "warning_zone", "curve_warning", "warn_distance", "isla_flash_mode",
+            ):
                 self.assertIn(f"{field}:", svc_text)
-            for dead_field in ("speed_limit:", "camera_alert:"):
-                self.assertNotIn(dead_field, svc_text)
 
         # Switch uses is_on_option_label / is_off_option_label for "Remote Climate On"/"Off"
         sw = CanDoSwitchEntity(self.coordinator, self.commands["remote_climate_tmu"])

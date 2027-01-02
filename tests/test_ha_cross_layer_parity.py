@@ -398,3 +398,129 @@ class TestLiveEv6SignalRegressions(unittest.TestCase):
         self.assertIn('"time_source"', api_src)
         self.assertIn("0x4EB", mqtt_src)
         self.assertIn("0x4F0", mqtt_src)
+
+    def test_ev_efficiency_0x2ff_and_0x226_cross_layer_parity(self):
+        """EV trip & accumulated efficiency (0x2FF) + CLU_AVGFCU unit (0x226 D8:0x03) stay aligned across layers."""
+        for cid in ("ev_trip_efficiency", "ev_accumulated_efficiency"):
+            self.assertIn(cid, self.by_id)
+            cmd = self.by_id[cid]
+            self.assertEqual(cmd["state_can_id"].lower(), "0x2ff")
+            self.assertEqual(cmd["ha_metadata"]["domain"], "sensor")
+
+        self.assertIn("ev_efficiency_unit", self.by_id)
+        unit_cmd = self.by_id["ev_efficiency_unit"]
+        self.assertEqual(unit_cmd["state_can_id"].lower(), "0x226")
+        self.assertEqual(unit_cmd["network"]["state_byte"], "D8")
+        self.assertEqual(unit_cmd["network"]["state_mask"], "0x03")
+
+        monitored = set(get_monitored_can_ids("ev6_gtline"))
+        self.assertIn("0x2ff", monitored)
+        self.assertIn("0x226", monitored)
+
+        can_engine_src = (FIRMWARE_MAIN_DIR / "core" / "can_engine.cpp").read_text(encoding="utf-8")
+        mqtt_src = (FIRMWARE_MAIN_DIR / "net" / "mqtt_mgr.cpp").read_text(encoding="utf-8")
+        self.assertIn("case 0x2FF:", can_engine_src)
+        self.assertIn('"ev_trip_efficiency"', can_engine_src)
+        self.assertIn('"ev_accumulated_efficiency"', can_engine_src)
+        self.assertIn("0x2FF", mqtt_src)
+
+        # Verify HA sensor decoding for 0x2FF + 0x226 (imperial mi/kWh coordinator)
+        hass = MagicMock()
+        hass.config.units.temperature_unit = "°F"
+        hass.async_create_task = MagicMock(side_effect=lambda coro: coro.close())
+        coord = CanDoDataCoordinator(
+            hass,
+            {"device_id": "ev6", "vehicle_id": "ev6_gtline", "base_topic": "cando"},
+        )
+        trip_ent = CanDoSensorEntity(coord, self.by_id["ev_trip_efficiency"])
+        acc_ent = CanDoSensorEntity(coord, self.by_id["ev_accumulated_efficiency"])
+        self.assertEqual(trip_ent._attr_native_unit_of_measurement, "mi/kWh")
+        self.assertEqual(acc_ent._attr_native_unit_of_measurement, "mi/kWh")
+
+        # Trip raw = 38 (digit=0 -> 3.8 mi/kWh), Acc raw = 41 (digit=0 -> 4.1 mi/kWh), CLU_AVGFCU = 2 (mi/kWh)
+        # B3 = (38 & 0x0F) << 4 = 0x60, B4 = (38 >> 4) = 0x02
+        # B5 = ((41 & 0x3F) << 2) | 0 = 0xA4, B6 = (41 >> 6) = 0x00
+        coord.can_states["0x226"] = [0, 0, 0, 0, 0, 0, 0, 0x02]
+        coord.can_states["0x2ff"] = [0, 0, 0, 0x60, 0x02, 0xA4, 0x00, 0x00]
+        self.assertEqual(trip_ent.native_value, 3.8)
+        self.assertEqual(acc_ent.native_value, 4.1)
+
+        # CLU_AVGFCU = 1 (kWh/100km), raw = 164 (digit=0 -> 16.4 kWh/100km -> ~3.8 mi/kWh)
+        # B3 = (164 & 0x0F) << 4 = 0x40, B4 = (164 >> 4) = 0x0A
+        coord.can_states["0x226"] = [0, 0, 0, 0, 0, 0, 0, 0x01]
+        coord.can_states["0x2ff"] = [0, 0, 0, 0x40, 0x0A, 0xA4, 0x00, 0x00]
+        self.assertEqual(trip_ent.native_value, 3.8)
+
+        # Invalid sentinel 1023 (0x3FF) -> retains last value (or None on fresh entity)
+        fresh_trip = CanDoSensorEntity(coord, self.by_id["ev_trip_efficiency"])
+        coord.can_states["0x2ff"] = [0, 0, 0, 0xF0, 0x3F, 0xFC, 0x0F, 0x00]
+        self.assertIsNone(fresh_trip.native_value)
+
+        # Direct firmware string state fallback ("4.3 mi/kWh")
+        coord.can_states.pop("0x2ff", None)
+        coord.can_states["ev_trip_efficiency"] = "4.3 mi/kWh"
+        self.assertEqual(fresh_trip.native_value, 4.3)
+
+    def test_vcu_04_schedules_0x2ab_and_0x2ac_cross_layer_parity(self):
+        """VCU_04_100ms_1/2 (0x2AB / 0x2AC) scheduled departure, off-peak & climate stay aligned across layers."""
+        self.assertEqual(self.by_id["scheduled_charging_departure"]["state_can_id"].lower(), "0x2ac")
+        self.assertEqual(self.by_id["scheduled_charging_departure"]["action_can_id"].lower(), "0x4ee")
+        self.assertEqual(self.by_id["ev_scheduled_cabin_climate"]["state_can_id"].lower(), "0x2ac")
+        self.assertEqual(self.by_id["ev_scheduled_cabin_climate"]["action_can_id"].lower(), "0x4ef")
+        self.assertEqual(self.by_id["ev_departure_schedule_1"]["state_can_id"].lower(), "0x2ab")
+        self.assertEqual(self.by_id["ev_departure_schedule_2"]["state_can_id"].lower(), "0x2ac")
+        self.assertEqual(self.by_id["ev_off_peak_window"]["state_can_id"].lower(), "0x2ac")
+        self.assertEqual(self.by_id["ev_scheduled_climate_target_temp"]["state_can_id"].lower(), "0x2ac")
+
+        monitored = set(get_monitored_can_ids("ev6_gtline"))
+        self.assertTrue({"0x2ab", "0x2ac", "0x2ad"}.issubset(monitored))
+
+        can_engine_src = (FIRMWARE_MAIN_DIR / "core" / "can_engine.cpp").read_text(encoding="utf-8")
+        mqtt_src = (FIRMWARE_MAIN_DIR / "net" / "mqtt_mgr.cpp").read_text(encoding="utf-8")
+        self.assertIn("case 0x2AB:", can_engine_src)
+        self.assertIn("0x2AB", mqtt_src)
+        self.assertIn("0x2AC", mqtt_src)
+
+        hass = MagicMock()
+        hass.config.units.temperature_unit = "°F"
+        hass.async_create_task = MagicMock(side_effect=lambda coro: coro.close())
+        coord = CanDoDataCoordinator(
+            hass,
+            {"device_id": "ev6", "vehicle_id": "ev6_gtline", "base_topic": "cando"},
+        )
+        dep1 = CanDoSensorEntity(coord, self.by_id["ev_departure_schedule_1"])
+        dep2 = CanDoSensorEntity(coord, self.by_id["ev_departure_schedule_2"])
+        off_peak = CanDoSensorEntity(coord, self.by_id["ev_off_peak_window"])
+        sched_temp = CanDoSensorEntity(coord, self.by_id["ev_scheduled_climate_target_temp"])
+        self.assertEqual(sched_temp._attr_native_unit_of_measurement, "°F")
+
+        # Live EV6 ambient.csv sample:
+        # 0x2AB: A8 0F E3 0C 0C 00 00 00 (Dep1=12:00 Off, Dep2=12:00 Off)
+        # 0x2AC: 00 15 10 00 00 40 00 50 (Dep2 Off, Off-Peak 21:00-16:00 Off, Climate Off, Temp=0x14 -> 76°F)
+        # 0x2AD: 00 01 00 40 FF FF FF 0F (TempUnitTyp=1 -> °F)
+        coord.can_states["0x2ab"] = [0xA8, 0x0F, 0xE3, 0x0C, 0x0C, 0x00, 0x00, 0x00]
+        coord.can_states["0x2ac"] = [0x00, 0x15, 0x10, 0x00, 0x00, 0x40, 0x00, 0x50]
+        coord.can_states["0x2ad"] = [0x00, 0x01, 0x00, 0x40, 0xFF, 0xFF, 0xFF, 0x0F]
+        self.assertEqual(dep1.native_value, "Off (12:00)")
+        self.assertEqual(dep2.native_value, "Off (12:00)")
+        self.assertEqual(off_peak.native_value, "21:00–16:00 (Off)")
+        self.assertEqual(sched_temp.native_value, 76.0)
+
+        # Active schedule test:
+        # Dep1: 07:30 (hr=7, min10=3 -> 0x67), Mon-Fri (B5=0x55, B6=0x05 -> EnSta=1, Fri=1)
+        # Dep2: 18:20 (hr=18, min10=2 -> 0x52), Sat+Sun (B7=0x00, 0x2AC B0=0x51 -> EnSta=1, Sat=1, Sun=1)
+        # Off-Peak: 00:00-07:00 Priority (B1=0x00, B2=0x07, B5=0x01)
+        # Sched Climate: On, raw=0x10 (72°F) -> B7 = (0x10 << 2) | 0x01 = 0x41
+        coord.can_states["0x2ab"] = [0x00, 0x00, 0x01, 0x67, 0x52, 0x55, 0x05, 0x00]
+        coord.can_states["0x2ac"] = [0x51, 0x00, 0x07, 0x00, 0x00, 0x01, 0x00, 0x41]
+        self.assertEqual(dep1.native_value, "07:30 (Mon, Tue, Wed, Thu, Fri)")
+        self.assertEqual(dep2.native_value, "18:20 (Sat, Sun)")
+        self.assertEqual(off_peak.native_value, "00:00–07:00 (Off-Peak Priority)")
+        self.assertEqual(sched_temp.native_value, 72.0)
+
+        # Invalid temperature sentinel 0x3F -> None on fresh entity
+        fresh_temp = CanDoSensorEntity(coord, self.by_id["ev_scheduled_climate_target_temp"])
+        coord.can_states["0x2ac"] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFC]
+        self.assertIsNone(fresh_temp.native_value)
+
+

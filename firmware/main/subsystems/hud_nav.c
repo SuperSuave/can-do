@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <time.h>
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "isotp_tx.h"
@@ -28,6 +29,14 @@
 #define HUD_NAV_EGMP_HU_STAT_ID         0x4D8U // HU status (200ms); D0[7:6] & D0[1:0] (1-based D1:0xC3) = Navi state
 #define HUD_NAV_EGMP_4D8_NAVI_MASK      0xC3U  // 0x4D8 D0[7:6] (0xC0) + D0[1:0] (0x03)
 #define HUD_NAV_EGMP_4D8_NAVI_ACTIVE    0x41U  // 0x4D8 D0[7:6]=1, D0[1:0]=1 (empirical EV6: D1=0xC3 idle -> 0x41 active)
+
+// Bit-for-bit decoded M-CAN Speed Limit, Hazard, Blue Light & Weather frames (dec_micom_sw.bin)
+#define HUD_NAV_EGMP_SLIF_ID            0x4A3U // SLIF_INFO (h=127): speedLimit, spdUnit, road/weather/time limits
+#define HUD_NAV_EGMP_ISLW_ID            0x4A4U // ISLW_INFO (h=126): borderMotor, borderCountry, borderTown
+#define HUD_NAV_EGMP_TRAP_ID            0x4E7U // TBT_TRAP_INFO + ISLA_ADD_C (h=88): cameras, hazards, curves, ISLA
+#define HUD_NAV_EGMP_BLUELIGHT_ID       0x63FU // HU_CLU_BlueLight (h=60): B1:0xF0 level, B3:0x0C state (preserve radio bits!)
+#define HUD_NAV_EGMP_WARN_DIST_ID       0x641U // WARN_DIST (h=58): speed camera / hazard / popup countdown distances
+#define HUD_NAV_EGMP_WEATHER_ID         0x643U // HU_WeatherInfo (h=56): precipitation, weatherType, GPS time, weatherTypeNew
 
 // HUD status & AR-HUD ADASIS v2.3 Electronic Horizon handshake/stream IDs
 #define HUD_NAV_EGMP_HUD_CFG_ID         0x660U // HUD status RX; D2[1:0] = Enable (0=Off, 1/3=On; live EV6 0x2B -> 3)
@@ -132,6 +141,33 @@ static uint8_t s_last_4d8_data[8] = { 0xC3U, 0x3CU, 0xF6U, 0xF0U, 0xC0U, 0xFFU, 
 static int64_t s_last_4d8_bridged_us = 0;
 static uint8_t s_4d8_keepalive_ticks = 0U;
 
+// Cached Head Unit 0x63F (HU_CLU_BlueLight) & 0x643 (HU_WeatherInfo) baselines + override state
+// ROM Init 0x63F: 00 FF 00 C0 FF 00 00 00 | ROM Init 0x643: 00 FC FF FF FF FF F3 00
+static uint8_t s_last_63f_data[8] = { 0x00U, 0xFFU, 0x00U, 0xC0U, 0xFFU, 0x00U, 0x00U, 0x00U };
+static int64_t s_last_63f_bridged_us = 0;
+static uint8_t s_63f_keepalive_ticks = 0U;
+static volatile bool s_bluelight_override = false;
+static volatile uint8_t s_bluelight_state = 0U;
+static volatile uint8_t s_bluelight_level = 0U;
+static volatile bool s_bluelight_kick_pending = false;
+
+static uint8_t s_last_643_data[8] = { 0x00U, 0xFCU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xF3U, 0x00U };
+static int64_t s_last_643_bridged_us = 0;
+static uint8_t s_643_keepalive_ticks = 0U;
+static volatile bool s_weather_override = false;
+static volatile uint8_t s_weather_type = 0U;
+static volatile uint8_t s_weather_type_new = 0U;
+static volatile uint16_t s_weather_precip = 0U;
+static volatile int8_t s_weather_hour_override = -1;
+static volatile int8_t s_weather_min_override = -1;
+static volatile bool s_weather_kick_pending = false;
+
+// Active 0x4E7 / 0x641 / 0x4A3 override flags (derived from s_current_instruction)
+static volatile bool s_trap_override_active = false;
+static volatile bool s_slif_override_active = false;
+static bool s_trap_clear_pending = false;
+static bool s_slif_clear_pending = false;
+
 static hud_nav_instruction_t s_current_instruction = {0};
 static char s_active_street_name[HUD_MAX_STREET_CHARS * 4] = {0};
 static char s_pending_street_name[HUD_MAX_STREET_CHARS * 4] = {0};
@@ -216,6 +252,141 @@ static uint8_t scale_egmp_bar_graph_pct(uint8_t bar_graph) {
         return 100U;
     }
     return (uint8_t)(((bar_graph + 5U) / 10U) * 10U);
+}
+
+static bool instruction_has_trap_override(const hud_nav_instruction_t *instr) {
+    if (!instr) return false;
+    bool has_cam = instr->speed_camera_alert ||
+                   (instr->camera_alert_type != 0U && instr->camera_alert_type != 0xFFU);
+    bool has_wz = (instr->warning_zone != 0U && instr->warning_zone != 0x0FU);
+    bool has_curve = (instr->curve_warning >= 1U && instr->curve_warning <= 4U);
+    bool has_isla = (instr->isla_popup != 0U || instr->isla_spd_wrn != 0U || instr->isla_flash_mode != 0U);
+    bool has_overspeed = (instr->overspeed_alarm != 0U);
+    bool has_popup = (instr->popup_info != 0U && instr->popup_info != 0x0FU);
+    bool has_warn_dist = (instr->warn_distance_meters != 0U && instr->warn_distance_meters != 0xFFFFU);
+    return has_cam || has_wz || has_curve || has_isla || has_overspeed || has_popup || has_warn_dist;
+}
+
+static bool instruction_has_slif_override(const hud_nav_instruction_t *instr) {
+    return (instr != NULL && instr->speed_limit_kph > 0U && instr->speed_limit_kph != 0xFFU);
+}
+
+static void encode_egmp_trap_0x4e7(const hud_nav_instruction_t *instr, bool active, uint8_t out[8]) {
+    // ROM Init: 00 F0 FF FF FF 01 FF 00 | Valid Mask: F7 FF FF FF FF F9 FF FF
+    static const uint8_t k_init_4e7[8] = { 0x00U, 0xF0U, 0xFFU, 0xFFU, 0xFFU, 0x01U, 0xFFU, 0x00U };
+    memcpy(out, k_init_4e7, 8U);
+    if (!active || !instr) {
+        return;
+    }
+    uint8_t cam = 0xFFU;
+    if (instr->camera_alert_type != 0U && instr->camera_alert_type != 0xFFU) {
+        cam = instr->camera_alert_type;
+    } else if (instr->speed_camera_alert) {
+        cam = 0x01U;
+    }
+    out[0] = (uint8_t)((instr->isla_popup & 0x07U) | ((cam & 0x0FU) << 4U));
+    out[1] = (uint8_t)(((cam >> 4U) & 0x0FU) | ((instr->overspeed_alarm & 0x03U) << 4U) | 0xC0U);
+    out[2] = 0xFFU; // warningZone2=0x1F, nonSpeed=0x1F
+    uint8_t wz = (instr->warning_zone != 0U && instr->warning_zone != 0x0FU) ? (instr->warning_zone & 0x0FU) : 0x0FU;
+    out[3] = (uint8_t)(0x0FU | (wz << 4U)); // warningZone3=0xF, warningZone=wz
+    uint8_t cw = (instr->curve_warning <= 4U) ? instr->curve_warning : 0x0FU;
+    out[4] = (uint8_t)(0xF0U | (cw & 0x0FU)); // warningZone4=0x1F (low nibble), curveWarning=cw
+    out[5] = (uint8_t)(0x01U | ((instr->isla_spd_wrn & 0x03U) << 3U) | ((instr->isla_flash_mode & 0x07U) << 5U));
+    if (instr->speed_limit_kph > 0U && instr->speed_limit_kph != 0xFFU) {
+        uint8_t unit_bits = instr->use_imperial_units ? 0x01U : 0x00U;
+        out[6] = (uint8_t)(0x01U | ((unit_bits & 0x03U) << 4U) | (0x01U << 6U));
+        out[7] = instr->speed_limit_kph;
+    }
+}
+
+static void encode_egmp_warn_dist_0x641(const hud_nav_instruction_t *instr, bool active, uint8_t out[8]) {
+    // ROM Init: FF FF FF 00 00 FF FF FF | Valid Mask: FF FF FF F8 F0 FF FF FF
+    static const uint8_t k_init_641[8] = { 0xFFU, 0xFFU, 0xFFU, 0x00U, 0x00U, 0xFFU, 0xFFU, 0xFFU };
+    memcpy(out, k_init_641, 8U);
+    if (!active || !instr) {
+        return;
+    }
+    uint16_t warn_m = instr->warn_distance_meters;
+    if ((warn_m == 0U || warn_m == 0xFFFFU) &&
+        (instr->speed_camera_alert || (instr->camera_alert_type != 0U && instr->camera_alert_type != 0xFFU) ||
+         (instr->warning_zone != 0U && instr->warning_zone != 0x0FU) ||
+         (instr->curve_warning >= 1U && instr->curve_warning <= 4U))) {
+        warn_m = instr->distance_meters;
+    }
+    if (warn_m != 0xFFFFU) {
+        uint16_t d_int = 0xFFFFU;
+        uint8_t d_tenths = 0x0FU;
+        uint8_t d_unit = HUD_UNIT_INVALID;
+        scale_egmp_distance(warn_m, instr->use_imperial_units, &d_int, &d_tenths, &d_unit);
+        out[0] = (uint8_t)(d_int & 0xFFU);
+        out[1] = (uint8_t)((d_int >> 8U) & 0xFFU);
+        out[2] = (d_int == 0xFFFFU) ? 0xFFU : (uint8_t)(((d_tenths & 0x0FU) << 4U) | (d_unit & 0x0FU));
+    }
+    out[4] = (uint8_t)((instr->popup_info & 0x0FU) << 4U);
+    if (instr->popup_distance_meters != 0U && instr->popup_distance_meters != 0xFFFFU) {
+        uint16_t p_int = 0xFFFFU;
+        uint8_t p_tenths = 0x0FU;
+        uint8_t p_unit = HUD_UNIT_INVALID;
+        scale_egmp_distance(instr->popup_distance_meters, instr->use_imperial_units, &p_int, &p_tenths, &p_unit);
+        out[5] = (uint8_t)(p_int & 0xFFU);
+        out[6] = (uint8_t)((p_int >> 8U) & 0xFFU);
+        out[7] = (p_int == 0xFFFFU) ? 0xFFU : (uint8_t)(((p_tenths & 0x0FU) << 4U) | (p_unit & 0x0FU));
+    }
+}
+
+static void encode_egmp_slif_0x4a3(const hud_nav_instruction_t *instr, bool active, uint8_t out[8]) {
+    // ROM Init: FF FF FF FB FE FF 00 00 | Valid Mask: FF FF FF FB FE FF 00 00
+    static const uint8_t k_init_4a3[8] = { 0xFFU, 0xFFU, 0xFFU, 0xFBU, 0xFEU, 0xFFU, 0x00U, 0x00U };
+    memcpy(out, k_init_4a3, 8U);
+    if (!active || !instr || instr->speed_limit_kph == 0U || instr->speed_limit_kph == 0xFFU) {
+        return;
+    }
+    uint8_t unit_bits = instr->use_imperial_units ? 0x01U : 0x00U;
+    out[0] = (uint8_t)((out[0] & 0x3FU) | ((unit_bits & 0x03U) << 6U));
+    out[1] = instr->speed_limit_kph;
+}
+
+static void patch_egmp_bluelight_0x63f(uint8_t data[8], uint8_t state, uint8_t level) {
+    // Strictly preserve B1:0x0F (HD_SPS_ChannelNo), B2:0xFF+B3:0x03, and B3:0xC0+B4:0xFF (SXM_ChannelNo)
+    data[1] = (uint8_t)((data[1] & 0x0FU) | ((level & 0x0FU) << 4U));
+    data[3] = (uint8_t)((data[3] & (uint8_t)(~0x0CU)) | ((state & 0x03U) << 2U));
+}
+
+static void encode_egmp_weather_0x643(uint8_t weather_type, uint8_t weather_type_new, uint16_t precipitation,
+                                      int8_t hour_override, int8_t minute_override, uint8_t out[8]) {
+    // ROM Init: 00 FC FF FF FF FF F3 00 | Valid Mask: FF FF FF FF FF FF F3 00
+    time_t now = time(NULL);
+    struct tm tm_now;
+    memset(&tm_now, 0, sizeof(tm_now));
+    if (localtime_r(&now, &tm_now) == NULL || tm_now.tm_year < 100) {
+        tm_now.tm_year = 126; // Fallback 2026
+        tm_now.tm_mon = 0;
+        tm_now.tm_mday = 1;
+        tm_now.tm_hour = 12;
+        tm_now.tm_min = 0;
+        tm_now.tm_sec = 0;
+    }
+    int year = tm_now.tm_year + 1900;
+    uint8_t month = (uint8_t)(tm_now.tm_mon + 1);
+    uint8_t day = (uint8_t)tm_now.tm_mday;
+    uint8_t hour = (hour_override >= 0 && hour_override <= 23) ? (uint8_t)hour_override : (uint8_t)tm_now.tm_hour;
+    uint8_t minute = (minute_override >= 0 && minute_override <= 59) ? (uint8_t)minute_override : (uint8_t)tm_now.tm_min;
+    uint8_t second = (uint8_t)(tm_now.tm_sec >= 0 && tm_now.tm_sec <= 59 ? tm_now.tm_sec : 0);
+
+    uint8_t century = (year >= 2000 && year <= 2099) ? 0U
+                    : (year >= 2100 && year <= 2199) ? 1U
+                    : (year >= 2200 && year <= 2299) ? 2U : 3U;
+    uint8_t yr7 = (year >= 2000) ? (uint8_t)((year - 2000) % 100) : 0x7FU;
+    uint16_t precip = (uint16_t)(precipitation & 0x03FFU);
+
+    out[0] = (uint8_t)(precip & 0xFFU);
+    out[1] = (uint8_t)(((precip >> 8U) & 0x03U) | ((weather_type & 0x0FU) << 2U) | ((century & 0x03U) << 6U));
+    out[2] = (uint8_t)((yr7 & 0x7FU) | ((month & 0x01U) << 7U));
+    out[3] = (uint8_t)(((month >> 1U) & 0x07U) | ((day & 0x1FU) << 3U));
+    out[4] = (uint8_t)(((day >> 5U) & 0x01U) | ((hour & 0x1FU) << 1U) | ((minute & 0x03U) << 6U));
+    out[5] = (uint8_t)(((minute >> 2U) & 0x0FU) | ((second & 0x0FU) << 4U));
+    out[6] = (uint8_t)(((second >> 4U) & 0x03U) | ((weather_type_new & 0x0FU) << 4U));
+    out[7] = 0x00U;
 }
 
 static bool is_egmp_adasis_v23_id(uint32_t id) {
@@ -682,6 +853,29 @@ void hud_nav_init(hud_platform_type_t platform) {
     memcpy(s_last_4d8_data, k_default_4d8, sizeof(s_last_4d8_data));
     s_last_4d8_bridged_us = 0;
     s_4d8_keepalive_ticks = 0U;
+    static const uint8_t k_default_63f[8] = { 0x00U, 0xFFU, 0x00U, 0xC0U, 0xFFU, 0x00U, 0x00U, 0x00U };
+    memcpy(s_last_63f_data, k_default_63f, sizeof(s_last_63f_data));
+    s_last_63f_bridged_us = 0;
+    s_63f_keepalive_ticks = 0U;
+    s_bluelight_override = false;
+    s_bluelight_state = 0U;
+    s_bluelight_level = 0U;
+    s_bluelight_kick_pending = false;
+    static const uint8_t k_default_643[8] = { 0x00U, 0xFCU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xF3U, 0x00U };
+    memcpy(s_last_643_data, k_default_643, sizeof(s_last_643_data));
+    s_last_643_bridged_us = 0;
+    s_643_keepalive_ticks = 0U;
+    s_weather_override = false;
+    s_weather_type = 0U;
+    s_weather_type_new = 0U;
+    s_weather_precip = 0U;
+    s_weather_hour_override = -1;
+    s_weather_min_override = -1;
+    s_weather_kick_pending = false;
+    s_trap_override_active = false;
+    s_slif_override_active = false;
+    s_trap_clear_pending = false;
+    s_slif_clear_pending = false;
     s_pending_street_mask = 0U;
     s_pending_clear_street_mask = 0U;
     s_street_clu_acked = false;
@@ -790,10 +984,15 @@ void hud_nav_tick_100ms(void) {
     }
 
     if ((!s_nav_active && s_clear_frames_remaining == 0U &&
+         !s_bluelight_override && !s_bluelight_kick_pending &&
+         !s_weather_override && !s_weather_kick_pending &&
          s_pending_street_mask == 0U && s_pending_clear_street_mask == 0U &&
          s_pending_lane_mask == 0U && s_inflight_op == HUD_ISOTP_OP_NONE) ||
         (!can_engine_is_bus_awake(1500) && (s_nav_active = false, s_clear_frames_remaining = 0U,
                                             s_active_tbt_ticks = 0U,
+                                            s_trap_override_active = false, s_slif_override_active = false,
+                                            s_trap_clear_pending = false, s_slif_clear_pending = false,
+                                            s_bluelight_kick_pending = false, s_weather_kick_pending = false,
                                             s_pending_street_mask = 0U, s_pending_clear_street_mask = 0U,
                                             s_pending_lane_mask = 0U, true))) {
         return;
@@ -803,11 +1002,71 @@ void hud_nav_tick_100ms(void) {
         return;
     }
 
+    // Service standalone 0x63F (HU_CLU_BlueLight) & 0x643 (HU_WeatherInfo) overrides on E-GMP
+    twai_message_t bluelight_frame = { .identifier = HUD_NAV_EGMP_BLUELIGHT_ID, .data_length_code = 8, .extd = 0, .rtr = 0 };
+    twai_message_t weather_frame = { .identifier = HUD_NAV_EGMP_WEATHER_ID, .data_length_code = 8, .extd = 0, .rtr = 0 };
+    bool send_bluelight = false;
+    bool send_weather = false;
+    if (s_platform == HUD_PLATFORM_EGMP_CANFD) {
+        int64_t now_us = esp_timer_get_time();
+        if (s_bluelight_kick_pending) {
+            s_bluelight_kick_pending = false;
+            s_63f_keepalive_ticks = 0U;
+            memcpy(bluelight_frame.data, s_last_63f_data, 8U);
+            if (s_bluelight_override) {
+                patch_egmp_bluelight_0x63f(bluelight_frame.data, s_bluelight_state, s_bluelight_level);
+            }
+            send_bluelight = true;
+        } else if (s_bluelight_override) {
+            bool mitm_63f_recent = can_is_mitm_bridge_active() &&
+                s_last_63f_bridged_us > 0 && (now_us - s_last_63f_bridged_us) <= 2000000LL;
+            if (!mitm_63f_recent) {
+                s_63f_keepalive_ticks++;
+                if (s_63f_keepalive_ticks >= 5U) { // 500 ms keepalive when not bridged
+                    s_63f_keepalive_ticks = 0U;
+                    memcpy(bluelight_frame.data, s_last_63f_data, 8U);
+                    patch_egmp_bluelight_0x63f(bluelight_frame.data, s_bluelight_state, s_bluelight_level);
+                    send_bluelight = true;
+                }
+            }
+        }
+
+        if (s_weather_kick_pending) {
+            s_weather_kick_pending = false;
+            s_643_keepalive_ticks = 0U;
+            if (s_weather_override) {
+                encode_egmp_weather_0x643(s_weather_type, s_weather_type_new, s_weather_precip,
+                                          s_weather_hour_override, s_weather_min_override, weather_frame.data);
+            } else {
+                memcpy(weather_frame.data, s_last_643_data, 8U);
+            }
+            send_weather = true;
+        } else if (s_weather_override) {
+            bool mitm_643_recent = can_is_mitm_bridge_active() &&
+                s_last_643_bridged_us > 0 && (now_us - s_last_643_bridged_us) <= 2000000LL;
+            if (!mitm_643_recent) {
+                s_643_keepalive_ticks++;
+                if (s_643_keepalive_ticks >= 10U) { // 1 Hz keepalive when not bridged
+                    s_643_keepalive_ticks = 0U;
+                    encode_egmp_weather_0x643(s_weather_type, s_weather_type_new, s_weather_precip,
+                                              s_weather_hour_override, s_weather_min_override, weather_frame.data);
+                    send_weather = true;
+                }
+            }
+        }
+    }
+
     bool send_periodic = (s_nav_active || s_clear_frames_remaining > 0U);
     bool was_active_tick = s_nav_active;
     if (!send_periodic) {
         service_pending_isotp_unlocked();
         xSemaphoreGive(s_lock);
+        if (send_bluelight) {
+            can_send(HUD_NAV_TARGET_BUS, &bluelight_frame, pdMS_TO_TICKS(10));
+        }
+        if (send_weather) {
+            can_send(HUD_NAV_TARGET_BUS, &weather_frame, pdMS_TO_TICKS(10));
+        }
         return;
     }
 
@@ -819,12 +1078,18 @@ void hud_nav_tick_100ms(void) {
     twai_message_t clu14_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
     twai_message_t clu05_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
     twai_message_t hu_stat_frame = { .data_length_code = 8, .extd = 0, .rtr = 0 };
+    twai_message_t trap_frame = { .identifier = HUD_NAV_EGMP_TRAP_ID, .data_length_code = 8, .extd = 0, .rtr = 0 };
+    twai_message_t warn_dist_frame = { .identifier = HUD_NAV_EGMP_WARN_DIST_ID, .data_length_code = 8, .extd = 0, .rtr = 0 };
+    twai_message_t slif_frame = { .identifier = HUD_NAV_EGMP_SLIF_ID, .data_length_code = 8, .extd = 0, .rtr = 0 };
     bool send_sub = false;
     bool send_sub2 = false;
     bool send_remain = false;
     bool send_clu14 = false;
     bool send_clu05 = false;
     bool send_hu_stat = false;
+    bool send_trap = false;
+    bool send_warn_dist = false;
+    bool send_slif = false;
 
     s_alive_counter = (s_alive_counter + 1U) & 0x0FU;
 
@@ -972,6 +1237,19 @@ void hud_nav_tick_100ms(void) {
             clu14_frame.data[5] = 0xFFU;
             clu14_frame.data[6] = 0x00U;
             clu14_frame.data[7] = 0x00U;
+
+            // 0x4E7 (TBT_TRAP_INFO + ISLA_ADD_C) & 0x641 (WARN_DIST) — speed camera / hazard alerts
+            if (s_trap_override_active) {
+                encode_egmp_trap_0x4e7(&s_current_instruction, true, trap_frame.data);
+                encode_egmp_warn_dist_0x641(&s_current_instruction, true, warn_dist_frame.data);
+                send_trap = true;
+                send_warn_dist = true;
+            }
+            // 0x4A3 (SLIF_INFO) — map speed limit injection when speed_limit_kph > 0
+            if (s_slif_override_active) {
+                encode_egmp_slif_0x4a3(&s_current_instruction, true, slif_frame.data);
+                send_slif = true;
+            }
         } else {
             // Clear / idle settle frames matching empirical EV6 idle bus state
             tbt_frame.data[0] = HUD_MANEUVER_NONE;
@@ -1028,8 +1306,22 @@ void hud_nav_tick_100ms(void) {
                 send_hu_stat = true;
                 s_4d8_keepalive_ticks = 0U;
             }
+            if (s_trap_clear_pending) {
+                encode_egmp_trap_0x4e7(NULL, false, trap_frame.data);
+                encode_egmp_warn_dist_0x641(NULL, false, warn_dist_frame.data);
+                send_trap = true;
+                send_warn_dist = true;
+            }
+            if (s_slif_clear_pending) {
+                encode_egmp_slif_0x4a3(NULL, false, slif_frame.data);
+                send_slif = true;
+            }
             if (s_clear_frames_remaining > 0U) {
                 s_clear_frames_remaining--;
+                if (s_clear_frames_remaining == 0U) {
+                    s_trap_clear_pending = false;
+                    s_slif_clear_pending = false;
+                }
             }
         }
     } else {
@@ -1097,6 +1389,21 @@ void hud_nav_tick_100ms(void) {
     if (send_clu14) {
         can_send(HUD_NAV_TARGET_BUS, &clu14_frame, pdMS_TO_TICKS(10));
     }
+    if (send_trap) {
+        can_send(HUD_NAV_TARGET_BUS, &trap_frame, pdMS_TO_TICKS(10));
+    }
+    if (send_warn_dist) {
+        can_send(HUD_NAV_TARGET_BUS, &warn_dist_frame, pdMS_TO_TICKS(10));
+    }
+    if (send_slif) {
+        can_send(HUD_NAV_TARGET_BUS, &slif_frame, pdMS_TO_TICKS(10));
+    }
+    if (send_bluelight) {
+        can_send(HUD_NAV_TARGET_BUS, &bluelight_frame, pdMS_TO_TICKS(10));
+    }
+    if (send_weather) {
+        can_send(HUD_NAV_TARGET_BUS, &weather_frame, pdMS_TO_TICKS(10));
+    }
 
     // Service ISO-TP transfers AFTER periodic 0x4CC/0x4E8/0x63E/0x640/0x642 frames are on the bus
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(5)) == pdTRUE) {
@@ -1149,6 +1456,14 @@ void hud_nav_rx(const twai_message_t *msg, can_bus_t rx_bus) {
                    msg->data_length_code >= 8U &&
                    (!can_is_mitm_bridge_active() || rx_bus == HUD_NAV_SOURCE_BUS)) {
             memcpy(s_last_4d8_data, msg->data, sizeof(s_last_4d8_data));
+        } else if (msg->identifier == HUD_NAV_EGMP_BLUELIGHT_ID &&
+                   msg->data_length_code >= 8U &&
+                   (!can_is_mitm_bridge_active() || rx_bus == HUD_NAV_SOURCE_BUS)) {
+            memcpy(s_last_63f_data, msg->data, sizeof(s_last_63f_data));
+        } else if (msg->identifier == HUD_NAV_EGMP_WEATHER_ID &&
+                   msg->data_length_code >= 8U &&
+                   (!can_is_mitm_bridge_active() || rx_bus == HUD_NAV_SOURCE_BUS)) {
+            memcpy(s_last_643_data, msg->data, sizeof(s_last_643_data));
         }
     }
 
@@ -1171,6 +1486,32 @@ fwd_result_t hud_nav_fwd(twai_message_t *msg, can_bus_t fwd_bus) {
         s_factory_route_last_us = esp_timer_get_time();
     }
 
+    // Standalone MITM in-place patching for 0x63F (HU_CLU_BlueLight) & 0x643 (HU_WeatherInfo)
+    if (s_platform == HUD_PLATFORM_EGMP_CANFD && fwd_bus == HUD_NAV_TARGET_BUS) {
+        if (s_bluelight_override &&
+            msg->identifier == HUD_NAV_EGMP_BLUELIGHT_ID &&
+            msg->data_length_code >= 8U) {
+            uint8_t prev_b1 = msg->data[1];
+            uint8_t prev_b3 = msg->data[3];
+            patch_egmp_bluelight_0x63f(msg->data, s_bluelight_state, s_bluelight_level);
+            s_last_63f_bridged_us = esp_timer_get_time();
+            return (msg->data[1] != prev_b1 || msg->data[3] != prev_b3) ? FWD_MODIFIED : FWD_PASSTHROUGH;
+        }
+        if (s_weather_override &&
+            msg->identifier == HUD_NAV_EGMP_WEATHER_ID &&
+            msg->data_length_code >= 8U) {
+            uint8_t patched[8];
+            encode_egmp_weather_0x643(s_weather_type, s_weather_type_new, s_weather_precip,
+                                      s_weather_hour_override, s_weather_min_override, patched);
+            s_last_643_bridged_us = esp_timer_get_time();
+            if (memcmp(msg->data, patched, 8U) != 0) {
+                memcpy(msg->data, patched, 8U);
+                return FWD_MODIFIED;
+            }
+            return FWD_PASSTHROUGH;
+        }
+    }
+
     if (!s_nav_active && s_clear_frames_remaining == 0U &&
         s_pending_street_mask == 0U && s_pending_clear_street_mask == 0U &&
         s_pending_lane_mask == 0U && !isotp_tx_busy(&s_nav_isotp)) {
@@ -1189,6 +1530,17 @@ fwd_result_t hud_nav_fwd(twai_message_t *msg, can_bus_t fwd_bus) {
                 msg->identifier == HUD_NAV_EGMP_TEXT_HUD_TX_ID ||
                 msg->identifier == HUD_NAV_EGMP_LANE_CLU_TX_ID ||
                 msg->identifier == HUD_NAV_EGMP_LANE_HUD_TX_ID) {
+                return FWD_BLOCK;
+            }
+            // Suppress factory 0x4E7 / 0x641 only when third-party speed camera / hazard alerts are active
+            if ((s_trap_override_active || s_trap_clear_pending) &&
+                (msg->identifier == HUD_NAV_EGMP_TRAP_ID ||
+                 msg->identifier == HUD_NAV_EGMP_WARN_DIST_ID)) {
+                return FWD_BLOCK;
+            }
+            // Suppress factory 0x4A3 only when third-party SLIF speed limit override is active
+            if ((s_slif_override_active || s_slif_clear_pending) &&
+                msg->identifier == HUD_NAV_EGMP_SLIF_ID) {
                 return FWD_BLOCK;
             }
             // Patch 0x4F2 (All_HU_CLU_PE_05) HU_NaviStatus (D2[5:4] = 0x10; D3 0xCD -> 0xDD) in-place
@@ -1272,6 +1624,10 @@ bool hud_nav_update(const hud_nav_instruction_t *instr) {
     s_current_instruction.street_name = s_active_street_name;
     s_nav_active = true;
     s_clear_frames_remaining = 0U;
+    s_trap_override_active = instruction_has_trap_override(instr);
+    s_slif_override_active = instruction_has_slif_override(instr);
+    s_trap_clear_pending = false;
+    s_slif_clear_pending = false;
     if (!was_active) {
         s_active_tbt_ticks = 0U;
         s_street_clu_acked = false;
@@ -1354,6 +1710,10 @@ void hud_nav_clear(void) {
             s_nav_active = false;
             s_clear_frames_remaining = HUD_CLEAR_FRAME_COUNT;
             s_active_tbt_ticks = 0U;
+            s_trap_clear_pending = s_trap_override_active;
+            s_slif_clear_pending = s_slif_override_active;
+            s_trap_override_active = false;
+            s_slif_override_active = false;
             memset(&s_current_instruction, 0, sizeof(s_current_instruction));
             s_active_street_name[0] = '\0';
             s_pending_street_name[0] = '\0';
@@ -1384,4 +1744,64 @@ void hud_nav_clear(void) {
         }
         xSemaphoreGive(s_lock);
     }
+}
+
+void hud_nav_set_blue_light(bool enable_override, int8_t state, int8_t level) {
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        if (state >= 0) {
+            s_bluelight_state = (uint8_t)(state & 0x03);
+        }
+        if (level >= 0) {
+            s_bluelight_level = (uint8_t)(level & 0x0F);
+        }
+        s_bluelight_override = enable_override;
+        s_bluelight_kick_pending = true;
+        xSemaphoreGive(s_lock);
+    } else {
+        if (state >= 0) s_bluelight_state = (uint8_t)(state & 0x03);
+        if (level >= 0) s_bluelight_level = (uint8_t)(level & 0x0F);
+        s_bluelight_override = enable_override;
+        s_bluelight_kick_pending = true;
+    }
+    ESP_LOGI(TAG, "Cluster Blue Light 0x63F override=%s state=%u level=%u",
+             enable_override ? "on" : "auto", (unsigned)s_bluelight_state, (unsigned)s_bluelight_level);
+}
+
+void hud_nav_set_weather_theme(bool enable_override, uint8_t weather_type, uint8_t weather_type_new,
+                               uint16_t precipitation, int8_t hour_override, int8_t minute_override) {
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(20)) == pdTRUE) {
+        s_weather_type = (uint8_t)(weather_type & 0x0FU);
+        s_weather_type_new = (uint8_t)(weather_type_new & 0x0FU);
+        s_weather_precip = (uint16_t)(precipitation & 0x03FFU);
+        s_weather_hour_override = (hour_override >= 0 && hour_override <= 23) ? hour_override : -1;
+        s_weather_min_override = (minute_override >= 0 && minute_override <= 59) ? minute_override : -1;
+        s_weather_override = enable_override;
+        s_weather_kick_pending = true;
+        xSemaphoreGive(s_lock);
+    } else {
+        s_weather_type = (uint8_t)(weather_type & 0x0FU);
+        s_weather_type_new = (uint8_t)(weather_type_new & 0x0FU);
+        s_weather_precip = (uint16_t)(precipitation & 0x03FFU);
+        s_weather_hour_override = (hour_override >= 0 && hour_override <= 23) ? hour_override : -1;
+        s_weather_min_override = (minute_override >= 0 && minute_override <= 59) ? minute_override : -1;
+        s_weather_override = enable_override;
+        s_weather_kick_pending = true;
+    }
+    ESP_LOGI(TAG, "Cluster Weather 0x643 override=%s type=%u new=%u precip=%u time=%d:%d",
+             enable_override ? "on" : "auto", (unsigned)s_weather_type, (unsigned)s_weather_type_new,
+             (unsigned)s_weather_precip, (int)s_weather_hour_override, (int)s_weather_min_override);
+}
+
+void hud_nav_get_cluster_display_state(hud_cluster_display_state_t *out_state) {
+    if (!out_state) return;
+    memset(out_state, 0, sizeof(*out_state));
+    out_state->blue_light_override = s_bluelight_override;
+    out_state->blue_light_state = s_bluelight_state;
+    out_state->blue_light_level = s_bluelight_level;
+    out_state->weather_override = s_weather_override;
+    out_state->weather_type = s_weather_type;
+    out_state->weather_type_new = s_weather_type_new;
+    out_state->precipitation = s_weather_precip;
+    out_state->hour_override = s_weather_hour_override;
+    out_state->minute_override = s_weather_min_override;
 }

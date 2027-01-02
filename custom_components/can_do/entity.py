@@ -143,10 +143,16 @@ class CanDoEntity(Entity):
             listen_ids.update(["vbat", "cond_aux_12v_battery", "0x1cf", "0x2fc"])
         if cid == "ev_distance_to_empty":
             listen_ids.update(["0x2b7", "0x200"])
+        if cid in ("ev_trip_efficiency", "ev_accumulated_efficiency"):
+            listen_ids.update(["0x2ff", "0x226"])
         if cid == "vehicle_date":
             listen_ids.update(["0x4f0", "0x4eb", "vehicle_date"])
         if cid == "remote_charging_tmu":
             listen_ids.update(["0x326", "cond_charging"])
+        if cid == "ev_departure_schedule_2":
+            listen_ids.update(["0x2ab", "0x2ac"])
+        if cid == "ev_scheduled_climate_target_temp":
+            listen_ids.update(["0x2ac", "0x2ad"])
 
         if "bms" in cid:
             bms_alias_map = {

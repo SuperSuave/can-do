@@ -23,6 +23,11 @@ from homeassistant.const import (
 )
 
 try:
+    from homeassistant.const import UnitOfEnergy
+except ImportError:  # pragma: no cover - minimal unit-test stubs
+    UnitOfEnergy = None  # type: ignore[assignment]
+
+try:
     from homeassistant.const import UnitOfPressure
 except ImportError:  # pragma: no cover - minimal unit-test stubs
     UnitOfPressure = None  # type: ignore[assignment]
@@ -37,8 +42,13 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .can_utils import (
+    convert_ev_efficiency,
     decode_charging_power_kw,
+    decode_departure_schedule,
+    decode_ev_efficiency,
+    decode_off_peak_window,
     decode_outdoor_temperature_c,
+    decode_scheduled_climate_temp,
     option_matches,
     resolve_effective_mask,
 )
@@ -63,6 +73,7 @@ _UNIT_BAR = getattr(UnitOfPressure, "BAR", "bar") if UnitOfPressure is not None 
 _UNIT_PSI = getattr(UnitOfPressure, "PSI", "psi") if UnitOfPressure is not None else "psi"
 _UNIT_KPA = getattr(UnitOfPressure, "KPA", "kPa") if UnitOfPressure is not None else "kPa"
 _UNIT_WATT = getattr(UnitOfPower, "WATT", "W")
+_UNIT_KWH = getattr(UnitOfEnergy, "KILO_WATT_HOUR", "kWh") if UnitOfEnergy is not None else "kWh"
 
 _DEVICE_CLASS_MAP: dict[str, Any] = {
     "speed": getattr(SensorDeviceClass, "SPEED", "speed"),
@@ -115,6 +126,8 @@ def _resolve_unit_and_device_class(unit_str: str) -> tuple[Any, Any]:
         return _UNIT_PSI, _DEVICE_CLASS_MAP["pressure"]
     if ul == "kpa":
         return _UNIT_KPA, _DEVICE_CLASS_MAP["pressure"]
+    if ul == "kwh":
+        return _UNIT_KWH, _DEVICE_CLASS_MAP["energy"]
     if ul == "kw":
         return UnitOfPower.KILO_WATT, _DEVICE_CLASS_MAP["power"]
     if ul == "w":
@@ -543,6 +556,21 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
             if resolved_unit is not None:
                 self._attr_native_unit_of_measurement = resolved_unit
 
+            if cid in ("ev_trip_efficiency", "ev_accumulated_efficiency"):
+                units = getattr(getattr(coordinator.hass, "config", None), "units", None)
+                is_imperial = (
+                    getattr(units, "length_unit", None) == UnitOfLength.MILES
+                    or getattr(units, "temperature_unit", None) == UnitOfTemperature.FAHRENHEIT
+                )
+                self._attr_native_unit_of_measurement = "mi/kWh" if is_imperial else "km/kWh"
+                self._attr_state_class = SensorStateClass.MEASUREMENT
+
+            if cid == "ev_scheduled_climate_target_temp":
+                units = getattr(getattr(coordinator.hass, "config", None), "units", None)
+                is_f = getattr(units, "temperature_unit", None) == UnitOfTemperature.FAHRENHEIT
+                self._attr_native_unit_of_measurement = UnitOfTemperature.FAHRENHEIT if is_f else UnitOfTemperature.CELSIUS
+                self._attr_device_class = SensorDeviceClass.TEMPERATURE
+
     def _match_discrete_options(self, payload: list[int]) -> str | None:
         """Match raw CAN payload against catalog option conditions or evaluate rules."""
         for opt in self.command.get("options", []):
@@ -618,7 +646,7 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
             return self._last_native_val
 
         is_charging_power = (
-            "charging_power" in cid
+            ("charging_power" in cid and (not self.state_can_id or self.state_can_id.lower() in ("0x30e", "0x258", "0x259")))
             or (bool(self.state_can_id) and self.state_can_id.lower() in ("0x30e", "0x258", "0x259"))
         )
         if is_charging_power:
@@ -931,6 +959,51 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                         return round(dte_km * 0.621371192, 1)
                     return dte_km
 
+        if cid in ("ev_trip_efficiency", "ev_accumulated_efficiency"):
+            target_unit = str(getattr(self, "_attr_native_unit_of_measurement", None) or "km/kWh")
+            kind = "accumulated" if cid == "ev_accumulated_efficiency" else "trip"
+            p_2ff = self.coordinator.get_can_payload("0x2ff")
+            p_226 = self.coordinator.get_can_payload("0x226")
+            decoded_eff, _, _ = decode_ev_efficiency(p_2ff, p_226, kind=kind, target_unit=target_unit)
+            if decoded_eff is not None:
+                return decoded_eff
+            if isinstance(payload, str):
+                m = re.match(
+                    r"^\s*(\d+(?:\.\d+)?)\s*(mi/kwh|km/kwh|kwh/100km)\s*$",
+                    payload.strip(),
+                    re.IGNORECASE,
+                )
+                if m:
+                    converted = convert_ev_efficiency(float(m.group(1)), m.group(2), target_unit)
+                    if converted is not None:
+                        return converted
+            return self._last_native_val
+
+        if cid == "ev_departure_schedule_1":
+            decoded = decode_departure_schedule(self.coordinator.get_can_payload("0x2ab"), slot=1)
+            return decoded if decoded is not None else self._last_native_val
+
+        if cid == "ev_departure_schedule_2":
+            decoded = decode_departure_schedule(
+                self.coordinator.get_can_payload("0x2ab"),
+                self.coordinator.get_can_payload("0x2ac"),
+                slot=2,
+            )
+            return decoded if decoded is not None else self._last_native_val
+
+        if cid == "ev_off_peak_window":
+            decoded = decode_off_peak_window(self.coordinator.get_can_payload("0x2ac"))
+            return decoded if decoded is not None else self._last_native_val
+
+        if cid == "ev_scheduled_climate_target_temp":
+            target_unit = str(getattr(self, "_attr_native_unit_of_measurement", None) or "°C")
+            decoded = decode_scheduled_climate_temp(
+                self.coordinator.get_can_payload("0x2ac"),
+                self.coordinator.get_can_payload("0x2ad"),
+                target_unit=target_unit,
+            )
+            return decoded if decoded is not None else self._last_native_val
+
         if not payload and payload != 0:
             return self._last_native_val
 
@@ -1043,6 +1116,64 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                 lvl = (payload[5] >> 3) & 0x1F
                 if 1 <= lvl <= 21:
                     return int(lvl)
+            return self._last_native_val
+
+        # 1D2. Navigation Speed Limit (0x4A3 SLIF_INFO: B1=speedLimit, B0:0xC0=spdUnit)
+        if cid == "nav_speed_limit" or (self.state_can_id and self.state_can_id.lower() == "0x4a3"):
+            if len(payload) >= 2:
+                spd = payload[1]
+                if spd == 0xFF or spd == 0:
+                    return "None"
+                unit_bits = (payload[0] >> 6) & 0x03
+                unit_str = "mph" if unit_bits == 1 else "km/h"
+                return f"{spd} {unit_str}"
+            return self._last_native_val
+
+        # 1D3. Default Border Speed Limits (0x4A4 ISLW_INFO: B0=motorway, B1=country, B2=town)
+        if cid == "nav_border_speed_limits" or (self.state_can_id and self.state_can_id.lower() == "0x4a4"):
+            if len(payload) >= 3:
+                parts = []
+                if payload[0] != 0xFF:
+                    parts.append(f"Motorway {payload[0]}")
+                if payload[1] != 0xFF:
+                    parts.append(f"Rural {payload[1]}")
+                if payload[2] != 0xFF:
+                    parts.append(f"Town {payload[2]}")
+                return " / ".join(parts) if parts else "None"
+            return self._last_native_val
+
+        # 1D4. Speed Camera & Hazard Alert (0x4E7 TBT_TRAP_INFO + ISLA_ADD_C)
+        if cid == "nav_speed_camera_alert" or (self.state_can_id and self.state_can_id.lower() == "0x4e7"):
+            if len(payload) >= 8:
+                cam = ((payload[0] >> 4) & 0x0F) | ((payload[1] & 0x0F) << 4)
+                wz = (payload[3] >> 4) & 0x0F
+                cw = payload[4] & 0x0F
+                spd = payload[7]
+                alerts = []
+                if cam != 0xFF and cam != 0:
+                    alerts.append(f"Camera #{cam} ({spd})" if spd else f"Camera #{cam}")
+                if wz != 0x0F and wz != 0:
+                    wz_names = {1: "Black Spot", 4: "Falling Rocks"}
+                    alerts.append(wz_names.get(wz, f"Hazard #{wz}"))
+                if cw in (1, 2, 3, 4):
+                    cw_names = {1: "Right Curve", 2: "Left Curve", 3: "Right Cont Curve", 4: "Left Cont Curve"}
+                    alerts.append(cw_names[cw])
+                return " · ".join(alerts) if alerts else "None"
+            return self._last_native_val
+
+        # 1D5. Speed Camera / Hazard Countdown Distance (0x641 WARN_DIST)
+        if cid == "nav_hazard_distance" or (self.state_can_id and self.state_can_id.lower() == "0x641"):
+            if len(payload) >= 3:
+                dist_int = payload[0] | (payload[1] << 8)
+                if dist_int == 0xFFFF:
+                    return "Hidden"
+                unit = payload[2] & 0x0F
+                tenths = (payload[2] >> 4) & 0x0F
+                unit_map = {0: "m", 1: "km", 2: "mi", 3: "ft"}
+                unit_str = unit_map.get(unit, "m")
+                if unit in (1, 2) and tenths <= 9:
+                    return f"{dist_int}.{tenths} {unit_str}"
+                return f"{dist_int} {unit_str}"
             return self._last_native_val
 
         # 1E2. BMS Cell Extremes Voltage (0x2FB primary: D7=Min, D8=Max * 0.02V; legacy fallback 0x5D6 D1=Max)
@@ -1214,6 +1345,8 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
         if (
             self.command.get("type") == "linear_scale"
             or "min" in net
+            or "factor" in net
+            or "offset" in net
             or (byte_len == 2 and "state_byte" in net)
         ):
             raw = decode_can_uint(
@@ -1224,13 +1357,25 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                 mask=net.get("state_mask"),
             )
             if raw is not None:
+                bit_shift = net.get("bit_shift")
+                if isinstance(bit_shift, int) and bit_shift > 0:
+                    raw >>= bit_shift
+                if net.get("signed"):
+                    bit_width = 16 if byte_len == 2 else 8
+                    sign_bit = 1 << (bit_width - 1)
+                    if raw >= sign_bit:
+                        raw -= 1 << bit_width
+                max_valid = net.get("max_valid")
+                if max_valid is not None and raw > max_valid:
+                    return self._last_native_val
                 if "factor" in net or "offset" in net:
                     factor = float(net.get("factor", 1))
                     offset = float(net.get("offset", 0))
                     val = raw * factor + offset
                     if factor == 1.0 and offset == 0.0:
                         return int(raw)
-                    return round(val, 2)
+                    precision = 3 if (factor != 0.0 and abs(factor) < 0.01) else 2
+                    return round(val, precision)
                 if self.command.get("type") == "linear_scale" or "min" in net:
                     default_max = 65535 if byte_len == 2 else 255
                     min_val = net.get("min", 0)
@@ -1438,7 +1583,10 @@ class CanDoSensorEntity(CanDoEntity, SensorEntity):
                     if raw_est is not None and 0 < raw_est < 0xFFFF:
                         attrs["estimated_minutes"] = raw_est
 
-        if "charging_power" in cid or (self.state_can_id and self.state_can_id.lower() in ("0x30e", "0x258", "0x259")):
+        if (
+            ("charging_power" in cid and (not self.state_can_id or self.state_can_id.lower() in ("0x30e", "0x258", "0x259")))
+            or (self.state_can_id and self.state_can_id.lower() in ("0x30e", "0x258", "0x259"))
+        ):
             p_258 = self.coordinator.get_can_payload("0x258")
             p_259 = self.coordinator.get_can_payload("0x259")
             if isinstance(p_258, list) and len(p_258) >= 3:

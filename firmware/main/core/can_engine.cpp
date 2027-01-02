@@ -3485,19 +3485,21 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
         }
 
         if (step.type == ActionType::TRACK_POPUP) {
-            mitm_arm_entity("cluster_track_popup_message", step.hold_ms);
+            track_popup_style_t style = track_popup_parse_style(step.popup_style.c_str());
+            uint32_t arm_ms = step.hold_ms + (style != TRACK_POPUP_STYLE_MEDIA ? 1000U : 0U);
+            mitm_arm_entity("cluster_track_popup_message", arm_ms);
             const std::string& txt = !step.popup_text.empty() ? step.popup_text : step.popup_message;
             if (!txt.empty()) {
                 int32_t hold_ms = static_cast<int32_t>(step.hold_ms);
                 const char* sub = step.popup_subtitle.empty() ? nullptr : step.popup_subtitle.c_str();
                 if (step.popup_level == "none" || step.popup_level == "raw" || step.popup_level == "plain") {
-                    track_popup_show_2line(txt.c_str(), sub, hold_ms);
+                    track_popup_show_styled(style, txt.c_str(), sub, hold_ms);
                 } else if (step.popup_level == "warning") {
-                    track_popup_show_warning_2line(txt.c_str(), sub, hold_ms);
+                    track_popup_show_warning_styled(style, txt.c_str(), sub, hold_ms);
                 } else if (step.popup_level == "error" || step.popup_level == "critical") {
-                    track_popup_show_error_2line(txt.c_str(), sub, hold_ms);
+                    track_popup_show_error_styled(style, txt.c_str(), sub, hold_ms);
                 } else {
-                    track_popup_show_info_2line(txt.c_str(), sub, hold_ms);
+                    track_popup_show_info_styled(style, txt.c_str(), sub, hold_ms);
                 }
             }
             if (ctx.trace_session) {
@@ -3563,6 +3565,11 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
             } else {
                 mitm_arm_entity("hud_turn_by_turn_maneuver");
                 hud_nav_instruction_t instr = {};
+                instr.warn_distance_meters = 0xFFFF;
+                instr.popup_distance_meters = 0xFFFF;
+                instr.camera_alert_type = 0xFF;
+                instr.warning_zone = 0x0F;
+                instr.curve_warning = 0x0F;
                 instr.icon = (hud_maneuver_icon_t)step.nav_icon;
                 instr.direction_deg = step.nav_direction_deg;
                 instr.distance_meters = step.nav_distance_meters;
@@ -4685,6 +4692,61 @@ bool queue_entity_command(const std::string& entity_id, const std::string& comma
         ambient_anim_stop();
     }
 
+    // Bit-preserving MITM hooks for decoded M-CAN Cluster Display frames (0x63F Blue Light & 0x643 Weather)
+    if (entity.id == "cluster_blue_light_filter" || entity.id == "cluster_blue_light_level") {
+        if (cmd_lower.find("auto") != std::string::npos) {
+            hud_nav_set_blue_light(false, -1, -1);
+        } else if (entity.id == "cluster_blue_light_filter") {
+            const int8_t st = (cmd_lower == "on" || cmd_lower == "1" || cmd_lower == "true" ||
+                               (matched_opt && (matched_opt->match_payload[3] & 0x0C) == 0x04)) ? 1 : 0;
+            hud_nav_set_blue_light(true, st, -1);
+        } else {
+            int lvl = -1;
+            for (const char* p = cmd_lower.c_str(); *p; ++p) {
+                if (*p >= '0' && *p <= '9') {
+                    lvl = atoi(p);
+                    break;
+                }
+            }
+            if (lvl < 0 && matched_opt) {
+                lvl = (matched_opt->match_payload[1] >> 4) & 0x0F;
+            }
+            if (lvl < 0) lvl = 0;
+            if (lvl > 15) lvl = 15;
+            hud_nav_set_blue_light(true, -1, static_cast<int8_t>(lvl));
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_catalog_mutex);
+            for (auto& cat_ent : global_catalog) {
+                if (cat_ent.id == entity.id) {
+                    cat_ent.current_state = matched_opt->label;
+                    break;
+                }
+            }
+        }
+        return true;
+    }
+
+    if (entity.id == "cluster_weather_theme") {
+        if (cmd_lower.find("auto") != std::string::npos) {
+            hud_nav_set_weather_theme(false, 0, 0, 0, -1, -1);
+        } else {
+            const uint8_t wt = static_cast<uint8_t>((matched_opt->match_payload[1] & 0x3C) >> 2);
+            const uint16_t precip = (wt == 3U || wt == 4U || wt == 6U) ? 50U : 0U;
+            hud_nav_set_weather_theme(true, wt, wt, precip, -1, -1);
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_catalog_mutex);
+            for (auto& cat_ent : global_catalog) {
+                if (cat_ent.id == entity.id) {
+                    cat_ent.current_state = matched_opt->label;
+                    break;
+                }
+            }
+        }
+        return true;
+    }
+
     uint32_t cid = entity.action_can_id ? entity.action_can_id : entity.state_can_id;
     mitm_arm_entity(entity.id);
     bool ok = queue_action_steps(cid, entity.delay_ms, catalog_steps_to_action_steps(matched_opt->steps), entity.id);
@@ -5485,6 +5547,57 @@ void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t
                 snprintf(dte_buf, sizeof(dte_buf), "%u", (unsigned)dte_km);
                 emit_live_entity_state_throttled("ev_distance_to_empty", dte_buf, now_ms, 500);
             }
+        }
+    }
+
+    // Passive E-GMP EV Trip & Accumulated Average Efficiency (0x2FF) + Cluster Unit (0x226 D8:0x03 CLU_AVGFCU)
+    if ((identifier == 0x226 && data_length_code >= 8) || (identifier == 0x2FF && data_length_code >= 7)) {
+        static int8_t s_clu_avgfcu = -1; // 0=km/kWh, 1=kWh/100km, 2/3=mi/kWh
+        static bool s_has_2ff = false;
+        static uint16_t s_trip_raw = 0;
+        static uint8_t s_trip_digit = 0;
+        static uint16_t s_acc_raw = 0;
+        static uint8_t s_acc_digit = 0;
+        static int s_last_trip_key = -1;
+        static int s_last_acc_key = -1;
+
+        bool unit_changed = false;
+        if (identifier == 0x226) {
+            int8_t u = (int8_t)(data[7] & 0x03);
+            if (u != s_clu_avgfcu) {
+                s_clu_avgfcu = u;
+                unit_changed = true;
+            }
+        } else {
+            s_trip_digit = (data[3] >> 2) & 0x03;
+            s_trip_raw = (uint16_t)((data[3] >> 4) & 0x0F) | (uint16_t)((data[4] & 0x3F) << 4);
+            s_acc_digit = data[5] & 0x03;
+            s_acc_raw = (uint16_t)((data[5] >> 2) & 0x3F) | (uint16_t)((data[6] & 0x0F) << 6);
+            s_has_2ff = true;
+        }
+
+        if (s_has_2ff && s_clu_avgfcu >= 0 && (identifier == 0x2FF || unit_changed)) {
+            const char* unit_str = (s_clu_avgfcu == 0) ? "km/kWh"
+                                 : (s_clu_avgfcu == 1) ? "kWh/100km"
+                                                       : "mi/kWh";
+            auto emit_eff = [&](const char* entity_id, uint16_t raw, uint8_t digit, int& last_key) {
+                if (raw == 0 || raw == 0x3FF) return; // 0 = empty, 1023 = invalid sentinel
+                uint16_t clamped = (raw > 999) ? 999 : raw;
+                bool is_int_scale = (digit == 1);
+                int key = ((int)s_clu_avgfcu << 12) | ((is_int_scale ? 1 : 0) << 10) | (int)clamped;
+                if (key != last_key) {
+                    last_key = key;
+                    char ebuf[24];
+                    if (is_int_scale) {
+                        snprintf(ebuf, sizeof(ebuf), "%u %s", (unsigned)clamped, unit_str);
+                    } else {
+                        snprintf(ebuf, sizeof(ebuf), "%.1f %s", clamped * 0.1f, unit_str);
+                    }
+                    emit_live_entity_state_throttled(entity_id, ebuf, now_ms, 500);
+                }
+            };
+            emit_eff("ev_trip_efficiency", s_trip_raw, s_trip_digit, s_last_trip_key);
+            emit_eff("ev_accumulated_efficiency", s_acc_raw, s_acc_digit, s_last_acc_key);
         }
     }
 
@@ -6477,7 +6590,6 @@ void can_rx_task(void* arg) {
                     case 0x130: // Steering angle
                     case 0x152: // BMS Battery telemetry
                     case 0x1AC: // Cluster speed and info
-                    case 0x226: // Shifter / Gear status
                     case 0x2AD: // Throttle & brake pedal
                     case 0x30E: // VCMS Live EV Charging Power (Byte 7 is rolling counter)
                     case 0x31B: // Climate blower fan & airflow
@@ -6486,9 +6598,14 @@ void can_rx_task(void* arg) {
                     case 0x4CE: // Head unit media & cluster popup
                         mask_out[7] = 0x00;
                         break;
+                    case 0x226: // Shifter / Gear status + CLU_AVGFCU efficiency unit in D8:0x03
+                        mask_out[7] = 0x03;
+                        break;
                     // E-GMP AUTOSAR frames carrying CRC16 + alive counter in Bytes 0-2 (D1-D3):
                     case 0x151: // BMS_10_100ms_1 (AC/DC limits, V2L min limit)
+                    case 0x2AB: // VCU_04_100ms_1 (Departure 1 & 2 schedules in D4-D8)
                     case 0x2FB: // BMS_02_100ms_1 (cell min/max voltages in D7-D8)
+                    case 0x2FF: // EV Trip & Accumulated Average Efficiency (D4-D7)
                     case 0x30B: // VCMS_02_100ms_1 (charge type / plug state)
                     case 0x321: // VCMS_03_100ms_1 (scheduled departure / SoC)
                     case 0x326: // BMS_06_100ms_1 (charging active flag in D5)

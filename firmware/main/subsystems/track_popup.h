@@ -42,9 +42,26 @@
 #define TRACK_POPUP_HUD_STD_LINE1_WRAP_UNITS    13U
 #define TRACK_POPUP_HUD_AR_LINE1_WRAP_UNITS     20U
 
+// Handsfree Call Popup Modal (0x4CE B0 = 0xE2/0xE4/0xE8, dismiss 0xE6) carries
+// up to 64 UTF-16LE code units (no BOM) per line on both Cluster and HUD:
+//   Cluster Name: 0x6DD (FC 0x6BC), Cluster Number: 0x6DE (FC 0x6BD)
+//   HUD Name:     0x66E (FC 0x69E), HUD Number:     0x66D (FC 0x69D)
+#define TRACK_POPUP_CALL_MAX_CODE_UNITS         64U
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+typedef enum {
+    TRACK_POPUP_STYLE_MEDIA = 0,
+    TRACK_POPUP_STYLE_CALL_INCOMING,  // 0x4CE B0 = 0xE2 (0x71 << 1)
+    TRACK_POPUP_STYLE_CALL_ACTIVE,    // 0x4CE B0 = 0xE4 (0x72 << 1)
+    TRACK_POPUP_STYLE_CALL_OUTGOING,  // 0x4CE B0 = 0xE8 (0x74 << 1)
+} track_popup_style_t;
+
+// Parse a popup style string ("media"/"toast", "call_incoming"/"call",
+// "call_active", "call_outgoing") into track_popup_style_t. Defaults to MEDIA.
+track_popup_style_t track_popup_parse_style(const char *style_str);
 
 typedef enum {
     TRACK_POPUP_OUTCOME_NONE = 0,
@@ -113,6 +130,21 @@ bool track_popup_show_warning_2line(const char *title_utf8, const char *subtitle
                                     int32_t hold_ms);
 bool track_popup_show_error_2line(const char *title_utf8, const char *subtitle_utf8,
                                   int32_t hold_ms);
+
+// Style-aware variants supporting both media OSD toasts (TRACK_POPUP_STYLE_MEDIA)
+// and Handsfree Call Popup modals (TRACK_POPUP_STYLE_CALL_INCOMING / ACTIVE / OUTGOING).
+bool track_popup_show_styled(track_popup_style_t style,
+                             const char *title_utf8, const char *subtitle_utf8,
+                             int32_t hold_ms);
+bool track_popup_show_info_styled(track_popup_style_t style,
+                                  const char *title_utf8, const char *subtitle_utf8,
+                                  int32_t hold_ms);
+bool track_popup_show_warning_styled(track_popup_style_t style,
+                                     const char *title_utf8, const char *subtitle_utf8,
+                                     int32_t hold_ms);
+bool track_popup_show_error_styled(track_popup_style_t style,
+                                   const char *title_utf8, const char *subtitle_utf8,
+                                   int32_t hold_ms);
 
 #ifdef __cplusplus
 }

@@ -51,6 +51,26 @@
 #define TRACK_POPUP_HUD_FOLDER_FC_ID    0x687U
 #define TRACK_POPUP_HUD_2LINE_PAYLOAD_BYTES 128U
 
+// Handsfree Call Popup Modal (Cluster + HUD, inline MITM on 0x4CE B0 = OPSTATE << 1)
+#define TRACK_POPUP_CALL_OPSTATE_INCOMING  0xE2U  // 0x71 << 1
+#define TRACK_POPUP_CALL_OPSTATE_ACTIVE    0xE4U  // 0x72 << 1
+#define TRACK_POPUP_CALL_OPSTATE_ENDED     0xE6U  // 0x73 << 1 (dismiss)
+#define TRACK_POPUP_CALL_OPSTATE_OUTGOING  0xE8U  // 0x74 << 1
+
+#define TRACK_POPUP_CALL_CLU_NAME_TX_ID    0x6DDU
+#define TRACK_POPUP_CALL_CLU_NAME_FC_ID    0x6BCU
+#define TRACK_POPUP_CALL_CLU_NUM_TX_ID     0x6DEU
+#define TRACK_POPUP_CALL_CLU_NUM_FC_ID     0x6BDU
+#define TRACK_POPUP_CALL_HUD_NAME_TX_ID    0x66EU
+#define TRACK_POPUP_CALL_HUD_NAME_FC_ID    0x69EU
+#define TRACK_POPUP_CALL_HUD_NUM_TX_ID     0x66DU
+#define TRACK_POPUP_CALL_HUD_NUM_FC_ID     0x69DU
+
+#define TRACK_POPUP_CALL_TRIGGER_SETTLE_US 100000LL  // ~100 ms after 0x4CE switch
+#define TRACK_POPUP_CALL_DISMISS_HOLD_US   300000LL  // ~300 ms hold on 0xE6 before release
+#define TRACK_POPUP_CALL_MAX_BYTES \
+    (TRACK_POPUP_CALL_MAX_CODE_UNITS * sizeof(utf16_t))
+
 #define TRACK_POPUP_TARGET_BUS (can_get_mitm_vehicle_bus())
 #define TRACK_POPUP_SOURCE_BUS (can_get_mitm_module_bus())
 
@@ -78,11 +98,12 @@
 
 typedef struct {
     size_t size;
-    uint8_t data[TRACK_POPUP_MAX_TEXT_BYTES];
+    uint8_t data[TRACK_POPUP_CALL_MAX_BYTES];
     size_t hud_title_size;
     uint8_t hud_title[TRACK_POPUP_HUD_TITLE_BYTES];
     size_t hud_subtitle_size;
-    uint8_t hud_subtitle[TRACK_POPUP_HUD_SUBTITLE_BYTES];
+    uint8_t hud_subtitle[TRACK_POPUP_CALL_MAX_BYTES];
+    track_popup_style_t style;
     uint8_t beep_count;
     uint32_t hold_ms;
     uint32_t seq;
@@ -101,6 +122,10 @@ typedef enum {
     SEND_STAGE_HUD_2LINE,
     SEND_STAGE_CLUSTER,
     SEND_STAGE_HUD_MIRROR,
+    SEND_STAGE_CALL_CLU_NAME,
+    SEND_STAGE_CALL_CLU_NUM,
+    SEND_STAGE_CALL_HUD_NAME,
+    SEND_STAGE_CALL_HUD_NUM,
 } popup_send_stage_t;
 
 typedef enum {
@@ -314,7 +339,22 @@ static _Atomic uint8_t s_hud_hw_type = 0U;         // 0x660 D3[1:0]: 0=Std, 2=AR
 static _Atomic bool s_hud_av_info_enabled = false; // 0x660 D5[3:2]: 0=Off, 1=On
 static _Atomic uint8_t s_hud_mode_status = 0U;     // 0x661 D0[2:0]: 1=Disabled, 2=Std, 3=AR
 
-static const sm_state_t S_IDLE, S_TRIGGER, S_SENDING, S_HOLD;
+static const sm_state_t S_IDLE, S_TRIGGER, S_SENDING, S_HOLD, S_DISMISS;
+
+static bool is_call_style(track_popup_style_t style) {
+    return style == TRACK_POPUP_STYLE_CALL_INCOMING
+        || style == TRACK_POPUP_STYLE_CALL_ACTIVE
+        || style == TRACK_POPUP_STYLE_CALL_OUTGOING;
+}
+
+static uint8_t call_opstate_byte(track_popup_style_t style) {
+    switch (style) {
+        case TRACK_POPUP_STYLE_CALL_ACTIVE:   return TRACK_POPUP_CALL_OPSTATE_ACTIVE;
+        case TRACK_POPUP_STYLE_CALL_OUTGOING: return TRACK_POPUP_CALL_OPSTATE_OUTGOING;
+        case TRACK_POPUP_STYLE_CALL_INCOMING:
+        default:                              return TRACK_POPUP_CALL_OPSTATE_INCOMING;
+    }
+}
 
 _Static_assert(offsetof(track_popup_t, sm) == 0,
                "sm must be the first track_popup_t field");
@@ -648,6 +688,106 @@ static bool encode_popup_text(const char *prefix, const char *title,
     return out->size > 0U;
 }
 
+// Convert UTF-8 prefix + title + optional subtitle into Handsfree Call Popup
+// UTF-16LE buffers (no BOM, up to 64 code units per line):
+//   - out->data / out->size: Caller Name (Line 1, Cluster 0x6DD + HUD 0x66E)
+//   - out->hud_subtitle / out->hud_subtitle_size: Caller Number (Line 2,
+//     Cluster 0x6DE + HUD 0x66D); 2-byte null clear when empty.
+static bool encode_call_popup_text(const char *prefix, const char *title,
+                                   const char *subtitle,
+                                   track_popup_request_t *out) {
+    if (title == NULL || out == NULL || title[0] == '\0') {
+        return false;
+    }
+    if (prefix == NULL) {
+        prefix = "";
+    }
+
+    const char *line1 = title;
+    size_t line1_len = strlen(title);
+    const char *line2 = (subtitle != NULL && subtitle[0] != '\0') ? subtitle : NULL;
+    size_t line2_len = (line2 != NULL) ? strlen(line2) : 0U;
+
+    if (line2 == NULL) {
+        const char *nl = strchr(title, '\n');
+        if (nl != NULL) {
+            size_t l1 = (size_t)(nl - title);
+            while (l1 > 0U && (title[l1 - 1U] == '\r' || title[l1 - 1U] == ' ')) {
+                l1--;
+            }
+            const char *l2 = nl + 1;
+            while (*l2 == '\r' || *l2 == '\n' || *l2 == ' ') {
+                l2++;
+            }
+            if (l1 > 0U && *l2 != '\0') {
+                line1 = title;
+                line1_len = l1;
+                line2 = l2;
+                line2_len = strlen(l2);
+            }
+        }
+    }
+
+    size_t prefix_len = strlen(prefix);
+    utf16_t prefix_u16[4];
+    size_t prefix_u16_len = 0U;
+    if (prefix_len > 0U) {
+        if (!utf8_slice_to_utf16(prefix, prefix_len, prefix_u16,
+                                 sizeof(prefix_u16) / sizeof(prefix_u16[0]),
+                                 false, &prefix_u16_len)) {
+            return false;
+        }
+    }
+
+    utf16_t l1_u16[TRACK_POPUP_CALL_MAX_CODE_UNITS];
+    size_t l1_u16_len = 0U;
+    if (!utf8_slice_to_utf16(line1, line1_len, l1_u16,
+                             TRACK_POPUP_CALL_MAX_CODE_UNITS,
+                             true, &l1_u16_len)) {
+        return false;
+    }
+
+    utf16_t full_l1[TRACK_POPUP_CALL_MAX_CODE_UNITS];
+    size_t full_l1_len = 0U;
+    for (size_t i = 0U;
+            i < prefix_u16_len && full_l1_len < TRACK_POPUP_CALL_MAX_CODE_UNITS;
+            i++) {
+        full_l1[full_l1_len++] = prefix_u16[i];
+    }
+    size_t copy_l1 = clamp_utf16_units(
+        l1_u16, l1_u16_len, TRACK_POPUP_CALL_MAX_CODE_UNITS - full_l1_len);
+    for (size_t i = 0U; i < copy_l1; i++) {
+        full_l1[full_l1_len++] = l1_u16[i];
+    }
+    out->size = write_utf16le(full_l1, full_l1_len, out->data);
+    if (out->size == 0U) {
+        return false;
+    }
+
+    if (line2 != NULL && line2_len > 0U) {
+        utf16_t l2_u16[TRACK_POPUP_CALL_MAX_CODE_UNITS];
+        size_t l2_u16_len = 0U;
+        if (utf8_slice_to_utf16(line2, line2_len, l2_u16,
+                                TRACK_POPUP_CALL_MAX_CODE_UNITS,
+                                true, &l2_u16_len) && l2_u16_len > 0U) {
+            out->hud_subtitle_size = write_utf16le(l2_u16, l2_u16_len,
+                                                   out->hud_subtitle);
+        } else {
+            out->hud_subtitle[0] = 0x00U;
+            out->hud_subtitle[1] = 0x00U;
+            out->hud_subtitle_size = 2U;
+        }
+    } else {
+        // Send 2-byte UTF-16LE null clear so stale Line 2 text does not persist
+        out->hud_subtitle[0] = 0x00U;
+        out->hud_subtitle[1] = 0x00U;
+        out->hud_subtitle_size = 2U;
+    }
+
+    out->hud_title_size = 0U;
+    return true;
+}
+
 // ********************* shared state helpers *********************
 
 static const char *result_name(isotp_tx_result_t result) {
@@ -677,7 +817,7 @@ static bool transport_for_media_type(uint8_t media_type,
     return true;
 }
 
-static bool hud_is_av_available_at(int64_t now_us) {
+static bool hud_is_enabled_at(int64_t now_us) {
     int64_t seen_660 = atomic_load_explicit(&s_hud_660_seen_us, memory_order_relaxed);
     int64_t seen_661 = atomic_load_explicit(&s_hud_661_seen_us, memory_order_relaxed);
     bool has_660 = seen_660 > 0 && (now_us - seen_660) <= TRACK_POPUP_HUD_FRESHNESS_US;
@@ -688,15 +828,21 @@ static bool hud_is_av_available_at(int64_t now_us) {
     if (has_661) {
         uint8_t mode = atomic_load_explicit(&s_hud_mode_status, memory_order_relaxed);
         // 1 = Disabled, 2 = Standard, 3 = Augmented Reality (AR)
-        if (mode != 2U && mode != 3U) {
-            return false;
-        }
-    } else {
-        uint8_t en = atomic_load_explicit(&s_hud_enable_status, memory_order_relaxed);
-        if (en != 1U && en != 3U) {
-            return false;
-        }
+        return mode == 2U || mode == 3U;
     }
+    uint8_t en = atomic_load_explicit(&s_hud_enable_status, memory_order_relaxed);
+    if (en != 1U && en != 3U) {
+        return false;
+    }
+    return true;
+}
+
+static bool hud_is_av_available_at(int64_t now_us) {
+    if (!hud_is_enabled_at(now_us)) {
+        return false;
+    }
+    int64_t seen_660 = atomic_load_explicit(&s_hud_660_seen_us, memory_order_relaxed);
+    bool has_660 = seen_660 > 0 && (now_us - seen_660) <= TRACK_POPUP_HUD_FRESHNESS_US;
     if (has_660 && !atomic_load_explicit(&s_hud_av_info_enabled, memory_order_relaxed)) {
         return false;
     }
@@ -710,6 +856,12 @@ static bool is_media_frame(const twai_message_t *msg, can_bus_t fwd_bus) {
 }
 
 static bool is_owned_tx_id(const track_popup_t *service, uint32_t can_id) {
+    if (is_call_style(service->pending_request.style)) {
+        return can_id == TRACK_POPUP_CALL_CLU_NAME_TX_ID
+            || can_id == TRACK_POPUP_CALL_CLU_NUM_TX_ID
+            || can_id == TRACK_POPUP_CALL_HUD_NAME_TX_ID
+            || can_id == TRACK_POPUP_CALL_HUD_NUM_TX_ID;
+    }
     return can_id == service->active_transport.tx_id
         || (service->active_transport.hud_tx_id != 0U
             && can_id == service->active_transport.hud_tx_id)
@@ -718,6 +870,12 @@ static bool is_owned_tx_id(const track_popup_t *service, uint32_t can_id) {
 }
 
 static bool is_owned_fc_id(const track_popup_t *service, uint32_t can_id) {
+    if (is_call_style(service->pending_request.style)) {
+        return can_id == TRACK_POPUP_CALL_CLU_NAME_FC_ID
+            || can_id == TRACK_POPUP_CALL_CLU_NUM_FC_ID
+            || can_id == TRACK_POPUP_CALL_HUD_NAME_FC_ID
+            || can_id == TRACK_POPUP_CALL_HUD_NUM_FC_ID;
+    }
     return can_id == service->active_transport.flow_control_id
         || (service->active_transport.hud_flow_control_id != 0U
             && can_id == service->active_transport.hud_flow_control_id)
@@ -800,8 +958,44 @@ static void idle_tick(sm_t *sm) {
 static void trigger_enter(sm_t *sm) {
     track_popup_t *service = owner(sm);
     trigger_ctx.request = service->pending_request;
-    trigger_ctx.trigger_frames_remaining = TRACK_POPUP_TRIGGER_FRAME_COUNT;
     trigger_ctx.requested_at_us = sm_now(sm);
+
+    if (is_call_style(service->pending_request.style)) {
+        const track_popup_transport_t call_transport = {
+            .tx_id = TRACK_POPUP_CALL_CLU_NAME_TX_ID,
+            .flow_control_id = TRACK_POPUP_CALL_CLU_NAME_FC_ID,
+            .hud_tx_id = TRACK_POPUP_CALL_HUD_NAME_TX_ID,
+            .hud_flow_control_id = TRACK_POPUP_CALL_HUD_NAME_FC_ID,
+            .supports_hud_2line = false,
+        };
+        uint8_t op_byte = call_opstate_byte(service->pending_request.style);
+        set_active_transport(service, &call_transport);
+        service->media_type_owned = true;
+        service->owned_media_type = op_byte;
+        service->active_media_type = op_byte;
+        trigger_ctx.trigger_media_type = op_byte;
+        trigger_ctx.strategy_selected = true;
+        trigger_ctx.trigger_frames_remaining = 1U;
+
+        if (!can_is_mitm_bridge_active()) {
+            ESP_LOGW(TAG, "Call popup (0x4CE B0=0x%02X) requires inline MITM; sending best-effort injection",
+                     op_byte);
+            twai_message_t inj = {
+                .identifier = TRACK_POPUP_MEDIA_FRAME_ID,
+                .data_length_code = 8,
+                .data = { op_byte, 0x00U, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }
+            };
+            can_send(TRACK_POPUP_TARGET_BUS, &inj, 1);
+            trigger_ctx.trigger_frames_remaining = 0U;
+            trigger_ctx.trigger_forwarded_at_us = sm_now(sm);
+        } else {
+            ESP_LOGI(TAG, "Arming call popup modal (0x4CE B0=0x%02X, CLU 0x6DD/0x6DE, HUD 0x66E/0x66D)",
+                     op_byte);
+        }
+        return;
+    }
+
+    trigger_ctx.trigger_frames_remaining = TRACK_POPUP_TRIGGER_FRAME_COUNT;
 
     // In MITM bridge mode, defer strategy selection and 0x4CE pulsing to
     // trigger_fwd() on the head unit's bridged 0x4CE frames so we reuse the
@@ -836,7 +1030,8 @@ static void trigger_enter(sm_t *sm) {
 
 static void trigger_tick(sm_t *sm) {
     track_popup_t *service = owner(sm);
-    if (!can_is_mitm_bridge_active() && trigger_ctx.trigger_frames_remaining > 0U) {
+    bool call_mode = is_call_style(service->pending_request.style);
+    if (!call_mode && !can_is_mitm_bridge_active() && trigger_ctx.trigger_frames_remaining > 0U) {
         twai_message_t inj = {
             .identifier = TRACK_POPUP_MEDIA_FRAME_ID,
             .data_length_code = 8,
@@ -849,11 +1044,14 @@ static void trigger_tick(sm_t *sm) {
         }
         return;
     }
+    int64_t settle_us = call_mode ? TRACK_POPUP_CALL_TRIGGER_SETTLE_US
+                                  : (int64_t)TRACK_POPUP_TRIGGER_SETTLE_US;
     if (trigger_ctx.strategy_selected
             && trigger_ctx.trigger_frames_remaining == 0U
-            && sm_now(sm) - trigger_ctx.trigger_forwarded_at_us
-                    >= TRACK_POPUP_TRIGGER_SETTLE_US) {
-        service->hud_send_enabled = hud_is_av_available_at(sm_now(sm));
+            && sm_now(sm) - trigger_ctx.trigger_forwarded_at_us >= settle_us) {
+        service->hud_send_enabled = call_mode
+            ? hud_is_enabled_at(sm_now(sm))
+            : hud_is_av_available_at(sm_now(sm));
         sm_transition(sm, &S_SENDING);
     } else if (sm_now(sm) - trigger_ctx.requested_at_us
                     >= TRACK_POPUP_TRIGGER_TIMEOUT_US) {
@@ -871,6 +1069,15 @@ static fwd_result_t trigger_fwd(sm_t *sm, twai_message_t *msg,
                                 can_bus_t fwd_bus) {
     track_popup_t *service = owner(sm);
     if (is_media_frame(msg, fwd_bus)) {
+        if (is_call_style(service->pending_request.style)) {
+            fwd_result_t res = pin_media_type(service, msg, fwd_bus);
+            if (trigger_ctx.trigger_frames_remaining > 0U) {
+                trigger_ctx.trigger_frames_remaining = 0U;
+                trigger_ctx.trigger_forwarded_at_us = sm_now(sm);
+            }
+            return res;
+        }
+
         if (!trigger_ctx.strategy_selected
                 && !select_active_media_strategy(service, msg->data[0])) {
             select_fallback_strategy(service);
@@ -961,6 +1168,17 @@ static bool start_hud_mirror_transfer(track_popup_t *service) {
     return isotp_tx_start(&service->isotp, req->data, req->size);
 }
 
+static bool start_call_isotp_transfer(track_popup_t *service,
+                                      uint16_t tx_id, uint16_t fc_id,
+                                      const uint8_t *payload, size_t len,
+                                      uint32_t fc_timeout_us) {
+    service->isotp.config.bus = TRACK_POPUP_TARGET_BUS;
+    service->isotp.config.tx_id = tx_id;
+    service->isotp.config.flow_control_id = fc_id;
+    service->isotp.config.flow_control_timeout_us = fc_timeout_us;
+    return isotp_tx_start(&service->isotp, payload, len);
+}
+
 static void finish_sending(sm_t *sm) {
     track_popup_t *service = owner(sm);
     record_popup_outcome(
@@ -973,6 +1191,8 @@ static void finish_sending(sm_t *sm) {
         service->active_transport.flow_control_id);
     if (sending_ctx.any_succeeded) {
         sm_transition(sm, &S_HOLD);
+    } else if (is_call_style(service->pending_request.style)) {
+        sm_transition(sm, &S_DISMISS);
     } else {
         sm_transition(sm, &S_IDLE);
     }
@@ -980,6 +1200,64 @@ static void finish_sending(sm_t *sm) {
 
 static void advance_send_stage(sm_t *sm) {
     track_popup_t *service = owner(sm);
+    const track_popup_request_t *req = &service->pending_request;
+
+    if (is_call_style(req->style)) {
+        // Handsfree Call Popup order:
+        //   Cluster Name (0x6DD) -> Cluster Number (0x6DE)
+        //   -> HUD Name (0x66E) -> HUD Number (0x66D)
+        if (sending_ctx.stage == SEND_STAGE_NONE) {
+            sending_ctx.stage = SEND_STAGE_CALL_CLU_NAME;
+            if (start_call_isotp_transfer(service,
+                                          TRACK_POPUP_CALL_CLU_NAME_TX_ID,
+                                          TRACK_POPUP_CALL_CLU_NAME_FC_ID,
+                                          req->data, req->size,
+                                          TRACK_POPUP_ISOTP_FLOW_CONTROL_TIMEOUT_US)) {
+                return;
+            }
+            ESP_LOGW(TAG, "Call Cluster Name ISO-TP (0x6DD) busy");
+        }
+        if (sending_ctx.stage == SEND_STAGE_CALL_CLU_NAME) {
+            sending_ctx.stage = SEND_STAGE_CALL_CLU_NUM;
+            if (req->hud_subtitle_size > 0U &&
+                    start_call_isotp_transfer(service,
+                                              TRACK_POPUP_CALL_CLU_NUM_TX_ID,
+                                              TRACK_POPUP_CALL_CLU_NUM_FC_ID,
+                                              req->hud_subtitle, req->hud_subtitle_size,
+                                              TRACK_POPUP_ISOTP_FLOW_CONTROL_TIMEOUT_US)) {
+                return;
+            }
+        }
+        if (sending_ctx.stage == SEND_STAGE_CALL_CLU_NUM) {
+            if (service->hud_send_enabled) {
+                sending_ctx.stage = SEND_STAGE_CALL_HUD_NAME;
+                if (start_call_isotp_transfer(service,
+                                              TRACK_POPUP_CALL_HUD_NAME_TX_ID,
+                                              TRACK_POPUP_CALL_HUD_NAME_FC_ID,
+                                              req->data, req->size,
+                                              TRACK_POPUP_HUD_ISOTP_FLOW_CONTROL_TIMEOUT_US)) {
+                    return;
+                }
+                ESP_LOGW(TAG, "Call HUD Name ISO-TP (0x66E) busy");
+            } else {
+                finish_sending(sm);
+                return;
+            }
+        }
+        if (sending_ctx.stage == SEND_STAGE_CALL_HUD_NAME) {
+            sending_ctx.stage = SEND_STAGE_CALL_HUD_NUM;
+            if (req->hud_subtitle_size > 0U &&
+                    start_call_isotp_transfer(service,
+                                              TRACK_POPUP_CALL_HUD_NUM_TX_ID,
+                                              TRACK_POPUP_CALL_HUD_NUM_FC_ID,
+                                              req->hud_subtitle, req->hud_subtitle_size,
+                                              TRACK_POPUP_HUD_ISOTP_FLOW_CONTROL_TIMEOUT_US)) {
+                return;
+            }
+        }
+        finish_sending(sm);
+        return;
+    }
 
     // OEM order: 2-line HUD (0x684) -> Cluster single-line -> mirrored HUD single-line
     if (sending_ctx.stage == SEND_STAGE_NONE) {
@@ -1050,6 +1328,18 @@ static void sending_tick(sm_t *sm) {
             sending_ctx.hud_succeeded = true;
             ESP_LOGI(TAG, "Mirrored HUD ISO-TP (0x%03X) transfer complete",
                      service->active_transport.hud_tx_id);
+        } else if (sending_ctx.stage == SEND_STAGE_CALL_CLU_NAME) {
+            sending_ctx.cluster_succeeded = true;
+            ESP_LOGI(TAG, "Call Cluster Name ISO-TP (0x6DD) transfer complete");
+        } else if (sending_ctx.stage == SEND_STAGE_CALL_CLU_NUM) {
+            sending_ctx.cluster_succeeded = true;
+            ESP_LOGI(TAG, "Call Cluster Number ISO-TP (0x6DE) transfer complete");
+        } else if (sending_ctx.stage == SEND_STAGE_CALL_HUD_NAME) {
+            sending_ctx.hud_succeeded = true;
+            ESP_LOGI(TAG, "Call HUD Name ISO-TP (0x66E) transfer complete");
+        } else if (sending_ctx.stage == SEND_STAGE_CALL_HUD_NUM) {
+            sending_ctx.hud_succeeded = true;
+            ESP_LOGI(TAG, "Call HUD Number ISO-TP (0x66D) transfer complete");
         }
     } else {
         if (sending_ctx.stage == SEND_STAGE_HUD_2LINE) {
@@ -1061,6 +1351,14 @@ static void sending_tick(sm_t *sm) {
         } else if (sending_ctx.stage == SEND_STAGE_HUD_MIRROR) {
             ESP_LOGW(TAG, "Mirrored HUD ISO-TP (0x%03X) failed: %s",
                      service->active_transport.hud_tx_id, result_name(result));
+        } else if (sending_ctx.stage == SEND_STAGE_CALL_CLU_NAME) {
+            ESP_LOGW(TAG, "Call Cluster Name ISO-TP (0x6DD) failed: %s", result_name(result));
+        } else if (sending_ctx.stage == SEND_STAGE_CALL_CLU_NUM) {
+            ESP_LOGW(TAG, "Call Cluster Number ISO-TP (0x6DE) failed: %s", result_name(result));
+        } else if (sending_ctx.stage == SEND_STAGE_CALL_HUD_NAME) {
+            ESP_LOGW(TAG, "Call HUD Name ISO-TP (0x66E) failed: %s", result_name(result));
+        } else if (sending_ctx.stage == SEND_STAGE_CALL_HUD_NUM) {
+            ESP_LOGW(TAG, "Call HUD Number ISO-TP (0x66D) failed: %s", result_name(result));
         }
     }
 
@@ -1100,6 +1398,10 @@ static void hold_tick(sm_t *sm) {
         ? ((int64_t)service->pending_request.hold_ms * 1000LL)
         : TRACK_POPUP_DISPLAY_HOLD_US;
     if (sm_time_in_us(sm, &S_HOLD) >= hold_us) {
+        if (is_call_style(service->pending_request.style)) {
+            sm_transition(sm, &S_DISMISS);
+            return;
+        }
         if (!can_is_mitm_bridge_active()) {
             uint8_t mtype = service->active_media_type;
             twai_message_t dis = {
@@ -1114,6 +1416,34 @@ static void hold_tick(sm_t *sm) {
 }
 
 static void hold_rx(sm_t *sm, const twai_message_t *msg, can_bus_t rx_bus) {
+    popup_owned_rx(sm, msg, rx_bus);
+}
+
+// ********************* call dismiss state *********************
+
+static void dismiss_enter(sm_t *sm) {
+    track_popup_t *service = owner(sm);
+    service->media_type_owned = true;
+    service->owned_media_type = TRACK_POPUP_CALL_OPSTATE_ENDED;
+    service->active_media_type = TRACK_POPUP_CALL_OPSTATE_ENDED;
+    if (!can_is_mitm_bridge_active()) {
+        twai_message_t dis = {
+            .identifier = TRACK_POPUP_MEDIA_FRAME_ID,
+            .data_length_code = 8,
+            .data = { TRACK_POPUP_CALL_OPSTATE_ENDED, 0x00U, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }
+        };
+        can_send(TRACK_POPUP_TARGET_BUS, &dis, pdMS_TO_TICKS(10));
+    }
+    ESP_LOGI(TAG, "Dismissing call popup modal (0x4CE B0=0xE6)");
+}
+
+static void dismiss_tick(sm_t *sm) {
+    if (sm_time_in_us(sm, &S_DISMISS) >= TRACK_POPUP_CALL_DISMISS_HOLD_US) {
+        sm_transition(sm, &S_IDLE);
+    }
+}
+
+static void dismiss_rx(sm_t *sm, const twai_message_t *msg, can_bus_t rx_bus) {
     popup_owned_rx(sm, msg, rx_bus);
 }
 
@@ -1148,6 +1478,14 @@ static const sm_state_t S_HOLD = {
     .name = "hold",
     .tick = hold_tick,
     .rx = hold_rx,
+    .fwd = popup_owned_fwd,
+};
+
+static const sm_state_t S_DISMISS = {
+    .name = "dismiss",
+    .enter = dismiss_enter,
+    .tick = dismiss_tick,
+    .rx = dismiss_rx,
     .fwd = popup_owned_fwd,
 };
 
@@ -1286,19 +1624,45 @@ static uint32_t normalize_hold_ms(int32_t hold_ms) {
     return (uint32_t)hold_ms;
 }
 
-static bool queue_popup_2line(const char *prefix, const char *title_utf8,
-                              const char *subtitle_utf8, uint8_t beep_count,
-                              int32_t hold_ms) {
+track_popup_style_t track_popup_parse_style(const char *style_str) {
+    if (style_str == NULL || style_str[0] == '\0') {
+        return TRACK_POPUP_STYLE_MEDIA;
+    }
+    if (strcmp(style_str, "call_incoming") == 0
+            || strcmp(style_str, "incoming_call") == 0
+            || strcmp(style_str, "call") == 0) {
+        return TRACK_POPUP_STYLE_CALL_INCOMING;
+    }
+    if (strcmp(style_str, "call_active") == 0
+            || strcmp(style_str, "active_call") == 0
+            || strcmp(style_str, "call_talking") == 0) {
+        return TRACK_POPUP_STYLE_CALL_ACTIVE;
+    }
+    if (strcmp(style_str, "call_outgoing") == 0
+            || strcmp(style_str, "outgoing_call") == 0) {
+        return TRACK_POPUP_STYLE_CALL_OUTGOING;
+    }
+    return TRACK_POPUP_STYLE_MEDIA;
+}
+
+static bool queue_popup_styled(track_popup_style_t style,
+                               const char *prefix, const char *title_utf8,
+                               const char *subtitle_utf8, uint8_t beep_count,
+                               int32_t hold_ms) {
     if (popup.queue == NULL) {
         return false;
     }
     uint32_t seq = atomic_fetch_add_explicit(&s_popup_next_seq, 1U, memory_order_relaxed) + 1U;
     track_popup_request_t request = {
+        .style = style,
         .beep_count = beep_count,
         .hold_ms = normalize_hold_ms(hold_ms),
         .seq = seq,
     };
-    if (!encode_popup_text(prefix, title_utf8, subtitle_utf8, &request)) {
+    bool encoded = is_call_style(style)
+        ? encode_call_popup_text(prefix, title_utf8, subtitle_utf8, &request)
+        : encode_popup_text(prefix, title_utf8, subtitle_utf8, &request);
+    if (!encoded) {
         return false;
     }
     if (xQueueSend(popup.queue, &request, 0) == pdTRUE) {
@@ -1309,53 +1673,77 @@ static bool queue_popup_2line(const char *prefix, const char *title_utf8,
 }
 
 bool track_popup_show(const char *utf8_text) {
-    return queue_popup_2line("", utf8_text, NULL, 1U, 0);
+    return queue_popup_styled(TRACK_POPUP_STYLE_MEDIA, "", utf8_text, NULL, 1U, 0);
 }
 
 bool track_popup_show_ex(const char *utf8_text, int32_t hold_ms) {
-    return queue_popup_2line("", utf8_text, NULL, 1U, hold_ms);
+    return queue_popup_styled(TRACK_POPUP_STYLE_MEDIA, "", utf8_text, NULL, 1U, hold_ms);
 }
 
 bool track_popup_show_info(const char *utf8_text) {
-    return queue_popup_2line("ⓘ ", utf8_text, NULL, 1U, 0);
+    return queue_popup_styled(TRACK_POPUP_STYLE_MEDIA, "ⓘ ", utf8_text, NULL, 1U, 0);
 }
 
 bool track_popup_show_warning(const char *utf8_text) {
-    return queue_popup_2line("⚠ ", utf8_text, NULL, 2U, 0);
+    return queue_popup_styled(TRACK_POPUP_STYLE_MEDIA, "⚠ ", utf8_text, NULL, 2U, 0);
 }
 
 bool track_popup_show_error(const char *utf8_text) {
-    return queue_popup_2line("‼ ", utf8_text, NULL, 3U, 0);
+    return queue_popup_styled(TRACK_POPUP_STYLE_MEDIA, "‼ ", utf8_text, NULL, 3U, 0);
 }
 
 bool track_popup_show_info_ex(const char *utf8_text, int32_t hold_ms) {
-    return queue_popup_2line("ⓘ ", utf8_text, NULL, 1U, hold_ms);
+    return queue_popup_styled(TRACK_POPUP_STYLE_MEDIA, "ⓘ ", utf8_text, NULL, 1U, hold_ms);
 }
 
 bool track_popup_show_warning_ex(const char *utf8_text, int32_t hold_ms) {
-    return queue_popup_2line("⚠ ", utf8_text, NULL, 2U, hold_ms);
+    return queue_popup_styled(TRACK_POPUP_STYLE_MEDIA, "⚠ ", utf8_text, NULL, 2U, hold_ms);
 }
 
 bool track_popup_show_error_ex(const char *utf8_text, int32_t hold_ms) {
-    return queue_popup_2line("‼ ", utf8_text, NULL, 3U, hold_ms);
+    return queue_popup_styled(TRACK_POPUP_STYLE_MEDIA, "‼ ", utf8_text, NULL, 3U, hold_ms);
 }
 
 bool track_popup_show_2line(const char *title_utf8, const char *subtitle_utf8,
                             int32_t hold_ms) {
-    return queue_popup_2line("", title_utf8, subtitle_utf8, 1U, hold_ms);
+    return queue_popup_styled(TRACK_POPUP_STYLE_MEDIA, "", title_utf8, subtitle_utf8, 1U, hold_ms);
 }
 
 bool track_popup_show_info_2line(const char *title_utf8,
                                  const char *subtitle_utf8, int32_t hold_ms) {
-    return queue_popup_2line("ⓘ ", title_utf8, subtitle_utf8, 1U, hold_ms);
+    return queue_popup_styled(TRACK_POPUP_STYLE_MEDIA, "ⓘ ", title_utf8, subtitle_utf8, 1U, hold_ms);
 }
 
 bool track_popup_show_warning_2line(const char *title_utf8,
                                     const char *subtitle_utf8, int32_t hold_ms) {
-    return queue_popup_2line("⚠ ", title_utf8, subtitle_utf8, 2U, hold_ms);
+    return queue_popup_styled(TRACK_POPUP_STYLE_MEDIA, "⚠ ", title_utf8, subtitle_utf8, 2U, hold_ms);
 }
 
 bool track_popup_show_error_2line(const char *title_utf8,
                                   const char *subtitle_utf8, int32_t hold_ms) {
-    return queue_popup_2line("‼ ", title_utf8, subtitle_utf8, 3U, hold_ms);
+    return queue_popup_styled(TRACK_POPUP_STYLE_MEDIA, "‼ ", title_utf8, subtitle_utf8, 3U, hold_ms);
+}
+
+bool track_popup_show_styled(track_popup_style_t style,
+                             const char *title_utf8, const char *subtitle_utf8,
+                             int32_t hold_ms) {
+    return queue_popup_styled(style, "", title_utf8, subtitle_utf8, 1U, hold_ms);
+}
+
+bool track_popup_show_info_styled(track_popup_style_t style,
+                                  const char *title_utf8,
+                                  const char *subtitle_utf8, int32_t hold_ms) {
+    return queue_popup_styled(style, "ⓘ ", title_utf8, subtitle_utf8, 1U, hold_ms);
+}
+
+bool track_popup_show_warning_styled(track_popup_style_t style,
+                                     const char *title_utf8,
+                                     const char *subtitle_utf8, int32_t hold_ms) {
+    return queue_popup_styled(style, "⚠ ", title_utf8, subtitle_utf8, 2U, hold_ms);
+}
+
+bool track_popup_show_error_styled(track_popup_style_t style,
+                                   const char *title_utf8,
+                                   const char *subtitle_utf8, int32_t hold_ms) {
+    return queue_popup_styled(style, "‼ ", title_utf8, subtitle_utf8, 3U, hold_ms);
 }

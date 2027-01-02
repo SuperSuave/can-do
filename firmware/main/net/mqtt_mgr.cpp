@@ -457,14 +457,14 @@ void mqtt_mgr_publish_status_info(void) {
 // Default monitored CAN IDs (Gen5W / E-GMP vehicle telemetry) stored in flash rodata
 static constexpr uint32_t s_default_monitored_ids[] = {
     0x036, 0x038, 0x064, 0x0A2, 0x11B, 0x151, 0x152, 0x166, 0x167, 0x171, 0x172, 0x19C, 0x1AB, 0x1AC, 0x1E6, 0x1E7, 0x1F1, 0x1F9,
-    0x200, 0x206, 0x207, 0x208, 0x226, 0x227, 0x237, 0x258, 0x259, 0x25C, 0x25D, 0x2A6, 0x2AD, 0x2AE, 0x2AF, 0x2B7, 0x2C0, 0x2DB, 0x2E2, 0x2E3, 0x2FB, 0x2FC,
+    0x200, 0x206, 0x207, 0x208, 0x226, 0x227, 0x237, 0x258, 0x259, 0x25C, 0x25D, 0x2A6, 0x2AB, 0x2AC, 0x2AD, 0x2AE, 0x2AF, 0x2B7, 0x2C0, 0x2DB, 0x2E2, 0x2E3, 0x2FB, 0x2FC, 0x2FF,
     0x30B, 0x30C, 0x30E, 0x31B, 0x31C, 0x321, 0x322, 0x324, 0x326, 0x327, 0x328, 0x380, 0x382, 0x383, 0x384,
     0x386, 0x38C, 0x394, 0x39B, 0x3A1, 0x3A2, 0x3A6, 0x3AA, 0x3B0, 0x3B1, 0x3C0, 0x3C1,
     0x410, 0x411, 0x412, 0x413, 0x414, 0x418, 0x41D, 0x432, 0x435, 0x436, 0x438,
     0x442, 0x444, 0x445, 0x448, 0x44B, 0x453, 0x455, 0x465, 0x474, 0x475, 0x476, 0x477, 0x478, 0x47F,
-    0x485, 0x48F, 0x490, 0x495, 0x496, 0x49C, 0x4A2, 0x4C5, 0x4CB, 0x4CC, 0x4CE, 0x4D8, 0x4E2, 0x4E8, 0x4EB, 0x4ED, 0x4F0,
+    0x485, 0x48F, 0x490, 0x495, 0x496, 0x49C, 0x4A2, 0x4A3, 0x4A4, 0x4C5, 0x4CB, 0x4CC, 0x4CE, 0x4D8, 0x4E2, 0x4E7, 0x4E8, 0x4EB, 0x4ED, 0x4F0,
     0x540, 0x593, 0x594, 0x595, 0x597, 0x5CC,
-    0x5D0, 0x5F5, 0x5F7, 0x60C, 0x60D, 0x60E, 0x60F, 0x61A, 0x61D, 0x63E, 0x651, 0x652, 0x660, 0x661, 0x7EC
+    0x5D0, 0x5F5, 0x5F7, 0x60C, 0x60D, 0x60E, 0x60F, 0x61A, 0x61D, 0x63E, 0x63F, 0x641, 0x643, 0x651, 0x652, 0x660, 0x661, 0x7EC
 };
 static PsramUnorderedSet<uint32_t> s_monitored_ids;
 static bool s_monitored_ids_initialized = false;
@@ -1434,6 +1434,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                 std::string msg = (payload_cstr != nullptr && payload_len > 0) ? std::string(payload_cstr, payload_len) : std::string();
                 std::string level = "info";
                 std::string subtitle;
+                std::string style_str;
                 int32_t hold_ms = 0;
 
                 cJSON* root = (payload_cstr != nullptr && payload_len > 0) ? cJSON_ParseWithLength(payload_cstr, payload_len) : nullptr;
@@ -1447,6 +1448,10 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
 
                         cJSON* s = cJSON_GetObjectItem(root, "subtitle");
                         if (cJSON_IsString(s) && s->valuestring) subtitle = s->valuestring;
+
+                        cJSON* st = cJSON_GetObjectItem(root, "style");
+                        if (!cJSON_IsString(st)) st = cJSON_GetObjectItem(root, "popup_style");
+                        if (cJSON_IsString(st) && st->valuestring) style_str = st->valuestring;
 
                         cJSON* l = cJSON_GetObjectItem(root, "level");
                         if (cJSON_IsString(l) && l->valuestring) level = l->valuestring;
@@ -1472,14 +1477,15 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                     return;
                 }
 
+                track_popup_style_t style = track_popup_parse_style(style_str.c_str());
                 if (level == "none" || level == "raw" || level == "plain") {
-                    track_popup_show_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
+                    track_popup_show_styled(style, msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
                 } else if (level == "warning") {
-                    track_popup_show_warning_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
+                    track_popup_show_warning_styled(style, msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
                 } else if (level == "error" || level == "critical") {
-                    track_popup_show_error_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
+                    track_popup_show_error_styled(style, msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
                 } else {
-                    track_popup_show_info_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
+                    track_popup_show_info_styled(style, msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
                 }
             } else if (is_nav_set) {
                 cJSON* root = (payload_cstr != nullptr && payload_len > 0) ? cJSON_ParseWithLength(payload_cstr, payload_len) : nullptr;
@@ -1490,6 +1496,11 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
                     } else {
                         hud_nav_instruction_t instr{};
                         instr.distance_meters = 0xFFFF; // Inactive default
+                        instr.warn_distance_meters = 0xFFFF;
+                        instr.popup_distance_meters = 0xFFFF;
+                        instr.camera_alert_type = 0xFF;
+                        instr.warning_zone = 0x0F;
+                        instr.curve_warning = 0x0F;
                         auto clamp_u16 = [](const cJSON* item, uint16_t max_val, uint16_t fallback) -> uint16_t {
                             if (!item || !cJSON_IsNumber(item) || !std::isfinite(item->valuedouble)) return fallback;
                             double v = item->valuedouble;
@@ -1539,6 +1550,58 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
 
                         cJSON* cam_item = cJSON_GetObjectItem(root, "camera_alert");
                         if (cam_item && cJSON_IsBool(cam_item)) instr.speed_camera_alert = cJSON_IsTrue(cam_item);
+
+                        cJSON* cam_type_item = cJSON_GetObjectItem(root, "camera_alert_type");
+                        if (cam_type_item && cJSON_IsNumber(cam_type_item) && std::isfinite(cam_type_item->valuedouble)) {
+                            instr.camera_alert_type = static_cast<uint8_t>(clamp_u16(cam_type_item, 255, 0xFF));
+                        }
+
+                        cJSON* os_item = cJSON_GetObjectItem(root, "overspeed_alarm");
+                        if (os_item && cJSON_IsNumber(os_item) && std::isfinite(os_item->valuedouble)) {
+                            instr.overspeed_alarm = static_cast<uint8_t>(clamp_u16(os_item, 3, 0));
+                        }
+
+                        cJSON* wz_item = cJSON_GetObjectItem(root, "warning_zone");
+                        if (wz_item && cJSON_IsNumber(wz_item) && std::isfinite(wz_item->valuedouble)) {
+                            instr.warning_zone = static_cast<uint8_t>(clamp_u16(wz_item, 15, 0x0F));
+                        }
+
+                        cJSON* cw_item = cJSON_GetObjectItem(root, "curve_warning");
+                        if (cw_item && cJSON_IsNumber(cw_item) && std::isfinite(cw_item->valuedouble)) {
+                            instr.curve_warning = static_cast<uint8_t>(clamp_u16(cw_item, 15, 0x0F));
+                        }
+
+                        cJSON* ip_item = cJSON_GetObjectItem(root, "isla_popup");
+                        if (ip_item && cJSON_IsNumber(ip_item) && std::isfinite(ip_item->valuedouble)) {
+                            instr.isla_popup = static_cast<uint8_t>(clamp_u16(ip_item, 7, 0));
+                        }
+
+                        cJSON* isw_item = cJSON_GetObjectItem(root, "isla_spd_wrn");
+                        if (isw_item && cJSON_IsNumber(isw_item) && std::isfinite(isw_item->valuedouble)) {
+                            instr.isla_spd_wrn = static_cast<uint8_t>(clamp_u16(isw_item, 3, 0));
+                        }
+
+                        cJSON* ifm_item = cJSON_GetObjectItem(root, "isla_flash_mode");
+                        if (ifm_item && cJSON_IsNumber(ifm_item) && std::isfinite(ifm_item->valuedouble)) {
+                            instr.isla_flash_mode = static_cast<uint8_t>(clamp_u16(ifm_item, 7, 0));
+                        }
+
+                        cJSON* wd_item = cJSON_GetObjectItem(root, "warn_distance");
+                        if (!wd_item) wd_item = cJSON_GetObjectItem(root, "warn_distance_meters");
+                        if (wd_item && cJSON_IsNumber(wd_item) && std::isfinite(wd_item->valuedouble)) {
+                            instr.warn_distance_meters = clamp_u16(wd_item, 65535, 0xFFFF);
+                        }
+
+                        cJSON* pi_item = cJSON_GetObjectItem(root, "popup_info");
+                        if (pi_item && cJSON_IsNumber(pi_item) && std::isfinite(pi_item->valuedouble)) {
+                            instr.popup_info = static_cast<uint8_t>(clamp_u16(pi_item, 15, 0));
+                        }
+
+                        cJSON* pd_item = cJSON_GetObjectItem(root, "popup_distance");
+                        if (!pd_item) pd_item = cJSON_GetObjectItem(root, "popup_distance_meters");
+                        if (pd_item && cJSON_IsNumber(pd_item) && std::isfinite(pd_item->valuedouble)) {
+                            instr.popup_distance_meters = clamp_u16(pd_item, 65535, 0xFFFF);
+                        }
 
                         cJSON* street_item = cJSON_GetObjectItem(root, "street");
                         if (street_item && cJSON_IsString(street_item)) instr.street_name = street_item->valuestring;

@@ -32,6 +32,8 @@ This document provides a comprehensive technical reference for the CAN bus signa
 25. [Remote Charge Start via Kia Connect (`remote_charge_start.csv`)](#25-remote-charge-start-via-kia-connect-observed-remote_charge_startcsv)
 26. [Driver Profile Switching & Telemetry (`0x434` / `0x4D8`)](#26-driver-profile-switching--telemetry-0x434--0x4d8-on-bus-0-m-can)
 27. [Vehicle Clock, Calendar & GPS Time Sync (`0x4F0` / `0x4EB`)](#27-vehicle-clock-calendar--gps-time-sync-0x4f0--0x4eb-on-bus-0-m-can)
+28. [Vector IL ROM Shared-Frame Idle Baselines (`IlTxDefaultInitValue`)](#28-vector-il-rom-shared-frame-idle-baselines-iltxdefaultinitvalue--0x109ac8)
+29. [Cluster Content, Theme, Efficiency Units, Service Reminder & AR-HUD / VESS USM (`0x4AB` / `0x4AC` / `0x472` / `0x473` / `0x2A3` / `0x660` / `0x661` / `0x4C4`)](#29-cluster-content-theme-efficiency-units-service-reminder--ar-hud--vess-usm-0x4ab--0x4ac--0x472--0x473--0x2a3--0x660--0x661--0x4c4)
 
 ---
 
@@ -90,20 +92,22 @@ The Central Gateway broadcasts open/closed window status on **CAN ID `0x559` (`C
 
 ---
 
-### 2.3 M-CAN Front Window Control (`0x4A1`) & Position/Movement Telemetry (`0x464`)
+### 2.3 M-CAN Window Control (`0x4A1`), Position/Movement Telemetry (`0x464`) & EV6 MICOM VR Table
 
-Empirically verified on Kia EV6 GT-Line (US) M-CAN (Bus 0) via Head Unit voice-recognition window commands:
+Empirically verified on Kia EV6 GT-Line (US) M-CAN (Bus 0) and cross-verified against EV6 Head Unit MICOM firmware (`FUN_00051162`, `VR.java` / `UNIVRProtocol`, `CID=0xCA`, `MID=0x55`/`0xD5`):
 
 #### Action Command (`0x4A1`, M-CAN)
-Each command sends **3x active frame @ ~40 ms**, **3x idle (`FF FF FF FF FF FF FF FF`) @ ~40 ms**, a **~300 ms pause**, **3x release (`00 FF FF 00 FF FF FF FF`) @ ~40 ms**, and **3x idle (`FF ...`) @ ~40 ms**.
+MICOM initializes all 8 bytes of `0x4A1` to `0xFF` so untouched signals stay idle. Each window command sends **3x active frame @ ~40 ms**, **3x idle (`FF FF FF FF FF FF FF FF`) @ ~40 ms**, a **~300 ms pause**, **3x release (`00` on active window byte, `FF` elsewhere) @ ~40 ms**, and **3x idle (`FF ...`) @ ~40 ms**.
 
 | Byte Index | 1-Based (Catalog) | Name | Description / Valid Values |
 | :---: | :---: | :--- | :--- |
-| `0` | `D1` | **Front Window Target** | High nibble `[7:4]` = **Driver** (`0x30/0x40/0x50/0x60`), Low nibble `[3:0]` = **Passenger** (`0x03/0x04/0x05/0x06`). Per nibble: `0x0`=Release/No-Op, `0x3`=Slightly Open, `0x4`=Half Open, `0x5`=Full Open, `0x6`=Close, `0xF`=Idle/SNA. Dual-window: `0x33`, `0x44`, `0x55`, `0x66`, release `0x00`. |
-| `1`–`2` | `D2`–`D3` | **Other Body Controls** | `0xFF` idle. `D2[1:0]` = Power Tailgate (`0xFD` = Open [verified], `0xFC` = Close [firmware value; blocked by US EV6 PTGM]); `D2[5:4]` (`0x30` mask) = **Heated Steering Wheel** (`0xDF` = On, `0xCF` = Off; 1-stage only); `D2[7:6]` (`0xC0` mask) = **Rear Defrost & Heated Mirrors** (`0x7F` = On, `0x3F` = Off). All send 3× cmd + 3× `FF` release. |
-| `3` | `D4` | **Window Command Gate** | `0x00` during active command and release frames; `0xFF` when idle |
-| `4` | `D5` | **Sunroof Glass & Blind** | `0xFF` idle; `C_GlassCmdAVN` on `D5[7:5]` (`0x3F`/`0x5F`/`0x7F`), `C_BlindCmdAVN` on `D5[4:2]` (`0xE7`/`0xEB`) — see §2.4 |
+| `0` | `D1` | **Front Window Target** | High nibble `[7:4]` = **Driver** (`C_DrvWindowCmdAVN`, `case 0x01`: `0x30/0x40/0x50/0x60`), Low nibble `[3:0]` = **Passenger** (`C_AstWindowCmdAVN`, `case 0x02`: `0x03/0x04/0x05/0x06`). Per nibble: `0x0`=Release/No-Op, `0x3`=Slightly Open, `0x4`=Half Open, `0x5`=Full Open, `0x6`=Close, `0xF`=Idle/SNA. Dual-front: `0x33`, `0x44`, `0x55`, `0x66`, release `0x00` (with `D4=0xFF` idle). |
+| `1`–`2` | `D2`–`D3` | **Other Body Controls** | `0xFF` idle. `D2[1:0]` = Power Tailgate (`C_PTGCNTLCmdAVN`, `case 0x09`: `0xFD` = Open [verified], `0xFC` = Close [firmware value; blocked by US EV6 PTGM]); `D2[5:4]` (`0x30` mask) = **Heated Steering Wheel** (`C_StrgWhlHeatedCmdAVN`, `case 0x07`: `0xDF` = On, `0xCF` = Off; 1-stage only); `D2[7:6]` (`0xC0` mask) = **Rear Defrost & Heated Mirrors** (`C_RrDefoggerCmdAVN`, `case 0x06`: `0x7F` = On, `0x3F` = Off). All send 3× cmd + 3× `FF` release. |
+| `3` | `D4` | **Rear Window Target** | High nibble `[7:4]` = **Rear Left** (`C_RLWindowCmdAVN`, `case 0x03`: `0x30/0x40/0x50/0x60`), Low nibble `[3:0]` = **Rear Right** (`C_RRWindowCmdAVN`, `case 0x04`: `0x03/0x04/0x05/0x06`). Same per-nibble values as `D1` (`0xFF` when idle / front-only commands). Requires rear auto up/down safety windows (`rear_auto_windows`; not equipped on US-spec EV6). |
+| `4` | `D5` | **Sunroof Glass & Blind** | `0xFF` idle; `C_GlassCmdAVN` (`case 0x10`) on `D5[7:5]` (`0x3F`/`0x5F`/`0x7F`), `C_BlindCmdAVN` (`case 0x11`) on `D5[4:2]` (`0xE7`/`0xEB`) — see §2.4 |
 | `5`–`7` | `D6`–`D8` | **Reserved / Idle** | `0xFF` |
+
+* **All-4-Windows Single-Frame Presets (`case 0x12`, `C_Window_ALL_UPDOWN`)**: MICOM initializes `0x4A1` to `0xFF` and sets both `D1` and `D4` in one frame — All 4 Slightly Open (`D1=0x33, D4=0x33`), All 4 Half Open (`D1=0x44, D4=0x44`), All 4 Full Open (`D1=0x55, D4=0x55`), All 4 Closed (`D1=0x66, D4=0x66`), Front 2 Slightly Open (`D1=0x33, D4=0xFF`), Front 2 Closed (`D1=0x66, D4=0xFF`).
 
 #### Live Window Status (`0x464`, M-CAN, 5 Hz heartbeat + ~30 ms event bursts)
 
@@ -112,11 +116,21 @@ Each command sends **3x active frame @ ~40 ms**, **3x idle (`FF FF FF FF FF FF F
 | `0` | `D1` | `[7:0]` (`0xFF`) | Checksum / CRC | Updates on counter or payload change |
 | `1` | `D2` | `[7:4]` (`0xF0`) | Alive Counter | `0x00`..`0xE0` (mod 15) |
 | `2` | `D3` | `[3:0]` (`0x0F`) / `[7:4]` (`0xF0`) | **Front Motor Movement** (Low=Driver, High=Passenger) | `0x0` = Stopped, `0x5` = Opening, `0x6` = Closing (e.g. `0x05 -> 0x55 -> 0x50 -> 0x00`) |
-| `3` | `D4` | `[7:0]` (`0xFF`) | Rear Motor Movement | `0xFF` (SNA / not equipped) |
+| `3` | `D4` | `[3:0]` (`0x0F`) / `[7:4]` (`0xF0`) | **Rear Motor Movement** (Low=Rear Left, High=Rear Right) | Same movement nibbles as `D3` when equipped; `0xFF` (SNA / not equipped on US-spec EV6) |
 | `4` | `D5` | `[2:0]` (`0x07`) | **Driver Window Position** | `0` = Closed, `1` = Slightly Open, `2` = Half Open, `3` = Full Open |
 | `4` | `D5` | `[5:3]` (`0x38`) | **Passenger Window Position** | `0x00` (0) = Closed, `0x08` (1) = Slightly Open, `0x10` (2) = Half Open, `0x18` (3) = Full Open |
 | `4` | `D5` | `[5:0]` (`0x3F`) | **Both Front Windows** | `0x00` = Both Closed, `0x09` = Both Slightly Open, `0x12` = Both Half Open, `0x1B` = Both Full Open |
-| `5` | `D6` | `[5:0]` (`0x3F`) | Rear Window Positions | `0x3F` (`7, 7` = SNA / not equipped) |
+| `5` | `D6` | `[2:0]` (`0x07`) | **Rear Left Window Position** (`C_RLWdwDetailOpenState`) | `0` = Closed, `1` = Slightly Open, `2` = Half Open, `3` = Full Open, `7` = SNA / not equipped |
+| `5` | `D6` | `[5:3]` (`0x38`) | **Rear Right Window Position** (`C_RRWdwDetailOpenState`) | `0x00` (0) = Closed, `0x08` (1) = Slightly Open, `0x10` (2) = Half Open, `0x18` (3) = Full Open, `0x38` (7) = SNA / not equipped |
+| `5` | `D6` | `[5:0]` (`0x3F`) | **Both Rear Windows** | `0x00` / `0x09` / `0x12` / `0x1B`; `0x3F` (`7, 7` = SNA / not equipped on US-spec EV6) |
+
+#### Companion VR Signal & Confirmed EV6 MICOM Dead-Ends (`FUN_00051162`)
+* **Quiet-Cabin VR Fan Drop (`0x4F3` `D5[7:6]`, mask `0xC0`, `HU_VRActivity`)**: Companion Head Unit VR signal that momentarily lowers HVAC blower speed while Voice Recognition is active *(documented from MICOM firmware; not yet live-verified in catalog)*.
+* **NOT wired on EV6 (`C_TxSinal_Exist_Resp`, `case 0x1c`)**:
+  * `C_AVNIMSButtonCmd` (`case 0x05`) — Memory seat 1/2 actuation is absent and flagged `0`.
+  * `C_SlideFrtMove` / `C_SlideBwdMove` / `C_HeightUpMove` / `C_HeightDownMove` / `C_ReclFrtMove` / `C_ReclBwdMove` (`0x16`–`0x1b`) — Power seat motor moves have no cases.
+  * `C_SunroofCmdAVN` (`0x00`) & `C_TrunkTlgtCmdAVN` (`0x08`) — Flagged `0`; EV6 uses `C_GlassCmdAVN`/`C_BlindCmdAVN` and `C_PTGCNTLCmdAVN`.
+  * `ALL_MdLmpAIVoice_Req` (`case 0x20`) — Hardcoded to return `0xFF, 0xFF, 0xFF, 0xFF` (unsupported on EV6 MLU).
 
 ---
 
@@ -235,6 +249,32 @@ The active media source is reused whenever media plays. When media is off (`0x14
 
 ---
 
+### 3.5 Handsfree Call Popup Modal (Cluster + HUD, Inline MITM on `0x4CE`)
+
+Firmware-verified from Mobis STD5W Head Unit MICOM disassembly (`FUN_000522f2` + `ClusterService.smali`), E-GMP supports a dedicated 2-line **Handsfree Call Modal** on both the Instrument Cluster and HUD with up to **64 UTF-16LE characters per line** (no BOM). Unlike media toasts, triggering and dismissing the call modal requires **inline MITM on `0x4CE`** so the Head Unit's cyclic `0x4CE` media `OPSTATE` does not overwrite the call state.
+
+#### Handsfree ISO-TP Channels:
+| Target | Line / Field | `CLUSTER.TE_TX_TP` | `tp_ch` | TX CAN ID | Flow Control RX ID | Payload |
+| :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **Cluster** | **Caller Name** (Line 1) | `TP_TxHandleCon_H_UCLU_47` (`18`) | `15` | **`0x6DD`** | **`0x6BC`** | Raw UTF-16LE (up to 64 chars, no BOM) |
+| **Cluster** | **Caller Number** (Line 2) | `TP_TxHandleCon_H_UCLU_10` (`3`) | `16` | **`0x6DE`** | **`0x6BD`** | Raw UTF-16LE (up to 64 chars, no BOM) |
+| **HUD** | **Caller Name** (Line 1) | `TP_HU_HFname_HUD_73` (`122`) | `26` | **`0x66E`** | **`0x69E`** | Raw UTF-16LE (up to 64 chars, no BOM) |
+| **HUD** | **Caller Number** (Line 2) | `TP_HU_HFno_HUD_72` (`123`) | `25` | **`0x66D`** | **`0x69D`** | Raw UTF-16LE (up to 64 chars, no BOM) |
+
+#### Sequence (Inline MITM on `0x4CE` Byte `D1` = `OPSTATE << 1`):
+1. **Trigger Modal (`0x4CE` `D1`):** Patch `0x4CE` `D1` in MITM (matching `getCallOpState()`):
+   * **`0xE2`** (`0x71 << 1`) = **Incoming Call** (ringing modal — `style: "call_incoming"`)
+   * **`0xE4`** (`0x72 << 1`) = **Active / Talking Call** (`style: "call_active"`)
+   * **`0xE8`** (`0x74 << 1`) = **Outgoing Call** (`style: "call_outgoing"`)
+   * **`0xE6`** (`0x73 << 1`) = **Call Ended** (dismiss)
+2. **Send Text (~100 ms after state switch):** Transmit raw UTF-16LE strings on **`0x6DD`/`0x6BC`** + **`0x6DE`/`0x6BD`** (Cluster) and **`0x66E`/`0x69E`** + **`0x66D`/`0x69D`** (HUD). Send a 2-byte null (`00 00`) on Line 2 (`0x6DE`/`0x66D`) when no subtitle is provided to clear stale text.
+3. **Dismiss:** After `hold_ms`, pin **`0x4CE` `D1` = `0xE6`** briefly (~300 ms; `FUN_0004dd7e case 7` sets an internal clear flag on `0x73`), then release `0x4CE` MITM back to the Head Unit's normal media `OPSTATE`.
+
+> [!NOTE]
+> **Switchable Climate/Media Touch Bar ISO-TP Channel**: From the same MICOM `FUN_000522f2` table, `TE=82` (`TP_TxHandleCon_H_UMKBD_184`) maps to **`0x6F2` TX / `0x6AD` FC** on M-CAN (ISO-TP channel to the switchable infotainment/climate touch control bar).
+
+---
+
 ## 4. High Voltage Battery, Preconditioning & Charging
 
 E-GMP's 800V high-voltage battery architecture integrates the Battery Management Unit (BMU), On-Board Charger (OBC), and Integrated Center Control Unit (ICCU) with the Infotainment EV subsystems.
@@ -328,6 +368,15 @@ Empirically verified on live E-GMP AC Level 2 charging (Kia EV6, SavvyLens 1.9M-
    * **HV Battery SoC & 12V Aux Rail (`0x2FC` / `BMS_02_100ms_2`)**: `D8 * 0.5%` (0.5% resolution, e.g. `0x33` = `25.5%`); `D7 * 0.1 V` (12V LDC/aux rail, e.g. `0x91` = `14.5 V`).
    * **HV Module Min / Max Temperatures (`0x152`)**: `D1` = Min temp (signed °C), `D2` = Max temp (signed °C) (observed `11 15` = `17 °C` min / `21 °C` max).
    * **EV Driving Range / Distance to Empty (`0x2B7` Bytes `D1`–`D2` LE)**: unsigned km (observed `5F 00` = `95 km` at 23% SoC → `6C 00` = `108 km` at 26% SoC).
+   * **EV Trip & Accumulated Average Efficiency (`0x2FF`, M-CAN RX, AUTOSAR CRC16 + alive counter in `D1`–`D3`)**: Decoded directly from STD5W MICOM `FUN_0004b384` + `HEV.java` (`CID=0x88, MID=0x8C, func=2`) and `HKMC_TAppEV3` (`com.hkmc.daudio.app.ev3.data.a.t.hO()`):
+     * `D4:0x03` (`AVG_FCL_DR_INFO_RESET`, sub-ID `0x15`): Current-trip ("Drive Info") average efficiency reset flag.
+     * `D4:0x0C` (`DRIVE_INFO_DIGIT`, sub-ID `0x2F`): Decimal scaling for Drive Info (`1` → `raw * 1.0`, else `raw * 0.1`).
+     * `D4:0xF0` + `D5:0x3F` (`AVG_FCL_DR_INFO`, sub-ID `0x16`): 10-bit Intel LE `(D4 >> 4) | ((D5 & 0x3F) << 4)` — **Current-trip ("Drive Info") average efficiency**.
+     * `D5:0xC0` (`CLU_TERMAVGSYNC`, sub-ID `0x07`): Cluster accumulated/term average efficiency sync flag.
+     * `D6:0x03` (`AVG_FCI_DIGIT`, sub-ID `0x2E`): Decimal scaling for Accumulated efficiency (`1` → `raw * 1.0`, else `raw * 0.1`).
+     * `D6:0xFC` + `D7:0x0F` (`CLU_TERMAVGFCI`, sub-ID `0x08`): 10-bit Intel LE `(D6 >> 2) | ((D7 & 0x0F) << 6)` — **Accumulated / Since-Charge average efficiency**.
+     * **Validation & Clamping**: `raw == 1023` (`0x3FF`) is invalid (`---`); `raw == 0` is empty/no-data; valid range is `1..999` (`1000..1022` clamped to `999`).
+     * **Efficiency Unit (`0x226` / `CLU_02_100ms_1` Byte `D8:0x03`, `CLU_AVGFCU`, `HEV.SignalID = 5`)**: `0` = `km/kWh`, `1` = `kWh/100km`, `2` or `3` = `mi/kWh`. Values on `0x2FF` are already in the active cluster unit (`HKMC_TAppEV3` normalizes to `km/kWh` via `f`, `100.0 / f`, or `f * 1.609375`).
 5. **Legacy Gen 2 Fallback IDs**: Pre-E-GMP vehicles used `0x594` (charging state), `0x595` (charge source), `0x597` (AC/DC remaining time), `0x5D6` (cell extremes), and `0x5D7` (module temps); none of these broadcast on Gen 3 E-GMP.
 
 ---
@@ -1562,6 +1611,99 @@ In AR Mode (`0x03`), the AR-HUD ECU renders **world-locked 3D turn arrows on the
 > 2. Floating 3D world-projected AR turn chevrons are **not** generated from `0x4CC` alone—they require a live ADASIS v2.3 horizon synchronized with vehicle kinematics.
 > 3. **Dual-Route Conflict Protection (`ar_horizon` = `"auto"` default):** Because ADAS_DRV (HDA2/NSCC-C), FR_CMR (ISLA), and VCU (Smart Regen Link-to-Nav) also consume the Head Unit's continuous ADASIS v2.3 stream when no factory route is active, `hud_nav_fwd()` does **not** unconditionally block ADASIS v2.3. Instead, it sniffs source-bus `0x4CC` to detect whether factory navigation simultaneously has an active route: when idle, ADASIS v2.3 passes through untouched; when a factory route is active concurrently with third-party `hud_nav`, ADASIS v2.3 (`0x4B4`–`0x4C1`, `0x4DC`, `0x4DE`) is automatically suppressed (configurable via `ar_horizon`: `"auto"`, `"passthrough"`, or `"block"`, and inspectable via `GET /api/nav`).
 
+---
+
+### 16.5 Speed Limits, Cameras, Hazard Zones & Cluster Display Frames (`0x4A3`, `0x4A4`, `0x4E7`, `0x641`, `0x63F`, `0x643`, M-CAN, DLC 8)
+
+Decoded bit-for-bit from Mobis STD5W MICOM firmware `dec_micom_sw.bin` (`IlTxDefaultInitValue` @ `0x109AC8`, `IlTxValidBits` @ `0x109C40`), `FUN_0004dd7e` / `FUN_0007417c`, and Android `ClusterService.smali` / `ClusterService$NaviCluster.smali`. All 6 frames are **Bus 0 M-CAN TX (`DLC = 8`)**.
+
+#### 16.5.1 `0x643` — Cluster Dynamic Weather & GPS Time (`HU_WeatherInfo`, `h=56`)
+* **ROM Init:** `00 FC FF FF FF FF F3 00` | **Valid Mask:** `FF FF FF FF FF FF F3 00`
+* **Source:** `FUN_0004dd7e case 0x14` ↔ `ClusterService.sendClusterWeatherInfoNew()`
+
+| Byte & Mask (`0`-based / `[1-based]`) | Width | Field | Description / Values |
+| :--- | :---: | :--- | :--- |
+| **`B0:0xFF + B1:0x03`** `[D1..D2]` | 10b | `precipitation` | `0..1023` |
+| **`B1:0x3C`** `[D2:0x3C]` | 4b | `weatherType` | Primary weather condition enum |
+| **`B1:0xC0`** `[D2:0xC0]` | 2b | `GpsYear_century` | `0`=2000–2099, `1`=2100–2199, `2`=2200–2299, `3`=other |
+| **`B2:0x7F`** `[D3:0x7F]` | 7b | `GpsYear` | `year - 2000` (`0x7F` if `< 2000`) |
+| **`B2:0x80 + B3:0x07`** `[D3..D4]` | 4b | `GpsMonth` | `1..12` |
+| **`B3:0xF8 + B4:0x01`** `[D4..D5]` | 6b | `GpsDay` | `1..31` |
+| **`B4:0x3E`** `[D5:0x3E]` | 5b | `GpsHour` | `0..23` |
+| **`B4:0xC0 + B5:0x0F`** `[D5..D6]` | 6b | `GpsMinute` | `0..59` |
+| **`B5:0xF0 + B6:0x03`** `[D6..D7]` | 6b | `GpsSecond` | `0..59` |
+| **`B6:0xF0`** `[D7:0xF0]` | 4b | `weatherTypeNew` | Extended weather condition enum |
+
+#### 16.5.2 `0x63F` — Cluster Blue Light Filter (`HU_CLU_BlueLight`, `h=60`)
+* **ROM Init:** `00 FF 00 C0 FF 00 00 00` | **Valid Mask:** `00 FF FF CF FF 00 00 00`
+* **Source:** `FUN_0004dd7e case 0x18` ↔ `ClusterService.updateBlueLightInfo(blueLightLvl, blueLightSta)`
+
+| Byte & Mask (`0`-based / `[1-based]`) | Width | Field | Description / Values |
+| :--- | :---: | :--- | :--- |
+| **`B1:0xF0`** `[D2:0xF0]` | 4b | `blueLightLvl` | Blue light filter intensity level (`0..15`) |
+| **`B3:0x0C`** `[D4:0x0C]` | 2b | `blueLightSta` | Blue light filter ON/OFF state (`0`=Off, `1`=On) |
+| *Shared sibling bits (preserve!)* | — | `B1:0x0F` (`HD_SPS_ChannelNo`), `B2:0xFF+B3:0x03`, `B3:0xC0+B4:0xFF` (`SXM_ChannelNo`) | Must be patched in-place in MITM (`FWD_MODIFIED`) or cloned from cached live HU frame |
+
+#### 16.5.3 `0x4A3` — Speed Limit Info (`SLIF_INFO`, `h=127`)
+* **ROM Init:** `FF FF FF FB FE FF 00 00` | **Valid Mask:** `FF FF FF FB FE FF 00 00`
+* **Source:** `FUN_0007417c case 6` ↔ `NaviCluster.updateSLIFNaviInformation()`
+
+| Byte & Mask (`0`-based / `[1-based]`) | Width | Field | Description / Values |
+| :--- | :---: | :--- | :--- |
+| **`B0:0x07`** `[D1:0x07]` | 3b | `linkClass` | Road class |
+| **`B0:0x38`** `[D1:0x38]` | 3b | `frwInfo` | Freeway / highway indicator |
+| **`B0:0xC0`** `[D1:0xC0]` | 2b | `spdUnit` | Speed unit (`0`=km/h, `1`=mph, `3`=invalid) |
+| **`B1:0xFF`** `[D2:0xFF]` | 8b | `speedLimit` | Map speed limit value (`0xFF` = none/invalid) |
+| **`B2:0xFF + B3:0x03`** `[D3..D4]` | 10b | `countryCode` | ISO / Nav country code |
+| **`B3:0x38`** `[D4:0x38]` | 3b | `mapSource` | Map provider / source |
+| **`B3:0xC0`** `[D4:0xC0]` | 2b | `tollExit` | Toll exit flag |
+| **`B4:0x0E`** `[D5:0x0E]` | 3b | `weatherInfo` | Conditional wet/snow speed sign |
+| **`B4:0x30`** `[D5:0x30]` | 2b | `buaInfo` | Built-up area flag |
+| **`B4:0xC0`** `[D5:0xC0]` | 2b | `tunnelExit` | Tunnel exit flag |
+| **`B5:0xFF`** `[D6:0xFF]` | 8b | `timeSpd` | Time-conditional speed limit |
+
+#### 16.5.4 `0x4A4` — Border / Default Speed Limits (`ISLW_INFO`, `h=126`)
+* **ROM Init:** `FF FF FF 00 00 00 00 00` | **Valid Mask:** `FF FF FF 00 00 00 00 00`
+* **Source:** `FUN_0007417c case 0x16` ↔ `NaviCluster.updateISLWInformation()`
+* **`B0` `[D1]`** = `borderMotor` (motorway default limit), **`B1` `[D2]`** = `borderCountry` (rural default limit), **`B2` `[D3]`** = `borderTown` (urban default limit); `0xFF` = invalid/none.
+
+#### 16.5.5 `0x4E7` — Speed Cameras, Hazard Zones & ISLA Flashing (`TBT_TRAP_INFO` + `ISLA_ADD_C`, `h=88`)
+* **ROM Init:** `00 F0 FF FF FF 01 FF 00` | **Valid Mask:** `F7 FF FF FF FF F9 FF FF`
+* **Source:** `FUN_0007417c case 1` + `case 0x3e` ↔ `NaviCluster.updateTBTTrapInfo()` + `updateISLAAdd()`
+
+| Byte & Mask (`0`-based / `[1-based]`) | Width | Field | Description / Values |
+| :--- | :---: | :--- | :--- |
+| **`B0:0x07`** `[D1:0x07]` | 3b | `ISLAPopup` | ISLA popup trigger (`ISLA_ADD_C`) |
+| **`B0:0xF0 + B1:0x0F`** `[D1..D2]` | 8b | `cameraSafetyAlert` | Camera / safety alert type (`0xFF` = none) |
+| **`B1:0x30`** `[D2:0x30]` | 2b | `overSpeedAlarm` | Overspeed chime / alarm state |
+| **`B1:0xC0 + B2:0x07`** `[D2..D3]` | 5b | `warningZone2` | Secondary hazard zone (`0x1F` = none) |
+| **`B2:0xF8`** `[D3:0xF8]` | 5b | `nonSpeed` | Non-speed enforcement camera (`0x1F` = none) |
+| **`B3:0x0F`** `[D4:0x0F]` | 4b | `warningZone3` | Tertiary hazard zone (`0xF` = none) |
+| **`B3:0xF0`** `[D4:0xF0]` | 4b | `warningZone` | Primary hazard (`BLACK_SPOT=1`, `FALLING_ROCKS=4`, `0xF`=none) |
+| **`B4:0x0F`** `[D5:0x0F]` | 4b | `curveWarning` | `0`=None, `1`=Right, `2`=Left, `3`=RightCont, `4`=LeftCont, `15`=Invalid |
+| **`B4:0xF0 + B5:0x01`** `[D5..D6]` | 5b | `warningZone4` | 4th hazard zone (`0x1F` = none) |
+| **`B5:0x18`** `[D6:0x18]` | 2b | `ISLASpdWrn` | ISLA speed warning (`ISLA_ADD_C`) |
+| **`B5:0xE0`** `[D6:0xE0]` | 3b | `ISLASymFlashMod` | ISLA speed-limit icon flashing mode (`ISLA_ADD_C`) |
+| **`B6:0x0F`** `[D7:0x0F]` | 4b | `speedInfoType` | Camera / trap speed info type (`0xF` = none) |
+| **`B6:0x30`** `[D7:0x30]` | 2b | `speedLimitUnit` | Unit (`0`=km/h, `1`=mph, `3`=invalid) |
+| **`B6:0xC0`** `[D7:0xC0]` | 2b | `speedLimitType` | Speed limit sign type (`3` = invalid) |
+| **`B7:0xFF`** `[D8:0xFF]` | 8b | `speedLimit` | Camera / trap speed limit value (`0x00` = none) |
+
+#### 16.5.6 `0x641` — Speed Camera / Hazard Countdown Distance (`WARN_DIST`, `h=58`)
+* **ROM Init:** `FF FF FF 00 00 FF FF FF` | **Valid Mask:** `FF FF FF F8 F0 FF FF FF`
+* **Source:** `FUN_0007417c case 0x15` + `case 1` ↔ `NaviCluster.updateNaviWarnDist()`
+
+| Byte & Mask (`0`-based / `[1-based]`) | Width | Field | Description / Values |
+| :--- | :---: | :--- | :--- |
+| **`B0..B1`** `[D1..D2]` | 16b LE | `warnDistOverDec` | Integer distance to speed camera / warning (`0xFFFF` = hidden) |
+| **`B2:0x0F`** `[D3:0x0F]` | 4b | `warnDistScale` | Unit (`0`=m, `1`=km, `2`=mi, `3`=ft, `0xF`=invalid) |
+| **`B2:0xF0`** `[D3:0xF0]` | 4b | `warnDistUnderDec` | Tenths decimal digit (`0xF` = invalid) |
+| **`B3:0xF8`** `[D4:0xF8]` | 5b | `displayCountry` | From `TBT_TRAP_INFO` |
+| **`B4:0xF0`** `[D5:0xF0]` | 4b | `popupInfo` | Secondary warning popup icon / type |
+| **`B5..B6`** `[D6..D7]` | 16b LE | `popupDistOverDec` | Integer distance to secondary popup (`0xFFFF` = hidden) |
+| **`B7:0x0F`** `[D8:0x0F]` | 4b | `popupDistScale` | Unit nibble (`0xF` = invalid) |
+| **`B7:0xF0`** `[D8:0xF0]` | 4b | `popupDistUnderDec` | Tenths decimal digit (`0xF` = invalid) |
+
 
 ---
 
@@ -2123,6 +2265,23 @@ All frames below are **Bus 0 M-CAN**, DLC = 8 bytes. TX idle baselines are direc
 * **PCA Rear Active Assist Ready (`0x171`)**: `[6A 60 1A 03 00 00 04 01]` (`D4 & 0x07 = 0x03`, `D4 & 0x70 = 0x00`, `D5 & 0x07 = 0x00`)
 * **PDW PAS Equipped + Auto-On Enabled (`0x172`)**: `[48 00 00 00 00 00 00 00]` (`D1 & 0x1C = 0x08`, `D1 & 0x60 = 0x40`)
 * **Surround View Rear Active + Guidelines & PDW OSD On + SVM Auto-On (`0x477`)**: `[41 3D 20 01 B3 11 0C 04]` (`D1 = 0x41`, `D5 & 0xC0 = 0x80`, `D5 & 0x0F = 0x03`)
+
+---
+
+### 22.5 Firmware-Decoded Camera, Mirror Fold & Remote 360° Capture TX (`0x4D8` / `0x4D9` / `0x4A6` / `0x41F` / `0x4CD`)
+
+Verified from `dec_micom_sw.bin` (`FUN_0004f320`, `IlTxDefaultInitValue` @ `0x109AC8`, `IlTxValidBits` @ `0x109C40`) and Android `com.hkmc.pgs` (`FmvConstants`, `RvmConstants`, `AvmConstants`) + `VRService` / `FindMyVehicle`:
+
+| Feature / Signal | CAN ID | 1-Based Byte:Mask (0-based) | Idle Baseline (`D1..D8`) | Enum Values |
+| :--- | :---: | :---: | :--- | :--- |
+| **Side Mirror Fold (`OMUOSMirCtrl`)** | **`0x4D8`** | `D6:0xC0` (`B5:0xC0`) | Live `41 10 F0 F0 40 F2 FE 3C`<br>*(ROM `C3 3C F6 F0 C0 FF FE 3C`)* | `0`=Off (`D6=0x32`), **`1`=Fold (`D6=0x72`)**, **`2`=Unfold (`D6=0xB2`)**, `3`=Invalid/Idle (`D6=0xF2`). Sits 2 bits left of `HazardFromHUSVM` (`D6:0x30`). |
+| **Remote 360° Capture Mode (`SVM_CaptureModeCMD`)** | **`0x41F`** | `D2:0x0C` (`B1:0x0C`) | `00 0C 00 00 00 00 00 00` | `0`=Default (`0x00`), `1`=Off (`0x04`), `2`=On (`0x08`), `3`=Invalid/Idle (`0x0C`) |
+| **Remote 360° Capture View (`SVM_CaptureModeViewRequest`)** | **`0x4CD`** | `D5:0x1C` (`B4:0x1C`) | `00 00 00 00 1C 00 00 00` | `0`=Default, `1`=Front (`0x04`), `2`=Rear (`0x08`), `3`=Left (`0x0C`), `4`=Right (`0x10`), `5`=Top (`0x14`), `6`=Error, `7`=Idle (`0x1C`) |
+| **Non-360° RVM Guidelines (`RVM_GdLnStaNvalueSet`)** | **`0x4A6`** | `D2:0x03` (`B1:0x03`) | `C0 00 00 00 00 00 00 00` | `0`=Not Used, `1`=Off (`0x01`), `2`=On (`0x02`), `3`=Invalid |
+| **Non-360° RVM Menu (`HU_RVM_SelectedMenu`)** | **`0x4A6`** | `D2:0xFC` (`B1:0xFC`) | `C0 00 00 00 00 00 00 00` | `0`=Off (`0x00`), `1`=Rear View (`0x04`), `2`=Rear Top / Hitch (`0x08`), `3`=DRVM (`0x0C`), `0xF`=EOB |
+| **360° SVM View Menu (`HU_AVM_SelectedMenu`)** | **`0x4D9`** | `D6:0xF8` (`B5:0xF8`) | `FF FF FF FF 7F FE FF FF` | 5-bit shifted `<<3` preserving `D6[2:0]=0x06`: `0x00`=Off, `0x01`=Rear, `0x02`=Front, `0x03`=Rear Left, `0x04`=Front Left, `0x05`=Rear Right, `0x06`=Front Right, `0x07`=Rear Wide, `0x08`=Front Wide, `0x0A`=DRVM, `0x0B`=Rear ARD, `0x0C`=Front ARD, `0x0D`=Rear Side, `0x0E`=Front Side, `0x0F`=AVM DRVM, `0x10`=Trailer Rear, `0x11`=Display Setting, **`0x12`=3D View** |
+| **360° SVM Top Zoom (`HU_AVM_SelectedZoom`)** | **`0x4D9`** | `D3:0x30` (`B2:0x30`) | `FF FF FF FF 7F FE FF FF` | `1`=Zoom Out (`D3=0xDF`), `2`=Zoom Normal (`D3=0xEF`), `3`=Zoom In (`D3=0xFF`) |
+| **360° SVM Mode / Camera Off / View Options** | **`0x4D9`** | `D3:0xC0`, `D6:0x06`, `D5:0x70`, `D8:0x0F`, `D8:0xF0` | `FF FF FF FF 7F FE FF FF` | `HU_AVM_SelectedMode` (`D3:0xC0`), `HU_AVM_CameraOff` (`D6:0x06`), `HU_AVM_TopView_Option` (`D5:0x70`: `1`=Wide, `6`=Around, `7`=Side), `HU_AVM_FrontView_Option` (`D8:0x0F`: `1`=Front, `2`=FL, `3`=FR, `4`=Wide, `5`=2-Section), `HU_AVM_RearView_Option` (`D8:0xF0`: `1`=Rear, `2`=RL, `3`=RR, `4`=Wide) |
 ---
 
 ## 23. Vehicle-to-Load (V2L) & Bi-Directional Power Export (`0x578` / `0x5D0` / `0x598` / `0x0C7` / `0x30E`)
@@ -2270,13 +2429,31 @@ All §25.2 candidates have now been decoded directly from `CanGEN3CsmEv.java` an
 | :--- | :---: | :--- | :--- | :--- |
 | **`0x25C`** | M-CAN + I-CAN | `D1:0x30`, `D3..D4` | `CF_Bms_FstCha` / `CR_Bms_QcChgRemainedTime_min` | DC Fast Charge active state + remaining DC fast-charge minutes |
 | **`0x25D`** | M-CAN + I-CAN | `D4:0xFF` | `CF_Bms_ChgFinished` | Charging session finished flag |
-| **`0x2AD`** | M-CAN + I-CAN | `D1:0x0C/0x30`, `D2:0x30`, `D4:0x30` | `CF_Vcu_Aircon_Ctr`, `VCU_BattCondIndSta`, `CF_Vcu_Aircon_Finish` | VCU Remote/Normal climate control + **Battery Preconditioning Active Indicator** (NOT charging started) |
+| **`0x2AB` / `0x2AC`** | M-CAN + I-CAN | `0x2AB D4..D8`, `0x2AC D1..D3, D6, D8` | `VCU_04_100ms_1` / `VCU_04_100ms_2` (`G3CAN_VCU_04_1_M` / `_2_M`) | **Scheduled Departure 1 & 2 (times/days/enable), Off-Peak Charging window & mode (`VCU_SchedChgSet_OpModeSta`), and Scheduled Climate enable & target temp (`VCU_SchedClimateSet_TempVal`)** — companion RX frames to `0x2AD` (`HEVService`) |
+| **`0x2AD`** | M-CAN + I-CAN | `D1:0x03/0x0C/0x30`, `D2:0x30`, `D4:0x30/0xC0` | `CF_Vcu_Aircon_Ctr`, `VCU_BattCondIndSta`, `CF_Vcu_Aircon_Finish`, `VCU_SchedClimateSet_DefrostEnSta`, `VCU_SchedClimateSet_TempUnitTyp` | VCU Remote/Normal climate control + **Battery Preconditioning Active Indicator** + Scheduled Climate defrost/unit (`0` = °C, `1` = °F) |
 | **`0x30B`** | M-CAN + I-CAN | `D4:0x0C`, `D7:0x0C/0x30` | `CF_OBC_PD_Stat`, `CF_OBC_DCChargingStat`, `CF_OBC_ACChargingStat` | **Authoritative Plug Detect & AC/DC Charging Active** (paired with `0x326` `D5:0x03`) |
 | **`0x444`** | M-CAN | `D8:0x03` | `C_SMKTeleEngineRunning` | M-CAN Remote Start / Remote Climate Running (`FUN_00048454 case 0x0f3`) |
 | **`0x036`** | M-CAN + I-CAN | `D4:0x30`, `D5:0x0F` | `CF_Vcu_Ev_Rdy`, `TransSelectedGear` | **Authoritative EV System Ready** + Gear Position (`FUN_0004b384 case 0x3d6/3d7`) |
 | **`0x2FC` + `0x237`** | I-CAN (+ Bus 0 partial) | `0x2FC D1..D2` (`int16_le * 0.1 A`), `0x237 D6..D7` (`uint16_le * 0.1 V`) | `CR_Bms_BatI_A`, `CR_Bms_BatTotV_V` | **Passive HV Pack Current & Voltage** (no UDS `0x7EC` polling required on I-CAN; check M-CAN gateway masking live) |
 | **`0x322` / `0x324`** | I-CAN only | `0x322 D6:0x03`, `0x324 D7..D8` | `VCMS_V2XDisOpFlag`, `VCMS_V2LEstDischgRmnTime` | V2L Discharging Active flag & remaining runtime minutes |
 | **`0x4EE` / `0x4EF`** | M-CAN TX | `0x4EE D1/D2/D5:0xC0`, `0x4EF D1..D7` | `EV_HU_EV_P_01_C` / `EV_HU_EV_P_02_C` | Off-Peak Tariff Schedule & Scheduled Departure + Cabin Preheat TX (`FUN_000758b8 cases 5/6`) |
+
+#### 25.2a Scheduled Departure, Off-Peak Charging & Scheduled Climate (`0x2AB` / `0x2AC` / `0x2AD`, Bus 0 M-CAN + Bus 1 I-CAN)
+
+Decoded bit-for-bit from `HEVService` (`G3CAN_VCU_04_1_M` / `G3CAN_VCU_04_2_M` / `G3CAN_VCU_04_3_M`) and empirically verified against live EV6 M-CAN + I-CAN captures (`ambient.csv`):
+
+* **`0x2AB` (`VCU_04_100ms_1`)**: Bytes `D1`–`D3` (`B0`–`B2`) carry AUTOSAR CRC16 + alive counter (mask `D1`–`D3` to `0x00` for change detection). Live EV6 sample: `A8 0F E3 0C 0C 00 00 00` (Depart 1 & 2 = `12:00`, disabled).
+  * `D4` (`B3`): `0x1F` = `VCU_DepartSet1_HrVal` (`0..23`), `0xE0 >> 5` = `VCU_DepartSet1_MinVal` (`×10 min`, `0..5`).
+  * `D5` (`B4`): `0x1F` = `VCU_DepartSet2_HrVal` (`0..23`), `0xE0 >> 5` = `VCU_DepartSet2_MinVal` (`×10 min`, `0..5`).
+  * `D6` (`B5`): `0x03`/`0x0C`/`0x30`/`0xC0` = `VCU_DepartSet1_Mon` / `Tue` / `Wed` / `Thu` (2-bit flags; `1` = active).
+  * `D7` (`B6`): `0x03` = `VCU_DepartSet1_EnSta` (`0` = Off, `1` = Enabled), `0x0C`/`0x30`/`0xC0` = `VCU_DepartSet1_Fri` / `Sat` / `Sun`.
+  * `D8` (`B7`): `0x03`/`0x0C`/`0x30`/`0xC0` = `VCU_DepartSet2_Mon` / `Tue` / `Wed` / `Thu`.
+* **`0x2AC` (`VCU_04_100ms_2`)**: Static payload (no rolling counter). Live EV6 sample: `00 15 10 00 00 40 00 50` (Depart 2 Off; Off-Peak `21:00–16:00`, Mode `0` = Off; Sched Climate Off, Temp code `0x14` = `76 °F` / `24.0 °C`).
+  * `D1` (`B0`): `0x03` = `VCU_DepartSet2_EnSta`, `0x0C`/`0x30`/`0xC0` = `VCU_DepartSet2_Fri` / `Sat` / `Sun`.
+  * `D2` (`B1`): `0x1F` = `VCU_OffPeakTimeStHrVal` (`0..23`), `0xE0 >> 5` = `VCU_OffPeakTimeStMinVal` (`×10 min`).
+  * `D3` (`B2`): `0x1F` = `VCU_OffPeakTimeEndHrVal` (`0..23`), `0xE0 >> 5` = `VCU_OffPeakTimeEndMinVal` (`×10 min`).
+  * `D6` (`B5`): `0x03` = `VCU_SchedChgSet_OpModeSta` (`0` = Off / Immediate, `1` = Off-Peak Priority, `2` = Off-Peak Only).
+  * `D8` (`B7`): `0x03` = `VCU_SchedClimateSet_EnSta` (`0` = Off, `1` = Enabled), `0xFC >> 2` = `VCU_SchedClimateSet_TempVal` (6-bit DATC code: `14.0 + raw * 0.5 °C` or `56 + raw °F`, unit in `0x2AD D4:0xC0`; `0x3F` = invalid).
 
 ---
 
@@ -2371,8 +2548,204 @@ All Head Unit M-CAN TX frames sharing multiple signals MUST preserve the runtime
 | **`0x4AA`** | M-CAN | **`00 00 00 00 3E FF 03 07`** | 5-bit HUD sliders (`Height`, `Rotation`, `Brightness`) reset to `0x1F`. |
 | **`0x4AD`** | M-CAN | **`00 02 08 20 00 00 00 00`** | Preserves 10-bit Ambient RGB no-op sentinel (`0x200`). |
 | **`0x4C2`** | M-CAN | **`00 00 00 00 00 00 03 00`** | Preserves `D7=0x03` ROM init. |
-| **`0x4D9`** | M-CAN | **`FF FF FF FF 7F FE FF FF`** | Real HU SVM view/zoom/off TX (`0x476`/`0x477` are RX-only). |
+| **`0x4D8`** | M-CAN | **`41 10 F0 F0 40 F2 FE 3C`** *(ROM `C3 3C F6 F0 C0 FF FE 3C`, valid `FF FF F6 FC C0 FF FE 3C`)* | Preserves `OMUOSMirCtrl` (`D6:0xC0`), `HazardFromHUSVM` (`D6:0x30`), RSPA HMI (`D3:0xF0`, `D4:0xFC`, `D5:0xC0`), and active profile/nav bits. |
+| **`0x4D9`** | M-CAN | **`FF FF FF FF 7F FE FF FF`** *(valid `FF FF FF FF 7F FE FF FF`)* | Real HU SVM view/zoom/off/overlay TX (`0x476`/`0x477` are RX-only). |
+| **`0x4A6`** | M-CAN | **`C0 00 00 00 00 00 00 00`** *(valid `F0 FF 00 00 00 00 00 00`)* | Non-360° Rear View Monitor (RVM) guidelines (`D2:0x03`) & menu (`D2:0xFC`). |
+| **`0x41F`** | M-CAN | **`00 0C 00 00 00 00 00 00`** *(valid `00 0C 00 00 00 00 00 00`)* | Remote 360° Surround View `SVM_CaptureModeCMD` (`D2:0x0C`). |
+| **`0x4CD`** | M-CAN | **`00 00 00 00 1C 00 00 00`** *(valid `0F 00 00 00 1C 00 00 00`)* | Remote 360° Surround View `SVM_CaptureModeViewRequest` (`D5:0x1C`). |
+| **`0x4C3`** | M-CAN | **`E0 00 00 00 00 00 00 00`** *(valid `E0 FF 00 00 00 00 00 00`)* | Preserves `D1:0xE0` ROM init. |
 | **`0x630` / `0x634`** | M-CAN | **`FF FF FF FF FF FF FF FF`** | Preserves SDVC (`0x630 D2:0x0E`), Navi active (`0x630 D1:0x30`), Navi vol (`0x634 D1`), and Navi priority (`0x634 D7:0xC0`). |
 | **`0x631`** | M-CAN | **`F8 FF FF 0F 00 07 FC 00`** | Preserves AMP/SPDIF Mute (`D1:0xC0`/`D3:0x0C`), Rear Sleep (`D3:0xC0`), Horizon (`D4:0x0C`/`D7`), Intelli-Q (`D1:0x38`), Live Dynamic (`D6:0x07`). |
 | **`0x658`** | M-CAN | **`FF FF FF 01 00 00 00 00`** | Preserves e-ASD Master Vol / Mode / Custom / APS idle fields (RX on `0x61A`/`0x61D`). |
 | **`0x4F1`** | M-CAN | **`00 C0 00 00 00 00 00 00`** *(cold boot `00 F0`)* | Awake EV6 idle is `00 C0`; pulse `00 C8` → `00 C0` for ROA dismiss. |
+| **`0x4AB`** | M-CAN | **`00 00 FE 80 FF FF 3E 00`** *(valid `FF FF FE FE FF FF FE FF`)* | Preserves `ClusterService` (`D3:0xFE` = `0x7F`), 17-bit `ClusterService.DISTANCE` (`D4:0x80, D5:0xFF, D6:0xFF` = `0x1FFFF`), and 5-bit `ClusterService.DURATION` (`D7:0x3E` = `0x1F`). Zeroing `D3..D7` clobbers service interval values. |
+| **`0x4AC`** | M-CAN | **`00 00 00 00 00 00 00 00`** *(valid `00 00 00 00 00 00 00 FF`)* | All Cluster Theme & secondary Energy Reset pulses (`D8`) release back to `0x00` after 24 ticks (`~240–480 ms`). |
+| **`0x2A3`** | M-CAN | **`00 00 00 00 00 00 00 00`** *(valid `E0 01 00 C0 0F 0C FF 01`)* | AR-HUD (`HUDEtc`), VESS Guide Mode, and `DoorETC` pulses release back to `0x00` after 24 ticks. |
+| **`0x4C4`** | M-CAN | **`00 00 00 00 00 00 00 00`** *(valid `3F 3F C0 00 00 00 00 00`)* | `USM_UserProfile_Setting_C` (Digital Key / NFC / Profile link setup — **not** Vehicle Units). |
+| **`0x4D7`** | M-CAN | **`03 07 00 00 00 00 00 00`** *(valid `F3 3F 00 00 00 00 00 00`)* | Internal HU boot / ignition / power-state sync (`FUN_00068df2`, `FUN_0006ffb8`, `FUN_00070096`, `FUN_000704e6`) — no user settings (skip for HA). |
+
+---
+
+## 29. Cluster Content, Theme, Efficiency Units, Service Reminder & AR-HUD / VESS USM (`0x4AB` / `0x4AC` / `0x472` / `0x473` / `0x2A3` / `0x660` / `0x661` / `0x4C4`)
+
+Decoded bit-for-bit from Gen5W STD5W MICOM firmware (`dec_micom_sw.bin`: `FUN_0006a32a`, `FUN_0006a7d2`, `FUN_0006b52e`, `FUN_000696d6`, `FUN_0006a602`, `FUN_0006ab70`, `FUN_0006b0f2`, `FUN_00068df2`) and `Settings_W.dex` (`UnitSettingUtils.java`). All TX signals below operate on **Bus 0 (M-CAN)** and use the standard USM pulse-and-release pattern (pulse target value for 24 ticks / `~240–480 ms`, then release back to the ROM Idle frame).
+
+### 29.1 Cluster Content, Efficiency Units & Service Reminder TX (`0x4AB`, Bus 0 M-CAN)
+
+* **ROM Idle (`IlTxDefaultInitValue`)**: `00 00 FE 80 FF FF 3E 00`
+* **Valid Bitmask (`IlTxValidBits`)**: `FF FF FE FE FF FF FE FF`
+* **Critical Preservation Rule**: Every TX frame on `0x4AB` MUST keep `D3 = 0xFE`, `D4 |= 0x80` (bit 7), `D5 = 0xFF`, `D6 = 0xFF`, and `D7 = 0x3E` unless explicitly modifying Service Interval distance/duration.
+
+| 0-Indexed Byte | 1-Based (`can-do`) | Mask (Width) | `USM.java` Setting | Notes / Typical Values |
+| :---: | :---: | :---: | :--- | :--- |
+| `B0` | `D1` | `0x03` (2b) | `ClusterContent.WELCOMESOUND` | Welcome / Goodbye chime (`1`=Off, `2`=On) |
+| `B0` | `D1` | `0x1C` (3b) | `USM_Cluster_SET_ENG_Reset` | Energy Economy Auto Reset (Off / After Ignition / After Charging) |
+| `B0` | `D1` | `0xE0` (3b) | `ClusterContent.VOICEGUIDANCEVOLUME` | Cluster / Voice Guidance volume level |
+| `B1` | `D2` | `0x03` (2b) | `ClusterService.ENABLESERVICEINTERNAL` | Service Reminder Enable (`1`=Off, `2`=On) |
+| `B1` | `D2` | `0x0C` (2b) | `ClusterContent.GEARPOSITIONPOPUP` | Gear Position Popup (`1`=Off, `2`=On) |
+| `B1` | `D2` | `0x30` (2b) | `ClusterContent.WIPERLIGHTSDISPLAY` | Wiper / Lights Display (`1`=Off, `2`=On) |
+| `B1` | `D2` | `0xC0` (2b) | `ClusterContent.TRAFFICINFO` | Traffic Info on Cluster (`1`=Off, `2`=On) |
+| `B2` | `D3` | `0xFE` (7b) | `ClusterService` (Reset / Control) | Idle `0x7F` (`0xFE` shifted) |
+| `B3` | `D4` | `0x06` (2b) | `ClusterContent.SPEEDODOMETERSUBSCALE` | Secondary Speedometer Sub-Scale (`1`=Off, `2`=On) |
+| `B3` | `D4` | `0x18` (2b) | `Unit.FUELEFFICIENCYUNITMILE` | Efficiency Unit (Mile): `1`=US (`mi/kWh`), `2`=UK *(preserve `D4:0x80`)* |
+| `B3` | `D4` | `0x60` (2b) | `Unit.FUELEFFICIENCYUNITKM` | Efficiency Unit (KM): `1`=`km/kWh`, `2`=`kWh/100km` *(preserve `D4:0x80`)* |
+| `B3..B5` | `D4..D6` | `D4:0x80, D5:0xFF, D6:0xFF` (17b) | `ClusterService.DISTANCE` | Service interval distance value (idle `0x1FFFF`) |
+| `B6` | `D7` | `0x3E` (5b) | `ClusterService.DURATION` | Service interval months (idle `0x1F`) |
+| `B6` | `D7` | `0xC0` (2b) | `ClusterService` (Duration/Dist type) | Service interval type |
+| `B7` | `D8` | `0x03` (2b) | `USM_Reset_C_REQ` | **Cluster Reset** (`1`=Trigger, `0`=Idle — **caution**, do not expose casually) |
+| `B7` | `D8` | `0x0C` (2b) | `ClusterContent.ICYROADWARNING` | Icy Road Warning (`1`=Off, `2`=On) |
+| `B7` | `D8` | `0x30` (2b) | `ClusterService.SERVICEREMINDERUNIT` | Service reminder distance unit (`km` vs `mi`) |
+| `B7` | `D8` | `0xC0` (2b) | `USM_Reset_USM_SETTING_C_REQ` | **Factory Reset USM Settings** (`1`=Trigger, `0`=Idle — **caution**, do not expose casually) |
+
+### 29.2 Cluster Theme & Auto-Link TX (`0x4AC`, Bus 0 M-CAN)
+
+* **ROM Idle (`IlTxDefaultInitValue`)**: `00 00 00 00 00 00 00 00`
+* **Valid Bitmask (`IlTxValidBits`)**: `00 00 00 00 00 00 00 FF`
+
+| 0-Indexed Byte | 1-Based (`can-do`) | Mask (Width) | `USM.java` Setting | Notes |
+| :---: | :---: | :---: | :--- | :--- |
+| `B7` | `D8` | `0x03` (2b) | `ClusterContent.THEMEAUTOSETSTATUS` | Link Cluster Theme to Drive Mode (`1`=Off, `2`=On) |
+| `B7` | `D8` | `0x1C` (3b) | `ClusterContent.THEMESTATUS` | Cluster Theme Selection (Theme A / B / C / Dynamic) |
+| `B7` | `D8` | `0xE0` (3b) | `USM_Cluster_SET_ENG_Reset` (ext) | Secondary / EV Energy Economy Auto Reset |
+
+### 29.3 Live Cluster Content & Theme Auto-Link RX (`0x472`, `h=35`, SRAM `0x40015B16`)
+
+| 0-Indexed Byte | 1-Based (`can-do`) | Mask (Width) | Signal / USM Setting | Paired TX |
+| :---: | :---: | :---: | :--- | :--- |
+| `B3` | `D4` | `0x07` (3b) | `ClusterContent.VOICEGUIDANCEVOLUME` | `0x4AB D1:0xE0` |
+| `B3` | `D4` | `0x38` (3b) | `USM_Cluster_SET_ENG_Reset` | `0x4AB D1:0x1C` |
+| `B3` | `D4` | `0xC0` (2b) | `ClusterContent.WELCOMESOUND` | `0x4AB D1:0x03` |
+| `B4` | `D5` | `0x03` (2b) | `ClusterContent.TRAFFICINFO` | `0x4AB D2:0xC0` |
+| `B4` | `D5` | `0x0C` (2b) | `ClusterContent.WIPERLIGHTSDISPLAY` | `0x4AB D2:0x30` |
+| `B4` | `D5` | `0x30` (2b) | `ClusterContent.GEARPOSITIONPOPUP` | `0x4AB D2:0x0C` |
+| `B4` | `D5` | `0xC0` (2b) | `Unit.FUELEFFICIENCYUNITKM` | `0x4AB D4:0x60` |
+| `B5` | `D6` | `0x07` (3b) | `Warning.WARNINGVOLUME` | `0x4A8 D8:0xE0` |
+| `B5` | `D6` | `0x18` (2b) | `Unit.FUELEFFICIENCYUNITMILE` | `0x4AB D4:0x18` |
+| `B5` | `D6` | `0x60` (2b) | `ClusterContent.ICYROADWARNING` | `0x4AB D8:0x0C` |
+| `B6..B7` | `D7..D8` | `D7:0xC0, D8:0x01` (3b LE) | `USM_Cluster_SET_ENG_Reset` (EV/secondary) | `0x4AC D8:0xE0` |
+| `B7` | `D8` | `0x06` (2b) | `ClusterContent.THEMEAUTOSETSTATUS` | `0x4AC D8:0x03` |
+
+### 29.4 Live Service Reminder & Cluster Theme RX (`0x473`, `h=34`, SRAM `0x4001648E`)
+
+| 0-Indexed Byte | 1-Based (`can-do`) | Mask (Width) | Signal / USM Setting | Paired TX |
+| :---: | :---: | :---: | :--- | :--- |
+| `B3` | `D4` | `0x03` (2b) | `ClusterService.SERVICEREMINDERMODE` | `0x4AB` |
+| `B3` | `D4` | `0x0C` (2b) | `ClusterService.ENABLESERVICEINTERNAL` | `0x4AB D2:0x03` |
+| `B3` | `D4` | `0x30` (2b) | `ClusterService.SERVICEREMINDERUNIT` | `0x4AB D8:0x30` |
+| `B3..B4` | `D4..D5` | `D4:0xC0, D5:0x1F` (7b LE) | Service interval duration (months) | `0x4AB D7:0x3E` |
+| `B4..B6` | `D5..D7` | `D5:0xE0, D6:0xFF, D7:0x3F` (17b LE) | Service interval distance | `0x4AB D4..D6` |
+| `B7` | `D8` | `0x78` (4b) | `ClusterETC.THEMESTATUSNEW` (Live Cluster Theme) | `0x4AC D8:0x1C` |
+
+### 29.5 AR-HUD Adjustment, VESS Guide Mode & DoorETC (`0x2A3` TX → `0x660` / `0x661` RX)
+
+* **ROM Idle (`IlTxDefaultInitValue`)**: `00 00 00 00 00 00 00 00`
+* **Valid Bitmask (`IlTxValidBits`)**: `E0 01 00 C0 0F 0C FF 01`
+
+| 0-Indexed Byte | 1-Based (`can-do`) | Mask (Width) | `USM.java` Setting | Paired Live RX |
+| :---: | :---: | :---: | :--- | :--- |
+| `B3` | `D4` | `0xC0` (2b) | `DoorETC.ALLPOWERDOOROPEN` (`case 0x25`, slot 1) | — |
+| `B4` | `D5` | `0x0F` (4b) | `EcoVehicle.VESSGUIDEMODESTATE` (`case 0x1B`, sub `11`) | — |
+| `B5` | `D6` | `0x0C` (2b) | `HUDEtc.SPEED` (`case 0x23`, sub `2`) | `0x660 D5:0x0C` (2b) |
+| `B6` | `D7` | `0x0F` (4b) | `HUDEtc.ARLEFTRIGHT` (`case 0x23`, sub `3`) | `0x661 D2:0x0F` (4b) |
+| `B6..B7` | `D7..D8` | `D7:0xF0, D8:0x01` (5b) | `HUDEtc.ARVIEW` (`case 0x23`, sub `4`) | `0x661 D1:0xF8` (5b) |
+
+#### 29.5.1 Complete `0x4AA` HUD Control Map (`0x4AA` TX → `0x660` / `0x661` RX)
+
+Decoded from `FUN_000696d6` (`IlPutTx_sig540`–`IlPutTx_sig554`), `cases 1..4` (USM HUD status/control handlers), and `HeadUpDisplayCANValueMap.java`:
+
+* **ROM Idle (`IlTxDefaultInitValue`)**: `00 00 00 00 3E FF 03 07` (`il_h=68`)
+* **Valid Bitmask (`IlTxValidBits`)**: `FF FF FC C0 FE FF 0F 07`
+* **Pulse Behavior**: 24 ticks (`~240–480 ms`) → release to idle (`0` for 2-bit toggles and 3-bit `Display Mode`; `0x1F` for 5-bit `Height`/`Rotation`/`Brightness`).
+* **Critical Preservation Rule**: Every `0x4AA` TX frame MUST preserve `D5 = 0x3E`, `D6 = 0xFF`, `D7 |= 0x03`, and `D8 = 0x07` (except the signal actively being pulsed) so toggling one HUD setting never zeroes out `Height`, `Brightness`, or `Rotation`.
+
+| 0-Indexed Byte | 1-Based (`can-do`) | Mask (Width) | `USM.java` Setting | Live RX State (`0x660` / `0x661`) | Verified Value Encoding |
+| :---: | :---: | :---: | :--- | :--- | :--- |
+| `B0` | `D1` | `0xC0` (2b) | `HUD Enable (On/Off)` (`case 1`, `sig540`) | `0x660 D4:0x03` | TX `1`=Off, `2`=On, `0`=Idle; RX `0`=Off, `1`=On |
+| `B7` | `D8` | `0x07` (3b, idle `7`) | `HUD Display Mode` (`sig554`) | `0x661 D1:0x07` | `1`=Disabled, `2`=Standard, `3`=Augmented Reality |
+| `B4` | `D5` | `0x3E` (5b, idle `0x1F`) | `HUDDisplayControl.HEIGHT` (`sig549`) | `0x660 D1:0xF8` | `0..19` = Level 1..20 (`0x1F` = Idle/Invalid) |
+| `B5..B6` | `D6..D7` | `D6:0xE0, D7:0x03` (5b LE, idle `0x1F`) *(+ `D2:0xC0` `sig544`)* | `HUDDisplayControl.ROTATION` (`sig552`) | `0x660 D3:0xF8` | Sign-magnitude: `5..1` = CCW 5..1 (`-5..-1`), `0` = Center, `17..21` = CW 1..5 (`+1..+5`), `0x1F` = Idle |
+| `B5` | `D6` | `0x1F` (5b, idle `0x1F`) | `HUDDisplayControl.BRIGHTNESS` (`sig551`) | `0x660 D2:0xF8` | `0..19` = Level 1..20 (`0x1F` = Idle/Invalid) |
+| `B1` | `D2` | `0x03` (2b) | `HUDContentSelection.TURNBYTURN` (`sig541`) | `0x660 D5:0xC0` | TX `1`=Off, `2`=On, `0`=Idle; RX `0`=Off, `1`=On |
+| `B2` | `D3` | `0xC0` (2b) | `HUDContentSelection.TRAFFICINFO` (`sig547`) | `0x660 D5:0x30` | TX `1`=Off, `2`=On, `0`=Idle; RX `0`=Off, `1`=On |
+| `B2` | `D3` | `0x0C` (2b) | `HUDContentSelection.DRIVINGASSISTINFO` (`sig545`) | `0x660 D5:0x0C` | TX `1`=Off, `2`=On, `0`=Idle; RX `0`=Off, `1`=On |
+| `B2` | `D3` | `0x30` (2b) | `HUDContentSelection.LANESAFETYINFO` (`sig546`) | *(not in EV6 RX mask)* | TX `1`=Off, `2`=On, `0`=Idle (action-only) |
+| `B3` | `D4` | `0xC0` (2b) | `HUDContentSelection.BLINDSPOTSAFETYINFO` (`sig548`) | `0x660 D6:0x30` | TX `1`=Off, `2`=On, `0`=Idle; RX `0`=Off, `1`=On |
+| `B6` | `D7` | `0x0C` (2b) | `HUDContentSelection.AVINFO` (`sig553`) | `0x660 D6:0x0C` | TX `1`=Off (`0x07`), `2`=On (`0x0B`), release `0x03`; RX `0`=Off, `1`=On |
+
+*(Note: `HUDSpeedOdometer` — `SPEEDNUMBERSIZE` / `SPEEDCOLOR` — is accepted by `case 4` in the USM RX/IPC handler but has no TX cases in EV6's `FUN_000696d6`.)*
+
+### 29.6 User Profile / Digital Key Setup (`0x4C4`) & Boot Sync (`0x4D7`)
+
+* **`0x4C4`** (ROM Idle `00 00 00 00 00 00 00 00`, Valid `3F 3F C0 00 00 00 00 00`): All 6 signals (`D1:0x03`, `D1:0x3C`, `D2:0x03`, `D2:0x0C`, `D2:0x30`, `D3:0xC0`) belong to `USM_UserProfile_Setting_C` (`case 0x15` — Digital Key / NFC / Profile link settings), **not** Vehicle Units. Vehicle Units (`case 0x11`) are split across `0x4D8`, `0x4A8`, and `0x4AB` (`FUN_0006a7d2`).
+* **`0x4D7`** (ROM Idle `03 07 00 00 00 00 00 00`, Valid `F3 3F 00 00 00 00 00 00`): Driven purely by MICOM boot / ignition / periodic state publishers — no user settings.
+
+### 29.7 Verified USM & Unit Enum Values (`Settings_W.dex` `UnitSettingUtils.java`)
+
+| Setting | TX / RX Location | Verified Raw Values |
+| :--- | :--- | :--- |
+| **Standard 2-bit USM Toggles** (`WELCOMESOUND`, `GEARPOSITIONPOPUP`, `WIPERLIGHTSDISPLAY`, `TRAFFICINFO`, `ICYROADWARNING`, `THEMEAUTOSETSTATUS`, `ENABLESERVICEINTERNAL`) | `0x4AB` / `0x4AC` ↔ `0x472` / `0x473` | `0`=Invalid/Idle, **`1`=Off**, **`2`=On** |
+| **Distance / Speed Unit** | `0x4D8` | `0`=`km`, `1`=`mile` |
+| **Efficiency Unit (KM)** | TX `0x4AB D4:0x60` ↔ RX `0x472 D5:0xC0` | `0`=Default, **`1`=`km/kWh`**, **`2`=`kWh/100km`**, `3`=Reserved |
+| **Efficiency Unit (Mile)** | TX `0x4AB D4:0x18` ↔ RX `0x472 D6:0x18` | `0`=Default, **`1`=US (`mi/kWh`)**, **`2`=UK**, `3`=Reserved |
+| **Temperature Unit** | `0x4A8 D8:0x18` | Gen3 E-GMP: **`0`=`°C`**, **`1`=`°F`** *(Gen2: `1`=`°C`, `2`=`°F`)*, `3`=Invalid |
+| **Tire Pressure Unit** | `0x4A8 D5:0x1C` | **TX**: `0`=Default, **`1`=`psi`**, **`2`=`kPa`**, **`3`=`bar`**, `7`=Invalid<br>**RX**: **`0`=`psi`**, **`1`=`kPa`**, **`2`=`bar`**, `7`=Invalid |
+
+---
+
+## 30. Gen3 EV Telematics I-CAN & Dual-Bus RX/TX Map (`CanGEN3CsmEv` / `FUN_0004805e` / `FUN_00047f1e`)
+
+Verified directly against decompiled EV6 MICOM C (`FUN_00047f1e` @ `0x047F1E`, `FUN_0004805e` @ `0x04805E`, NVRAM restore of `TX_BUF_0x39B_h165`), MICOM RX/TX signal tables, and decompiled Gen5W Android APKs (`CanGEN3CsmEv.java`, `TM_HSCANServiceEV.java`, `AdvancedACN.java`, `DiagWarningLampManager.java`, `DiagManager.java`). All byte offsets below use CAN Do **1-based indexing (`D1..D8`)**.
+
+> [!NOTE]
+> **MICOM Bus 1 (I-CAN) Forwarding Architecture (`FUN_0004805e`)**: MICOM raw-forwards all 316 Bus 1 (I-CAN) RX frames up to Android (`CID=0x8E, MID=0x0B`) for `CanGEN3CsmEv` to parse, while natively bit-parsing only `0x010`, `0x20B`, and `0x20C` on Bus 1. Crucially, **11 of the 29 telematics RX IDs also broadcast identically on Bus 0 (M-CAN)** (no I-CAN tap required), **5 appear on both buses with shorter DLCs or different bitfields on M-CAN** (making the telematics fault/status bytes I-CAN-only), and **13 are Bus 1 (I-CAN) only**.
+
+### 30.1 EV Battery, Charging, OBC, LDC & Motor Control
+
+| CAN ID | Message | Bus Availability (MICOM C Verified) | Signal Name | 1-Based Byte & Mask (`D1..D8`) | Scaling / Verified Values |
+| :---: | :--- | :--- | :--- | :--- | :--- |
+| **`0x057`** | `BMS_26_500ms_2` | **I-CAN (Bus 1) only** (DLC=8) | `xEV_Bms_GDS_SOH` | `D8:0xFF` | **Passive HV Battery SOH** (8-bit raw %, no UDS poll; `0xFF`=invalid) |
+| **`0x25E`** | `BMS_04_100ms_4` | **M-CAN & I-CAN** (DLC=8, `sig 666`) | `xEV_BatPwrSum_Kwh` | `D7..D8` (16b LE) | `((D8 << 8) \| D7) * 0.1` kWh |
+| **`0x3B7`** | `OBC_02_200ms_2` | **M-CAN & I-CAN** (M-CAN DLC=4, `sig 405`) | `OBC_AcPwrDis` | `D4:0xFF` | `D4 * 0.1` kW (Live AC charging power) |
+| **`0x33D`** | `CCM_01_100ms_3` | **M-CAN & I-CAN** (DLC=8, `sig 529`) | `CCM_EvseMainsPwr` | `D6:0x80, D7:0xFF` (9b) | `(D7 << 1) \| ((D6 >> 7) & 1)` kW (`511`=`0x1FF` invalid) |
+| **`0x30D`** | `VCMS_02_100ms_3` | **M-CAN & I-CAN** (DLC=8, `sig 566/567`) | `VCMS_ChgAlarm_Stat` / `Subcode` | `D8:0x0F` / `D8:0xF0` | 4-bit alarm status (`0`=Normal) + 4-bit subcode (`(D8 & 0xF0) >> 4`) |
+| **`0x336`** | `BMS_07_100ms_1` | **I-CAN (Bus 1) only** (DLC=8) | `CF_Bms_StdCha_120V` | `D4:0x03` (2b) | `1` (`0x01`) = 120V trickle charge active |
+| **`0x336`** | `BMS_07_100ms_1` | **I-CAN (Bus 1) only** (DLC=8) | `CF_Bms_ChgFinishedForOBC` / `CF_Bms_Flt` | `D5:0xC0` / `D5:0x0C` | `0x40` = OBC charge finished / `0x04` = BMS fault |
+| **`0x337`** | `BMS_07_100ms_2` | **I-CAN (Bus 1) only** (DLC=8) | `CF_BMS_ServiceLampReq` | `D6:0x03` (2b) | `1` (`0x01`) = Service Lamp ON |
+| **`0x1F6`** | `BMS_08_100ms_1` | **I-CAN (Bus 1) only** (DLC=8) | `CF_Bms_NormalChgForOBC` | `D7:0x0C` (2b) | `0x04` (`(D7 >> 2) & 3 == 1`) = Normal AC charge for OBC |
+| **`0x1F8`** | `BMS_08_100ms_3` | **I-CAN for `D1:0x03`** *(M-CAN parses `D1:0x30, D2..D7`)* | `CF_Bms_VCRM_Req` | `D1:0x03` (2b) | `1` (`0x01`) = BMS VCRM MIL Request ON |
+| **`0x2E6`** | `OBC_01_100ms_1` | **I-CAN for `D5..D6`** *(M-CAN DLC=4)* | `CF_OBC_FLT`, `SERVICE_LAMP_Req`, `VCRM_Req` | `D5:0x03`, `D6:0x0C`, `D6:0x03` | `1` = Fault / Service Lamp / VCRM Request ON |
+| **`0x256`** | `LDC_01_100ms_1` | **I-CAN for `D6`** *(M-CAN DLC=4)* | `CF_Ldc_Flt`, `CF_Ldc_Srvlamp_Rqst` | `D6:0x0C`, `D6:0x03` | `1` = 12V DC-DC Fault / Service Lamp ON |
+| **`0x483`** | `MCU_05_1000ms_3` | **I-CAN (Bus 1) only** (DLC=8) | `CF_Mcu_VCRM_Req` | `D8:0x03` (2b) | `1` (`0x01`) = MCU VCRM Request ON |
+| **`0x308`** | `MCU_09_1000ms_3` | **I-CAN (Bus 1) only** (DLC=8) | `CF_Mcu_Lamp_Req` | `D8:0x03` (2b) | `1` (`0x01`) = MCU Warning Lamp ON |
+
+### 30.2 Climate / HVAC (`DATC`)
+
+| CAN ID | Message | Bus Availability (MICOM C Verified) | Signal Name | 1-Based Byte & Mask (`D1..D8`) | Scaling / Verified Values |
+| :---: | :--- | :--- | :--- | :--- | :--- |
+| **`0x382`** | `DATC_05_200ms` | **M-CAN & I-CAN** (M-CAN DLC=7, `sig 507`) | `FATC6_CR_Fatc_TempDispUnit` | `D6:0x03` (2b) | `0` = °C, `1` = °F |
+| **`0x383`** | `DATC_06_200ms` | **M-CAN & I-CAN** (DLC=8, `sig 498`) | `FATC6_CR_Fatc_FrDefLed` | `D5:0x18` (2b) | `(D5 >> 3) & 3` — Front Defroster LED status |
+| **`0x147`** | `DATC_01_20ms_2` | **I-CAN (Bus 1) only** (DLC=8) | `CF_Fatc_AcnCompFlt` | `D1:0x0C` (2b) | `0x04` = A/C compressor fault |
+| **`0x1B1`** | `DATC_02_20ms_1` | **I-CAN (Bus 1) only** (DLC=8) | `CF_Fatc_PTCFlt` | `D8:0x0C` (2b) | `0x04` = PTC cabin heater fault |
+
+### 30.3 Chassis, Steering, ADAS, Lighting, Occupant & Crash Safety
+
+| CAN ID | Message | Bus Availability (MICOM C Verified) | Signal Name | 1-Based Byte & Mask (`D1..D8`) | Scaling / Verified Values |
+| :---: | :--- | :--- | :--- | :--- | :--- |
+| **`0x126`** | `SAS_01_10ms_1` | **M-CAN & I-CAN** (M-CAN DLC=7, `sig 914/915`) | `SAS_Angle` / `SAS_Speed` | `D4..D5` / `D6` | Signed 16-bit LE `* 0.1°` / 8-bit `* 4 °/s` |
+| **`0x04C`** | `YRS_01_10ms_2` | **M-CAN & I-CAN** (M-CAN DLC=7, `sig 970`) | `CR_Yrs_LongAc` | `D5..D6` (16b LE) | `raw * 0.000127465 - 4.17677312` g |
+| **`0x0EB`** | `MDPS_01_10ms_1` | **M-CAN & I-CAN** (M-CAN DLC=4, `sig 944`) | `CF_Mdps11_WLmp` | `D4:0x07` (3b) | `2` (`0x02`) = MDPS Warning Lamp ON |
+| **`0x167`** | `ADAS_PRK_20_20ms_2` | **M-CAN & I-CAN** (M-CAN DLC=7, `sig 860`) | `CF_Spas_Stat` | `D4:0x3C` (4b) | `6` (`0x18`) = SPAS Fault / MIL |
+| **`0x16C`** | `ADAS_PRK_21_20ms_2` | **I-CAN (Bus 1) only** (DLC=8) | `RSPA_Sta` | `D8:0x0F` (4b) | `6` or `8` = RSPA Fault / MIL |
+| **`0x1BB`** | `RR_C_RDR_02_50ms_1` | **I-CAN for `D4:0x0F`** *(M-CAN parses `D4:0x30/0xC0, D5, D8`)* | `CF_BCW_Stat` | `D4:0x0F` (4b) | Blind-Spot Collision Warning status |
+| **`0x35B`** | `AFS_01_100ms` | **I-CAN (Bus 1) only** (DLC=8) | `CF_Afs_LedHLStat` | `D1:0xC0` (2b) | `(D1 >> 6) & 3` — LED Headlight / AFS status |
+| **`0x417`** | `ICU_07_200ms` | **I-CAN for `D7`** *(M-CAN DLC=5)* | `C_HLampBifuncLhOpenSts` / `Rh` | `D7:0x03` / `D7:0x0C` | `1` = LH / RH headlight bulb open fault |
+| **`0x48B`** | `ODS_01_1000ms_1` | **M-CAN & I-CAN** (M-CAN DLC=5, `sig 135`) | `CR_Wcs_ClassStat` | `D5:0xFF` (8b) | Front passenger occupancy (`0x02`=Occupied, `0x01`=Unoccupied) |
+| **`0x20B`** | `ACU_01_100ms_1` | **I-CAN (Bus 1) only** (MICOM native) | `CF_DriBkl_Stat` / `CF_PasBkl_Stat` / `CF_SWL_Ind` | `D5:0xC0`, `D5:0x30`, `D4:0x07` | Buckles: `1`=Buckled; `CF_SWL_Ind`: `1`=ACU MIL ON, `2`=VCRM2; DTC at `D6..D7` |
+| **`0x20C`** | `ACU_01_100ms_2` | **I-CAN (Bus 1) only** (MICOM native `sig 1162`) | `CF_Acu_FltStat` | `D1:0x07` (3b) | `0` or `1` = Active/Valid ACU DTC fault |
+| **`0x010`** | `ACU_02_00ms` | **I-CAN (Bus 1) only** (MICOM native `sig 1306`) | `Crash_Active_Status` / `Acu_TypOfCrash` | `D4:0x03` / `D5..D6` | `1` = Airbag Deployed; `Acu_TypOfCrash = (D6 << 8) \| D5` |
+
+### 30.4 C-Verified `0x39B` (`TMU_01_200ms`) MICOM Handler Notes (`FUN_00047f1e`)
+
+* **`case 0x11` is a raw 8-byte overwrite** (`memcpy(&TX_BUF_0x39B_h165, param_1 + 8, 8)`), not `AirCleaningCtrlReq` on EV6.
+* **`case 0x0C` (`TMU_RDY`) is absent** from `FUN_00047f1e` on EV6.
+* **NVRAM-Persisted Boot Fields**: `case 0x01` (`VI`, `D1:0x0C`, NVRAM `0xBE`), `case 0x0B` (`IG3RLY`, `D6:0x03`, NVRAM `0xDC`), and `case 0x10` (`SEPZONEDISP`, `D7:0x10`, NVRAM `0x139`) are restored into `TX_BUF_0x39B_h165` by MICOM at boot before Android starts.

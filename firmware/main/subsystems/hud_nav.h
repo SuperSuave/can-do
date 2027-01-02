@@ -91,8 +91,18 @@ typedef struct {
     uint16_t distance_meters;    // 0–65534 meters (auto-scaled to km or mi/ft on E-GMP), 0xFFFF = invalid
     bool use_imperial_units;     // true -> scale E-GMP 0x4CC/0x4E8/0x63E/0x640 into feet (0x03) / miles (0x02)
     uint8_t bar_graph;           // Proximity bar: 0/0x0F=hidden, 1–8 blocks (or 10–100% on E-GMP 0x640 D7)
-    uint8_t speed_limit_kph;     // Reserved / SLIF integration
-    bool speed_camera_alert;     // Reserved / TBT_TRAP_INFO integration
+    uint8_t speed_limit_kph;     // 0x4A3 (SLIF_INFO) & 0x4E7 (TBT_TRAP_INFO) speed limit (0/0xFF = inactive)
+    bool speed_camera_alert;     // 0x4E7 (TBT_TRAP_INFO) speed camera alert active
+    uint8_t camera_alert_type;   // 0x4E7 B0:0xF0+B1:0x0F (0xFF = none; 0 with speed_camera_alert=true -> 1)
+    uint8_t overspeed_alarm;     // 0x4E7 B1:0x30 (2b overspeed chime/alarm state)
+    uint8_t warning_zone;        // 0x4E7 B3:0xF0 (4b primary hazard: 1=BlackSpot, 4=FallingRocks, 0/0x0F=none)
+    uint8_t curve_warning;       // 0x4E7 B4:0x0F (0=None, 1=Right, 2=Left, 3=RightCont, 4=LeftCont, 15=Invalid)
+    uint8_t isla_popup;          // 0x4E7 B0:0x07 (3b ISLA popup trigger)
+    uint8_t isla_spd_wrn;        // 0x4E7 B5:0x18 (2b ISLA speed warning)
+    uint8_t isla_flash_mode;     // 0x4E7 B5:0xE0 (3b ISLA speed-limit icon flashing mode)
+    uint16_t warn_distance_meters;  // 0x641 B0..B2 countdown distance (0xFFFF = hidden / fallback to distance_meters)
+    uint8_t popup_info;          // 0x641 B4:0xF0 secondary warning popup icon/type
+    uint16_t popup_distance_meters; // 0x641 B5..B7 secondary popup countdown distance (0xFFFF = hidden)
     const char *street_name;     // UTF-8 road/crossroad name (sent via 0xF0 UTF-16LE on 0x6E7/0x6DF)
     bool has_lane_guidance;      // true if lane parameters are specified in this instruction
     uint8_t num_lanes;           // 0 to 8 lanes (0 = clear/disabled)
@@ -156,6 +166,39 @@ bool hud_nav_send_lane_guidance(uint8_t num_lanes, const uint8_t *lane_direction
  * Clear the HUD navigation display and release the bus to factory head unit.
  */
 void hud_nav_clear(void);
+
+typedef struct {
+    bool blue_light_override;    // True when patching 0x63F (HU_CLU_BlueLight)
+    uint8_t blue_light_state;    // 0x63F B3:0x0C (0=Off, 1=On)
+    uint8_t blue_light_level;    // 0x63F B1:0xF0 (0..15)
+    bool weather_override;       // True when overriding 0x643 (HU_WeatherInfo)
+    uint8_t weather_type;        // 0x643 B1:0x3C (4b primary weather enum)
+    uint8_t weather_type_new;    // 0x643 B6:0xF0 (4b extended weather enum)
+    uint16_t precipitation;      // 0x643 B0:0xFF+B1:0x03 (10b, 0..1023)
+    int8_t hour_override;        // -1 = use SNTP local hour, 0..23 = explicit override
+    int8_t minute_override;      // -1 = use SNTP local minute, 0..59 = explicit override
+} hud_cluster_display_state_t;
+
+/**
+ * Configure 0x63F (HU_CLU_BlueLight) in-place MITM patch / override.
+ * Pass enable_override=false to release back to factory Head Unit.
+ * Pass state < 0 or level < 0 to preserve the current value for that field.
+ * Always preserves sibling HD_SPS_ChannelNo and SXM_ChannelNo radio bits.
+ */
+void hud_nav_set_blue_light(bool enable_override, int8_t state, int8_t level);
+
+/**
+ * Configure 0x643 (HU_WeatherInfo) dynamic weather/time theme override.
+ * Pass enable_override=false to release back to factory Head Unit.
+ * Pass hour_override < 0 / minute_override < 0 to pack live SNTP local time.
+ */
+void hud_nav_set_weather_theme(bool enable_override, uint8_t weather_type, uint8_t weather_type_new,
+                               uint16_t precipitation, int8_t hour_override, int8_t minute_override);
+
+/**
+ * Read current 0x63F / 0x643 cluster display override state.
+ */
+void hud_nav_get_cluster_display_state(hud_cluster_display_state_t *out_state);
 
 #ifdef __cplusplus
 }

@@ -1293,6 +1293,10 @@ bool parse_action_step(cJSON* a_item, ActionStep& step, int depth) {
         if (!cJSON_IsString(sub)) sub = cJSON_GetObjectItem(a_item, "popup_subtitle");
         if (cJSON_IsString(sub) && sub->valuestring) step.popup_subtitle = sub->valuestring;
 
+        cJSON* sty = cJSON_GetObjectItem(a_item, "style");
+        if (!cJSON_IsString(sty)) sty = cJSON_GetObjectItem(a_item, "popup_style");
+        if (cJSON_IsString(sty) && sty->valuestring) step.popup_style = sty->valuestring;
+
         cJSON* lvl = cJSON_GetObjectItem(a_item, "level");
         if (cJSON_IsString(lvl)) step.popup_level = lvl->valuestring;
         else step.popup_level = "info";

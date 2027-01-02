@@ -20,6 +20,7 @@ export const KNOWN_VEHICLE_FEATURE_LABELS: Record<string, { label: string; descr
   v2l: { label: 'V2L (Vehicle-to-Load)', description: 'Interior or exterior AC power discharge' },
   asd: { label: 'Active Sound Design (ASD)', description: 'Virtual EV cabin sound generator' },
   hud: { label: 'Head-Up Display (HUD)', description: 'AR / windshield projection HUD' },
+  rear_auto_windows: { label: 'Rear Auto Windows', description: 'Rear auto up/down safety windows (4-window CAN control)' },
 };
 
 export const FALLBACK_EQUIPPED_FEATURES: readonly string[] = [

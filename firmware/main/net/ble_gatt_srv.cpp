@@ -2293,6 +2293,11 @@ static void handle_cmd_write(const GattRxItem& item) {
         cJSON* sub_item = cJSON_GetObjectItem(root, "subtitle");
         std::string subtitle = (sub_item && cJSON_IsString(sub_item)) ? sub_item->valuestring : "";
 
+        cJSON* sty_item = cJSON_GetObjectItem(root, "style");
+        if (!sty_item) sty_item = cJSON_GetObjectItem(root, "popup_style");
+        std::string style_str = (sty_item && cJSON_IsString(sty_item)) ? sty_item->valuestring : "";
+        track_popup_style_t style = track_popup_parse_style(style_str.c_str());
+
         cJSON* lvl_item = cJSON_GetObjectItem(root, "level");
         std::string lvl = (lvl_item && cJSON_IsString(lvl_item)) ? lvl_item->valuestring : "info";
 
@@ -2313,13 +2318,13 @@ static void handle_cmd_write(const GattRxItem& item) {
         bool ok = false;
         if (!msg.empty()) {
             if (lvl == "warning" || lvl == "warn") {
-                ok = track_popup_show_warning_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
+                ok = track_popup_show_warning_styled(style, msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
             } else if (lvl == "error" || lvl == "err") {
-                ok = track_popup_show_error_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
+                ok = track_popup_show_error_styled(style, msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
             } else if (lvl == "none" || lvl == "raw" || lvl == "plain") {
-                ok = track_popup_show_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
+                ok = track_popup_show_styled(style, msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
             } else {
-                ok = track_popup_show_info_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
+                ok = track_popup_show_info_styled(style, msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
             }
         }
         char ack[64];

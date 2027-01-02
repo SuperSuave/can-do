@@ -471,6 +471,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const [gear, setGear] = useState<GearMode>('P');
   const [speedMph, setSpeedMph] = useState<number>(0);
   const [odometer, setOdometer] = useState<number | null>(null);
+  const [tripEfficiency, setTripEfficiency] = useState<{ value: number; unit: 'mi/kWh' | 'km/kWh' | 'kWh/100km' } | null>(null);
+  const [accumulatedEfficiency, setAccumulatedEfficiency] = useState<{ value: number; unit: 'mi/kWh' | 'km/kWh' | 'kWh/100km' } | null>(null);
   const [ambientTempC, setAmbientTempC] = useState<number | null>(null);
   const [tempUnit, setTempUnit] = useState<'F' | 'C'>(() => (unitSystem === 'metric' ? 'C' : 'F'));
   const odometerKmRef = useRef<number | null>(null);
@@ -542,6 +544,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const [evSystemReady, setEvSystemReady] = useState<boolean>(false);
   const [driverWindow, setDriverWindow] = useState<WindowPosition>('closed');
   const [passengerWindow, setPassengerWindow] = useState<WindowPosition>('closed');
+  const [rearLeftWindow, setRearLeftWindow] = useState<WindowPosition>('closed');
+  const [rearRightWindow, setRearRightWindow] = useState<WindowPosition>('closed');
   const [sunroofState, setSunroofState] = useState<SunroofState>('closed');
   const [sunroofBlindState, setSunroofBlindState] = useState<SunroofBlindState>('closed');
   const [vehicleLocation, setVehicleLocation] = useState<VehicleLocation | null>(null);
@@ -634,6 +638,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const chargeCommandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const driverWindowRef = useRef<WindowPosition>('closed');
   const passengerWindowRef = useRef<WindowPosition>('closed');
+  const rearLeftWindowRef = useRef<WindowPosition>('closed');
+  const rearRightWindowRef = useRef<WindowPosition>('closed');
   const sunroofStateRef = useRef<SunroofState>('closed');
   const sunroofBlindStateRef = useRef<SunroofBlindState>('closed');
   const driverOnlyRef = useRef<boolean | null>(null);
@@ -956,7 +962,86 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     dispatchCommand('passenger_window', label, `Passenger Window: ${label}`, 0, 'passenger_window');
   };
 
+  const applyAllWindowsPosition = (pos: WindowPosition) => {
+    const avail = getEntityAvailability('all_windows');
+    if (!avail.available) {
+      triggerNotice(avail.dimmedReason || 'Requires rear auto windows', 'error');
+      return;
+    }
+    const label = resolveWindowCommandLabel(pos);
+    const driveBlock = getDrivingBlockReason('all_windows', label, drivingContextRef.current);
+    if (driveBlock) {
+      triggerNotice(driveBlock, 'error');
+      return;
+    }
+    driverWindowRef.current = pos;
+    passengerWindowRef.current = pos;
+    rearLeftWindowRef.current = pos;
+    rearRightWindowRef.current = pos;
+    setDriverWindow(pos);
+    setPassengerWindow(pos);
+    setRearLeftWindow(pos);
+    setRearRightWindow(pos);
+    syncHold('all_windows', pos, 4500);
+    syncHold('front_windows', pos, 4500);
+    syncHold('driver_window', pos, 4500);
+    syncHold('passenger_window', pos, 4500);
+    syncHold('rear_left_window', pos, 4500);
+    syncHold('rear_right_window', pos, 4500);
+    const desc =
+      pos === 'closed'
+        ? 'Closing All 4 Windows'
+        : `All 4 Windows: ${label}`;
+    dispatchCommand('all_windows', label, desc, 0, 'all_windows');
+  };
+
+  const applyRearLeftWindowPosition = (pos: WindowPosition) => {
+    const avail = getEntityAvailability('rear_left_window');
+    if (!avail.available) {
+      triggerNotice(avail.dimmedReason || 'Requires rear auto windows', 'error');
+      return;
+    }
+    const label = resolveWindowCommandLabel(pos);
+    const driveBlock = getDrivingBlockReason('rear_left_window', label, drivingContextRef.current);
+    if (driveBlock) {
+      triggerNotice(driveBlock, 'error');
+      return;
+    }
+    rearLeftWindowRef.current = pos;
+    setRearLeftWindow(pos);
+    syncHold('rear_left_window', pos, 4500);
+    dispatchCommand('rear_left_window', label, `Rear Left Window: ${label}`, 0, 'rear_left_window');
+  };
+
+  const applyRearRightWindowPosition = (pos: WindowPosition) => {
+    const avail = getEntityAvailability('rear_right_window');
+    if (!avail.available) {
+      triggerNotice(avail.dimmedReason || 'Requires rear auto windows', 'error');
+      return;
+    }
+    const label = resolveWindowCommandLabel(pos);
+    const driveBlock = getDrivingBlockReason('rear_right_window', label, drivingContextRef.current);
+    if (driveBlock) {
+      triggerNotice(driveBlock, 'error');
+      return;
+    }
+    rearRightWindowRef.current = pos;
+    setRearRightWindow(pos);
+    syncHold('rear_right_window', pos, 4500);
+    dispatchCommand('rear_right_window', label, `Rear Right Window: ${label}`, 0, 'rear_right_window');
+  };
+
   const executeFrontWindowsToggle = () => {
+    if (hasRearAutoWindows && allWindowsAvail.available) {
+      const anyOpen = isAnyWindowOpen(
+        driverWindowRef.current,
+        passengerWindowRef.current,
+        rearLeftWindowRef.current,
+        rearRightWindowRef.current
+      );
+      applyAllWindowsPosition(anyOpen ? 'closed' : windowDefaultPresetRef.current);
+      return;
+    }
     const anyOpen = isAnyWindowOpen(driverWindowRef.current, passengerWindowRef.current);
     applyFrontWindowsPosition(anyOpen ? 'closed' : windowDefaultPresetRef.current);
   };
@@ -1145,8 +1230,19 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     }
   }, []);
 
-  const combinedWindowState = resolveCombinedWindowState(driverWindow, passengerWindow);
-  const anyWindowOpen = isAnyWindowOpen(driverWindow, passengerWindow);
+  // Dynamically resolve effective vehicle features: (trim.features ∪ overrides.add) \ overrides.remove
+  const equippedFeatures = useMemo(
+    () => resolveEffectiveVehicleFeatures(activeVehicle, featureOverrides),
+    [activeVehicle, featureOverrides]
+  );
+  const hasRearAutoWindows = equippedFeatures.has('rear_auto_windows');
+
+  const combinedWindowState = hasRearAutoWindows
+    ? resolveCombinedWindowState(driverWindow, passengerWindow, rearLeftWindow, rearRightWindow)
+    : resolveCombinedWindowState(driverWindow, passengerWindow);
+  const anyWindowOpen = hasRearAutoWindows
+    ? isAnyWindowOpen(driverWindow, passengerWindow, rearLeftWindow, rearRightWindow)
+    : isAnyWindowOpen(driverWindow, passengerWindow);
   const isSunroofOpen = sunroofState !== 'closed';
   const trunkRemoteCloseSupported = supportsRemoteLiftgateClose(activeVehicle);
   const trunkRemoteCloseAllowed = trunkRemoteCloseSupported && !trunkCloseUnsupported;
@@ -1165,6 +1261,15 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
         : passengerWindow !== 'closed'
           ? 'Pass. Window'
           : null,
+    hasRearAutoWindows
+      ? rearLeftWindow !== 'closed' && rearRightWindow !== 'closed'
+        ? 'Rear Windows'
+        : rearLeftWindow !== 'closed'
+          ? 'Rear Left Window'
+          : rearRightWindow !== 'closed'
+            ? 'Rear Right Window'
+            : null
+      : null,
     isSunroofOpen ? 'Sunroof' : null,
   ].filter(Boolean) as string[];
 
@@ -1200,6 +1305,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       appliedDemoRef.current = true;
       setSoc(78);
       setDistanceToEmptyKm(380);
+      setTripEfficiency({ value: 3.9, unit: 'mi/kWh' });
+      setAccumulatedEfficiency({ value: 3.7, unit: 'mi/kWh' });
       setAmbientTempC(20);
       driverTempFRef.current = 72;
       passengerTempFRef.current = 72;
@@ -1219,6 +1326,8 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       appliedDemoRef.current = false;
       setSoc(null);
       setDistanceToEmptyKm(null);
+      setTripEfficiency(null);
+      setAccumulatedEfficiency(null);
       setAmbientTempC(null);
       setDriverTemp(null);
       setPassengerTemp(null);
@@ -1256,12 +1365,6 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     }
     return Math.round(distanceToEmptyKm * 0.621371);
   }, [distanceToEmptyKm, unitSystem]);
-
-  // Dynamically resolve effective vehicle features: (trim.features ∪ overrides.add) \ overrides.remove
-  const equippedFeatures = useMemo(
-    () => resolveEffectiveVehicleFeatures(activeVehicle, featureOverrides),
-    [activeVehicle, featureOverrides]
-  );
 
   // Evaluate 12V safety-gate & power-tier gating for UDS / Remote Climate
   const powerGate = useMemo(
@@ -1442,6 +1545,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const frontWindowsAvail = useMemo(() => getEntityAvailability('front_windows'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
   const driverWindowAvail = useMemo(() => getEntityAvailability('driver_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
   const passengerWindowAvail = useMemo(() => getEntityAvailability('passenger_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const allWindowsAvail = useMemo(() => getEntityAvailability('all_windows'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const rearLeftWindowAvail = useMemo(() => getEntityAvailability('rear_left_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
+  const rearRightWindowAvail = useMemo(() => getEntityAvailability('rear_right_window'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
   const sunroofAvail = useMemo(() => getEntityAvailability('sunroof'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
   const sunroofBlindAvail = useMemo(() => getEntityAvailability('sunroof_blind'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
   const driverTempAvail = useMemo(() => getEntityAvailability('climate_driver_temp'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline, relayReady]);
@@ -1848,6 +1954,30 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
         passengerWindowRef.current = nextPos;
         setPassengerWindow(nextPos);
       }
+    } else if (entity === 'all_windows') {
+      const nextPos = decodeWindowPositionState(stateStr);
+      if (nextPos && acceptTelemetry('all_windows', nextPos)) {
+        driverWindowRef.current = nextPos;
+        passengerWindowRef.current = nextPos;
+        rearLeftWindowRef.current = nextPos;
+        rearRightWindowRef.current = nextPos;
+        setDriverWindow(nextPos);
+        setPassengerWindow(nextPos);
+        setRearLeftWindow(nextPos);
+        setRearRightWindow(nextPos);
+      }
+    } else if (entity === 'rear_left_window') {
+      const nextPos = decodeWindowPositionState(stateStr);
+      if (nextPos && acceptTelemetry('rear_left_window', nextPos)) {
+        rearLeftWindowRef.current = nextPos;
+        setRearLeftWindow(nextPos);
+      }
+    } else if (entity === 'rear_right_window') {
+      const nextPos = decodeWindowPositionState(stateStr);
+      if (nextPos && acceptTelemetry('rear_right_window', nextPos)) {
+        rearRightWindowRef.current = nextPos;
+        setRearRightWindow(nextPos);
+      }
     } else if (entity === 'sunroof') {
       const nextSr = decodeSunroofState(stateStr);
       if (nextSr && acceptTelemetry('sunroof', nextSr)) {
@@ -2205,6 +2335,21 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       if (km !== null) {
         odometerKmRef.current = km;
         setOdometer(formatOdometerFromKm(km, unitSystem));
+      }
+    } else if (entity === 'ev_trip_efficiency' || entity === 'ev_accumulated_efficiency') {
+      const effMatch = stateStr.trim().match(/^(\d+(?:\.\d+)?)\s*(mi\/kwh|km\/kwh|kwh\/100km)$/i);
+      if (effMatch) {
+        const val = parseFloat(effMatch[1]);
+        const unitRaw = effMatch[2].toLowerCase();
+        const canonicalUnit: 'mi/kWh' | 'km/kWh' | 'kWh/100km' =
+          unitRaw === 'mi/kwh' ? 'mi/kWh' : unitRaw === 'kwh/100km' ? 'kWh/100km' : 'km/kWh';
+        if (Number.isFinite(val) && val > 0) {
+          if (entity === 'ev_trip_efficiency') {
+            setTripEfficiency({ value: val, unit: canonicalUnit });
+          } else {
+            setAccumulatedEfficiency({ value: val, unit: canonicalUnit });
+          }
+        }
       }
     } else if (entity === 'bms_hv_power_kw' || entity === 'bms_hv_kw') {
       const match = stateStr.match(/(-?\d+(\.\d+)?)/);
@@ -2651,6 +2796,14 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     disabled: !frontWindowsAvail.available,
     onComplete: executeFrontWindowsToggle,
     onTap: () => {
+      if (hasRearAutoWindows && allWindowsAvail.available) {
+        if (isAnyWindowOpen(driverWindowRef.current, passengerWindowRef.current, rearLeftWindowRef.current, rearRightWindowRef.current)) {
+          applyAllWindowsPosition('closed');
+        } else {
+          setActiveOverlay('windows');
+        }
+        return;
+      }
       if (isAnyWindowOpen(driverWindowRef.current, passengerWindowRef.current)) {
         applyFrontWindowsPosition('closed');
       } else {
@@ -2658,11 +2811,13 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       }
     },
     onAbortedHold: () => {
-      const anyOpen = isAnyWindowOpen(driverWindowRef.current, passengerWindowRef.current);
+      const anyOpen = hasRearAutoWindows
+        ? isAnyWindowOpen(driverWindowRef.current, passengerWindowRef.current, rearLeftWindowRef.current, rearRightWindowRef.current)
+        : isAnyWindowOpen(driverWindowRef.current, passengerWindowRef.current);
       const presetLabel = getWindowPresetLabel(windowDefaultPresetRef.current).toLowerCase();
       triggerNotice(
         anyOpen
-          ? 'Keep holding to close both windows'
+          ? hasRearAutoWindows ? 'Keep holding to close all windows' : 'Keep holding to close both windows'
           : `Keep holding to open windows (${presetLabel}), or tap for controls`
       );
     },
@@ -3094,6 +3249,38 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     </ProgressBar.Track>
                   </ProgressBar>
                 </div>
+
+                {(tripEfficiency !== null || accumulatedEfficiency !== null) && (() => {
+                  const fmtEff = (eff: { value: number; unit: 'mi/kWh' | 'km/kWh' | 'kWh/100km' }): string => {
+                    const KM_PER_MI = 1.609375;
+                    if (unitSystem === 'imperial') {
+                      if (eff.unit === 'mi/kWh') return `${eff.value.toFixed(1)} mi/kWh`;
+                      const kmPerKwh = eff.unit === 'kWh/100km' ? 100 / eff.value : eff.value;
+                      return `${(kmPerKwh / KM_PER_MI).toFixed(1)} mi/kWh`;
+                    }
+                    if (eff.unit === 'km/kWh' || eff.unit === 'kWh/100km') {
+                      return `${eff.value.toFixed(1)} ${eff.unit}`;
+                    }
+                    return `${(eff.value * KM_PER_MI).toFixed(1)} km/kWh`;
+                  };
+                  return (
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5 text-[11px] text-muted tabular-nums">
+                      {tripEfficiency !== null && (
+                        <span>
+                          Trip <span className="font-semibold text-foreground">{fmtEff(tripEfficiency)}</span>
+                        </span>
+                      )}
+                      {tripEfficiency !== null && accumulatedEfficiency !== null && (
+                        <span aria-hidden="true">·</span>
+                      )}
+                      {accumulatedEfficiency !== null && (
+                        <span>
+                          Avg <span className="font-semibold text-foreground">{fmtEff(accumulatedEfficiency)}</span>
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Contextual Closure Alert Strip (charging alone is not an alert) */}
@@ -4757,13 +4944,22 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     defaultPreset={windowDefaultPreset}
                     driverWindow={driverWindow}
                     passengerWindow={passengerWindow}
+                    rearLeftWindow={rearLeftWindow}
+                    rearRightWindow={rearRightWindow}
+                    hasRearAutoWindows={hasRearAutoWindows}
                     frontAvail={frontWindowsAvail}
                     driverAvail={driverWindowAvail}
                     passengerAvail={passengerWindowAvail}
+                    allWindowsAvail={allWindowsAvail}
+                    rearLeftAvail={rearLeftWindowAvail}
+                    rearRightAvail={rearRightWindowAvail}
                     onChangeDefaultPreset={updateWindowDefaultPreset}
                     onSetFrontWindows={applyFrontWindowsPosition}
                     onSetDriverWindow={applyDriverWindowPosition}
                     onSetPassengerWindow={applyPassengerWindowPosition}
+                    onSetAllWindows={applyAllWindowsPosition}
+                    onSetRearLeftWindow={applyRearLeftWindowPosition}
+                    onSetRearRightWindow={applyRearRightWindowPosition}
                     onNavigateToSettings={onNavigateToSettings}
                     onDismiss={() => setActiveOverlay(null)}
                   />
@@ -6212,8 +6408,13 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
                     defaultPreset={windowDefaultPreset}
                     driverWindow={driverWindow}
                     passengerWindow={passengerWindow}
+                    rearLeftWindow={rearLeftWindow}
+                    rearRightWindow={rearRightWindow}
+                    hasRearAutoWindows={hasRearAutoWindows}
                     frontAvail={frontWindowsAvail}
+                    allWindowsAvail={allWindowsAvail}
                     onSetFrontWindows={applyFrontWindowsPosition}
+                    onSetAllWindows={applyAllWindowsPosition}
                     onDismiss={() => setActiveOverlay(null)}
                   />
                 ) : activeOverlay === 'sunroof' ? (

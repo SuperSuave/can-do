@@ -182,12 +182,14 @@ export interface AutomationActionStep {
 }
 
 export type PopupLevel = 'none' | 'info' | 'warning' | 'error' | 'critical';
+export type PopupStyle = 'media' | 'call_incoming' | 'call_active' | 'call_outgoing';
 
 export interface AutomationAction {
   id: string;
   _clientId?: string;
   type: 'can_tx' | 'transmit' | 'entity_command' | 'delay' | 'precondition' | 'climate_target' | 'hud_nav' | 'webhook' | 'choose' | 'if_then' | 'track_popup' | 'popup' | 'repeat_until' | 'wait_for' | 'cycle_entity' | string;
   level?: PopupLevel;
+  style?: PopupStyle;
   text?: string;
   message?: string;
   popup_message?: string;
@@ -240,6 +242,9 @@ export interface AutomationAction {
   bars?: number;
   speed_limit?: number;
   camera_alert?: boolean;
+  warning_zone?: number;
+  curve_warning?: number;
+  warn_distance_meters?: number;
   street?: string;
   num_lanes?: number;
   lanes?: number;

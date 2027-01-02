@@ -455,6 +455,91 @@ class TestHudNavProtocol(unittest.TestCase):
         self.assertIn("sub2_frame.data[4] = (uint8_t)(dist_int & 0xFFU);", hud_c)
         self.assertIn("sub2_frame.data[5] = (uint8_t)((dist_int >> 8U) & 0xFFU);", hud_c)
 
+    def test_0x63f_blue_light_preserves_radio_sibling_bits(self) -> None:
+        """Verify 0x63F (HU_CLU_BlueLight) patches B1:0xF0 & B3:0x0C without clobbering HD/SXM radio bits."""
+        # Sample live 0x63F with non-zero HD_SPS_ChannelNo (B1:0x0F=0x0A) & SXM_ChannelNo (B2=0x55, B3=0xC3, B4=0xAB)
+        frame = bytearray([0x00, 0x2A, 0x55, 0xC3, 0xAB, 0x00, 0x00, 0x00])
+        # Patch blueLightLvl = 7 (B1:0xF0 = 0x70), blueLightSta = 1 (B3:0x0C = 0x04)
+        frame[1] = (frame[1] & 0x0F) | ((7 & 0x0F) << 4)
+        frame[3] = (frame[3] & ~0x0C) | ((1 & 0x03) << 2)
+        self.assertEqual(frame, bytearray([0x00, 0x7A, 0x55, 0xC7, 0xAB, 0x00, 0x00, 0x00]))
+        # Sibling bits untouched
+        self.assertEqual(frame[1] & 0x0F, 0x0A)
+        self.assertEqual(frame[2], 0x55)
+        self.assertEqual(frame[3] & 0xC3, 0xC3)
+        self.assertEqual(frame[4], 0xAB)
+
+    def test_0x643_weather_and_gps_time_bit_packing(self) -> None:
+        """Verify 0x643 (HU_WeatherInfo) bit-exact packing against ROM Valid Mask FF FF FF FF FF FF F3 00."""
+        precip = 0x2A5  # 10b = 677
+        w_type = 0x03   # Rain
+        w_new = 0x09
+        year, month, day, hour, minute, second = 2027, 11, 29, 22, 45, 51
+        century = 0  # 2000..2099
+        yr7 = year - 2000
+        out = bytearray(8)
+        out[0] = precip & 0xFF
+        out[1] = ((precip >> 8) & 0x03) | ((w_type & 0x0F) << 2) | ((century & 0x03) << 6)
+        out[2] = (yr7 & 0x7F) | ((month & 0x01) << 7)
+        out[3] = ((month >> 1) & 0x07) | ((day & 0x1F) << 3)
+        out[4] = ((day >> 5) & 0x01) | ((hour & 0x1F) << 1) | ((minute & 0x03) << 6)
+        out[5] = ((minute >> 2) & 0x0F) | ((second & 0x0F) << 4)
+        out[6] = ((second >> 4) & 0x03) | ((w_new & 0x0F) << 4)
+        out[7] = 0x00
+
+        # Valid mask check: B6:0x0C and B7:0xFF must be 0
+        self.assertEqual(out[6] & 0x0C, 0)
+        self.assertEqual(out[7], 0)
+        # Round-trip decode every single field
+        self.assertEqual(out[0] | ((out[1] & 0x03) << 8), precip)
+        self.assertEqual((out[1] & 0x3C) >> 2, w_type)
+        self.assertEqual((out[1] & 0xC0) >> 6, century)
+        self.assertEqual(out[2] & 0x7F, yr7)
+        self.assertEqual(((out[2] & 0x80) >> 7) | ((out[3] & 0x07) << 1), month)
+        self.assertEqual(((out[3] & 0xF8) >> 3) | ((out[4] & 0x01) << 5), day)
+        self.assertEqual((out[4] & 0x3E) >> 1, hour)
+        self.assertEqual(((out[4] & 0xC0) >> 6) | ((out[5] & 0x0F) << 2), minute)
+        self.assertEqual(((out[5] & 0xF0) >> 4) | ((out[6] & 0x03) << 4), second)
+        self.assertEqual((out[6] & 0xF0) >> 4, w_new)
+
+    def test_0x4e7_0x641_0x4a3_0x4a4_firmware_and_catalog_wiring(self) -> None:
+        """Verify 0x4E7, 0x641, 0x4A3, 0x4A4, 0x63F, 0x643 are wired in firmware, MQTT, and catalog."""
+        hud_c = (REPO_ROOT / "firmware" / "main" / "subsystems" / "hud_nav.c").read_text(encoding="utf-8")
+        mqtt_cpp = (REPO_ROOT / "firmware" / "main" / "net" / "mqtt_mgr.cpp").read_text(encoding="utf-8")
+        api_cpp = (REPO_ROOT / "firmware" / "main" / "net" / "api.cpp").read_text(encoding="utf-8")
+        catalog = json.loads((REPO_ROOT / "catalog" / "can_do_catalog.json").read_text(encoding="utf-8"))
+        cmd_ids = {c["id"] for c in catalog["commands"]}
+
+        for token in (
+            "HUD_NAV_EGMP_SLIF_ID",
+            "HUD_NAV_EGMP_TRAP_ID",
+            "HUD_NAV_EGMP_BLUELIGHT_ID",
+            "HUD_NAV_EGMP_WARN_DIST_ID",
+            "HUD_NAV_EGMP_WEATHER_ID",
+            "encode_egmp_trap_0x4e7",
+            "encode_egmp_warn_dist_0x641",
+            "encode_egmp_slif_0x4a3",
+            "patch_egmp_bluelight_0x63f",
+            "encode_egmp_weather_0x643",
+        ):
+            self.assertIn(token, hud_c)
+
+        for can_hex in ("0x4A3", "0x4A4", "0x4E7", "0x63F", "0x641", "0x643"):
+            self.assertIn(can_hex, mqtt_cpp)
+
+        self.assertIn("/api/cluster/display", api_cpp)
+
+        for expected_id in (
+            "cluster_blue_light_filter",
+            "cluster_blue_light_level",
+            "cluster_weather_theme",
+            "nav_speed_limit",
+            "nav_border_speed_limits",
+            "nav_speed_camera_alert",
+            "nav_hazard_distance",
+        ):
+            self.assertIn(expected_id, cmd_ids)
+
 
 if __name__ == "__main__":
     unittest.main()

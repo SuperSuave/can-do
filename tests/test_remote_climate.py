@@ -997,6 +997,57 @@ class TestRemoteClimate(unittest.TestCase):
         self.assertEqual(bopts["Closed"]["steps"][0]["payload"]["D5"], "0xEB")
         self.assertEqual(bopts["Moving"]["match"], {"D7": "0x50"})
 
+    def test_window_control_and_status_0x4a1_0x464(self) -> None:
+        """Verify front, rear, and all-4 window entities on 0x4A1/0x464 with D4=0xFF idle & rear_auto_windows gating."""
+        cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"
+        with open(cat_path, "r", encoding="utf-8") as f:
+            cat = json.load(f)
+
+        vehicles = {v["id"]: v for v in cat.get("vehicles", [])}
+        self.assertIn("rear_auto_windows", vehicles["all_egmp"]["features"])
+        self.assertIn("rear_auto_windows", vehicles["ev6_gtline_s"]["features"])
+        self.assertIn("rear_auto_windows", vehicles["gv60_advanced"]["features"])
+        self.assertNotIn("rear_auto_windows", vehicles["ev6_gtline"]["features"])
+
+        cmds = {c["id"]: c for c in cat.get("commands", [])}
+        for fid in ("front_windows", "driver_window", "passenger_window"):
+            cmd = cmds[fid]
+            self.assertIsNone(cmd.get("requires_feature"))
+            for opt in cmd["options"]:
+                for step in opt["steps"]:
+                    if "payload" in step:
+                        self.assertEqual(step["payload"]["D4"], "0xFF", f"{fid} {opt['label']} must leave D4=0xFF")
+
+        # Rear Left / Rear Right / All Windows gated behind rear_auto_windows
+        rl = cmds["rear_left_window"]
+        rr = cmds["rear_right_window"]
+        all_w = cmds["all_windows"]
+        for rcmd in (rl, rr, all_w):
+            self.assertEqual(rcmd.get("requires_feature"), "rear_auto_windows")
+            self.assertEqual(rcmd.get("state_can_id"), "0x464")
+            self.assertEqual(rcmd.get("action_can_id"), "0x4A1")
+
+        rl_opts = {o["label"]: o for o in rl["options"]}
+        self.assertEqual(rl_opts["Half Open"]["match"], {"D6": "0x02"})
+        self.assertEqual(rl_opts["Half Open"]["mask"], "0x07")
+        self.assertEqual(rl_opts["Half Open"]["steps"][0]["payload"]["D1"], "0xFF")
+        self.assertEqual(rl_opts["Half Open"]["steps"][0]["payload"]["D4"], "0x40")
+
+        rr_opts = {o["label"]: o for o in rr["options"]}
+        self.assertEqual(rr_opts["Full Open"]["match"], {"D6": "0x18"})
+        self.assertEqual(rr_opts["Full Open"]["mask"], "0x38")
+        self.assertEqual(rr_opts["Full Open"]["steps"][0]["payload"]["D1"], "0xFF")
+        self.assertEqual(rr_opts["Full Open"]["steps"][0]["payload"]["D4"], "0x05")
+
+        all_opts = {o["label"]: o for o in all_w["options"]}
+        self.assertEqual(all_opts["Closed"]["match"], {"D5": "0x00", "D6": "0x00"})
+        self.assertEqual(all_opts["Closed"]["steps"][0]["payload"]["D1"], "0x66")
+        self.assertEqual(all_opts["Closed"]["steps"][0]["payload"]["D4"], "0x66")
+        self.assertEqual(all_opts["Half Open"]["steps"][0]["payload"]["D1"], "0x44")
+        self.assertEqual(all_opts["Half Open"]["steps"][0]["payload"]["D4"], "0x44")
+        self.assertEqual(all_opts["Full Open"]["steps"][0]["payload"]["D1"], "0x55")
+        self.assertEqual(all_opts["Full Open"]["steps"][0]["payload"]["D4"], "0x55")
+
     def test_direct_blower_speed_0x49f_and_0x384_rx(self) -> None:
         """Verify live-confirmed 0x49F D2[7:4] blower TX and 0x384 D4[3:0] RX."""
         cat_path = Path(__file__).resolve().parent.parent / "catalog" / "can_do_catalog.json"

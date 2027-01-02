@@ -1445,6 +1445,7 @@ static esp_err_t api_automations_diagnostics_handler(httpd_req_t *req) {
         std::string popup_level;
         std::string popup_message;
         std::string popup_subtitle;
+        std::string popup_style;
         float target_temp_c = 21.0f;
         std::string zone;
         std::string entity_id;
@@ -1538,6 +1539,7 @@ static esp_err_t api_automations_diagnostics_handler(httpd_req_t *req) {
                 as.popup_level = act.popup_level;
                 as.popup_message = act.popup_message;
                 as.popup_subtitle = act.popup_subtitle;
+                as.popup_style = act.popup_style;
                 as.target_temp_c = act.target_temp_c;
                 as.zone = act.zone;
                 as.entity_id = act.entity_id;
@@ -1721,6 +1723,9 @@ static esp_err_t api_automations_diagnostics_handler(httpd_req_t *req) {
                 cJSON_AddStringToObject(a_obj, "message", act.popup_message.c_str());
                 if (!act.popup_subtitle.empty()) {
                     cJSON_AddStringToObject(a_obj, "subtitle", act.popup_subtitle.c_str());
+                }
+                if (!act.popup_style.empty()) {
+                    cJSON_AddStringToObject(a_obj, "style", act.popup_style.c_str());
                 }
             } else if (act.type == ActionType::CLIMATE_TARGET) {
                 cJSON_AddStringToObject(a_obj, "type", "climate_target");
@@ -4856,6 +4861,11 @@ static esp_err_t api_notify_handler(httpd_req_t *req) {
     cJSON *sub_item = cJSON_GetObjectItem(root, "subtitle");
     std::string subtitle = (sub_item && cJSON_IsString(sub_item)) ? sub_item->valuestring : "";
 
+    cJSON *sty_item = cJSON_GetObjectItem(root, "style");
+    if (!sty_item) sty_item = cJSON_GetObjectItem(root, "popup_style");
+    std::string style_str = (sty_item && cJSON_IsString(sty_item)) ? sty_item->valuestring : "";
+    track_popup_style_t style = track_popup_parse_style(style_str.c_str());
+
     cJSON *lvl_item = cJSON_GetObjectItem(root, "level");
     std::string lvl = (lvl_item && cJSON_IsString(lvl_item)) ? lvl_item->valuestring : "info";
 
@@ -4883,13 +4893,13 @@ static esp_err_t api_notify_handler(httpd_req_t *req) {
 
     bool sent = false;
     if (lvl == "none" || lvl == "raw" || lvl == "plain") {
-        sent = track_popup_show_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
+        sent = track_popup_show_styled(style, msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
     } else if (lvl == "warning") {
-        sent = track_popup_show_warning_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
+        sent = track_popup_show_warning_styled(style, msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
     } else if (lvl == "error" || lvl == "critical") {
-        sent = track_popup_show_error_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
+        sent = track_popup_show_error_styled(style, msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
     } else {
-        sent = track_popup_show_info_2line(msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
+        sent = track_popup_show_info_styled(style, msg.c_str(), subtitle.empty() ? nullptr : subtitle.c_str(), hold_ms);
     }
 
     httpd_resp_set_type(req, "application/json");
@@ -4930,6 +4940,11 @@ static esp_err_t api_nav_handler(httpd_req_t *req) {
 
     hud_nav_instruction_t instr = {};
     instr.distance_meters = 0xFFFF; // Inactive default
+    instr.warn_distance_meters = 0xFFFF;
+    instr.popup_distance_meters = 0xFFFF;
+    instr.camera_alert_type = 0xFF;
+    instr.warning_zone = 0x0F;
+    instr.curve_warning = 0x0F;
     auto clamp_u16 = [](cJSON *item, uint16_t max_val, uint16_t fallback) -> uint16_t {
         if (!item || !cJSON_IsNumber(item) || !std::isfinite(item->valuedouble)) return fallback;
         double v = item->valuedouble;
@@ -4979,6 +4994,58 @@ static esp_err_t api_nav_handler(httpd_req_t *req) {
 
     cJSON *cam_item = cJSON_GetObjectItem(root, "camera_alert");
     if (cam_item && cJSON_IsBool(cam_item)) instr.speed_camera_alert = cJSON_IsTrue(cam_item);
+
+    cJSON *cam_type_item = cJSON_GetObjectItem(root, "camera_alert_type");
+    if (cam_type_item && cJSON_IsNumber(cam_type_item) && std::isfinite(cam_type_item->valuedouble)) {
+        instr.camera_alert_type = static_cast<uint8_t>(clamp_u16(cam_type_item, 255, 0xFF));
+    }
+
+    cJSON *os_item = cJSON_GetObjectItem(root, "overspeed_alarm");
+    if (os_item && cJSON_IsNumber(os_item) && std::isfinite(os_item->valuedouble)) {
+        instr.overspeed_alarm = static_cast<uint8_t>(clamp_u16(os_item, 3, 0));
+    }
+
+    cJSON *wz_item = cJSON_GetObjectItem(root, "warning_zone");
+    if (wz_item && cJSON_IsNumber(wz_item) && std::isfinite(wz_item->valuedouble)) {
+        instr.warning_zone = static_cast<uint8_t>(clamp_u16(wz_item, 15, 0x0F));
+    }
+
+    cJSON *cw_item = cJSON_GetObjectItem(root, "curve_warning");
+    if (cw_item && cJSON_IsNumber(cw_item) && std::isfinite(cw_item->valuedouble)) {
+        instr.curve_warning = static_cast<uint8_t>(clamp_u16(cw_item, 15, 0x0F));
+    }
+
+    cJSON *ip_item = cJSON_GetObjectItem(root, "isla_popup");
+    if (ip_item && cJSON_IsNumber(ip_item) && std::isfinite(ip_item->valuedouble)) {
+        instr.isla_popup = static_cast<uint8_t>(clamp_u16(ip_item, 7, 0));
+    }
+
+    cJSON *isw_item = cJSON_GetObjectItem(root, "isla_spd_wrn");
+    if (isw_item && cJSON_IsNumber(isw_item) && std::isfinite(isw_item->valuedouble)) {
+        instr.isla_spd_wrn = static_cast<uint8_t>(clamp_u16(isw_item, 3, 0));
+    }
+
+    cJSON *ifm_item = cJSON_GetObjectItem(root, "isla_flash_mode");
+    if (ifm_item && cJSON_IsNumber(ifm_item) && std::isfinite(ifm_item->valuedouble)) {
+        instr.isla_flash_mode = static_cast<uint8_t>(clamp_u16(ifm_item, 7, 0));
+    }
+
+    cJSON *wd_item = cJSON_GetObjectItem(root, "warn_distance");
+    if (!wd_item) wd_item = cJSON_GetObjectItem(root, "warn_distance_meters");
+    if (wd_item && cJSON_IsNumber(wd_item) && std::isfinite(wd_item->valuedouble)) {
+        instr.warn_distance_meters = clamp_u16(wd_item, 65535, 0xFFFF);
+    }
+
+    cJSON *pi_item = cJSON_GetObjectItem(root, "popup_info");
+    if (pi_item && cJSON_IsNumber(pi_item) && std::isfinite(pi_item->valuedouble)) {
+        instr.popup_info = static_cast<uint8_t>(clamp_u16(pi_item, 15, 0));
+    }
+
+    cJSON *pd_item = cJSON_GetObjectItem(root, "popup_distance");
+    if (!pd_item) pd_item = cJSON_GetObjectItem(root, "popup_distance_meters");
+    if (pd_item && cJSON_IsNumber(pd_item) && std::isfinite(pd_item->valuedouble)) {
+        instr.popup_distance_meters = clamp_u16(pd_item, 65535, 0xFFFF);
+    }
 
     cJSON *street_item = cJSON_GetObjectItem(root, "street");
     if (street_item && cJSON_IsString(street_item)) instr.street_name = street_item->valuestring;
@@ -5121,6 +5188,98 @@ static esp_err_t api_nav_get_handler(httpd_req_t *req) {
     httpd_resp_sendstr(req, resp);
     free(resp);
     return ESP_OK;
+}
+
+static esp_err_t api_cluster_display_get_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    hud_cluster_display_state_t st = {};
+    hud_nav_get_cluster_display_state(&st);
+    cJSON *root = cJSON_CreateObject();
+    if (!root) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OOM");
+        return ESP_OK;
+    }
+    cJSON_AddBoolToObject(root, "blue_light_override", st.blue_light_override);
+    cJSON_AddNumberToObject(root, "blue_light_state", st.blue_light_state);
+    cJSON_AddNumberToObject(root, "blue_light_level", st.blue_light_level);
+    cJSON_AddBoolToObject(root, "weather_override", st.weather_override);
+    cJSON_AddNumberToObject(root, "weather_type", st.weather_type);
+    cJSON_AddNumberToObject(root, "weather_type_new", st.weather_type_new);
+    cJSON_AddNumberToObject(root, "precipitation", st.precipitation);
+    cJSON_AddNumberToObject(root, "hour_override", st.hour_override);
+    cJSON_AddNumberToObject(root, "minute_override", st.minute_override);
+    char *resp = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!resp) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OOM");
+        return ESP_OK;
+    }
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, resp);
+    free(resp);
+    return ESP_OK;
+}
+
+static esp_err_t api_cluster_display_post_handler(httpd_req_t *req) {
+    set_cors_headers(req);
+    if (req->content_len <= 0 || req->content_len > 2048) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid body length");
+        return ESP_OK;
+    }
+    std::string body(static_cast<size_t>(req->content_len), '\0');
+    int received = httpd_req_recv(req, &body[0], req->content_len);
+    if (received <= 0) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Failed to read body");
+        return ESP_OK;
+    }
+    cJSON *root = cJSON_ParseWithLength(body.c_str(), static_cast<size_t>(received));
+    if (!root) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+        return ESP_OK;
+    }
+
+    hud_cluster_display_state_t cur = {};
+    hud_nav_get_cluster_display_state(&cur);
+
+    cJSON *act = cJSON_GetObjectItem(root, "action");
+    if (act && cJSON_IsString(act) &&
+        (strcmp(act->valuestring, "clear") == 0 || strcmp(act->valuestring, "auto") == 0)) {
+        hud_nav_set_blue_light(false, -1, -1);
+        hud_nav_set_weather_theme(false, 0, 0, 0, -1, -1);
+        cJSON_Delete(root);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"status\":\"ok\",\"message\":\"Cluster display overrides cleared\"}");
+        return ESP_OK;
+    }
+
+    cJSON *bl_en = cJSON_GetObjectItem(root, "blue_light_override");
+    cJSON *bl_st = cJSON_GetObjectItem(root, "blue_light_state");
+    cJSON *bl_lvl = cJSON_GetObjectItem(root, "blue_light_level");
+    if (bl_en || bl_st || bl_lvl) {
+        bool enable = bl_en ? cJSON_IsTrue(bl_en) : true;
+        int8_t st_val = (bl_st && cJSON_IsNumber(bl_st)) ? static_cast<int8_t>(bl_st->valueint) : -1;
+        int8_t lvl_val = (bl_lvl && cJSON_IsNumber(bl_lvl)) ? static_cast<int8_t>(bl_lvl->valueint) : -1;
+        hud_nav_set_blue_light(enable, st_val, lvl_val);
+    }
+
+    cJSON *w_en = cJSON_GetObjectItem(root, "weather_override");
+    cJSON *w_type = cJSON_GetObjectItem(root, "weather_type");
+    cJSON *w_type_new = cJSON_GetObjectItem(root, "weather_type_new");
+    cJSON *w_precip = cJSON_GetObjectItem(root, "precipitation");
+    cJSON *w_hr = cJSON_GetObjectItem(root, "hour");
+    cJSON *w_min = cJSON_GetObjectItem(root, "minute");
+    if (w_en || w_type || w_type_new || w_precip || w_hr || w_min) {
+        bool enable = w_en ? cJSON_IsTrue(w_en) : true;
+        uint8_t wt = (w_type && cJSON_IsNumber(w_type)) ? static_cast<uint8_t>(w_type->valueint & 0x0F) : cur.weather_type;
+        uint8_t wtn = (w_type_new && cJSON_IsNumber(w_type_new)) ? static_cast<uint8_t>(w_type_new->valueint & 0x0F) : wt;
+        uint16_t precip = (w_precip && cJSON_IsNumber(w_precip)) ? static_cast<uint16_t>(w_precip->valueint & 0x03FF) : cur.precipitation;
+        int8_t hr = (w_hr && cJSON_IsNumber(w_hr)) ? static_cast<int8_t>(w_hr->valueint) : cur.hour_override;
+        int8_t mn = (w_min && cJSON_IsNumber(w_min)) ? static_cast<int8_t>(w_min->valueint) : cur.minute_override;
+        hud_nav_set_weather_theme(enable, wt, wtn, precip, hr, mn);
+    }
+
+    cJSON_Delete(root);
+    return api_cluster_display_get_handler(req);
 }
 
 static void ws_send_initial_snapshot(void *arg) {
@@ -5856,6 +6015,8 @@ httpd_handle_t start_webserver(void) {
         reg_uri("/api/notify", HTTP_POST, api_notify_handler);
         reg_uri("/api/nav", HTTP_GET, api_nav_get_handler);
         reg_uri("/api/nav", HTTP_POST, api_nav_handler);
+        reg_uri("/api/cluster/display", HTTP_GET, api_cluster_display_get_handler);
+        reg_uri("/api/cluster/display", HTTP_POST, api_cluster_display_post_handler);
         reg_uri("/api/test_automation", HTTP_POST, api_test_automation_handler);
         reg_uri("/api/automations/test", HTTP_POST, api_test_automation_handler);
         reg_uri("/api/automations/diagnostics", HTTP_GET, api_automations_diagnostics_handler);

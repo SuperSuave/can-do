@@ -1077,6 +1077,116 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.assertEqual(fresh_time.native_value, "3:36 PM")
         self.assertEqual(fresh_date.native_value, "2026-12-19")
 
+    def test_gen3_ev_telematics_ican_and_dual_bus_decoders(self):
+        """Verify C-verified Gen3 EV Telematics I-CAN & dual-bus sensors, faults, and rx_buses."""
+        # 1. Existing 0x167 / 0x382 / 0x383 entities must declare both m_can and i_can
+        for eid in (
+            "adas_prk_option_info",
+            "climate_airflow_direction",
+            "climate_ac_toggle",
+            "climate_sync_toggle",
+            "climate_auto_defrost",
+            "climate_front_defrost",
+            "climate_power",
+        ):
+            rx_buses = self.commands_by_id[eid]["network"]["rx_buses"]
+            self.assertEqual(rx_buses, ["m_can", "i_can"], f"{eid} should have dual m_can/i_can rx_buses")
+
+        # 2. Passive HV Battery SOH (0x057 D8, I-CAN only, max_valid=100)
+        soh = CanDoSensorEntity(self.coordinator, self.commands_by_id["hv_battery_soh_passive"])
+        self.assertEqual(self.commands_by_id["hv_battery_soh_passive"]["network"]["rx_buses"], ["i_can"])
+        self.coordinator.can_states["0x057"] = [0, 0, 0, 0, 0, 0, 0, 98]
+        self.assertEqual(soh.native_value, 98)
+        soh._handle_can_update()
+        # 0xFF invalid sentinel must preserve last valid value (98)
+        self.coordinator.can_states["0x057"] = [0, 0, 0, 0, 0, 0, 0, 0xFF]
+        self.assertEqual(soh.native_value, 98)
+
+        # 3. HV Battery Energy Sum (0x25E D7..D8 LE * 0.1 kWh)
+        energy = CanDoSensorEntity(self.coordinator, self.commands_by_id["hv_battery_energy_sum"])
+        # 745 -> 74.5 kWh (0x02E9 -> D7=0xE9, D8=0x02)
+        self.coordinator.can_states["0x25e"] = [0, 0, 0, 0, 0, 0, 0xE9, 0x02]
+        self.assertEqual(energy.native_value, 74.5)
+
+        # 4. OBC AC Charging Power (0x3B7 D4 * 0.1 kW)
+        obc_pwr = CanDoSensorEntity(self.coordinator, self.commands_by_id["obc_ac_charging_power"])
+        self.coordinator.can_states["0x3b7"] = [0, 0, 0, 108, 0, 0, 0, 0]
+        self.assertEqual(obc_pwr.native_value, 10.8)
+
+        # 5. EVSE Mains Power (0x33D 9-bit: (D7 << 1) | ((D6 >> 7) & 1), 511=invalid)
+        evse_pwr = CanDoSensorEntity(self.coordinator, self.commands_by_id["evse_mains_power"])
+        # Value = 351 = (175 << 1) | 1 -> D6=0x80, D7=175 (0xAF)
+        self.coordinator.can_states["0x33d"] = [0, 0, 0, 0, 0, 0x80, 0xAF, 0]
+        self.assertEqual(evse_pwr.native_value, 351)
+        evse_pwr._handle_can_update()
+        # Sentinel 511 (D6=0x80, D7=0xFF) preserves last valid value
+        self.coordinator.can_states["0x33d"] = [0, 0, 0, 0, 0, 0x80, 0xFF, 0]
+        self.assertEqual(evse_pwr.native_value, 351)
+
+        # 6. Steering Wheel Angle (0x126 D4..D5 signed 16-bit LE * 0.1 deg) & Speed (D6 * 4 deg/s)
+        sas_angle = CanDoSensorEntity(self.coordinator, self.commands_by_id["steering_wheel_angle"])
+        sas_speed = CanDoSensorEntity(self.coordinator, self.commands_by_id["steering_wheel_speed"])
+        # -125 raw -> -12.5 deg (0xFF83 LE -> D4=0x83, D5=0xFF), speed raw 10 -> 40 deg/s
+        self.coordinator.can_states["0x126"] = [0, 0, 0, 0x83, 0xFF, 10, 0, 0]
+        self.assertEqual(sas_angle.native_value, -12.5)
+        self.assertEqual(sas_speed.native_value, 40)
+
+        # 7. Longitudinal Acceleration (0x04C D5..D6 LE * 0.000127465 - 4.17677312 g)
+        long_acc = CanDoSensorEntity(self.coordinator, self.commands_by_id["longitudinal_acceleration"])
+        # Zero-g raw ~= 32768 (0x8000 -> D5=0x00, D6=0x80)
+        self.coordinator.can_states["0x04c"] = [0, 0, 0, 0, 0x00, 0x80, 0, 0]
+        self.assertAlmostEqual(long_acc.native_value, 0.0, places=2)
+
+        # 8. VCMS Charging Alarm & Subcode (0x30D D8:0x0F / D8:0xF0 >> 4)
+        vcms_alarm = CanDoBinarySensorEntity(self.coordinator, self.commands_by_id["vcms_charging_alarm"])
+        vcms_sub = CanDoSensorEntity(self.coordinator, self.commands_by_id["vcms_charging_alarm_subcode"])
+        self.coordinator.can_states["0x30d"] = [0, 0, 0, 0, 0, 0, 0, 0x00]
+        self.assertFalse(vcms_alarm.is_on)
+        self.assertEqual(vcms_sub.native_value, 0)
+        self.coordinator.can_states["0x30d"] = [0, 0, 0, 0, 0, 0, 0, 0x52]
+        self.assertTrue(vcms_alarm.is_on)
+        self.assertEqual(vcms_sub.native_value, 5)
+
+        # 9. Climate Temp Display Unit (0x382 D6:0x03 -> 0=C, 1=F)
+        temp_unit = CanDoSensorEntity(self.coordinator, self.commands_by_id["climate_temp_display_unit"])
+        self.coordinator.can_states["0x382"] = [0, 0, 0, 0, 0, 0x00, 0, 0]
+        self.assertEqual(temp_unit.native_value, "Celsius (°C)")
+        self.coordinator.can_states["0x382"] = [0, 0, 0, 0, 0, 0x01, 0, 0]
+        self.assertEqual(temp_unit.native_value, "Fahrenheit (°F)")
+
+        # 10. Representative I-CAN & dual-bus fault / status binary sensors
+        mdps = CanDoBinarySensorEntity(self.coordinator, self.commands_by_id["mdps_warning_lamp"])
+        self.coordinator.can_states["0x0eb"] = [0, 0, 0, 0x02, 0, 0, 0, 0]
+        self.assertTrue(mdps.is_on)
+        self.coordinator.can_states["0x0eb"] = [0, 0, 0, 0x00, 0, 0, 0, 0]
+        self.assertFalse(mdps.is_on)
+
+        spas = CanDoBinarySensorEntity(self.coordinator, self.commands_by_id["spas_parking_fault"])
+        self.coordinator.can_states["0x167"] = [0, 0, 0, 0x18, 0, 0, 0, 0]
+        self.assertTrue(spas.is_on)
+        self.coordinator.can_states["0x167"] = [0, 0, 0, 0x04, 0, 0, 0, 0]
+        self.assertFalse(spas.is_on)
+
+        rspa = CanDoBinarySensorEntity(self.coordinator, self.commands_by_id["rspa_fault_status"])
+        self.coordinator.can_states["0x16c"] = [0, 0, 0, 0, 0, 0, 0, 0x06]
+        self.assertTrue(rspa.is_on)
+        self.coordinator.can_states["0x16c"] = [0, 0, 0, 0, 0, 0, 0, 0x08]
+        self.assertTrue(rspa.is_on)
+        self.coordinator.can_states["0x16c"] = [0, 0, 0, 0, 0, 0, 0, 0x00]
+        self.assertFalse(rspa.is_on)
+
+        crash = CanDoBinarySensorEntity(self.coordinator, self.commands_by_id["airbag_crash_detected"])
+        self.coordinator.can_states["0x010"] = [0, 0, 0, 0x01, 0, 0, 0, 0]
+        self.assertTrue(crash.is_on)
+        self.coordinator.can_states["0x010"] = [0, 0, 0, 0x00, 0, 0, 0, 0]
+        self.assertFalse(crash.is_on)
+
+        acu_dtc = CanDoBinarySensorEntity(self.coordinator, self.commands_by_id["acu_dtc_fault_status"])
+        self.coordinator.can_states["0x20c"] = [0x01, 0, 0, 0, 0, 0, 0, 0]
+        self.assertTrue(acu_dtc.is_on)
+        self.coordinator.can_states["0x20c"] = [0x02, 0, 0, 0, 0, 0, 0, 0]
+        self.assertFalse(acu_dtc.is_on)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -164,8 +164,13 @@ describe('apertureControls', () => {
     assert.equal(resolveCombinedWindowState('closed', 'closed'), 'closed');
     assert.equal(resolveCombinedWindowState('vent', 'vent'), 'vent');
     assert.equal(resolveCombinedWindowState('vent', 'closed'), 'mixed');
+    assert.equal(resolveCombinedWindowState('closed', 'closed', 'closed', 'closed'), 'closed');
+    assert.equal(resolveCombinedWindowState('half', 'half', 'half', 'half'), 'half');
+    assert.equal(resolveCombinedWindowState('closed', 'closed', 'vent', 'closed'), 'mixed');
     assert.equal(isAnyWindowOpen('closed', 'closed'), false);
     assert.equal(isAnyWindowOpen('closed', 'half'), true);
+    assert.equal(isAnyWindowOpen('closed', 'closed', 'closed', 'closed'), false);
+    assert.equal(isAnyWindowOpen('closed', 'closed', 'closed', 'vent'), true);
 
     assert.equal(resolveWindowCommandLabel('closed'), 'Closed');
     assert.equal(resolveWindowCommandLabel('vent'), 'Slightly Open');

@@ -280,3 +280,188 @@ def decode_charging_power_kw(
     if obc_valid or vcms_valid:
         return 0
     return None
+
+
+_EV_EFF_KM_PER_MILE = 1.609375
+
+
+def convert_ev_efficiency(value: float, from_unit: str, to_unit: str) -> float | None:
+    """Convert EV efficiency between km/kWh, kWh/100km, and mi/kWh (matching HKMC_TAppEV3 t.hO)."""
+    if value <= 0:
+        return None
+    fu = from_unit.strip().lower()
+    tu = to_unit.strip().lower()
+    if fu == tu:
+        return round(value, 1)
+
+    if fu == "km/kwh":
+        km_per_kwh = value
+    elif fu == "kwh/100km":
+        km_per_kwh = 100.0 / value
+    elif fu == "mi/kwh":
+        km_per_kwh = value * _EV_EFF_KM_PER_MILE
+    else:
+        return None
+
+    if km_per_kwh <= 0:
+        return None
+    if tu == "km/kwh":
+        return round(km_per_kwh, 1)
+    if tu == "mi/kwh":
+        return round(km_per_kwh / _EV_EFF_KM_PER_MILE, 1)
+    if tu == "kwh/100km":
+        return round(100.0 / km_per_kwh, 1)
+    return None
+
+
+def decode_ev_efficiency(
+    p_2ff: list[int] | None,
+    p_226: list[int] | None = None,
+    kind: str = "trip",
+    target_unit: str = "km/kWh",
+) -> tuple[float | None, str | None, float | None]:
+    """Decode E-GMP EV average efficiency from M-CAN 0x2FF + 0x226 D8:0x03 (CLU_AVGFCU).
+
+    Returns (converted_value, cluster_unit, raw_cluster_value).
+    """
+    if not isinstance(p_2ff, list) or len(p_2ff) < 7:
+        return None, None, None
+
+    if kind == "accumulated":
+        digit = p_2ff[5] & 0x03
+        raw = ((p_2ff[5] >> 2) & 0x3F) | ((p_2ff[6] & 0x0F) << 6)
+    else:
+        digit = (p_2ff[3] >> 2) & 0x03
+        raw = ((p_2ff[3] >> 4) & 0x0F) | ((p_2ff[4] & 0x3F) << 4)
+
+    if raw == 0 or raw == 0x3FF:
+        return None, None, None
+    if raw > 999:
+        raw = 999
+
+    raw_val = float(raw) if digit == 1 else round(raw * 0.1, 1)
+
+    cluster_unit: str | None = None
+    if isinstance(p_226, list) and len(p_226) >= 8:
+        unit_code = p_226[7] & 0x03
+        if unit_code == 0:
+            cluster_unit = "km/kWh"
+        elif unit_code == 1:
+            cluster_unit = "kWh/100km"
+        else:
+            cluster_unit = "mi/kWh"
+
+    if cluster_unit is None:
+        return None, None, raw_val
+
+    converted = convert_ev_efficiency(raw_val, cluster_unit, target_unit)
+    return converted, cluster_unit, raw_val
+
+
+_SCHEDULE_DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def decode_departure_schedule(
+    p_2ab: list[int] | None,
+    p_2ac: list[int] | None = None,
+    slot: int = 1,
+) -> str | None:
+    """Decode E-GMP VCU_04_100ms_1/2 (0x2AB / 0x2AC) Scheduled Departure 1 or 2."""
+    if not isinstance(p_2ab, list):
+        return None
+    if slot == 1:
+        if len(p_2ab) < 7:
+            return None
+        hr = p_2ab[3] & 0x1F
+        min10 = (p_2ab[3] >> 5) & 0x07
+        en = p_2ab[6] & 0x03
+        day_flags = (
+            p_2ab[5] & 0x03,
+            (p_2ab[5] >> 2) & 0x03,
+            (p_2ab[5] >> 4) & 0x03,
+            (p_2ab[5] >> 6) & 0x03,
+            (p_2ab[6] >> 2) & 0x03,
+            (p_2ab[6] >> 4) & 0x03,
+            (p_2ab[6] >> 6) & 0x03,
+        )
+    else:
+        if len(p_2ab) < 8 or not isinstance(p_2ac, list) or len(p_2ac) < 1:
+            return None
+        hr = p_2ab[4] & 0x1F
+        min10 = (p_2ab[4] >> 5) & 0x07
+        en = p_2ac[0] & 0x03
+        day_flags = (
+            p_2ab[7] & 0x03,
+            (p_2ab[7] >> 2) & 0x03,
+            (p_2ab[7] >> 4) & 0x03,
+            (p_2ab[7] >> 6) & 0x03,
+            (p_2ac[0] >> 2) & 0x03,
+            (p_2ac[0] >> 4) & 0x03,
+            (p_2ac[0] >> 6) & 0x03,
+        )
+
+    valid_time = hr <= 23 and min10 <= 5
+    time_str = f"{hr:02d}:{min10 * 10:02d}" if valid_time else None
+    days = [name for name, flag in zip(_SCHEDULE_DAY_NAMES, day_flags) if flag == 1]
+
+    if en == 1:
+        if time_str and days:
+            return f"{time_str} ({', '.join(days)})"
+        if time_str:
+            return f"{time_str} (On)"
+        return "On"
+    return f"Off ({time_str})" if time_str else "Off"
+
+
+def decode_off_peak_window(p_2ac: list[int] | None) -> str | None:
+    """Decode E-GMP VCU_04_100ms_2 (0x2AC) Off-Peak Charging window & OpModeSta."""
+    if not isinstance(p_2ac, list) or len(p_2ac) < 6:
+        return None
+    st_hr = p_2ac[1] & 0x1F
+    st_min10 = (p_2ac[1] >> 5) & 0x07
+    end_hr = p_2ac[2] & 0x1F
+    end_min10 = (p_2ac[2] >> 5) & 0x07
+    op_mode = p_2ac[5] & 0x03
+    mode_map = {
+        0: "Off",
+        1: "Off-Peak Priority",
+        2: "Off-Peak Only",
+    }
+    mode_label = mode_map.get(op_mode, "Unknown")
+    if st_hr <= 23 and st_min10 <= 5 and end_hr <= 23 and end_min10 <= 5:
+        return f"{st_hr:02d}:{st_min10 * 10:02d}–{end_hr:02d}:{end_min10 * 10:02d} ({mode_label})"
+    return mode_label
+
+
+def decode_scheduled_climate_temp(
+    p_2ac: list[int] | None,
+    p_2ad: list[int] | None = None,
+    target_unit: str | None = None,
+) -> float | None:
+    """Decode E-GMP VCU_04_100ms_2 (0x2AC D8:0xFC>>2) Scheduled Climate Target Temp.
+
+    Uses 0x2AD D4:0xC0 (VCU_SchedClimateSet_TempUnitTyp: 1=°F, 0=°C) when present.
+    """
+    if not isinstance(p_2ac, list) or len(p_2ac) < 8:
+        return None
+    raw = (p_2ac[7] >> 2) & 0x3F
+    if raw == 0 or raw == 0x3F:
+        return None
+
+    is_vehicle_f = (
+        isinstance(p_2ad, list)
+        and len(p_2ad) >= 4
+        and ((p_2ad[3] >> 6) & 0x03) == 1
+    )
+    if is_vehicle_f:
+        val_f = float(56 + raw)
+        val_c = round((val_f - 32.0) * 5.0 / 9.0, 1)
+    else:
+        val_c = round(14.0 + raw * 0.5, 1)
+        val_f = round(val_c * 9.0 / 5.0 + 32.0, 1)
+
+    if target_unit == "°F":
+        return val_f
+    return val_c
+
+

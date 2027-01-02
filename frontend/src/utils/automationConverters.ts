@@ -966,12 +966,14 @@ export function compileAction(
 
   if (act.type === 'track_popup' || act.type === 'popup') {
     const rawAny = act as any;
+    const rawStyle = asString(act.style ?? rawAny.popup_style ?? '').trim();
     return {
       ...(act.id ? { id: act.id } : {}),
       type: 'track_popup',
       level: act.level || 'info',
       text: asString(act.text ?? rawAny.message ?? act.popup_message ?? rawAny.popup_text ?? ''),
-      ...(asString(act.subtitle ?? '').trim() ? { subtitle: asString(act.subtitle).trim() } : {})
+      ...(asString(act.subtitle ?? '').trim() ? { subtitle: asString(act.subtitle).trim() } : {}),
+      ...(rawStyle && rawStyle !== 'media' ? { style: rawStyle } : {})
     };
   }
 
@@ -2321,12 +2323,14 @@ export function decompileActionList(
     }
 
     if (raw.type === 'track_popup' || raw.type === 'popup') {
+      const rawStyle = asString(raw.style ?? raw.popup_style ?? '').trim();
       result.push({
         ...raw,
         id: raw.id || generateBlockId('act'),
         type: 'track_popup',
         level: raw.level || 'info',
-        text: asString(raw.text ?? raw.message ?? raw.popup_message ?? raw.popup_text ?? '')
+        text: asString(raw.text ?? raw.message ?? raw.popup_message ?? raw.popup_text ?? ''),
+        ...(rawStyle && rawStyle !== 'media' ? { style: rawStyle as any } : {})
       });
       i++;
       continue;

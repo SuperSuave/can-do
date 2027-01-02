@@ -85,6 +85,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         street = call.data.get("street")
         speed_limit = call.data.get("speed_limit", 0)
         camera_alert = call.data.get("camera_alert", False)
+        camera_alert_type = call.data.get("camera_alert_type")
+        overspeed_alarm = call.data.get("overspeed_alarm")
+        warning_zone = call.data.get("warning_zone")
+        curve_warning = call.data.get("curve_warning")
+        warn_distance = call.data.get("warn_distance")
+        isla_flash_mode = call.data.get("isla_flash_mode")
         direction = call.data.get("direction")
         lanes = call.data.get("lanes")
         lane_directions = call.data.get("lane_directions")
@@ -100,6 +106,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 street=street,
                 speed_limit_kph=speed_limit,
                 camera_alert=camera_alert,
+                camera_alert_type=camera_alert_type,
+                overspeed_alarm=overspeed_alarm,
+                warning_zone=warning_zone,
+                curve_warning=curve_warning,
+                warn_distance=warn_distance,
+                isla_flash_mode=isla_flash_mode,
                 direction=direction,
                 lanes=lanes,
                 lane_directions=lane_directions,
@@ -184,10 +196,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         level = data.get("level", call.data.get("level", "info"))
         hold_ms = data.get("hold_ms", call.data.get("hold_ms"))
         subtitle = data.get("subtitle", call.data.get("subtitle"))
+        style = data.get("style", call.data.get("style"))
         full_msg = f"{title}: {message}" if title else message
-        _LOGGER.info("Cluster notify service called: '%s' (level=%s)", full_msg, level)
+        _LOGGER.info("Cluster notify service called: '%s' (level=%s, style=%s)", full_msg, level, style or "media")
         for coord in _get_target_coordinators(hass, call):
-            await coord.async_send_notification(full_msg, level=level, hold_ms=hold_ms, subtitle=subtitle)
+            await coord.async_send_notification(full_msg, level=level, hold_ms=hold_ms, subtitle=subtitle, style=style)
 
     hass.services.async_register(DOMAIN, "start_remote_climate", async_handle_start_remote_climate)
     hass.services.async_register(DOMAIN, "stop_remote_climate", async_handle_stop_remote_climate)

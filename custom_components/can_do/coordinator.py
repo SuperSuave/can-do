@@ -40,7 +40,7 @@ _CRC_CAN_IDS: set[str] = {
 
 # E-GMP AUTOSAR frames carrying CRC16 + alive counter in Bytes 0-2 (D1-D3)
 _AUTOSAR_HEAD_CRC_CAN_IDS: set[str] = {
-    "0x151", "0x2fb", "0x30b", "0x321", "0x326", "0x380"
+    "0x151", "0x2ab", "0x2fb", "0x2ff", "0x30b", "0x321", "0x326", "0x380"
 }
 
 # E-GMP Head-Unit clock frames carrying a 1 Hz seconds counter in Byte 3 (D4)
@@ -544,7 +544,9 @@ class CanDoDataCoordinator:
 
                 # Filter out alive counter / checksum changes (E-GMP Byte 7 / D8) on known telemetry IDs
                 if can_id in _CRC_CAN_IDS and isinstance(prev_vals, list) and len(prev_vals) == len(byte_vals) == 8:
-                    if prev_vals[:7] == byte_vals[:7]:
+                    # 0x226 carries CLU_AVGFCU efficiency unit in D8 bits 0..1 (mask 0x03)
+                    d8_same = True if can_id != "0x226" else ((prev_vals[7] & 0x03) == (byte_vals[7] & 0x03))
+                    if prev_vals[:7] == byte_vals[:7] and d8_same:
                         if can_id not in self._state_seq:
                             self._record_state_seq(can_id, is_retained)
                         return
@@ -1104,8 +1106,9 @@ class CanDoDataCoordinator:
         level: str = "info",
         hold_ms: int | None = None,
         subtitle: str | None = None,
+        style: str | None = None,
     ) -> None:
-        """Send cluster notification (OSD track popup) to ESP32 edge device over MQTT."""
+        """Send cluster notification (OSD track popup or Call modal) to ESP32 edge device over MQTT."""
         if not message or not str(message).strip():
             return
         payload_obj: dict[str, Any] = {
@@ -1114,6 +1117,8 @@ class CanDoDataCoordinator:
         }
         if subtitle and str(subtitle).strip():
             payload_obj["subtitle"] = str(subtitle).strip()
+        if style and str(style).strip() and str(style).strip() != "media":
+            payload_obj["style"] = str(style).strip()
         if hold_ms is not None:
             payload_obj["hold_ms"] = hold_ms
         json_payload = json.dumps(payload_obj)
@@ -1135,6 +1140,12 @@ class CanDoDataCoordinator:
         platform: str | None = None,
         ar_horizon: str | None = None,
         unit: str | None = None,
+        camera_alert_type: int | None = None,
+        overspeed_alarm: int | None = None,
+        warning_zone: int | None = None,
+        curve_warning: int | None = None,
+        warn_distance: int | None = None,
+        isla_flash_mode: int | None = None,
     ) -> None:
         """Send HUD turn-by-turn navigation instruction to ESP32 edge device over MQTT."""
         payload_obj: dict[str, Any] = {
@@ -1148,6 +1159,18 @@ class CanDoDataCoordinator:
             payload_obj["speed_limit"] = speed_limit_kph
         if camera_alert:
             payload_obj["camera_alert"] = camera_alert
+        if camera_alert_type is not None:
+            payload_obj["camera_alert_type"] = camera_alert_type
+        if overspeed_alarm is not None:
+            payload_obj["overspeed_alarm"] = overspeed_alarm
+        if warning_zone is not None:
+            payload_obj["warning_zone"] = warning_zone
+        if curve_warning is not None:
+            payload_obj["curve_warning"] = curve_warning
+        if warn_distance is not None:
+            payload_obj["warn_distance"] = warn_distance
+        if isla_flash_mode is not None:
+            payload_obj["isla_flash_mode"] = isla_flash_mode
         if direction is not None:
             payload_obj["direction"] = direction
         if lanes is not None:
