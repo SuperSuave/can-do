@@ -89,7 +89,20 @@ import { AutomationCategoryModal } from './automation/AutomationCategoryModal';
 import { AutomationSettingsModal } from './automation/AutomationSettingsModal';
 import { PrePushValidationModal } from './automation/PrePushValidationModal';
 import { RuleSimulatorModal } from './automation/RuleSimulatorModal';
+import { AutomationTracesModal } from './automation/AutomationTracesModal';
 import { RuleFireRecord } from '../utils/ruleSimulator';
+import {
+  AutomationRunTrace,
+  ManualActionExecResult,
+  appendRuleTrace,
+  buildDiagnosticsFallbackTrace,
+  buildLiveDeviceRunTrace,
+  buildManualRunTrace,
+  clearRuleTraces,
+  loadPersistedTraces,
+  mergeRuleTraces,
+  parseDeviceTracesResponse,
+} from '../utils/automationTraces';
 import { matchesRuleSearch } from '../utils/ruleSummaries';
 import { validateAutomationRules, AutomationValidationReport } from '../utils/canValidator';
 import {
@@ -396,6 +409,13 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   const [showImportModal, setShowImportModal] = useState(false);
   const [addElementTarget, setAddElementTarget] = useState<AddElementTarget | null>(null);
   const [showSimulateModal, setShowSimulateModal] = useState(false);
+  const [showTracesModal, setShowTracesModal] = useState(false);
+  const [tracesRuleId, setTracesRuleId] = useState<string | null>(null);
+  const [isRunningRuleActions, setIsRunningRuleActions] = useState(false);
+  const [ruleTracesMap, setRuleTracesMap] = useState<Record<string, AutomationRunTrace[]>>(
+    () => loadPersistedTraces()
+  );
+  const [deviceTracesMap, setDeviceTracesMap] = useState<Record<string, AutomationRunTrace[]>>({});
   const [showCommunityModal, setShowCommunityModal] = useState(false);
   const [ruleFireStats, setRuleFireStats] = useState<Record<string, RuleFireRecord>>({});
   const [ruleDiagnosticsMap, setRuleDiagnosticsMap] = useState<Record<string, RuleDiagnosticRecord>>({});
@@ -437,6 +457,10 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
   const latestRulesRef = useRef<AutomationRule[]>(rules);
   latestRulesRef.current = rules;
+  const catalogRef = useRef<Catalog>(catalog);
+  catalogRef.current = catalog;
+  const deviceTimezoneRef = useRef<string | undefined>(deviceTimezone);
+  deviceTimezoneRef.current = deviceTimezone;
 
   const externalTransportRef = useRef<AutomationExternalTransport | undefined>(externalTransport);
   externalTransportRef.current = externalTransport;
@@ -893,6 +917,10 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   const bleMapRef = useRef<Map<string, LiveBleItem>>(new Map());
 
   const entityStatesRef = useRef<Map<string, string>>(new Map());
+  const liveWifiStatusRef = useRef<LiveWifiStatus | null>(null);
+  liveWifiStatusRef.current = liveWifiStatus;
+  const ruleDiagnosticsMapRef = useRef<Record<string, RuleDiagnosticRecord>>({});
+  ruleDiagnosticsMapRef.current = ruleDiagnosticsMap;
   const pingPongDirRef = useRef<Map<string, number>>(new Map());
   const fireTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
@@ -1398,6 +1426,24 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         const firedRuleId = String((msg as any).id || '').trim();
         if (firedRuleId) {
           recordRuleFired(firedRuleId);
+          const firedRule = latestRulesRef.current.find(r => r.id === firedRuleId);
+          if (firedRule) {
+            const wsTrace = buildLiveDeviceRunTrace({
+              rule: firedRule,
+              firedAtMs: Date.now(),
+              firedTriggerId: typeof (msg as any).trigger_id === 'string' ? (msg as any).trigger_id : undefined,
+              context: {
+                catalog: catalogRef.current,
+                entityStates: new Map(entityStatesRef.current),
+                liveFrames: EMPTY_LIVE_FRAMES,
+                liveWifiStatus: liveWifiStatusRef.current,
+                liveBleMap: new Map(bleMapRef.current),
+                deviceTimezone: deviceTimezoneRef.current,
+                diagnostic: ruleDiagnosticsMapRef.current[firedRuleId],
+              },
+            });
+            setRuleTracesMap(prev => appendRuleTrace(prev, wsTrace));
+          }
           void fetchAutomationDiagnostics();
         }
       } else if (msg.type === 'ble_beacon') {
@@ -1685,7 +1731,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
           res = await fetch(`${base}/api/notify`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: msg, level: act.level || 'info', ...(act.subtitle ? { subtitle: act.subtitle } : {}) })
+            body: JSON.stringify({ message: msg, level: act.level || 'info', ...(act.subtitle ? { subtitle: act.subtitle } : {}) }),
+            signal: AbortSignal.timeout(2000)
           });
         } catch {
           showToast(
@@ -1736,7 +1783,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
           res = await fetch(`${base}/api/nav`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(navPayload)
+            body: JSON.stringify(navPayload),
+            signal: AbortSignal.timeout(2000)
           });
         } catch {
           showToast(
@@ -1955,7 +2003,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
               can_id: targetCanId || '0x0C7',
               ...(cleanPayloadStr ? { payload: cleanPayloadStr } : {}),
               repeat: 3
-            })
+            }),
+            signal: AbortSignal.timeout(2000)
           });
           if (res.ok) sent = true;
         } catch {}
@@ -1976,7 +2025,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                 repeat: s.repeat || 3,
                 delay_ms: 25,
                 bus: normBus
-              })
+              }),
+              signal: AbortSignal.timeout(2000)
             });
             if (!stepRes.ok) {
               const errBody = (await stepRes.text().catch(() => '')).trim();
@@ -2032,7 +2082,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
             repeat: targetRepeat,
             delay_ms: targetDelay,
             bus: normBus
-          })
+          }),
+          signal: AbortSignal.timeout(2000)
         });
         if (!res.ok) {
           const errBody = (await res.text().catch(() => '')).trim();
@@ -2072,7 +2123,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
               body: JSON.stringify({
                 entity: targetEntityId || 'ambient_light_colors',
                 command: targetCommand
-              })
+              }),
+              signal: AbortSignal.timeout(2000)
             });
             if (res.ok) {
               dispatchedViaEntity = true;
@@ -2116,7 +2168,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
           body: JSON.stringify({
             entity: targetEntityId,
             command: targetCommand
-          })
+          }),
+          signal: AbortSignal.timeout(2000)
         });
 
         if (res.ok) {
@@ -2174,7 +2227,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
               repeat: sRepeat,
               delay_ms: sDelay,
               bus: sBus
-            })
+            }),
+            signal: AbortSignal.timeout(2000)
           });
           if (!stepRes.ok) {
             const errBody = (await stepRes.text().catch(() => '')).trim();
@@ -2207,7 +2261,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
             repeat: targetRepeat,
             delay_ms: targetDelay,
             bus: normBus
-          })
+          }),
+          signal: AbortSignal.timeout(2000)
         });
 
         if (!res.ok) {
@@ -2290,6 +2345,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       showToast(`Rule "${targetRule.name}" has no actions configured.`, 'info', 3000);
       return;
     }
+    const startedAtMs = Date.now();
+    setIsRunningRuleActions(true);
     showToast(`Executing ${acts.length} action(s) for "${targetRule.name}"...`, 'info');
     try {
       const compiledActions = compileActionList(acts, catalog);
@@ -2305,7 +2362,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
               id: targetRule.id,
               mode: 'live_fire',
               actions: compiledActions
-            })
+            }),
+            signal: AbortSignal.timeout(1500)
           });
           if (res.ok) {
             handledByDevice = true;
@@ -2313,12 +2371,31 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
             const errBody = (await res.text().catch(() => '')).trim();
             deviceError = `HTTP ${res.status}: ${errBody || res.statusText}`;
           }
-        } catch {
-          // Offline / preview sandbox fallback
+        } catch (err: any) {
+          const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+          deviceError = isTimeout
+            ? `Device at ${base} did not respond within 1.5s. Connect to the ESP32 or use the Dry-Run Simulator.`
+            : `Device at ${base} is not reachable. Connect to the ESP32 or use the Dry-Run Simulator.`;
         }
       }
 
       if (deviceError) {
+        const failedTrace = buildManualRunTrace({
+          rule: targetRule,
+          startedAtMs,
+          finishedAtMs: Date.now(),
+          executedOn: 'device',
+          deviceError,
+          context: {
+            catalog,
+            entityStates: new Map(entityStatesRef.current),
+            liveFrames: EMPTY_LIVE_FRAMES,
+            liveWifiStatus: liveWifiStatusRef.current,
+            liveBleMap: new Map(bleMapRef.current),
+            deviceTimezone,
+          },
+        });
+        setRuleTracesMap(prev => appendRuleTrace(prev, failedTrace));
         showToast(
           `Could not run "${targetRule.name}" on the device: ${deviceError}`,
           'error',
@@ -2327,10 +2404,35 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         return;
       }
 
+      const actionResults: ManualActionExecResult[] = [];
       if (!handledByDevice) {
         for (let i = 0; i < acts.length; i++) {
+          const stepStartMs = Date.now();
           const result = await handleTestSingleAction(acts[i]);
+          const stepEndMs = Date.now();
+          actionResults.push({
+            ok: result.ok,
+            error: result.error,
+            startedOffsetMs: Math.max(0, stepStartMs - startedAtMs),
+            durationMs: Math.max(0, stepEndMs - stepStartMs),
+          });
           if (!result.ok) {
+            const failedTrace = buildManualRunTrace({
+              rule: targetRule,
+              startedAtMs,
+              finishedAtMs: stepEndMs,
+              executedOn: 'local',
+              actionResults,
+              context: {
+                catalog,
+                entityStates: new Map(entityStatesRef.current),
+                liveFrames: EMPTY_LIVE_FRAMES,
+                liveWifiStatus: liveWifiStatusRef.current,
+                liveBleMap: new Map(bleMapRef.current),
+                deviceTimezone,
+              },
+            });
+            setRuleTracesMap(prev => appendRuleTrace(prev, failedTrace));
             showToast(
               `Action #${i + 1} of "${targetRule.name}" failed: ${result.error || 'Unknown error'}`,
               'error',
@@ -2341,6 +2443,23 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         }
       }
 
+      const finishedAtMs = Date.now();
+      const manualTrace = buildManualRunTrace({
+        rule: targetRule,
+        startedAtMs,
+        finishedAtMs,
+        executedOn: handledByDevice ? 'device' : 'local',
+        actionResults: handledByDevice ? undefined : actionResults,
+        context: {
+          catalog,
+          entityStates: new Map(entityStatesRef.current),
+          liveFrames: EMPTY_LIVE_FRAMES,
+          liveWifiStatus: liveWifiStatusRef.current,
+          liveBleMap: new Map(bleMapRef.current),
+          deviceTimezone,
+        },
+      });
+      setRuleTracesMap(prev => appendRuleTrace(prev, manualTrace));
       recordRuleFired(targetRule.id);
       showToast(
         handledByDevice
@@ -2350,7 +2469,21 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         4000
       );
     } catch (err: any) {
-      showToast(`Error running actions: ${err?.message || err}`, 'error', 4000);
+      const errMsg = err?.message || String(err);
+      const errTrace = buildManualRunTrace({
+        rule: targetRule,
+        startedAtMs,
+        finishedAtMs: Date.now(),
+        executedOn: 'local',
+        deviceError: errMsg,
+        context: { catalog },
+      });
+      setRuleTracesMap(prev => appendRuleTrace(prev, errTrace));
+      showToast(`Error running actions: ${errMsg}`, 'error', 4000);
+    } finally {
+      if (isMountedRef.current) {
+        setIsRunningRuleActions(false);
+      }
     }
   };
 
@@ -2397,6 +2530,87 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     setShowSimulateModal(true);
   };
 
+  const fetchDeviceTracesForRule = useCallback(
+    async (targetRule: AutomationRule) => {
+      const base = getLanBaseUrl();
+      if (!base) return;
+      try {
+        const res = await fetch(
+          `${base}/api/automations/traces?id=${encodeURIComponent(targetRule.id)}`,
+          {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(3000),
+          }
+        );
+        if (!res.ok) return;
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) return;
+        const payload = await res.json();
+        if (!isMountedRef.current) return;
+        const parsed = parseDeviceTracesResponse(payload, targetRule);
+        if (parsed.length > 0) {
+          setDeviceTracesMap(prev => ({ ...prev, [targetRule.id]: parsed }));
+        }
+      } catch {
+        // Older firmware without /api/automations/traces — fall back seamlessly to local + diagnostics traces
+      }
+    },
+    [getLanBaseUrl]
+  );
+
+  const handleShowTraces = (targetRule?: AutomationRule) => {
+    const target = targetRule || activeRule;
+    if (!target) return;
+    if (targetRule) {
+      setSelectedRuleId(targetRule.id);
+    }
+    setTracesRuleId(target.id);
+    setShowTracesModal(true);
+    void fetchDeviceTracesForRule(target);
+  };
+
+  const tracesRule = useMemo(
+    () => (tracesRuleId ? rules.find(r => r.id === tracesRuleId) || activeRule || null : activeRule || null),
+    [tracesRuleId, rules, activeRule]
+  );
+
+  const liveMoreInfoRule = useMemo(
+    () => (moreInfoRule ? rules.find(r => r.id === moreInfoRule.id) || moreInfoRule : null),
+    [moreInfoRule, rules]
+  );
+
+  const mergedTracesForModal = useMemo(() => {
+    if (!tracesRule) return [];
+    const local = ruleTracesMap[tracesRule.id] || [];
+    const dev = deviceTracesMap[tracesRule.id] || [];
+    const diag = ruleDiagnosticsMap[tracesRule.id];
+    const diagFallback = diag
+      ? buildDiagnosticsFallbackTrace({
+          rule: tracesRule,
+          diagnostic: diag,
+          catalog,
+        })
+      : null;
+    return mergeRuleTraces(local, dev, diagFallback);
+  }, [tracesRule, ruleTracesMap, deviceTracesMap, ruleDiagnosticsMap, catalog]);
+
+  const getRuleTraceCount = useCallback(
+    (rule: AutomationRule): number => {
+      const local = ruleTracesMap[rule.id] || [];
+      const dev = deviceTracesMap[rule.id] || [];
+      const diag = ruleDiagnosticsMap[rule.id];
+      const diagFallback = diag
+        ? buildDiagnosticsFallbackTrace({
+            rule,
+            diagnostic: diag,
+            catalog,
+          })
+        : null;
+      return mergeRuleTraces(local, dev, diagFallback).length;
+    },
+    [ruleTracesMap, deviceTracesMap, ruleDiagnosticsMap, catalog]
+  );
+
   const handleAddRule = () => {
     const newId = `rule_${Date.now().toString(36)}`;
     onUpdateRules(prev => [...prev, createEmptyRule(prev.length + 1, newId)]);
@@ -2426,6 +2640,17 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     if (nextSelectedId) {
       setSelectedRuleId(nextSelectedId);
     }
+    if (tracesRuleId === ruleId) {
+      setShowTracesModal(false);
+      setTracesRuleId(null);
+    }
+    setRuleTracesMap(prev => clearRuleTraces(prev, ruleId));
+    setDeviceTracesMap(prev => {
+      if (!prev[ruleId]) return prev;
+      const next = { ...prev };
+      delete next[ruleId];
+      return next;
+    });
   };
 
   const handleToggleCheckForDelete = (ruleId: string) => {
@@ -2459,6 +2684,28 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
     if (nextSelectedId) {
       setSelectedRuleId(nextSelectedId);
     }
+    if (tracesRuleId && idsToDelete.has(tracesRuleId)) {
+      setShowTracesModal(false);
+      setTracesRuleId(null);
+    }
+    setRuleTracesMap(prev => {
+      let next = prev;
+      for (const id of idsToDelete) {
+        next = clearRuleTraces(next, id);
+      }
+      return next;
+    });
+    setDeviceTracesMap(prev => {
+      let changed = false;
+      const next = { ...prev };
+      for (const id of idsToDelete) {
+        if (next[id]) {
+          delete next[id];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
     setSelectedRuleIdsForDelete(new Set());
     setIsSelectMode(false);
     setShowBulkCategoryInput(false);
@@ -2966,7 +3213,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                     onDuplicate={() => handleDuplicateRule(activeRule)}
                     onDelete={() => handleDeleteRule(activeRule.id)}
                     onRunActions={() => handleRunAllRuleActions(activeRule)}
-                    onShowTraces={() => handleSimulateRule(activeRule)}
+                    onShowTraces={() => handleShowTraces(activeRule)}
+                    traceCount={getRuleTraceCount(activeRule)}
                     onMoreInfo={() => setMoreInfoRule(activeRule)}
                     onEditSettings={() => setEditingSettingsRule(activeRule)}
                     onEditCategory={() => setEditingCategoryRule(activeRule)}
@@ -4020,7 +4268,8 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       onDelete={handleDeleteRule}
                       onToggleEnabled={(id, enabled) => handleUpdateRule(id, { enabled })}
                       onRunActions={handleRunAllRuleActions}
-                      onShowTraces={handleSimulateRule}
+                      onShowTraces={handleShowTraces}
+                      traceCount={getRuleTraceCount(rule)}
                       onMoreInfo={(r) => setMoreInfoRule(r)}
                       onEditSettings={(r) => setEditingSettingsRule(r)}
                       onEditCategory={(r) => setEditingCategoryRule(r)}
@@ -4083,6 +4332,21 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         />
       )}
 
+      {/* MODAL: Home Assistant-style Automation Execution Traces */}
+      <AutomationTracesModal
+        rule={tracesRule}
+        isOpen={showTracesModal}
+        onClose={() => setShowTracesModal(false)}
+        traces={mergedTracesForModal}
+        isRunningActions={isRunningRuleActions}
+        onRunActions={handleRunAllRuleActions}
+        onOpenSimulator={handleSimulateRule}
+        onClearHistory={(ruleId) => {
+          setRuleTracesMap(prev => clearRuleTraces(prev, ruleId));
+          showToast('Cleared local trace history for this automation.', 'info', 3000);
+        }}
+      />
+
       {/* MODAL: Interactive Offline Rule Dry-Run Simulator */}
       <RuleSimulatorModal
         rule={activeRule || null}
@@ -4099,12 +4363,12 @@ export const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
 
       {/* MODAL: Automation More Info */}
       <AutomationMoreInfoModal
-        rule={moreInfoRule}
-        isOpen={Boolean(moreInfoRule)}
+        rule={liveMoreInfoRule}
+        isOpen={Boolean(liveMoreInfoRule)}
         onClose={() => setMoreInfoRule(null)}
         onToggleEnabled={(id, enabled) => handleUpdateRule(id, { enabled })}
         onRunActions={handleRunAllRuleActions}
-        onShowTraces={handleSimulateRule}
+        onShowTraces={handleShowTraces}
         onEditCategory={(r) => setEditingCategoryRule(r)}
         onEditSettings={(r) => setEditingSettingsRule(r)}
       />

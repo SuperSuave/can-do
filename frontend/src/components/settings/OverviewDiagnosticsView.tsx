@@ -13,7 +13,13 @@ import {
   Wifi,
   Zap,
 } from 'lucide-react';
-import type { SystemStatusSnapshot } from '../../utils/systemStatus';
+import {
+  isCanTransmitEnabled,
+  isCommandSendingEnabled,
+  toHardwareListenOnly,
+  toSnifferMode,
+  type SystemStatusSnapshot,
+} from '../../utils/systemStatus';
 import type { AutomationRule } from '../../types/automation';
 import type { AutomationDiag, WifiStatus } from '../DeviceDashboard';
 import { MITM_MISMATCH_LOCK_REASON } from '../../utils/busTopology';
@@ -238,10 +244,10 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
                 : status?.twai_state || (connected ? 'Normal' : 'Offline preview')}
             </span>
             <Switch
-              isSelected={status?.hardware_listen_only ?? false}
-              onChange={onToggleListenOnly}
+              isSelected={isCanTransmitEnabled(status)}
+              onChange={(canTransmit) => onToggleListenOnly(toHardwareListenOnly(canTransmit))}
               size="sm"
-              aria-label="Toggle listen-only mode"
+              aria-label="Toggle CAN transmit mode"
             >
               <Switch.Content>
                 <Switch.Control>
@@ -291,10 +297,10 @@ export const OverviewDiagnosticsView: React.FC<OverviewDiagnosticsViewProps> = (
               </div>
             </div>
             <Switch
-              isSelected={status?.sniffer_mode ?? false}
-              onChange={onToggleSniffer}
+              isSelected={isCommandSendingEnabled(status)}
+              onChange={(allowSend) => onToggleSniffer(toSnifferMode(allowSend))}
               size="sm"
-              aria-label="Toggle sniffer mode"
+              aria-label="Toggle send and receive mode"
             >
               <Switch.Content>
                 <Switch.Control>

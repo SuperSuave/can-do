@@ -6,7 +6,11 @@ import {
   evaluatePowerGateStatus,
   extractWiringFromSystemStatus,
   isAllConnectedBusesAsleep,
+  isCanTransmitEnabled,
+  isCommandSendingEnabled,
   SystemStatusSnapshot,
+  toHardwareListenOnly,
+  toSnifferMode,
 } from './systemStatus.ts';
 import type { CanTopologyConfig } from '../types/settings.ts';
 
@@ -236,5 +240,27 @@ describe('systemStatus power gate & global blocking ribbon derivation', () => {
       i_can: { relay_id: 'aabbccddeeff', port: 0 },
     });
     assert.equal(extracted.signature, 'm_can|m_can|1|i_can:aabbccddeeff:0');
+  });
+
+  it('maps CAN ports and Bus Protection toggles so ON means active/sending and OFF means listen-only/read-only', () => {
+    // Offline preview (status === null)
+    assert.equal(isCanTransmitEnabled(null), false);
+    assert.equal(isCommandSendingEnabled(null), true);
+
+    // Online normal operation (running / Send and receive)
+    const normal = makeHealthyStatus({ hardware_listen_only: false, sniffer_mode: false });
+    assert.equal(isCanTransmitEnabled(normal), true);
+    assert.equal(isCommandSendingEnabled(normal), true);
+
+    // Online listen-only / read-only
+    const listenOnly = makeHealthyStatus({ hardware_listen_only: true, sniffer_mode: true });
+    assert.equal(isCanTransmitEnabled(listenOnly), false);
+    assert.equal(isCommandSendingEnabled(listenOnly), false);
+
+    // UI switch -> firmware flag round-trip inversion
+    assert.equal(toHardwareListenOnly(true), false);
+    assert.equal(toHardwareListenOnly(false), true);
+    assert.equal(toSnifferMode(true), false);
+    assert.equal(toSnifferMode(false), true);
   });
 });

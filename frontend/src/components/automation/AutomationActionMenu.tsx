@@ -21,6 +21,7 @@ export interface AutomationActionMenuProps {
   onDelete?: () => void;
   onRunActions?: () => void;
   onShowTraces?: () => void;
+  traceCount?: number;
   onMoreInfo?: () => void;
   onEditSettings?: () => void;
   onEditCategory?: () => void;
@@ -56,6 +57,7 @@ export const AutomationActionMenu: React.FC<AutomationActionMenuProps> = ({
   onDelete,
   onRunActions,
   onShowTraces,
+  traceCount,
   onMoreInfo,
   onEditSettings,
   onEditCategory,
@@ -248,7 +250,12 @@ export const AutomationActionMenu: React.FC<AutomationActionMenuProps> = ({
         className="w-full justify-start px-3 py-2 h-auto text-left whitespace-nowrap hover:!bg-surface-secondary active:!bg-surface-tertiary transition-colors group cursor-pointer border-0 rounded-lg text-overlay-foreground"
       >
         <TracesIcon className="w-4 h-4 text-muted group-hover:text-overlay-foreground flex-shrink-0 mr-3" />
-        <span className="text-[13px] font-medium text-overlay-foreground">Traces</span>
+        <span className="text-[13px] font-medium text-overlay-foreground flex-1">Traces</span>
+        {traceCount !== undefined && traceCount > 0 && (
+          <span className="text-[11px] font-mono tabular-nums text-muted ml-2">
+            {traceCount}
+          </span>
+        )}
       </Button>
 
       {/* 6. Duplicate */}

@@ -61,6 +61,7 @@ export interface AutomationDiagnosticsResponse {
 
 export interface RuleDiagnosticRecord {
   fetchedAtMs: number;
+  lastExecMs?: number;
   lastExecAgeMs: number | null;
   allConditionsPassed?: boolean;
   conditions: RuleDiagnosticConditionPayload[];
@@ -143,6 +144,7 @@ export function parseDiagnosticsResponse(
     }
     out[r.id] = {
       fetchedAtMs,
+      lastExecMs: typeof r.last_exec_ms === 'number' && Number.isFinite(r.last_exec_ms) && r.last_exec_ms > 0 ? r.last_exec_ms : undefined,
       lastExecAgeMs: ageMs,
       allConditionsPassed: typeof r.all_conditions_passed === 'boolean' ? r.all_conditions_passed : undefined,
       conditions: Array.isArray(r.conditions) ? r.conditions : [],

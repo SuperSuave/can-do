@@ -38,6 +38,7 @@ export interface SwipeableRuleItemProps {
   onToggleEnabled?: (id: string, enabled: boolean) => void;
   onRunActions?: (rule: AutomationRule) => void;
   onShowTraces?: (rule: AutomationRule) => void;
+  traceCount?: number;
   onMoreInfo?: (rule: AutomationRule) => void;
   onEditSettings?: (rule: AutomationRule) => void;
   onEditCategory?: (rule: AutomationRule) => void;
@@ -64,6 +65,7 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
   onToggleEnabled,
   onRunActions,
   onShowTraces,
+  traceCount,
   onMoreInfo,
   onEditSettings,
   onEditCategory
@@ -304,6 +306,7 @@ export const SwipeableRuleItem: React.FC<SwipeableRuleItemProps> = ({
             onDelete={() => onDelete(rule.id)}
             onRunActions={() => onRunActions && onRunActions(rule)}
             onShowTraces={() => onShowTraces && onShowTraces(rule)}
+            traceCount={traceCount}
             onMoreInfo={() => onMoreInfo && onMoreInfo(rule)}
             onEditSettings={() => onEditSettings && onEditSettings(rule)}
             onEditCategory={() => onEditCategory && onEditCategory(rule)}

@@ -383,3 +383,36 @@ export function extractWiringFromSystemStatus(
     signature: buildDeviceWiringSignature(resolvedCan0, resolvedCan1, mitm_bridge_enabled, remote_buses),
   };
 }
+
+/**
+ * UI toggle state for the CAN ports card:
+ * ON when the device is online and not in hardware listen-only mode (e.g. `running` / `Normal`),
+ * OFF when in hardware listen-only mode or offline preview.
+ */
+export function isCanTransmitEnabled(
+  status?: Pick<SystemStatusSnapshot, 'hardware_listen_only'> | null
+): boolean {
+  return Boolean(status && !status.hardware_listen_only);
+}
+
+/** Converts the CAN transmit UI switch value back into the firmware `hardware_listen_only` flag. */
+export function toHardwareListenOnly(canTransmitEnabled: boolean): boolean {
+  return !canTransmitEnabled;
+}
+
+/**
+ * UI toggle state for the Bus Protection card:
+ * ON when sending commands is enabled (`Send and receive` / `Sending commands is on`),
+ * OFF when read-only sniffer mode is active (`Read-only (no send)`).
+ */
+export function isCommandSendingEnabled(
+  status?: Pick<SystemStatusSnapshot, 'sniffer_mode'> | null
+): boolean {
+  return !(status?.sniffer_mode ?? false);
+}
+
+/** Converts the send-and-receive UI switch value back into the firmware `sniffer_mode` flag. */
+export function toSnifferMode(commandSendingEnabled: boolean): boolean {
+  return !commandSendingEnabled;
+}
+

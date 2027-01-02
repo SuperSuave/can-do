@@ -1020,10 +1020,14 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       if (res.ok) {
         fetchStatus();
         window.dispatchEvent(new CustomEvent('cando:status-changed'));
-        showNotice(`Listen-only mode ${target ? 'on (all sending blocked)' : 'off (sending allowed)'}`);
+        showNotice(
+          target
+            ? 'Read-only mode on (all sending blocked)'
+            : 'Send and receive on (sending commands allowed)'
+        );
       }
     } catch (e: any) {
-      showNotice(`Failed to toggle sniffer: ${e.message}`, 'error');
+      showNotice(`Failed to update send mode: ${e.message}`, 'error');
     }
   };
 
@@ -1042,10 +1046,14 @@ export const DeviceDashboard: React.FC<DeviceDashboardProps> = ({
       if (res.ok) {
         fetchStatus();
         window.dispatchEvent(new CustomEvent('cando:status-changed'));
-        showNotice(`Listen-only mode ${target ? 'on' : 'off'}`);
+        showNotice(
+          target
+            ? 'CAN ports set to listen-only (no send)'
+            : 'CAN ports set to normal (send and receive)'
+        );
       }
     } catch (e: any) {
-      showNotice(`Failed to toggle listen-only: ${e.message}`, 'error');
+      showNotice(`Failed to update CAN port mode: ${e.message}`, 'error');
     }
   };
 
