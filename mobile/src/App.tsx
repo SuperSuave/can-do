@@ -67,6 +67,12 @@ import {
   type ScannedCanDoDevice,
 } from './ble/protocol';
 import {
+  buildCachedDeviceInfo,
+  connectBleWithRetry,
+  shouldAutoResumeDashboard,
+  type BleReconnectTarget,
+} from './ble/reconnectPolicy';
+import {
   ABRP_API_KEY_SECRET_KEY,
   ABRP_TOKEN_SECRET_KEY,
   CapacitorAppStateStore,
@@ -211,6 +217,7 @@ export function App() {
   const [authenticated, setAuthenticated] = useState(false);
   const [pairingOpen, setPairingOpen] = useState(false);
   const [disconnected, setDisconnected] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
 
   const [entityStates, setEntityStates] = useState<Record<string, string>>({});
   const [catalog, setCatalog] = useState<CatalogSummaryEntity[]>([]);
@@ -264,6 +271,7 @@ export function App() {
   const appActiveRef = useRef<boolean>(true);
   const appStateGenRef = useRef<number>(0);
   const bleSwitchInFlightRef = useRef<boolean>(false);
+  const bleReconnectInFlightRef = useRef<boolean>(false);
   const settingsRef = useRef<MobileSettings>(DEFAULT_MOBILE_SETTINGS);
   const screenRef = useRef<Screen>('scanner');
   const transportModeRef = useRef<'ble' | 'mqtt' | 'lan'>('ble');
@@ -1824,9 +1832,137 @@ export function App() {
     [settings.schedules, deviceInfo?.id]
   );
 
+  const findBleTargetByScan = useCallback(
+    async (target: BleReconnectTarget, scanTimeoutMs = 3_000): Promise<string | null> => {
+      const client = clientRef.current;
+      let matchedBleId: string | null = null;
+      await client.initialize();
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          void client.stopScan().finally(resolve);
+        };
+        const timer = setTimeout(finish, scanTimeoutMs);
+        void client
+          .scan((dev) => {
+            if (
+              dev.bleDeviceId === target.bleDeviceId ||
+              (target.deviceId && dev.name === target.deviceId)
+            ) {
+              matchedBleId = dev.bleDeviceId;
+              finish();
+            }
+          }, scanTimeoutMs)
+          .catch(finish);
+      });
+      return matchedBleId;
+    },
+    []
+  );
+
+  const reconnectBleTarget = useCallback(
+    async (
+      target: BleReconnectTarget,
+      options?: {
+        initialDelayMs?: number;
+        retryDelaysMs?: readonly number[];
+        scanFallbackTimeoutMs?: number;
+        isStale?: () => boolean;
+        showReconnecting?: boolean;
+        fallbackToRemoteOnFail?: boolean;
+      }
+    ): Promise<boolean> => {
+      if (bleReconnectInFlightRef.current) return false;
+      const isCancelled = () => Boolean(options?.isStale?.()) || !appActiveRef.current;
+      if (isCancelled()) return false;
+
+      bleReconnectInFlightRef.current = true;
+      const showSpinner = options?.showReconnecting !== false;
+      if (showSpinner) {
+        setReconnecting(true);
+      }
+
+      const client = clientRef.current;
+      try {
+        const outcome = await connectBleWithRetry({
+          target,
+          initialDelayMs: options?.initialDelayMs ?? 0,
+          ...(options?.retryDelaysMs !== undefined ? { retryDelaysMs: options.retryDelaysMs } : {}),
+          ...(options?.scanFallbackTimeoutMs !== undefined
+            ? { scanFallbackTimeoutMs: options.scanFallbackTimeoutMs }
+            : {}),
+          isCancelled,
+          initialize: () => client.initialize(),
+          connect: (bleId) => client.connect(bleId),
+          findByScan: (timeoutMs) => findBleTargetByScan(target, timeoutMs),
+        });
+
+        if (outcome.status === 'cancelled') {
+          if (client.isConnected && !appActiveRef.current) {
+            await withTimeout(client.disconnect(), 1_000);
+          }
+          return false;
+        }
+
+        if (outcome.status === 'connected') {
+          if (isCancelled()) {
+            await withTimeout(client.disconnect(), 1_000);
+            return false;
+          }
+          const { bleDeviceId, result: res } = outcome;
+          activeBleIdRef.current = bleDeviceId;
+          deviceInfoRef.current = res.deviceInfo;
+          setDeviceInfo(res.deviceInfo);
+          setAuthenticated(res.authenticated);
+          setPairingOpen(res.pairingOpen);
+          setDisconnected(false);
+          if (res.authenticated) {
+            transportModeRef.current = 'ble';
+            setTransportMode('ble');
+            screenRef.current = 'dashboard';
+            setScreen('dashboard');
+            void syncNativePaakConfig(res.deviceInfo.id, bleDeviceId, settingsRef.current.paak, 'ble');
+            await hydrateDashboard();
+            return true;
+          }
+          setWizardSkipSetup(!res.deviceInfo.unprov);
+          setWizardStartStep('pair');
+          screenRef.current = 'wizard';
+          setScreen('wizard');
+          return false;
+        }
+
+        if (!isCancelled()) {
+          setDisconnected(true);
+          const rCfg = settingsRef.current.remote;
+          if (
+            options?.fallbackToRemoteOnFail !== false &&
+            screenRef.current === 'dashboard' &&
+            transportModeRef.current === 'ble' &&
+            rCfg.enabled &&
+            rCfg.autoFallback &&
+            isRemoteConfigReady(rCfg)
+          ) {
+            void connectRemote(rCfg);
+          }
+        }
+        return false;
+      } finally {
+        bleReconnectInFlightRef.current = false;
+        if (showSpinner) {
+          setReconnecting(false);
+        }
+      }
+    },
+    [connectRemote, findBleTargetByScan, hydrateDashboard, syncNativePaakConfig]
+  );
+
   const trySwitchToBle = useCallback(
     async (options?: { direct?: boolean; scanTimeoutMs?: number }): Promise<boolean> => {
-      if (bleSwitchInFlightRef.current) return false;
+      if (bleSwitchInFlightRef.current || bleReconnectInFlightRef.current) return false;
       if (transportModeRef.current === 'ble' || screenRef.current !== 'dashboard') return false;
       const target = await resolveBleTarget();
       if (!target) return false;
@@ -1837,29 +1973,7 @@ export function App() {
         let connectBleId: string | null = options?.direct ? target.bleDeviceId : null;
 
         if (!connectBleId) {
-          const scanTimeoutMs = options?.scanTimeoutMs ?? 3_000;
-          await client.initialize();
-          await new Promise<void>((resolve) => {
-            let settled = false;
-            const finish = () => {
-              if (settled) return;
-              settled = true;
-              clearTimeout(timer);
-              void client.stopScan().finally(resolve);
-            };
-            const timer = setTimeout(finish, scanTimeoutMs);
-            void client
-              .scan((dev) => {
-                if (
-                  dev.bleDeviceId === target.bleDeviceId ||
-                  (target.deviceId && dev.name === target.deviceId)
-                ) {
-                  connectBleId = dev.bleDeviceId;
-                  finish();
-                }
-              }, scanTimeoutMs)
-              .catch(finish);
-          });
+          connectBleId = await findBleTargetByScan(target, options?.scanTimeoutMs ?? 3_000);
         }
 
         const currentMode = transportModeRef.current as 'ble' | 'mqtt' | 'lan';
@@ -1883,6 +1997,7 @@ export function App() {
         setAuthenticated(true);
         setPairingOpen(res.pairingOpen);
         setDisconnected(false);
+        setReconnecting(false);
         void syncNativePaakConfig(res.deviceInfo.id, connectBleId, settingsRef.current.paak, 'ble');
         await hydrateDashboard();
         return true;
@@ -1892,7 +2007,7 @@ export function App() {
         bleSwitchInFlightRef.current = false;
       }
     },
-    [disconnectRemote, hydrateDashboard, resolveBleTarget, syncNativePaakConfig]
+    [disconnectRemote, findBleTargetByScan, hydrateDashboard, resolveBleTarget, syncNativePaakConfig]
   );
 
   // Opportunistically switch back from Remote (MQTT/LAN) to Bluetooth when the car returns to range
@@ -1912,6 +2027,48 @@ export function App() {
       clearInterval(intervalTimer);
     };
   }, [isNative, screen, transportMode, remoteConnecting, trySwitchToBle]);
+
+  // Quietly auto-reconnect Bluetooth while Dashboard is visible and BLE is temporarily disconnected
+  useEffect(() => {
+    if (!isNative || screen !== 'dashboard' || transportMode !== 'ble' || !disconnected || reconnecting) {
+      return;
+    }
+    let cancelled = false;
+    const probe = () => {
+      if (
+        cancelled ||
+        !appActiveRef.current ||
+        bleReconnectInFlightRef.current ||
+        clientRef.current.isAuthenticated
+      ) {
+        return;
+      }
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void (async () => {
+        const target = await resolveBleTarget(deviceInfoRef.current?.id);
+        if (!target || cancelled || !appActiveRef.current) return;
+        await reconnectBleTarget(target, {
+          initialDelayMs: 0,
+          retryDelaysMs: [],
+          scanFallbackTimeoutMs: 2_500,
+          showReconnecting: false,
+          fallbackToRemoteOnFail: false,
+          isStale: () =>
+            cancelled ||
+            !appActiveRef.current ||
+            screenRef.current !== 'dashboard' ||
+            transportModeRef.current !== 'ble',
+        });
+      })();
+    };
+    const initialTimer = setTimeout(probe, 4_000);
+    const intervalTimer = setInterval(probe, 8_000);
+    return () => {
+      cancelled = true;
+      clearTimeout(initialTimer);
+      clearInterval(intervalTimer);
+    };
+  }, [isNative, screen, transportMode, disconnected, reconnecting, reconnectBleTarget, resolveBleTarget]);
 
   const startScan = useCallback(async () => {
     const client = clientRef.current;
@@ -2024,45 +2181,96 @@ export function App() {
         abrpApiKey: abrpKey ?? '',
       });
 
-      // If the app was reopened while PaakBackgroundService was holding the car's BLE GATT
-      // slot, transition the background service into standby first so the ESP32 releases
-      // the slot and accepts our foreground connection cleanly.
-      let reconnectedFromBg = false;
-      if (PaakBackgroundBridge.isNativeSupported() && nativeBgStatus.running && !nativeBgStatus.standby) {
+      // If the app was reopened (cold start or WebView recovery) while PaakBackgroundService
+      // was holding the car's BLE GATT slot, transition it to quiet standby first so the ESP32
+      // frees the slot for the foreground link.
+      const mountGen = appStateGenRef.current;
+      const isMountStale = () => appStateGenRef.current !== mountGen || !appActiveRef.current;
+      const wasBgActive =
+        PaakBackgroundBridge.isNativeSupported() && nativeBgStatus.running && !nativeBgStatus.standby;
+      if (wasBgActive) {
         if (needsBackgroundService(loadedSettings) && Capacitor.getPlatform() === 'android') {
           await PaakBackgroundBridge.enterStandby();
         } else {
           await PaakBackgroundBridge.stop();
         }
         setBgStatus(await PaakBackgroundBridge.getStatus());
-        if (nativeBgStatus.connected) {
-          await new Promise((r) => setTimeout(r, 250));
-          const bleTarget = await resolveBleTarget(loadedSettings.lastDeviceId);
-          if (bleTarget) {
-            try {
-              await client.initialize();
-              const res = await client.connect(bleTarget.bleDeviceId);
-              if (res.authenticated) {
-                activeBleIdRef.current = bleTarget.bleDeviceId;
-                deviceInfoRef.current = res.deviceInfo;
-                setDeviceInfo(res.deviceInfo);
-                setAuthenticated(true);
-                setDisconnected(false);
-                setScreen('dashboard');
-                screenRef.current = 'dashboard';
-                void syncNativePaakConfig(res.deviceInfo.id, bleTarget.bleDeviceId, loadedSettings.paak, 'ble');
-                await hydrateDashboard();
-                reconnectedFromBg = true;
-              }
-            } catch {
-              // Fall back to scanner below
-            }
-          }
+      }
+
+      const bleTarget = await resolveBleTarget(loadedSettings.lastDeviceId);
+      if (isMountStale()) return;
+
+      if (
+        shouldAutoResumeDashboard({
+          isNative,
+          bleTarget,
+          onboardingCompletedDevices: loadedSettings.onboardingCompletedDevices,
+        }) &&
+        bleTarget
+      ) {
+        // Open straight to the saved car's Dashboard using cached status & catalog, then
+        // reconnect BLE smoothly in place instead of flashing the Device Scanner.
+        const [cachedCat, savedSnap] = await Promise.all([
+          appStoreRef.current.getCatalogCache(bleTarget.deviceId, 'dashboard'),
+          appStoreRef.current.getLastSnapshot(bleTarget.deviceId),
+        ]);
+        if (isMountStale()) return;
+
+        const savedVehicle = loadedSettings.garageVehicles?.[bleTarget.deviceId]?.vehicleId;
+        if (
+          savedVehicle &&
+          savedVehicle !== loadedSettings.vehicleId &&
+          catalogVehicles.some((v) => v.id === savedVehicle)
+        ) {
+          const nextSettings = { ...loadedSettings, vehicleId: savedVehicle };
+          settingsRef.current = nextSettings;
+          setSettings(nextSettings);
+        }
+
+        const cachedInfo = buildCachedDeviceInfo({
+          deviceId: bleTarget.deviceId,
+          snapshot: savedSnap,
+          cachedCatalogVersion: cachedCat?.version,
+        });
+        deviceInfoRef.current = cachedInfo;
+        setDeviceInfo(cachedInfo);
+        if (cachedCat?.entities.length) {
+          setCatalog(cachedCat.entities);
+          setCatalogVersion(cachedCat.version);
+          setCatalogFromCache(true);
+        }
+        if (savedSnap) {
+          entityStatesRef.current = savedSnap.states;
+          setEntityStates(savedSnap.states);
+          lastUpdateMsRef.current = savedSnap.updatedAtMs;
+          setLastUpdateMs(savedSnap.updatedAtMs);
+        }
+        transportModeRef.current = 'ble';
+        setTransportMode('ble');
+        setDisconnected(false);
+        setReconnecting(true);
+        screenRef.current = 'dashboard';
+        setScreen('dashboard');
+
+        await reconnectBleTarget(bleTarget, {
+          initialDelayMs: wasBgActive ? 250 : 0,
+          isStale: isMountStale,
+        });
+        return;
+      }
+
+      if (wasBgActive && nativeBgStatus.connected && bleTarget) {
+        const reconnectedFromBg = await reconnectBleTarget(bleTarget, {
+          initialDelayMs: 250,
+          isStale: isMountStale,
+          fallbackToRemoteOnFail: false,
+        });
+        if (reconnectedFromBg || isMountStale()) {
+          return;
         }
       }
-      if (!reconnectedFromBg) {
-        await startScan();
-      }
+
+      await startScan();
     })();
 
     let appStateHandle: { remove: () => Promise<void> } | null = null;
@@ -2224,16 +2432,17 @@ export function App() {
             }
             if (isStale()) return;
             setBgStatus(await PaakBackgroundBridge.getStatus());
-            if (prevBgStatus.running && !prevBgStatus.standby) {
-              await new Promise((r) => setTimeout(r, 250));
-              if (isStale()) return;
-            }
           }
+          const wasBgActive = Boolean(prevBgStatus?.running && !prevBgStatus?.standby);
           if (DrivingExtrasBridge.isNativeSupported()) {
             void DrivingExtrasBridge.getStatus().then(setDrivingNativeStatus);
           }
 
           if (transportModeRef.current !== 'ble') {
+            if (wasBgActive) {
+              await new Promise((r) => setTimeout(r, 250));
+              if (isStale()) return;
+            }
             // Always prefer Bluetooth when returning to foreground if the car is in range
             if (screenRef.current === 'dashboard') {
               const switchedToBle = await trySwitchToBle({
@@ -2269,51 +2478,14 @@ export function App() {
             await clientRef.current.upgradeToInteractive();
             if (isStale()) return;
             await hydrateDashboard();
-          } else {
+          } else if (screenRef.current === 'dashboard') {
             const bleTarget = await resolveBleTarget(info?.id);
             if (isStale()) return;
             if (bleTarget) {
-              const attemptConnect = async () => {
-                const res = await clientRef.current.connect(bleTarget.bleDeviceId);
-                if (isStale()) return true;
-                activeBleIdRef.current = bleTarget.bleDeviceId;
-                deviceInfoRef.current = res.deviceInfo;
-                setDeviceInfo(res.deviceInfo);
-                setAuthenticated(res.authenticated);
-                setDisconnected(!res.authenticated);
-                if (res.authenticated) {
-                  void syncNativePaakConfig(res.deviceInfo.id, bleTarget.bleDeviceId, settingsRef.current.paak, 'ble');
-                  await hydrateDashboard();
-                }
-                return res.authenticated;
-              };
-              try {
-                await attemptConnect();
-              } catch {
-                // One quick retry if ESP32 was still finishing background GATT teardown
-                let recovered = false;
-                if (prevBgStatus?.connected && !isStale()) {
-                  await new Promise((r) => setTimeout(r, 600));
-                  if (!isStale()) {
-                    try {
-                      recovered = await attemptConnect();
-                    } catch {
-                      recovered = false;
-                    }
-                  }
-                }
-                if (!recovered && !isStale()) {
-                  setDisconnected(true);
-                  if (
-                    screenRef.current === 'dashboard' &&
-                    remoteCfg.enabled &&
-                    remoteCfg.autoFallback &&
-                    isRemoteConfigReady(remoteCfg)
-                  ) {
-                    void connectRemote(remoteCfg);
-                  }
-                }
-              }
+              await reconnectBleTarget(bleTarget, {
+                initialDelayMs: wasBgActive ? 250 : 0,
+                isStale,
+              });
             }
           }
         })();
@@ -2343,6 +2515,7 @@ export function App() {
     handleLiveTelemetryUpdate,
     hydrateDashboard,
     isNative,
+    reconnectBleTarget,
     resolveBleTarget,
     runDueSchedules,
     saveSnapshot,
@@ -2497,32 +2670,21 @@ export function App() {
     await disconnectRemote();
     transportModeRef.current = 'ble';
     setTransportMode('ble');
-    const bleId = bleTarget?.bleDeviceId ?? null;
-    if (!bleId) {
+    if (!bleTarget) {
+      screenRef.current = 'scanner';
       setScreen('scanner');
       await startScan();
       return;
     }
-    try {
-      const res = await clientRef.current.connect(bleId);
-      activeBleIdRef.current = bleId;
-      deviceInfoRef.current = res.deviceInfo;
-      setDeviceInfo(res.deviceInfo);
-      setAuthenticated(res.authenticated);
-      setDisconnected(false);
-      if (res.authenticated) {
-        void syncNativePaakConfig(res.deviceInfo.id, bleId, settingsRef.current.paak, 'ble');
-        await hydrateDashboard();
-      } else {
-        setWizardSkipSetup(!res.deviceInfo.unprov);
-        setWizardStartStep('pair');
-        setScreen('wizard');
-      }
-    } catch {
-      setScreen('scanner');
-      await startScan();
-    }
-  }, [disconnectRemote, hydrateDashboard, resolveBleTarget, startScan, syncNativePaakConfig]);
+    const gen = ++appStateGenRef.current;
+    await reconnectBleTarget(bleTarget, {
+      initialDelayMs: 0,
+      retryDelaysMs: [400],
+      scanFallbackTimeoutMs: 3_000,
+      fallbackToRemoteOnFail: false,
+      isStale: () => appStateGenRef.current !== gen || !appActiveRef.current,
+    });
+  }, [disconnectRemote, reconnectBleTarget, resolveBleTarget, startScan]);
 
   const handleUpdatePaakSettings = useCallback(
     async (patch: Partial<PaakSettings>, syncToEsp = false) => {
@@ -2719,6 +2881,7 @@ export function App() {
           pingInfo={pingInfo}
           syncing={syncing}
           disconnected={disconnected}
+          reconnecting={reconnecting}
           lastStateUpdateMs={lastUpdateMs}
           activityLog={activityLog}
           chargingSettings={settings.chargingStatus}
@@ -2765,18 +2928,23 @@ export function App() {
             setScreen('wizard');
           }}
           onDisconnect={async () => {
+            appStateGenRef.current++;
             setSettingsOpen(false);
             setWizardSkipSetup(false);
+            setReconnecting(false);
+            setDisconnected(false);
             saveSnapshot(deviceInfoRef.current, entityStatesRef.current, true);
             void ChargingStatusBridge.clear();
             await QuickAccessBridge.setForegroundConnected(false);
             await disconnectRemote();
             await PaakBackgroundBridge.stop();
             await clientRef.current.disconnect();
+            activeBleIdRef.current = null;
             setTransportMode('ble');
             setDeviceInfo(null);
             setAuthenticated(false);
             setLastUpdateMs(null);
+            screenRef.current = 'scanner';
             setScreen('scanner');
             await startScan();
           }}

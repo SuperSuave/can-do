@@ -113,6 +113,7 @@ interface DashboardProps {
   pingInfo: PingResult | null;
   syncing: boolean;
   disconnected: boolean;
+  reconnecting?: boolean;
   lastStateUpdateMs: number | null;
   activityLog: ActivityEntry[];
   chargingSettings: ChargingStatusSettings;
@@ -234,6 +235,7 @@ export function Dashboard({
   pingInfo,
   syncing,
   disconnected,
+  reconnecting = false,
   lastStateUpdateMs,
   activityLog,
   chargingSettings,
@@ -399,28 +401,35 @@ export function Dashboard({
       : `${vehicle.make} ${vehicle.model}${vehicle.trim ? ` ${vehicle.trim}` : ''}`
     : vehicleTitle;
 
-  const connectionTone: 'success' | 'warning' | 'danger' = !transportConnected
-    ? 'danger'
-    : transportMode === 'mqtt' && remoteStatus && !remoteStatus.deviceOnline
-      ? 'warning'
-      : 'success';
+  const isBleReconnecting = transportMode === 'ble' && reconnecting && !transportConnected;
+  const connectionTone: 'success' | 'accent' | 'warning' | 'danger' = isBleReconnecting
+    ? 'accent'
+    : !transportConnected
+      ? 'danger'
+      : transportMode === 'mqtt' && remoteStatus && !remoteStatus.deviceOnline
+        ? 'warning'
+        : 'success';
   const connectionAccent =
     connectionTone === 'danger'
       ? 'var(--danger)'
-      : connectionTone === 'warning'
-        ? 'var(--warning)'
-        : 'var(--success)';
+      : connectionTone === 'accent'
+        ? 'var(--accent)'
+        : connectionTone === 'warning'
+          ? 'var(--warning)'
+          : 'var(--success)';
   const connectionText =
     connectionTone === 'warning'
       ? 'color-mix(in oklch, var(--warning) 50%, var(--foreground))'
       : connectionAccent;
   const connectionLabel =
     transportMode === 'ble'
-      ? !transportConnected
-        ? 'Bluetooth · Offline'
-        : pingInfo
-          ? `Bluetooth · ${pingInfo.rssi} dBm (${pingInfo.paak})`
-          : 'Bluetooth'
+      ? isBleReconnecting
+        ? 'Bluetooth · Reconnecting…'
+        : !transportConnected
+          ? 'Bluetooth · Offline'
+          : pingInfo
+            ? `Bluetooth · ${pingInfo.rssi} dBm (${pingInfo.paak})`
+            : 'Bluetooth'
       : transportMode === 'mqtt'
         ? `MQTT · ${remoteStatus?.deviceOnline ? 'Online' : 'Standby'}`
         : 'Local Wi-Fi';
@@ -562,7 +571,7 @@ export function Dashboard({
               }}
             >
               <span
-                className="inline-block h-1.5 w-1.5 rounded-full"
+                className={`inline-block h-1.5 w-1.5 rounded-full ${isBleReconnecting ? 'animate-pulse' : ''}`}
                 style={{ backgroundColor: connectionAccent }}
               />
               {transportMode === 'ble' ? (
@@ -665,8 +674,42 @@ export function Dashboard({
         </div>
       )}
 
+      {/* Reconnecting Banner (calm handoff while resuming BLE) */}
+      {isBleReconnecting && (
+        <div
+          role="status"
+          className="mb-3 rounded-2xl p-3 border flex flex-wrap items-center justify-between gap-2.5"
+          style={{
+            backgroundColor: 'color-mix(in oklch, var(--accent) 10%, transparent)',
+            borderColor: 'color-mix(in oklch, var(--accent) 30%, transparent)',
+          }}
+        >
+          <div className="flex items-center gap-2.5 text-xs min-w-0">
+            <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" style={{ color: 'var(--accent)' }} />
+            <div>
+              <p className="font-semibold" style={{ color: 'var(--accent)' }}>
+                Reconnecting to your car…
+              </p>
+              <p style={{ color: 'var(--muted)' }}>
+                Showing last known status while Bluetooth resumes.
+              </p>
+            </div>
+          </div>
+          {remoteReady && (
+            <button
+              type="button"
+              disabled={remoteConnecting}
+              onClick={onSwitchToRemote}
+              className="dash-tactile-btn px-3 py-2 rounded-xl text-xs font-semibold shrink-0 disabled:opacity-50"
+            >
+              {remoteConnecting ? 'Connecting…' : 'Use Remote'}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Disconnect Banner (BLE lost) */}
-      {!isRemoteMode && disconnected && (
+      {!isRemoteMode && disconnected && !isBleReconnecting && (
         <div
           role="alert"
           className="mb-3 rounded-2xl p-3.5 border flex flex-wrap items-center justify-between gap-2.5"
@@ -677,10 +720,10 @@ export function Dashboard({
         >
           <div className="text-xs">
             <p className="font-semibold" style={{ color: 'var(--danger)' }}>
-              Bluetooth connection lost
+              Bluetooth not connected
             </p>
             <p style={{ color: 'var(--muted)' }}>
-              Reconnect when in Bluetooth range{remoteReady ? ', or switch to Remote Control.' : '.'}
+              Will reconnect automatically in range{remoteReady ? ', or switch to Remote Control.' : '.'}
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">

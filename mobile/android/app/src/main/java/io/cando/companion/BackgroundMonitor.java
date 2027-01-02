@@ -1,6 +1,9 @@
 package io.cando.companion;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -72,15 +75,101 @@ public final class BackgroundMonitor {
         }
     }
 
+    // Keep each BLE state_sync write <= 210 bytes (fits in one ATT write at MTU 247
+    // and stays well under firmware GATT_RX_MAX_PAYLOAD = 512).
+    public static final int STATE_SYNC_MAX_WRITE_BYTES = 210;
+    public static final List<String> MONITOR_SYNC_ENTITIES = Collections.unmodifiableList(Arrays.asList(
+        "bms_display_soc",
+        "cond_hv_battery_soc",
+        "bms_hv_power_kw",
+        "bms_hv_voltage",
+        "bms_hv_current",
+        "bms_temp_min_c",
+        "bms_temp_max_c",
+        "cluster_vehicle_speed",
+        "vehicle_speed",
+        "cond_charging",
+        "ev_charge_type_active",
+        "ev_charging_power",
+        "remaining_charge_time_ac",
+        "remaining_charge_time_dc",
+        "remaining_charge_time_120v",
+        "vehicle_gear_state",
+        "gear_shifter_dial",
+        "selected_gear",
+        "outdoor_temperature",
+        "vehicle_odometer",
+        "door_locks",
+        "remote_climate_state",
+        "battery_preconditioning_state"
+    ));
+
+    /**
+     * Full unbatched state_sync JSON for all monitor entities.
+     * Note: exceeds the firmware GATT_RX_MAX_PAYLOAD (512 B) limit; BLE callers must use
+     * {@link #buildStateSyncBatches()} and {@link #buildStateSyncJson(int, List)}.
+     */
     public static String buildStateSyncJson(int reqId) {
-        return "{\"op\":\"state_sync\",\"id\":" + reqId
-            + ",\"entities\":[\"bms_display_soc\",\"cond_hv_battery_soc\",\"bms_hv_power_kw\","
-            + "\"bms_hv_voltage\",\"bms_hv_current\",\"bms_temp_min_c\",\"bms_temp_max_c\","
-            + "\"cluster_vehicle_speed\",\"vehicle_speed\",\"cond_charging\",\"ev_charge_type_active\","
-            + "\"ev_charging_power\",\"remaining_charge_time_ac\",\"remaining_charge_time_dc\","
-            + "\"remaining_charge_time_120v\",\"vehicle_gear_state\",\"gear_shifter_dial\","
-            + "\"selected_gear\",\"outdoor_temperature\",\"vehicle_odometer\",\"door_locks\","
-            + "\"remote_climate_state\",\"battery_preconditioning_state\"]}";
+        return buildStateSyncJson(reqId, MONITOR_SYNC_ENTITIES);
+    }
+
+    public static String buildStateSyncJson(int reqId, List<String> entities) {
+        StringBuilder sb = new StringBuilder(STATE_SYNC_MAX_WRITE_BYTES);
+        sb.append("{\"op\":\"state_sync\",\"id\":").append(reqId).append(",\"entities\":[");
+        if (entities != null) {
+            boolean first = true;
+            for (String rawId : entities) {
+                if (rawId == null) continue;
+                String entityId = rawId.trim();
+                if (entityId.isEmpty()) continue;
+                if (!first) sb.append(',');
+                first = false;
+                sb.append('"');
+                for (int i = 0; i < entityId.length(); i++) {
+                    char c = entityId.charAt(i);
+                    if (c == '\\' || c == '"') sb.append('\\');
+                    sb.append(c);
+                }
+                sb.append('"');
+            }
+        }
+        sb.append("]}");
+        return sb.toString();
+    }
+
+    public static List<List<String>> buildStateSyncBatches() {
+        return buildStateSyncBatches(MONITOR_SYNC_ENTITIES, STATE_SYNC_MAX_WRITE_BYTES);
+    }
+
+    public static List<List<String>> buildStateSyncBatches(List<String> entities, int maxWriteBytes) {
+        if (entities == null || entities.isEmpty()) {
+            return Collections.emptyList();
+        }
+        int limit = Math.max(1, maxWriteBytes);
+        int baseOverhead = 46; // {"op":"state_sync","id":65000,"entities":[]}
+        List<List<String>> batches = new ArrayList<>();
+        List<String> current = new ArrayList<>();
+        int bytes = baseOverhead;
+
+        for (String rawId : entities) {
+            if (rawId == null) continue;
+            String entityId = rawId.trim();
+            if (entityId.isEmpty()) continue;
+            int entryCost = entityId.getBytes(StandardCharsets.UTF_8).length + 3; // "id",
+            if (!current.isEmpty() && bytes + entryCost > limit) {
+                batches.add(current);
+                current = new ArrayList<>();
+                current.add(entityId);
+                bytes = baseOverhead + entryCost;
+            } else {
+                current.add(entityId);
+                bytes += entryCost;
+            }
+        }
+        if (!current.isEmpty()) {
+            batches.add(current);
+        }
+        return batches;
     }
 
     public static boolean isActiveForPolling(Map<String, String> states) {

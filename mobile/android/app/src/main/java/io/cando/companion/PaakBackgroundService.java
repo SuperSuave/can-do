@@ -29,6 +29,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -58,6 +59,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -188,6 +190,9 @@ public class PaakBackgroundService extends Service {
     private volatile int negotiatedMtu = 23;
     private final Runnable mtuFallbackRunnable = this::proceedDiscoveryAfterMtuFallback;
     private final Runnable quickIdleUnsubRunnable = this::unsubscribeQuickStateNow;
+    private long streamingKeepOpenUntilMs = 0L;
+    private boolean bgPollInFlight = false;
+    private int bgPollGeneration = 0;
     private int abrpParkedIdleCount = 0;
     private long abrpNextAllowedAtMs = 0L;
     private long abrpBackoffMs = 0L;
@@ -530,6 +535,9 @@ public class PaakBackgroundService extends Service {
         sAuthenticated = false;
         stateCharSubscribed = false;
         stateCharUnsubscribing = false;
+        streamingKeepOpenUntilMs = 0L;
+        bgPollInFlight = false;
+        bgPollGeneration++;
         awaitingMtuBeforeDiscovery = false;
         negotiatedMtu = 23;
         updateNotification("Connected in app · " + deviceName);
@@ -715,6 +723,9 @@ public class PaakBackgroundService extends Service {
         mainHandler.removeCallbacks(directConnectTimeoutRunnable);
         mainHandler.removeCallbacks(mtuFallbackRunnable);
         mainHandler.removeCallbacks(quickIdleUnsubRunnable);
+        streamingKeepOpenUntilMs = 0L;
+        bgPollInFlight = false;
+        bgPollGeneration++;
         directConnectAttemptActive = false;
         if (!remoteRunning) {
             cancelParkLocationRequest();
@@ -817,6 +828,9 @@ public class PaakBackgroundService extends Service {
                 sAuthenticated = false;
                 stateCharSubscribed = false;
                 stateCharUnsubscribing = false;
+                streamingKeepOpenUntilMs = 0L;
+                bgPollInFlight = false;
+                bgPollGeneration++;
                 awaitingMtuBeforeDiscovery = false;
                 negotiatedMtu = 23;
                 abrpParkedIdleCount = 0;
@@ -1093,7 +1107,7 @@ public class PaakBackgroundService extends Service {
     }
 
     private void runBackgroundPollTick() {
-        if (!sRunning || !sConnected || !sAuthenticated) {
+        if (!sRunning || !sConnected || !sAuthenticated || bgPollInFlight) {
             return;
         }
         boolean abrp = DrivingExtrasStore.isAbrpReady(this);
@@ -1101,17 +1115,63 @@ public class PaakBackgroundService extends Service {
         if (!abrp && !monitoring) {
             return;
         }
-        int reqId = sBgAbrpReqId.incrementAndGet();
-        String syncJson = BackgroundMonitor.buildStateSyncJson(reqId);
-        enqueueQuickOpOnMain(syncJson, reqId, true, (ok, message, syncedStates) -> {
-            if (ok && syncedStates != null) {
-                QuickAccessStore.applyEntityStates(getApplicationContext(), syncedStates);
-                Map<String, String> stateMap = jsonToStringMap(syncedStates);
+        List<List<String>> batches = BackgroundMonitor.buildStateSyncBatches();
+        if (batches.isEmpty()) {
+            scheduleNextBackgroundPoll();
+            return;
+        }
+        bgPollInFlight = true;
+        int pollGen = bgPollGeneration;
+        runBackgroundPollBatch(batches, 0, new JSONObject(), false, pollGen);
+    }
+
+    private void runBackgroundPollBatch(
+        List<List<String>> batches,
+        int index,
+        JSONObject mergedStates,
+        boolean anySuccess,
+        int pollGen
+    ) {
+        if (pollGen != bgPollGeneration || !sRunning || !sConnected || !sAuthenticated) {
+            if (pollGen == bgPollGeneration) {
+                bgPollInFlight = false;
+            }
+            return;
+        }
+        if (index >= batches.size()) {
+            bgPollInFlight = false;
+            if (anySuccess && mergedStates.length() > 0) {
+                QuickAccessStore.applyEntityStates(getApplicationContext(), mergedStates);
+                Map<String, String> stateMap = jsonToStringMap(mergedStates);
                 lastMonitorStates = stateMap;
                 maybeUploadAbrp(stateMap);
                 handleBackgroundStates(stateMap);
             }
             scheduleNextBackgroundPoll();
+            return;
+        }
+        int reqId = sBgAbrpReqId.incrementAndGet();
+        String syncJson = BackgroundMonitor.buildStateSyncJson(reqId, batches.get(index));
+        // Keep keepStateOpen=false so non-streaming polls still unsubscribe immediately after the
+        // final batch; intermediate batches chain synchronously inside finishQuickOp() before the
+        // unsubscribe check runs, and active streaming ops hold EVENT_STATE via streamingKeepOpenUntilMs.
+        enqueueQuickOpOnMain(syncJson, reqId, true, false, (ok, message, syncedStates) -> {
+            if (pollGen != bgPollGeneration) {
+                return;
+            }
+            boolean nextAnySuccess = anySuccess;
+            if (ok && syncedStates != null) {
+                nextAnySuccess = true;
+                Iterator<String> keys = syncedStates.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    try {
+                        mergedStates.put(k, syncedStates.opt(k));
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            runBackgroundPollBatch(batches, index + 1, mergedStates, nextAnySuccess, pollGen);
         });
     }
 
@@ -2098,6 +2158,9 @@ public class PaakBackgroundService extends Service {
         Runnable timeout = () -> finishQuickOp(g, false, "Timed out waiting for ack", null);
         ActiveQuickOp op = new ActiveQuickOp(cmdJson, reqId, expectSync, keepStateOpen, callback, timeout);
         activeQuickOp = op;
+        if (keepStateOpen || (callback == null && !expectSync)) {
+            streamingKeepOpenUntilMs = SystemClock.elapsedRealtime() + QUICK_OP_IDLE_UNSUB_MS;
+        }
         quickStateReassembler.reset();
         mainHandler.postDelayed(timeout, QUICK_OP_TIMEOUT_MS);
 
@@ -2211,13 +2274,20 @@ public class PaakBackgroundService extends Service {
                 return;
             }
 
-            // Queue drained: for fire-and-forget streaming updates (e.g. 1 Hz HUD nav), hold
-            // EVENT_STATE open briefly so rapid updates don't thrash CCCD enable/disable, then
-            // unsubscribe so ESP32 returns to low-power STANDBY_FAR.
+            // Queue drained: for streaming updates (e.g. 1 Hz HUD nav) or when a streaming
+            // keep-open window is still active (e.g. an ABRP/monitor poll ran between nav turns),
+            // hold EVENT_STATE open briefly so rapid updates don't thrash CCCD enable/disable,
+            // then unsubscribe so ESP32 returns to low-power STANDBY_FAR.
             if (stateCharSubscribed) {
+                long nowElapsed = SystemClock.elapsedRealtime();
+                long remainingKeepOpenMs = streamingKeepOpenUntilMs - nowElapsed;
                 if (op.keepStateOpen || (op.callback == null && !op.expectSync)) {
+                    streamingKeepOpenUntilMs = nowElapsed + QUICK_OP_IDLE_UNSUB_MS;
                     mainHandler.removeCallbacks(quickIdleUnsubRunnable);
                     mainHandler.postDelayed(quickIdleUnsubRunnable, QUICK_OP_IDLE_UNSUB_MS);
+                } else if (remainingKeepOpenMs > 0L) {
+                    mainHandler.removeCallbacks(quickIdleUnsubRunnable);
+                    mainHandler.postDelayed(quickIdleUnsubRunnable, Math.max(50L, remainingKeepOpenMs));
                 } else {
                     unsubscribeQuickStateNow();
                 }
@@ -2228,6 +2298,7 @@ public class PaakBackgroundService extends Service {
     @SuppressLint("MissingPermission")
     private void unsubscribeQuickStateNow() {
         mainHandler.removeCallbacks(quickIdleUnsubRunnable);
+        streamingKeepOpenUntilMs = 0L;
         if (!stateCharSubscribed || activeQuickOp != null) {
             return;
         }

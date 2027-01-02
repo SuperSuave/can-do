@@ -2,8 +2,15 @@ package io.cando.companion;
 
 import org.junit.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -192,5 +199,48 @@ public class BackgroundMonitorUnitTest {
         parked.put("cluster_vehicle_speed", "0");
         parked.put("cond_charging", "Not Charging");
         assertFalse(BackgroundMonitor.isActiveForPolling(parked));
+    }
+
+    @Test
+    public void stateSyncBatches_coverAllEntitiesWithinWriteBudget() {
+        List<List<String>> batches = BackgroundMonitor.buildStateSyncBatches();
+        assertTrue(batches.size() >= 2);
+
+        List<String> flattened = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (List<String> batch : batches) {
+            assertFalse(batch.isEmpty());
+            String json = BackgroundMonitor.buildStateSyncJson(65000, batch);
+            int byteLen = json.getBytes(StandardCharsets.UTF_8).length;
+            assertTrue("batch exceeded 210 bytes: " + byteLen + " -> " + json,
+                byteLen <= BackgroundMonitor.STATE_SYNC_MAX_WRITE_BYTES);
+            assertTrue(byteLen < 512);
+            for (String entity : batch) {
+                assertTrue("duplicate entity in batches: " + entity, seen.add(entity));
+                flattened.add(entity);
+            }
+        }
+        assertEquals(BackgroundMonitor.MONITOR_SYNC_ENTITIES, flattened);
+        assertEquals(23, seen.size());
+    }
+
+    @Test
+    public void stateSyncBatches_handleEmptyBlankAndOversizedEntities() {
+        assertTrue(BackgroundMonitor.buildStateSyncBatches(Collections.emptyList(), 210).isEmpty());
+        assertTrue(BackgroundMonitor.buildStateSyncBatches(null, 210).isEmpty());
+
+        String longId = "a_very_long_entity_identifier_exceeding_small_budget";
+        List<List<String>> batches = BackgroundMonitor.buildStateSyncBatches(
+            Arrays.asList("  ", null, "short_a", longId, "short_b"),
+            50
+        );
+        assertEquals(3, batches.size());
+        assertEquals(Collections.singletonList("short_a"), batches.get(0));
+        assertEquals(Collections.singletonList(longId), batches.get(1));
+        assertEquals(Collections.singletonList("short_b"), batches.get(2));
+        assertEquals(
+            "{\"op\":\"state_sync\",\"id\":9001,\"entities\":[\"a\\\"b\",\"c\\\\d\"]}",
+            BackgroundMonitor.buildStateSyncJson(9001, Arrays.asList("a\"b", " ", null, "c\\d"))
+        );
     }
 }
