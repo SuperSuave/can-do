@@ -22,54 +22,19 @@
       "size": 118690
     },
     {
-      "name": "CcpmZZzk.js.gz",
-      "path": "/spiffs/www/CcpmZZzk.js.gz",
-      "size": 11486
-    },
-    {
       "name": "CNPxW1CO.js.gz",
       "path": "/spiffs/www/CNPxW1CO.js.gz",
       "size": 13957
     },
     {
-      "name": "dlYqn4Xf.js.gz",
-      "path": "/spiffs/www/dlYqn4Xf.js.gz",
-      "size": 3566
+      "name": "CcpmZZzk.js.gz",
+      "path": "/spiffs/www/CcpmZZzk.js.gz",
+      "size": 11486
     },
     {
       "name": "DVAeUkX5.js.gz",
       "path": "/spiffs/www/DVAeUkX5.js.gz",
       "size": 57700
-    },
-    {
-      "name": "eTgQBjmS.js.gz",
-      "path": "/spiffs/www/eTgQBjmS.js.gz",
-      "size": 8356
-    },
-    {
-      "name": "index-DUIYYE.js.gz",
-      "path": "/spiffs/www/index-DUIYYE.js.gz",
-      "size": 58316
-    },
-    {
-      "name": "index-Duxs64.css.gz",
-      "path": "/spiffs/www/index-Duxs64.css.gz",
-      "size": 63805
-    },
-    {
-      "name": "index.html",
-      "path": "/spiffs/www/index.html",
-      "size": 6535
-    },
-    {
-      "name": "index.html.gz",
-      "path": "/spiffs/www/index.html.gz",
-      "size": 2372
-    },
-    {
-      "name": "logo.svg",
-      "path": "/spiffs/www/logo.svg",
-      "size": 8217
     },
     {
       "name": "O4ZCv-F4.js.gz",
@@ -90,6 +55,41 @@
       "name": "ZC1Nuam_.js.gz",
       "path": "/spiffs/www/ZC1Nuam_.js.gz",
       "size": 65977
+    },
+    {
+      "name": "dlYqn4Xf.js.gz",
+      "path": "/spiffs/www/dlYqn4Xf.js.gz",
+      "size": 3566
+    },
+    {
+      "name": "eTgQBjmS.js.gz",
+      "path": "/spiffs/www/eTgQBjmS.js.gz",
+      "size": 8356
+    },
+    {
+      "name": "index-DUIYYE.js.gz",
+      "path": "/spiffs/www/index-DUIYYE.js.gz",
+      "size": 58316
+    },
+    {
+      "name": "index-Duxs64.css.gz",
+      "path": "/spiffs/www/index-Duxs64.css.gz",
+      "size": 63805
+    },
+    {
+      "name": "index.html",
+      "path": "/spiffs/www/index.html",
+      "size": 6435
+    },
+    {
+      "name": "index.html.gz",
+      "path": "/spiffs/www/index.html.gz",
+      "size": 2359
+    },
+    {
+      "name": "logo.svg",
+      "path": "/spiffs/www/logo.svg",
+      "size": 8217
     }
   ]
 }
