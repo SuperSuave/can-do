@@ -5152,8 +5152,25 @@ static void decode_remote_can_frame_entities(uint32_t identifier,
     }
 }
 
+static inline bool is_svm_standby_sentinel_frame(uint32_t identifier, const uint8_t* data, uint8_t dlc) {
+    if (!data || dlc < 8) return false;
+    // SVM_02_600ms (0x477) standby/init sentinel broadcast every ~1.6s while ignition is off:
+    // E0 FF F0 0F 0F FF FF FF (all fields invalid; 18ms later returns to real 41 ... state).
+    if (identifier == 0x477) {
+        return data[0] == 0xE0 && data[1] == 0xFF && data[2] == 0xF0 && data[3] == 0x0F &&
+               data[4] == 0x0F && data[5] == 0xFF && data[6] == 0xFF && data[7] == 0xFF;
+    }
+    // SVM_01 (0x476) paired 8ms sleep/init reset pulse (01 00 00 00 00 00 00 03) right before 0x477 sentinel.
+    if (identifier == 0x476) {
+        return data[0] == 0x01 && data[1] == 0x00 && data[2] == 0x00 && data[3] == 0x00 &&
+               data[4] == 0x00 && data[5] == 0x00 && data[6] == 0x00;
+    }
+    return false;
+}
+
 void decode_can_frame_entities(uint32_t identifier, const uint8_t* data, uint8_t data_length_code, uint8_t frame_bus, bool allow_clock_sync) {
     if (!data || data_length_code == 0) return;
+    if (is_svm_standby_sentinel_frame(identifier, data, data_length_code)) return;
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
     // 3. Match against catalog entities for state updates (O(1) indexed lookup)
     // Never call MQTT enqueue or WebSocket broadcast while holding g_catalog_mutex (avoids AB-BA lock inversion).
@@ -6639,7 +6656,8 @@ void can_rx_task(void* arg) {
             };
 
             // Publish state change to MQTT if this CAN ID is monitored and actual payload data changed
-            if (mqtt_mgr_is_monitored_id(rx_msg.identifier)) {
+            if (mqtt_mgr_is_monitored_id(rx_msg.identifier) &&
+                !is_svm_standby_sentinel_frame(rx_msg.identifier, rx_msg.data, rx_msg.data_length_code)) {
                 bool allow_mqtt_pub = true;
                 if (!can_is_mitm_bridge_active() && is_multi_bus_active()) {
                     bool cat_has_bus0 = false;
@@ -6671,7 +6689,7 @@ void can_rx_task(void* arg) {
                         const uint32_t id = rx_msg.identifier;
                         const bool is_instant_event = (
                             id == 0x1CF || id == 0x3C1 || id == 0x448 || id == 0x474 ||
-                            id == 0x476 || id == 0x47F || id == 0x651 || id == 0x652
+                            id == 0x47F || id == 0x651 || id == 0x652
                         );
                         if (is_instant_event || !track.has_published || (now_ms - track.last_pub_ms >= 250)) {
                             if (mqtt_mgr_publish_can_state(rx_msg.identifier, rx_msg.data, dlc)) {

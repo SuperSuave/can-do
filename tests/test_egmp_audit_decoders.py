@@ -1187,6 +1187,44 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.coordinator.can_states["0x20c"] = [0x02, 0, 0, 0, 0, 0, 0, 0]
         self.assertFalse(acu_dtc.is_on)
 
+    def test_svm_standby_sentinel_frames_do_not_spam_ha(self):
+        """0x477 E0FFF00F0FFFFFFF and 0x476 0100000000000003 sleep pulses must be dropped."""
+        svm_view = CanDoSensorEntity(self.coordinator, self.commands_by_id["svm_camera_view_status"])
+        cam_btn = CanDoEventEntity(self.coordinator, self.commands_by_id["camera_btn"])
+
+        view_writes = []
+        svm_view.async_write_ha_state = lambda: view_writes.append(svm_view.native_value)
+        btn_writes = []
+        cam_btn.async_write_ha_state = lambda: btn_writes.append(True)
+
+        self.coordinator.register_listener("0x477", svm_view._handle_can_update)
+        self.coordinator.register_listener("0x476", cam_btn._handle_can_update)
+
+        def _feed(cid: str, payload: str) -> None:
+            msg = types.SimpleNamespace(
+                topic=f"cando/{self.coordinator.device_id}/state/{cid}",
+                payload=payload,
+                retain=False,
+            )
+            self.coordinator._handle_can_state_message(msg)
+
+        # Feed real awake frames first
+        _feed("0x477", "4101200133110C04")
+        _feed("0x476", "0100420000000003")
+        self.assertEqual(len(view_writes), 1)
+        self.assertEqual(len(btn_writes), 1)
+
+        # Simulate repeated 1.6s standby sentinel cycles while charging/parked
+        for _ in range(5):
+            _feed("0x476", "0100000000000003")
+            _feed("0x477", "E0FFF00F0FFFFFFF")
+            _feed("0x476", "0100420000000003")
+            _feed("0x477", "4101200133110C04")
+
+        # Zero extra HA state writes or fake button presses
+        self.assertEqual(len(view_writes), 1)
+        self.assertEqual(len(btn_writes), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

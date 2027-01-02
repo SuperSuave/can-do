@@ -533,6 +533,14 @@ class CanDoDataCoordinator:
                 byte_vals = [
                     int(hex_payload[i : i + 2], 16) for i in range(0, len(hex_payload), 2)
                 ]
+                # Drop SVM standby/init sentinel pulses broadcast every ~1.6s while ignition is off
+                # (0x477: E0 FF F0 0F 0F FF FF FF; 0x476: 01 00 00 00 00 00 00 03) to prevent HA spam.
+                if len(byte_vals) == 8:
+                    if can_id == "0x477" and byte_vals == [0xE0, 0xFF, 0xF0, 0x0F, 0x0F, 0xFF, 0xFF, 0xFF]:
+                        return
+                    if can_id == "0x476" and byte_vals[:7] == [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]:
+                        return
+
                 prev_vals = self.can_states.get(can_id)
                 self.can_states[can_id] = byte_vals
 
