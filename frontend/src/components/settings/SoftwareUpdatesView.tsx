@@ -316,7 +316,9 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                 <span>Paired BLE Relays</span>
               </h3>
               <p className="text-xs text-muted mt-0.5">
-                Update paired CAN relays wirelessly over Bluetooth from this device
+                {localPrefs.update_policy === 'auto' && localPrefs.update_components.relays !== false
+                  ? 'Automatic updates are on — paired relays update over Bluetooth when parked'
+                  : 'Update paired CAN relays wirelessly over Bluetooth from this device'}
               </p>
             </div>
             {relaysSnapshot?.latest_relay_version && (
@@ -524,6 +526,26 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                     <span className="text-foreground">Firmware</span>
                   </Switch.Content>
                 </Switch>
+
+                {pairedRelays.length > 0 && (
+                  <Switch
+                    isSelected={localPrefs.update_components.relays !== false}
+                    onChange={isSelected =>
+                      onSavePreferences({
+                        update_components: { ...localPrefs.update_components, relays: isSelected },
+                      })
+                    }
+                    size="sm"
+                    aria-label="BLE relays"
+                  >
+                    <Switch.Content>
+                      <Switch.Control>
+                        <Switch.Thumb />
+                      </Switch.Control>
+                      <span className="text-foreground">BLE relays</span>
+                    </Switch.Content>
+                  </Switch>
+                )}
               </div>
             </div>
 
@@ -580,7 +602,8 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                   localPrefs.update_policy === 'manual'
                     ? 'bg-muted/50'
                     : deviceUpdateStatus.auto_install_blocked_reason === 'wifi_disconnected' ||
-                      deviceUpdateStatus.auto_install_blocked_reason === 'low_vbat'
+                      deviceUpdateStatus.auto_install_blocked_reason === 'low_vbat' ||
+                      deviceUpdateStatus.auto_install_blocked_reason === 'relay_low_vbat'
                     ? 'bg-warning'
                     : 'bg-success'
                 }`}
@@ -591,7 +614,9 @@ export const SoftwareUpdatesView: React.FC<SoftwareUpdatesViewProps> = ({
                   : localPrefs.update_policy === 'prompt'
                   ? 'The device checks GitHub every 15 minutes and shows updates here'
                   : blockReasonText ||
-                    (deviceUpdateStatus.available?.has_update
+                    (deviceUpdateStatus.available?.has_update ||
+                    (localPrefs.update_components.relays !== false &&
+                      deviceUpdateStatus.available?.relays)
                       ? 'Ready. It will install at the next parked window.'
                       : 'Automatic updates are on. Looking for new releases.')}
               </span>

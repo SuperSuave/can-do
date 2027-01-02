@@ -46,6 +46,7 @@ export interface UpdateComponentSelection {
   firmware: boolean;
   catalog: boolean;
   frontend: boolean;
+  relays?: boolean;
 }
 
 export interface UpdateScheduleConfig {
@@ -204,6 +205,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
     firmware: true,
     catalog: true,
     frontend: true,
+    relays: true,
   },
   update_schedule: {
     enabled: false,

@@ -2758,6 +2758,45 @@ bool relay_link_get_ota_target(const std::string& relay_id,
     return true;
 }
 
+bool relay_link_get_ota_candidates(const std::string& remote_version,
+                                   std::vector<RelayAutoOtaCandidate>* out_candidates) {
+    if (out_candidates) out_candidates->clear();
+    if (remote_version.empty()) return false;
+
+    bool any = false;
+    std::lock_guard<std::mutex> lock(s_relay_mutex);
+    for (const auto& r : s_paired_relays) {
+        const char* target = relay_hw_type_to_target_str(r.hw_type);
+        if (!target || target[0] == '\0') continue;
+
+        const bool ota_sup = (r.state == RelayConnState::READY) ? r.ota_subscribed : r.ota_capable;
+        if (!ota_sup) continue;
+
+        std::string fw_str = r.fw_version;
+        if (fw_str.empty()) {
+            char fw_buf[24];
+            snprintf(fw_buf, sizeof(fw_buf), "%u.%u.%u",
+                     (unsigned)r.fw_major, (unsigned)r.fw_minor, (unsigned)r.fw_patch);
+            fw_str = fw_buf;
+        }
+        if (!auto_updater_is_version_newer(remote_version, fw_str)) continue;
+
+        any = true;
+        if (out_candidates) {
+            RelayAutoOtaCandidate c;
+            c.relay_id = r.relay_id;
+            c.fw_version = fw_str;
+            c.ready = (r.state == RelayConnState::READY &&
+                       r.conn_handle != BLE_HS_CONN_HANDLE_NONE &&
+                       r.ota_subscribed);
+            // Match relay_ota.cpp OTA_MIN_CAR_VBAT_MV (11.8 V car rail; < 5 V allows USB bench).
+            c.vbat_ok = !(r.vbat_mv >= 5000U && r.vbat_mv < 11800U);
+            out_candidates->push_back(std::move(c));
+        }
+    }
+    return any;
+}
+
 void relay_link_emit_status_ws(void) {
     emit_ws_relay_status();
 }
@@ -2775,8 +2814,11 @@ esp_err_t relay_link_start_ota_buffer(const std::string& relay_id,
 
 esp_err_t relay_link_start_ota_cloud(const std::string& relay_id,
                                      const std::string& optional_url,
-                                     std::string* err_out) {
-    return relay_ota_mgr_start_cloud(relay_id, optional_url, err_out);
+                                     std::string* err_out,
+                                     const std::string& require_newer_than_fw,
+                                     const std::string& auto_remote_version) {
+    return relay_ota_mgr_start_cloud(relay_id, optional_url, err_out,
+                                     require_newer_than_fw, auto_remote_version);
 }
 
 bool relay_link_abort_ota(void) {
@@ -2935,6 +2977,10 @@ bool relay_link_get_ota_target(const std::string&, uint16_t* h, RelayHwType* hw,
     if (sub) *sub = false;
     return false;
 }
+bool relay_link_get_ota_candidates(const std::string&, std::vector<RelayAutoOtaCandidate>* out_candidates) {
+    if (out_candidates) out_candidates->clear();
+    return false;
+}
 void relay_link_emit_status_ws(void) {}
 bool relay_link_is_ota_in_progress(const char*) { return false; }
 esp_err_t relay_link_start_ota_buffer(const std::string&, uint8_t* buf, size_t, std::string* err_out) {
@@ -2942,7 +2988,11 @@ esp_err_t relay_link_start_ota_buffer(const std::string&, uint8_t* buf, size_t, 
     if (err_out) *err_out = "BLE disabled";
     return ESP_ERR_NOT_SUPPORTED;
 }
-esp_err_t relay_link_start_ota_cloud(const std::string&, const std::string&, std::string* err_out) {
+esp_err_t relay_link_start_ota_cloud(const std::string&,
+                                     const std::string&,
+                                     std::string* err_out,
+                                     const std::string&,
+                                     const std::string&) {
     if (err_out) *err_out = "BLE disabled";
     return ESP_ERR_NOT_SUPPORTED;
 }

@@ -469,5 +469,62 @@ describe('automationTraces pure execution trace engine', () => {
     assert.equal(merged[0].runId, 'esp_7_rule_warm_seat');
     assert.equal(merged[1].runId, 'esp_6_rule_warm_seat');
   });
+
+  it('preserves rapid back-to-back ESP32 device_trace runs with distinct runIds within 1.5s', () => {
+    const baseTime = 1_700_000_700_000;
+    const rapidHwTraces = parseDeviceTracesResponse(
+      {
+        traces: [
+          {
+            run_id: 'esp_12_rule_warm_seat',
+            rule_id: TEST_RULE.id,
+            rule_name: TEST_RULE.name,
+            trigger_source: 'device_trace',
+            trigger_label: 'CAN 0x200 D1=0x04 (Bus 0)',
+            outcome: 'completed',
+            summary: 'Ran 1 action on ESP32 in 9 ms',
+            started_at_ms: baseTime + 700,
+            age_ms: 100,
+            duration_ms: 9,
+            steps: [
+              { id: 'trigger', phase: 'trigger', status: 'executed', title: 'Triggered', offset_ms: 0 },
+              { id: 'result', phase: 'result', status: 'passed', title: 'Finished on ESP32', offset_ms: 9 },
+            ],
+          },
+          {
+            run_id: 'esp_11_rule_warm_seat',
+            rule_id: TEST_RULE.id,
+            rule_name: TEST_RULE.name,
+            trigger_source: 'device_trace',
+            trigger_label: 'CAN 0x200 D1=0x04 (Bus 0)',
+            outcome: 'stopped_condition',
+            summary: 'Stopped at guard condition #1',
+            started_at_ms: baseTime,
+            age_ms: 800,
+            duration_ms: 0,
+            steps: [
+              { id: 'trigger', phase: 'trigger', status: 'executed', title: 'Triggered', offset_ms: 0 },
+              { id: 'condition/0', phase: 'condition', status: 'failed', title: 'Guard failed', offset_ms: 0 },
+              { id: 'result', phase: 'result', status: 'skipped', title: 'Stopped', offset_ms: 0 },
+            ],
+          },
+        ],
+      },
+      TEST_RULE
+    );
+
+    const wsEcho = buildLiveDeviceRunTrace({
+      rule: TEST_RULE,
+      firedAtMs: baseTime + 750,
+      context: { catalog: TEST_CATALOG },
+    });
+
+    const merged = mergeRuleTraces([wsEcho], rapidHwTraces, null);
+    assert.equal(merged.length, 2, 'Both distinct ESP32 device_trace runs 700ms apart must be kept');
+    assert.equal(merged[0].runId, 'esp_12_rule_warm_seat');
+    assert.equal(merged[0].outcome, 'completed');
+    assert.equal(merged[1].runId, 'esp_11_rule_warm_seat');
+    assert.equal(merged[1].outcome, 'stopped_condition');
+  });
 });
 

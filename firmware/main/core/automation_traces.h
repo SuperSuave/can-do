@@ -121,7 +121,8 @@ std::shared_ptr<TraceSession> automation_traces_begin(
 
 // Append an execution step to an in-flight trace session (zero heap allocations).
 // Reserves the final slot for the terminal result step; sets truncated=1 if exceeded.
-void automation_traces_add_step(
+// Returns the 0-based step index when recorded, or -1 if skipped/truncated.
+int automation_traces_add_step(
     const std::shared_ptr<TraceSession>& session,
     TracePhase phase,
     TraceStatus status,
@@ -131,6 +132,15 @@ void automation_traces_add_step(
     uint32_t duration_ms,
     const char* id,
     const char* title,
+    const char* subtitle = nullptr,
+    const char* detail = nullptr);
+
+// Update a previously recorded step (e.g. a REPEAT branch header once loop execution finishes).
+void automation_traces_update_step(
+    const std::shared_ptr<TraceSession>& session,
+    int step_index,
+    TraceStatus status,
+    uint32_t duration_ms,
     const char* subtitle = nullptr,
     const char* detail = nullptr);
 

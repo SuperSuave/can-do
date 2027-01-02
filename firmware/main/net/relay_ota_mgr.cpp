@@ -76,6 +76,8 @@ struct RelayOtaTaskArgs {
     std::string relay_id;
     RelayHwType hw_type = RelayHwType::UNKNOWN;
     std::string download_url;
+    std::string require_newer_than_fw;
+    std::string auto_remote_version;
     uint8_t*    image_buf = nullptr;
     size_t      image_len = 0;
 };
@@ -338,16 +340,19 @@ static void relay_ota_task(void* pvParameters) {
     RelayOtaTaskArgs* args = static_cast<RelayOtaTaskArgs*>(pvParameters);
     uint8_t* image_buf = args->image_buf;
     size_t   image_len = args->image_len;
-    const std::string relay_id = args->relay_id;
-    const RelayHwType hw_type  = args->hw_type;
-    const std::string dl_url   = args->download_url;
+    const std::string relay_id              = args->relay_id;
+    const RelayHwType hw_type               = args->hw_type;
+    const std::string dl_url                = args->download_url;
+    const std::string require_newer_than_fw = args->require_newer_than_fw;
+    const std::string auto_remote_ver       = args->auto_remote_version;
     delete args;
 
     const bool is_cloud = !dl_url.empty();
     bool promoted_fast = false;
 
     auto finish_task = [&](const char* stage, int pct, uint32_t sent, uint32_t total,
-                           const std::string& msg, const std::string& err) {
+                           const std::string& msg, const std::string& err,
+                           bool skipped_not_newer = false) {
         if (image_buf) {
             free(image_buf);
             image_buf = nullptr;
@@ -370,6 +375,10 @@ static void relay_ota_task(void* pvParameters) {
             s_ota.error = err;
         }
         s_ota_in_progress.store(false, std::memory_order_release);
+        if (!auto_remote_ver.empty()) {
+            const bool succeeded = skipped_not_newer || (strcmp(stage, "complete") == 0);
+            auto_updater_on_relay_ota_result(relay_id, auto_remote_ver, succeeded, skipped_not_newer);
+        }
         relay_link_emit_status_ws();
         vTaskDelete(nullptr);
     };
@@ -401,6 +410,16 @@ static void relay_ota_task(void* pvParameters) {
                  (unsigned)img_info.chip_id, (unsigned)expected_chip_id);
         ESP_LOGW(TAG, "Relay %s OTA rejected: %s", relay_id.c_str(), ebuf);
         finish_task("error", 0, 0, static_cast<uint32_t>(image_len), "Validation failed", ebuf);
+        return;
+    }
+
+    // Autonomous relay OTA loop-guard: never flash over BLE if the cloud binary's embedded
+    // PROJECT_VER is not strictly newer than the relay's currently running firmware.
+    if (!require_newer_than_fw.empty() &&
+        !auto_updater_is_version_newer(img_info.version, require_newer_than_fw)) {
+        ESP_LOGI(TAG, "Auto relay OTA skipped for %s: cloud binary (%s) is not newer than installed (%s)",
+                 relay_id.c_str(), img_info.version, require_newer_than_fw.c_str());
+        finish_task("idle", 0, 0, 0, "", "", /*skipped_not_newer=*/true);
         return;
     }
 
@@ -860,7 +879,9 @@ esp_err_t relay_ota_mgr_start_buffer(const std::string& relay_id,
 
 esp_err_t relay_ota_mgr_start_cloud(const std::string& relay_id,
                                     const std::string& optional_url,
-                                    std::string* err_out) {
+                                    std::string* err_out,
+                                    const std::string& require_newer_than_fw,
+                                    const std::string& auto_remote_version) {
     auto fail = [&](esp_err_t code, const char* msg) {
         if (err_out) *err_out = msg;
         return code;
@@ -918,6 +939,8 @@ esp_err_t relay_ota_mgr_start_cloud(const std::string& relay_id,
     args->relay_id = norm;
     args->hw_type = hw_type;
     args->download_url = url;
+    args->require_newer_than_fw = require_newer_than_fw;
+    args->auto_remote_version = auto_remote_version;
 
     {
         std::lock_guard<std::mutex> lock(s_ota_mutex);
@@ -995,7 +1018,11 @@ esp_err_t relay_ota_mgr_start_buffer(const std::string&, uint8_t* buf, size_t, s
     if (err_out) *err_out = "BLE disabled";
     return ESP_ERR_NOT_SUPPORTED;
 }
-esp_err_t relay_ota_mgr_start_cloud(const std::string&, const std::string&, std::string* err_out) {
+esp_err_t relay_ota_mgr_start_cloud(const std::string&,
+                                    const std::string&,
+                                    std::string* err_out,
+                                    const std::string&,
+                                    const std::string&) {
     if (err_out) *err_out = "BLE disabled";
     return ESP_ERR_NOT_SUPPORTED;
 }

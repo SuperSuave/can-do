@@ -8,6 +8,7 @@ struct AutoUpdateComponents {
     bool frontend = true;
     bool catalog = true;
     bool firmware = true;
+    bool relays = true;
 };
 
 /**
@@ -70,3 +71,14 @@ bool auto_updater_is_version_newer(const std::string& remote, const std::string&
  * Return the latest remote version discovered by the updater (empty if not checked yet).
  */
 std::string auto_updater_get_remote_version(void);
+
+/**
+ * Record completion/skip/failure of an autonomous BLE relay cloud OTA so auto_updater
+ * applies exponential backoff on failure or suppresses repeat downloads when the cloud
+ * binary is not newer than the relay's installed version.
+ * Safe to call from relay_ota_task (never acquires s_ota_mutex).
+ */
+void auto_updater_on_relay_ota_result(const std::string& relay_id,
+                                      const std::string& remote_version,
+                                      bool succeeded,
+                                      bool skipped_not_newer);

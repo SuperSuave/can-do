@@ -465,6 +465,8 @@ static void url_decode_query_param(const char* src, char* dst, size_t dst_size) 
     dst[out] = '\0';
 }
 
+static void set_cors_headers(httpd_req_t *req);
+
 static esp_err_t api_automations_traces_get_handler(httpd_req_t *req) {
     set_cors_headers(req);
     char id_filter[64] = {0};
@@ -536,8 +538,6 @@ static esp_err_t set_content_type_from_file(httpd_req_t *req, const char *filepa
     if (strstr(filepath, ".woff2")) return httpd_resp_set_type(req, "font/woff2");
     return httpd_resp_set_type(req, "text/plain");
 }
-
-static void set_cors_headers(httpd_req_t *req);
 
 static esp_err_t static_file_handler(httpd_req_t *req) {
     PsramBuf filepath_buf(600);
@@ -2764,9 +2764,11 @@ static esp_err_t api_updates_install_handler(httpd_req_t *req) {
                 cJSON *fe = cJSON_GetObjectItem(c_obj, "frontend");
                 cJSON *cat = cJSON_GetObjectItem(c_obj, "catalog");
                 cJSON *fw = cJSON_GetObjectItem(c_obj, "firmware");
+                cJSON *rel = cJSON_GetObjectItem(c_obj, "relays");
                 if (cJSON_IsBool(fe)) comps.frontend = cJSON_IsTrue(fe);
                 if (cJSON_IsBool(cat)) comps.catalog = cJSON_IsTrue(cat);
                 if (cJSON_IsBool(fw)) comps.firmware = cJSON_IsTrue(fw);
+                if (cJSON_IsBool(rel)) comps.relays = cJSON_IsTrue(rel);
             }
         }
         if (root) cJSON_Delete(root);

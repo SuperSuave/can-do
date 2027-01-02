@@ -68,6 +68,22 @@ static constexpr int64_t kBootSettleBeforeFirstCheckUs = 90LL * 1000000LL;      
 static constexpr int64_t kPeriodicCheckIntervalUs = 15LL * 60LL * 1000000LL;       // 15 minutes
 static constexpr int kScheduleWindowMinutes = 120;                                 // 2-hour off-hours window
 static constexpr int kMaxAutoInstallFailuresPerVersion = 3;
+static constexpr int64_t kRelayAutoPostSuccessCooldownUs = 120LL * 1000000LL;      // Wait for relay reboot + HELLO
+
+struct RelayAutoOtaTrack {
+    std::string relay_id;
+    std::string version;
+    int         failures = 0;
+    int64_t     next_retry_monotonic_us = 0;
+    bool        skipped_not_newer = false;
+};
+
+struct RelayAutoSummary {
+    bool                  any_outdated = false;
+    bool                  has_runnable = false;
+    RelayAutoOtaCandidate next_candidate{};
+    std::string           relay_block_reason;
+};
 
 enum class UpdatePolicyMode {
     AUTO = 0,
@@ -134,6 +150,7 @@ struct FlashTransferScope {
 static std::mutex s_upd_mutex;
 static UpdaterConfig s_cfg;
 static UpdaterRuntimeState s_state;
+static std::vector<RelayAutoOtaTrack> s_relay_tracks;
 static std::atomic<bool> s_worker_running{false};
 static std::atomic<bool> s_installing{false};
 static int64_t s_sta_connected_since_us = 0;
@@ -340,14 +357,76 @@ static bool has_selected_component_update(const UpdaterConfig& cfg, const Update
            (cfg.components.firmware && st.avail_firmware);
 }
 
+// Inspect paired relays outside s_upd_mutex (zero nested locks with s_relay_mutex),
+// then filter against per-relay backoff/skip tracking under s_upd_mutex.
+static RelayAutoSummary inspect_relay_auto_summary(const std::string& remote_version) {
+    RelayAutoSummary out{};
+    if (remote_version.empty()) return out;
+
+    std::vector<RelayAutoOtaCandidate> candidates;
+    if (!relay_link_get_ota_candidates(remote_version, &candidates) || candidates.empty()) {
+        return out;
+    }
+
+    const int64_t now_us = esp_timer_get_time();
+    bool saw_offline = false;
+    bool saw_low_vbat = false;
+    bool saw_backoff = false;
+    bool saw_max_retries = false;
+
+    std::lock_guard<std::mutex> lock(s_upd_mutex);
+    for (const auto& c : candidates) {
+        const RelayAutoOtaTrack* tr = nullptr;
+        for (const auto& t : s_relay_tracks) {
+            if (t.relay_id == c.relay_id && t.version == remote_version) {
+                tr = &t;
+                break;
+            }
+        }
+        if (tr && tr->skipped_not_newer) {
+            // Cloud binary for this release isn't newer than this relay's installed fw.
+            continue;
+        }
+        out.any_outdated = true;
+        if (!c.ready) {
+            saw_offline = true;
+            continue;
+        }
+        if (!c.vbat_ok) {
+            saw_low_vbat = true;
+            continue;
+        }
+        if (tr) {
+            if (tr->failures >= kMaxAutoInstallFailuresPerVersion) {
+                saw_max_retries = true;
+                continue;
+            }
+            if (now_us < tr->next_retry_monotonic_us) {
+                saw_backoff = true;
+                continue;
+            }
+        }
+        if (!out.has_runnable) {
+            out.has_runnable = true;
+            out.next_candidate = c;
+        }
+    }
+
+    if (!out.has_runnable && out.any_outdated) {
+        if (saw_low_vbat) out.relay_block_reason = "relay_low_vbat";
+        else if (saw_offline) out.relay_block_reason = "relay_offline";
+        else if (saw_backoff) out.relay_block_reason = "backoff_active";
+        else if (saw_max_retries) out.relay_block_reason = "max_retries_reached";
+    }
+    return out;
+}
+
 /**
- * Evaluate why an autonomous install would currently be blocked.
- * Returns "" when all safety and scheduling conditions are satisfied.
+ * Evaluate shared vehicle, power, network, and schedule safety gates for autonomous updates.
+ * Returns "" when all shared gates pass.
  */
-static std::string evaluate_auto_install_block_reason(const UpdaterConfig& cfg,
-                                                      const UpdaterRuntimeState& st) {
+static std::string evaluate_shared_auto_safety_gates(const UpdaterConfig& cfg) {
     if (cfg.policy != UpdatePolicyMode::AUTO) return "policy_not_auto";
-    if (!has_selected_component_update(cfg, st)) return "no_update";
     if (api_is_ota_in_progress() || relay_link_is_ota_in_progress() || power_mgr_is_restarting()) return "ota_busy";
 
     NetworkStatusInfo net = network_mgr_get_status();
@@ -367,16 +446,42 @@ static std::string evaluate_auto_install_block_reason(const UpdaterConfig& cfg,
     size_t internal_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (internal_free < kMinInternalHeapForTlsBytes) return "low_heap";
 
-    int64_t now_us = esp_timer_get_time();
-    if (!st.last_failed_version.empty() && st.last_failed_version == st.remote_version) {
-        if (st.consecutive_failures >= kMaxAutoInstallFailuresPerVersion) {
-            return "max_retries_reached";
+    return "";
+}
+
+/**
+ * Evaluate why an autonomous install (primary or paired BLE relay) would currently be blocked.
+ * Returns "" when all safety and scheduling conditions are satisfied.
+ */
+static std::string evaluate_auto_install_block_reason(const UpdaterConfig& cfg,
+                                                      const UpdaterRuntimeState& st,
+                                                      const RelayAutoSummary* relay_summary = nullptr) {
+    if (cfg.policy != UpdatePolicyMode::AUTO) return "policy_not_auto";
+
+    const bool has_primary = has_selected_component_update(cfg, st);
+    const bool has_relay = cfg.components.relays && relay_summary && relay_summary->any_outdated;
+    if (!has_primary && !has_relay) return "no_update";
+
+    std::string shared = evaluate_shared_auto_safety_gates(cfg);
+    if (!shared.empty()) return shared;
+
+    if (has_primary) {
+        int64_t now_us = esp_timer_get_time();
+        if (!st.last_failed_version.empty() && st.last_failed_version == st.remote_version) {
+            if (st.consecutive_failures >= kMaxAutoInstallFailuresPerVersion) {
+                return "max_retries_reached";
+            }
+            if (now_us < st.next_retry_monotonic_us) {
+                return "backoff_active";
+            }
         }
-        if (now_us < st.next_retry_monotonic_us) {
-            return "backoff_active";
-        }
+        return "";
     }
 
+    // Only relay updates are pending: check relay readiness/VBAT/backoff.
+    if (!relay_summary->has_runnable) {
+        return relay_summary->relay_block_reason.empty() ? "no_update" : relay_summary->relay_block_reason;
+    }
     return "";
 }
 
@@ -1209,7 +1314,7 @@ static void auto_updater_worker_task(void* pvParameters) {
 }
 
 static bool spawn_worker(const WorkerArgs& args, std::string* err_out) {
-    if (api_is_ota_in_progress() || power_mgr_is_restarting()) {
+    if (api_is_ota_in_progress() || relay_link_is_ota_in_progress() || power_mgr_is_restarting()) {
         if (err_out) *err_out = "OTA or restart already in progress";
         return false;
     }
@@ -1283,9 +1388,11 @@ void auto_updater_load_preferences(void) {
                         cJSON* fe = cJSON_GetObjectItem(comps, "frontend");
                         cJSON* cat = cJSON_GetObjectItem(comps, "catalog");
                         cJSON* fw = cJSON_GetObjectItem(comps, "firmware");
+                        cJSON* rel = cJSON_GetObjectItem(comps, "relays");
                         if (cJSON_IsBool(fe)) next.components.frontend = cJSON_IsTrue(fe);
                         if (cJSON_IsBool(cat)) next.components.catalog = cJSON_IsTrue(cat);
                         if (cJSON_IsBool(fw)) next.components.firmware = cJSON_IsTrue(fw);
+                        if (cJSON_IsBool(rel)) next.components.relays = cJSON_IsTrue(rel);
                     }
 
                     cJSON* sched = cJSON_GetObjectItem(root, "update_schedule");
@@ -1314,11 +1421,12 @@ void auto_updater_load_preferences(void) {
         s_cfg = next;
     }
 
-    ESP_LOGI(TAG, "Autonomous updater prefs: policy=%s, comps=[fe:%d,cat:%d,fw:%d], schedule=%s@%02d:%02d",
+    ESP_LOGI(TAG, "Autonomous updater prefs: policy=%s, comps=[fe:%d,cat:%d,fw:%d,rel:%d], schedule=%s@%02d:%02d",
              policy_to_str(next.policy),
              next.components.frontend ? 1 : 0,
              next.components.catalog ? 1 : 0,
              next.components.firmware ? 1 : 0,
+             next.components.relays ? 1 : 0,
              next.schedule_enabled ? "on" : "off",
              next.schedule_hour, next.schedule_minute);
 }
@@ -1357,7 +1465,8 @@ bool auto_updater_trigger_install(const AutoUpdateComponents* override_component
 }
 
 void auto_updater_tick(void) {
-    if (s_worker_running.load() || api_is_ota_in_progress() || power_mgr_is_restarting()) {
+    if (s_worker_running.load() || api_is_ota_in_progress() ||
+        relay_link_is_ota_in_progress() || power_mgr_is_restarting()) {
         return;
     }
 
@@ -1407,7 +1516,7 @@ void auto_updater_tick(void) {
         return;
     }
 
-    // 2. If Full Auto is enabled and an update is available, install when all safety & schedule gates pass
+    // 2. If Full Auto is enabled and a primary update is available, install primary first
     if (cfg_copy.policy == UpdatePolicyMode::AUTO && has_selected_component_update(cfg_copy, st_copy)) {
         std::string block_reason = evaluate_auto_install_block_reason(cfg_copy, st_copy);
         if (block_reason.empty()) {
@@ -1418,6 +1527,34 @@ void auto_updater_tick(void) {
             args.is_autonomous = true;
             args.force = false;
             spawn_worker(args, nullptr);
+        }
+        return;
+    }
+
+    // 3. Otherwise, if Full Auto + relay updates are enabled, update one eligible paired relay at a time
+    if (cfg_copy.policy == UpdatePolicyMode::AUTO && cfg_copy.components.relays && !st_copy.remote_version.empty()) {
+        RelayAutoSummary relay_sum = inspect_relay_auto_summary(st_copy.remote_version);
+        if (relay_sum.has_runnable) {
+            std::string block_reason = evaluate_auto_install_block_reason(cfg_copy, st_copy, &relay_sum);
+            if (block_reason.empty()) {
+                ESP_LOGI(TAG, "All autonomous update safety gates passed — starting automatic BLE OTA for relay %s (%s -> %s)",
+                         relay_sum.next_candidate.relay_id.c_str(),
+                         relay_sum.next_candidate.fw_version.c_str(),
+                         st_copy.remote_version.c_str());
+                std::string ota_err;
+                esp_err_t err = relay_link_start_ota_cloud(
+                    relay_sum.next_candidate.relay_id,
+                    "",
+                    &ota_err,
+                    relay_sum.next_candidate.fw_version,
+                    st_copy.remote_version);
+                if (err != ESP_OK) {
+                    ESP_LOGW(TAG, "Failed to launch automatic BLE OTA for relay %s: %s",
+                             relay_sum.next_candidate.relay_id.c_str(), ota_err.c_str());
+                    auto_updater_on_relay_ota_result(
+                        relay_sum.next_candidate.relay_id, st_copy.remote_version, false, false);
+                }
+            }
         }
     }
 }
@@ -1434,7 +1571,8 @@ cJSON* auto_updater_build_status_json(void) {
     std::string local_fw = get_installed_firmware_version();
     std::string local_cat = get_installed_catalog_version();
     std::string local_fe = get_installed_frontend_version();
-    std::string block_reason = evaluate_auto_install_block_reason(cfg_copy, st_copy);
+    RelayAutoSummary relay_sum = inspect_relay_auto_summary(st_copy.remote_version);
+    std::string block_reason = evaluate_auto_install_block_reason(cfg_copy, st_copy, &relay_sum);
 
     cJSON* root = cJSON_CreateObject();
     if (!root) return nullptr;
@@ -1453,6 +1591,7 @@ cJSON* auto_updater_build_status_json(void) {
     cJSON_AddBoolToObject(comps, "frontend", cfg_copy.components.frontend);
     cJSON_AddBoolToObject(comps, "catalog", cfg_copy.components.catalog);
     cJSON_AddBoolToObject(comps, "firmware", cfg_copy.components.firmware);
+    cJSON_AddBoolToObject(comps, "relays", cfg_copy.components.relays);
     cJSON_AddItemToObject(root, "components", comps);
 
     cJSON* sched = cJSON_CreateObject();
@@ -1474,6 +1613,7 @@ cJSON* auto_updater_build_status_json(void) {
     cJSON_AddBoolToObject(avail, "frontend", st_copy.avail_frontend);
     cJSON_AddBoolToObject(avail, "catalog", st_copy.avail_catalog);
     cJSON_AddBoolToObject(avail, "firmware", st_copy.avail_firmware);
+    cJSON_AddBoolToObject(avail, "relays", relay_sum.any_outdated);
     cJSON_AddStringToObject(avail, "firmware_url", kFirmwareBinUrl);
     cJSON_AddStringToObject(avail, "catalog_url", kCatalogUrl);
     cJSON_AddStringToObject(avail, "frontend_manifest_url", kFrontendManifestUrl);
@@ -1489,4 +1629,46 @@ cJSON* auto_updater_build_status_json(void) {
 std::string auto_updater_get_remote_version(void) {
     std::lock_guard<std::mutex> lock(s_upd_mutex);
     return s_state.remote_version;
+}
+
+void auto_updater_on_relay_ota_result(const std::string& relay_id,
+                                      const std::string& remote_version,
+                                      bool succeeded,
+                                      bool skipped_not_newer) {
+    if (relay_id.empty() || remote_version.empty()) return;
+    const int64_t now_us = esp_timer_get_time();
+
+    std::lock_guard<std::mutex> lock(s_upd_mutex);
+    RelayAutoOtaTrack* tr = nullptr;
+    for (auto& t : s_relay_tracks) {
+        if (t.relay_id == relay_id) {
+            tr = &t;
+            break;
+        }
+    }
+    if (!tr) {
+        s_relay_tracks.push_back(RelayAutoOtaTrack{});
+        tr = &s_relay_tracks.back();
+        tr->relay_id = relay_id;
+    }
+
+    if (tr->version != remote_version) {
+        tr->version = remote_version;
+        tr->failures = 0;
+        tr->next_retry_monotonic_us = 0;
+        tr->skipped_not_newer = false;
+    }
+
+    if (skipped_not_newer) {
+        tr->skipped_not_newer = true;
+        tr->failures = 0;
+        tr->next_retry_monotonic_us = 0;
+    } else if (succeeded) {
+        tr->failures = 0;
+        tr->next_retry_monotonic_us = now_us + kRelayAutoPostSuccessCooldownUs;
+    } else {
+        tr->failures++;
+        int64_t backoff_sec = (tr->failures <= 1) ? 3600LL : (6LL * 3600LL);
+        tr->next_retry_monotonic_us = now_us + backoff_sec * 1000000LL;
+    }
 }

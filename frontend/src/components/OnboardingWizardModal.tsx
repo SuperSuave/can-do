@@ -309,6 +309,7 @@ export function OnboardingWizardModal({
           firmware: updateFirmware,
           catalog: updateCatalog,
           frontend: updateFrontend,
+          relays: initialPreferences.update_components.relays ?? true,
         },
         update_schedule: {
           enabled: scheduleEnabled,

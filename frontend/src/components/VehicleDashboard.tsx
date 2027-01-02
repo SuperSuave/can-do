@@ -563,7 +563,12 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   const [remainingChargeMinAc, setRemainingChargeMinAc] = useState<number | null>(null);
   const [remainingChargeMinDc, setRemainingChargeMinDc] = useState<number | null>(null);
   const [remainingChargeMin120v, setRemainingChargeMin120v] = useState<number | null>(null);
-  const [distanceToEmptyKm, setDistanceToEmptyKm] = useState<number | null>(null);
+  const [distanceToEmptyKm, setDistanceToEmptyKm] = useState<number | null>(() => {
+    const saved = localStorage.getItem('cando_last_dte_km');
+    if (!saved) return null;
+    const parsed = parseFloat(saved);
+    return Number.isFinite(parsed) && parsed > 0 && parsed <= 1500 ? parsed : null;
+  });
   const [acCurrentLimit, setAcCurrentLimit] = useState<'100%' | '90%' | '60%' | null>(null);
   const [acChargeLimit, setAcChargeLimit] = useState<number | null>(null);
   const [dcChargeLimit, setDcChargeLimit] = useState<number | null>(null);
@@ -1194,6 +1199,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     if (demoTelemetryEnabled && !appliedDemoRef.current) {
       appliedDemoRef.current = true;
       setSoc(78);
+      setDistanceToEmptyKm(380);
       setAmbientTempC(20);
       driverTempFRef.current = 72;
       passengerTempFRef.current = 72;
@@ -1212,6 +1218,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     } else if (!demoTelemetryEnabled && appliedDemoRef.current) {
       appliedDemoRef.current = false;
       setSoc(null);
+      setDistanceToEmptyKm(null);
       setAmbientTempC(null);
       setDriverTemp(null);
       setPassengerTemp(null);
@@ -1241,16 +1248,14 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
     return getAmbientColorHex(ambientColor);
   }, [ambientColor]);
 
-  // Estimated driving range dynamically calculated based on active vehicle's battery pack & SOC
-  const estimatedRangeMiles = useMemo(() => {
-    if (soc === null) return null;
-    const baseRangeMiles = activeVehicle?.epa_range_mi || (activeVehicle?.model?.includes('6') ? 342 : activeVehicle?.model?.includes('EV9') ? 304 : 303);
-    const baseRangeKm = activeVehicle?.wltp_range_km || Math.round(baseRangeMiles * 1.60934);
+  // Vehicle-reported driving range from ev_distance_to_empty (stored internally in km)
+  const reportedRange = useMemo(() => {
+    if (distanceToEmptyKm === null || distanceToEmptyKm <= 0) return null;
     if (unitSystem === 'metric') {
-      return Math.round((soc / 100) * baseRangeKm);
+      return Math.round(distanceToEmptyKm);
     }
-    return Math.round((soc / 100) * baseRangeMiles);
-  }, [soc, unitSystem, activeVehicle]);
+    return Math.round(distanceToEmptyKm * 0.621371);
+  }, [distanceToEmptyKm, unitSystem]);
 
   // Dynamically resolve effective vehicle features: (trim.features ∪ overrides.add) \ overrides.remove
   const equippedFeatures = useMemo(
@@ -1519,12 +1524,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
   };
 
   const formattedDte = useMemo(() => {
-    if (distanceToEmptyKm === null || distanceToEmptyKm <= 0) return null;
-    if (unitSystem === 'imperial') {
-      return `${Math.round(distanceToEmptyKm * 0.621371)} mi`;
-    }
-    return `${Math.round(distanceToEmptyKm)} km`;
-  }, [distanceToEmptyKm, unitSystem]);
+    if (reportedRange === null) return null;
+    return `${reportedRange} ${unitSystem === 'metric' ? 'km' : 'mi'}`;
+  }, [reportedRange, unitSystem]);
   const ambientBrightnessAvail = useMemo(() => getEntityAvailability('ambient_light_brightness'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
   const ambientColorAvail = useMemo(() => getEntityAvailability('ambient_light_colors'), [catalog, canTopology, mitmBridgeEnabled, equippedFeatures, externalOffline]);
 
@@ -1903,7 +1905,9 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
       if (match) {
         const val = parseFloat(match[1]);
         if (val > 0 && val <= 1500) {
-          setDistanceToEmptyKm(normState.includes('mi') ? val / 0.621371 : val);
+          const km = !normState.includes('km') && /\bmi\b/.test(normState) ? val / 0.621371 : val;
+          setDistanceToEmptyKm(km);
+          try { localStorage.setItem('cando_last_dte_km', String(km)); } catch { }
         }
       }
     } else if (entity === 'ac_charging_current_limit') {
@@ -3037,7 +3041,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
               <div className="flex flex-col items-center text-center space-y-1.5 pt-1">
                 <div className="flex items-baseline justify-center gap-2">
                   <span className="text-5xl sm:text-6xl font-bold tracking-tight text-foreground font-mono tabular-nums leading-none">
-                    {estimatedRangeMiles !== null ? estimatedRangeMiles : '--'}
+                    {reportedRange !== null ? reportedRange : '--'}
                   </span>
                   <span className="text-xl sm:text-2xl font-semibold text-muted">
                     {unitSystem === 'metric' ? 'km' : 'mi'}

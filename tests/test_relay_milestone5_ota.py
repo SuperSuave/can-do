@@ -458,6 +458,40 @@ class TestRelayMilestone5FirmwareGuardrails(unittest.TestCase):
         self.assertLessEqual(reg_count, 62, f"URI handler count {reg_count} too close to max_uri_handlers=64")
         self.assertIn('reg_uri("/api/relays/ota", HTTP_POST, api_relays_ota_upload_handler)', self.api_cpp)
 
+    def test_autonomous_relay_ota_guardrails_and_zero_nested_locks(self):
+        # 1. update_components.relays preference & status JSON exposure
+        self.assertIn('cJSON_GetObjectItem(comps, "relays")', self.upd_cpp)
+        self.assertIn('cJSON_AddBoolToObject(comps, "relays"', self.upd_cpp)
+        self.assertIn('cJSON_AddBoolToObject(avail, "relays"', self.upd_cpp)
+
+        # 2. Zero nested locks: inspect_relay_auto_summary calls relay_link_get_ota_candidates
+        #    BEFORE locking s_upd_mutex, and relay_ota_task notifies auto_updater AFTER releasing s_ota_mutex.
+        sum_body = _extract_function_body(self.upd_cpp, "static RelayAutoSummary inspect_relay_auto_summary(")
+        self.assertLess(
+            sum_body.find("relay_link_get_ota_candidates("),
+            sum_body.find("std::lock_guard<std::mutex> lock(s_upd_mutex)"),
+        )
+        task_body = _extract_function_body(self.ota_mgr_cpp, "static void relay_ota_task(")
+        self.assertIn("auto_updater_on_relay_ota_result(", task_body)
+        # Ensure s_ota_mutex lock block closes before calling auto_updater_on_relay_ota_result
+        fin_lock = task_body.find("std::lock_guard<std::mutex> lock(s_ota_mutex)")
+        fin_cb = task_body.find("auto_updater_on_relay_ota_result(")
+        self.assertGreater(task_body.rfind("}", fin_lock, fin_cb), fin_lock)
+
+        # 3. Loop-prevention guard: auto cloud OTA checks embedded PROJECT_VER > installed fw before BLE transfer
+        self.assertIn("require_newer_than_fw", self.ota_mgr_cpp)
+        self.assertIn("!auto_updater_is_version_newer(img_info.version, require_newer_than_fw)", self.ota_mgr_cpp)
+
+        # 4. auto_updater_tick runs primary updates before relay updates and guards against active relay OTA
+        tick_body = _extract_function_body(self.upd_cpp, "void auto_updater_tick(")
+        self.assertIn("relay_link_is_ota_in_progress()", tick_body)
+        self.assertIn("relay_link_start_ota_cloud(", tick_body)
+        self.assertLess(tick_body.find("spawn_worker(args, nullptr)"), tick_body.find("relay_link_start_ota_cloud("))
+
+        # 5. power_mgr treats active relay OTA as OTA-in-progress (prevents deep sleep mid-flash)
+        pm_cpp = (FW_MAIN / "platform" / "power_mgr.cpp").read_text(encoding="utf-8")
+        self.assertIn("api_is_ota_in_progress() || relay_link_is_ota_in_progress()", pm_cpp)
+
 
 if __name__ == "__main__":
     unittest.main()

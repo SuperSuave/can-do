@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 #include "cJSON.h"
 #include "esp_err.h"
 #include "relay_proto.h"
@@ -119,10 +120,21 @@ void relay_link_clear_dismissed(void);
 void relay_link_get_counts(size_t* out_paired, size_t* out_ready);
 
 // Milestone 5: BLE OTA (characteristic 0105)
+struct RelayAutoOtaCandidate {
+    std::string relay_id;
+    std::string fw_version;
+    bool        ready = false;
+    bool        vbat_ok = true;
+};
+
 bool relay_link_get_ota_target(const std::string& relay_id,
                                uint16_t* out_conn_handle,
                                RelayHwType* out_hw_type,
                                bool* out_ota_subscribed);
+// Returns true if any paired, BLE-OTA-capable relay with a known firmware target is older
+// than `remote_version`. Never acquires nested locks (caller supplies `remote_version`).
+bool relay_link_get_ota_candidates(const std::string& remote_version,
+                                   std::vector<RelayAutoOtaCandidate>* out_candidates);
 void relay_link_emit_status_ws(void);
 bool relay_link_is_ota_in_progress(const char* relay_id = nullptr);
 // Takes ownership of heap-allocated (PSRAM) image_buf and frees it even on error.
@@ -132,7 +144,9 @@ esp_err_t relay_link_start_ota_buffer(const std::string& relay_id,
                                       std::string* err_out = nullptr);
 esp_err_t relay_link_start_ota_cloud(const std::string& relay_id,
                                      const std::string& optional_url = "",
-                                     std::string* err_out = nullptr);
+                                     std::string* err_out = nullptr,
+                                     const std::string& require_newer_than_fw = "",
+                                     const std::string& auto_remote_version = "");
 bool relay_link_abort_ota(void);
 
 // Milestone 5 Phase 2: Remote RX filter sync & Local ISO-TP UDS query

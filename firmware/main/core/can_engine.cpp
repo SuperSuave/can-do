@@ -2690,7 +2690,7 @@ static bool try_fire_rule_trigger(AutomationRule& rule, const AutomationTrigger&
                 trace_now_epoch_ms(),
                 trace_current_vbat_mv());
             if (blocked_session) {
-                char trig_title[72];
+                char trig_title[96];
                 std::snprintf(trig_title, sizeof(trig_title), "Triggered by %s", trig_label);
                 automation_traces_add_step(blocked_session, TracePhase::TRIGGER, TraceStatus::EXECUTED,
                                            0, TraceBranchKind::NONE, 0, 0,
@@ -2732,7 +2732,7 @@ static bool try_fire_rule_trigger(AutomationRule& rule, const AutomationTrigger&
         trace_now_epoch_ms(),
         trace_current_vbat_mv());
     if (trace_session) {
-        char trig_title[72];
+        char trig_title[96];
         std::snprintf(trig_title, sizeof(trig_title), "Triggered by %s", trig_label);
         automation_traces_add_step(trace_session, TracePhase::TRIGGER, TraceStatus::EXECUTED,
                                    0, TraceBranchKind::NONE, 0, 0,
@@ -3700,6 +3700,20 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
             bool condition_met = false;
             bool aborted = false;
             uint32_t iterations = 0;
+            int repeat_branch_step_idx = -1;
+            if (ctx.trace_session && step.type == ActionType::REPEAT_UNTIL) {
+                repeat_branch_step_idx = automation_traces_add_step(
+                    ctx.trace_session,
+                    TracePhase::BRANCH,
+                    TraceStatus::INFO,
+                    indent,
+                    TraceBranchKind::REPEAT,
+                    trace_offset_ms(ctx.trace_session, step_start_ms),
+                    0,
+                    nullptr,
+                    "Repeat until condition",
+                    "Running...");
+            }
             while (!condition_met) {
                 if (should_abort_loop()) {
                     aborted = true;
@@ -3795,17 +3809,28 @@ static void execute_can_burst_ctx(uint32_t can_id, const PsramVector<ActionStep>
                 const TraceStatus st = condition_met
                                            ? TraceStatus::PASSED
                                            : (aborted ? TraceStatus::SKIPPED : TraceStatus::FAILED);
-                automation_traces_add_step(ctx.trace_session,
-                                           is_wait ? TracePhase::ACTION : TracePhase::BRANCH,
-                                           st,
-                                           indent,
-                                           is_wait ? TraceBranchKind::NONE : TraceBranchKind::REPEAT,
-                                           trace_offset_ms(ctx.trace_session, step_start_ms),
-                                           elapsed,
-                                           nullptr,
-                                           is_wait ? "Wait for condition" : "Repeat until condition",
-                                           condition_met ? "Condition met" : (aborted ? "Aborted" : "Timed out"),
-                                           detail);
+                const char* status_sub = condition_met ? "Condition met" : (aborted ? "Aborted" : "Timed out");
+                if (!is_wait && repeat_branch_step_idx >= 0) {
+                    automation_traces_update_step(
+                        ctx.trace_session,
+                        repeat_branch_step_idx,
+                        st,
+                        elapsed,
+                        status_sub,
+                        detail);
+                } else {
+                    automation_traces_add_step(ctx.trace_session,
+                                               is_wait ? TracePhase::ACTION : TracePhase::BRANCH,
+                                               st,
+                                               indent,
+                                               is_wait ? TraceBranchKind::NONE : TraceBranchKind::REPEAT,
+                                               trace_offset_ms(ctx.trace_session, step_start_ms),
+                                               elapsed,
+                                               nullptr,
+                                               is_wait ? "Wait for condition" : "Repeat until condition",
+                                               status_sub,
+                                               detail);
+                }
             }
             if (aborted) {
                 break;

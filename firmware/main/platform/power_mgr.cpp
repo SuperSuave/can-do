@@ -344,7 +344,7 @@ static void power_mgr_task(void* arg) {
         bool ws_active = has_active_websocket_clients();
         bool gvret_active = (gvret_get_client_count() > 0);
         bool gatt_interactive = ble_gatt_srv_has_interactive_client();
-        bool ota_active = api_is_ota_in_progress();
+        bool ota_active = api_is_ota_in_progress() || relay_link_is_ota_in_progress();
         bool rc_active = remote_climate_is_active();
         bool hold_active = (now_ms < s_activity_hold_until_ms.load(std::memory_order_relaxed));
 

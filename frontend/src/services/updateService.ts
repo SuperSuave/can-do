@@ -44,6 +44,7 @@ export interface DeviceUpdateStatus {
     frontend: boolean;
     catalog: boolean;
     firmware: boolean;
+    relays?: boolean;
   };
   schedule: {
     enabled: boolean;
@@ -61,6 +62,7 @@ export interface DeviceUpdateStatus {
     frontend: boolean;
     catalog: boolean;
     firmware: boolean;
+    relays?: boolean;
     firmware_url?: string;
     catalog_url?: string;
     frontend_manifest_url?: string;
@@ -96,6 +98,10 @@ export function formatAutoUpdateBlockReason(reason?: string, scheduleTime = '03:
       return 'Automatic install paused after repeated failures for this version';
     case 'ota_busy':
       return 'An update or restart is already in progress';
+    case 'relay_offline':
+      return 'Waiting for the paired relay to come online over Bluetooth';
+    case 'relay_low_vbat':
+      return 'Paused — paired relay 12V battery voltage is too low for a safe update';
     default:
       return null;
   }

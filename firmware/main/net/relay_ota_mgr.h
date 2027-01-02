@@ -29,7 +29,9 @@ esp_err_t relay_ota_mgr_start_buffer(const std::string& relay_id,
                                      std::string* err_out = nullptr);
 esp_err_t relay_ota_mgr_start_cloud(const std::string& relay_id,
                                     const std::string& optional_url = "",
-                                    std::string* err_out = nullptr);
+                                    std::string* err_out = nullptr,
+                                    const std::string& require_newer_than_fw = "",
+                                    const std::string& auto_remote_version = "");
 bool relay_ota_mgr_abort(void);
 
 cJSON* relay_ota_mgr_build_status_json(void);

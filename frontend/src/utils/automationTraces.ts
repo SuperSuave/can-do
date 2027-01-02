@@ -1242,14 +1242,21 @@ export function mergeRuleTraces(
 ): AutomationRunTrace[] {
   const combined: AutomationRunTrace[] = [...deviceTraces, ...localTraces];
 
-  // Deduplicate by runId, near-identical timestamps (< 1.5s) from the same source,
-  // or browser-estimated traces (device_ws / manual) already covered by an authoritative ESP32 device_trace (< 3.5s)
+  // Deduplicate by runId, near-identical timestamps (< 1.5s) from the same non-authoritative source,
+  // or browser-estimated traces (device_ws / manual) already covered by an authoritative ESP32 device_trace (< 3.5s).
+  // Distinct ESP32 device_trace entries have monotonic sequence runIds, so rapid consecutive runs are preserved.
   const deduped: AutomationRunTrace[] = [];
   for (const trace of combined) {
     const duplicate = deduped.some((existing) => {
       if (existing.runId === trace.runId) return true;
       const deltaMs = Math.abs(existing.startedAtMs - trace.startedAtMs);
-      if (deltaMs < 1500 && existing.triggerSource === trace.triggerSource) return true;
+      if (
+        existing.triggerSource !== 'device_trace' &&
+        deltaMs < 1500 &&
+        existing.triggerSource === trace.triggerSource
+      ) {
+        return true;
+      }
       if (
         existing.triggerSource === 'device_trace' &&
         (trace.triggerSource === 'device_ws' || trace.triggerSource === 'manual') &&

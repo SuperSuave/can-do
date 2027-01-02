@@ -216,7 +216,7 @@ std::shared_ptr<TraceSession> automation_traces_begin(
     return session;
 }
 
-void automation_traces_add_step(
+int automation_traces_add_step(
     const std::shared_ptr<TraceSession>& session,
     TracePhase phase,
     TraceStatus status,
@@ -228,7 +228,7 @@ void automation_traces_add_step(
     const char* title,
     const char* subtitle,
     const char* detail) {
-    if (!session || !session->rec || session->committed.load(std::memory_order_acquire)) return;
+    if (!session || !session->rec || session->committed.load(std::memory_order_acquire)) return -1;
     TraceRunRecord* rec = session->rec;
 
     if (phase == TracePhase::ACTION && (status == TraceStatus::EXECUTED || status == TraceStatus::PASSED)) {
@@ -244,9 +244,10 @@ void automation_traces_add_step(
                               : static_cast<uint8_t>(AUTOMATION_TRACE_MAX_STEPS - 1);
     if (rec->step_count >= limit) {
         rec->truncated = 1;
-        return;
+        return -1;
     }
 
+    const int step_idx = static_cast<int>(rec->step_count);
     TraceStepRecord& dst = rec->steps[rec->step_count++];
     std::memset(&dst, 0, sizeof(dst));
     dst.phase = static_cast<uint8_t>(phase);
@@ -264,6 +265,36 @@ void automation_traces_add_step(
     copy_cstr(dst.title, sizeof(dst.title), (title && title[0]) ? title : "Step");
     copy_cstr(dst.subtitle, sizeof(dst.subtitle), subtitle);
     copy_cstr(dst.detail, sizeof(dst.detail), detail);
+    return step_idx;
+}
+
+void automation_traces_update_step(
+    const std::shared_ptr<TraceSession>& session,
+    int step_index,
+    TraceStatus status,
+    uint32_t duration_ms,
+    const char* subtitle,
+    const char* detail) {
+    if (!session || !session->rec || session->committed.load(std::memory_order_acquire)) return;
+    TraceRunRecord* rec = session->rec;
+    if (step_index < 0 || static_cast<uint8_t>(step_index) >= rec->step_count) return;
+
+    TraceStepRecord& dst = rec->steps[step_index];
+    const TraceStatus prev_status = static_cast<TraceStatus>(dst.status);
+    if (prev_status != TraceStatus::FAILED && status == TraceStatus::FAILED) {
+        if (rec->failed_steps < 255) rec->failed_steps++;
+    } else if (prev_status == TraceStatus::FAILED && status != TraceStatus::FAILED) {
+        if (rec->failed_steps > 0) rec->failed_steps--;
+    }
+
+    dst.status = static_cast<uint8_t>(status);
+    dst.duration_ms = duration_ms;
+    if (subtitle != nullptr) {
+        copy_cstr(dst.subtitle, sizeof(dst.subtitle), subtitle);
+    }
+    if (detail != nullptr) {
+        copy_cstr(dst.detail, sizeof(dst.detail), detail);
+    }
 }
 
 void automation_traces_commit(
@@ -404,7 +435,7 @@ TraceJsonString automation_traces_to_json(
         if (t > 0) out.push_back(',');
         out.push_back('{');
 
-        char run_id_buf[72];
+        char run_id_buf[80];
         std::snprintf(run_id_buf, sizeof(run_id_buf), "esp_%lu_%s",
                       static_cast<unsigned long>(rec.seq_id), rec.rule_id);
         append_kv_str(out, "run_id", run_id_buf, false);
@@ -433,8 +464,11 @@ TraceJsonString automation_traces_to_json(
         // Context snapshot
         out += ",\"context\":{\"executed_on\":\"device\"";
         if (rec.vbat_mv > 0) {
-            char vbuf[16];
-            std::snprintf(vbuf, sizeof(vbuf), "%.2f", static_cast<double>(rec.vbat_mv) / 1000.0);
+            const uint32_t centivolts = (static_cast<uint32_t>(rec.vbat_mv) + 5U) / 10U;
+            char vbuf[24];
+            std::snprintf(vbuf, sizeof(vbuf), "%lu.%02lu",
+                          static_cast<unsigned long>(centivolts / 100U),
+                          static_cast<unsigned long>(centivolts % 100U));
             append_kv_str(out, "voltage", vbuf, true);
         }
         if (rec.wifi_known) {
