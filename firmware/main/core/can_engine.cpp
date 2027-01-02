@@ -415,6 +415,32 @@ void rtc_crash_record_event(const char* event_name) {
     }
 }
 
+struct TwdtCaptureCtx {
+    char*  buf;
+    size_t cap;
+    size_t len;
+    bool   saw_entry;
+};
+
+static void twdt_capture_msg_cb(void* opaque, const char* msg) {
+    auto* ctx = static_cast<TwdtCaptureCtx*>(opaque);
+    if (!ctx || !ctx->buf || ctx->cap == 0 || !msg) return;
+    if (strcmp(msg, "\n - ") == 0) {
+        if (ctx->saw_entry && ctx->len + 2 < ctx->cap) {
+            ctx->buf[ctx->len++] = ',';
+            ctx->buf[ctx->len++] = ' ';
+        }
+        ctx->saw_entry = true;
+        ctx->buf[ctx->len] = '\0';
+        return;
+    }
+    if (!ctx->saw_entry) return;
+    while (*msg != '\0' && ctx->len + 1 < ctx->cap) {
+        ctx->buf[ctx->len++] = *msg++;
+    }
+    ctx->buf[ctx->len] = '\0';
+}
+
 extern "C" void esp_task_wdt_isr_user_handler(void) {
     s_rtc_crash.magic = RTC_CRASH_MAGIC;
     s_rtc_crash.twdt_triggered = 1;
@@ -429,6 +455,13 @@ extern "C" void esp_task_wdt_isr_user_handler(void) {
         copy_rtc_str(s_rtc_crash.cpu1_task, pcTaskGetName(t1), sizeof(s_rtc_crash.cpu1_task));
     }
 #endif
+    s_rtc_crash.twdt_tasks[0] = '\0';
+    s_rtc_crash.twdt_cpus_fail = 0;
+    int cpus_fail = 0;
+    TwdtCaptureCtx cap = { s_rtc_crash.twdt_tasks, sizeof(s_rtc_crash.twdt_tasks), 0, false };
+    if (esp_task_wdt_print_triggered_tasks(twdt_capture_msg_cb, &cap, &cpus_fail) == ESP_OK) {
+        s_rtc_crash.twdt_cpus_fail = static_cast<uint8_t>(cpus_fail & 0xFF);
+    }
 }
 
 static void crash_diag_shutdown_handler(void) {
@@ -472,6 +505,8 @@ void init_crash_diagnostics(void) {
             cJSON_AddNumberToObject(root, "can1_rx_overflow", s_rtc_crash.can1_rx_overflow);
             cJSON_AddStringToObject(root, "cpu0_task", s_rtc_crash.cpu0_task);
             cJSON_AddStringToObject(root, "cpu1_task", s_rtc_crash.cpu1_task);
+            cJSON_AddStringToObject(root, "twdt_tasks", s_rtc_crash.twdt_tasks);
+            cJSON_AddNumberToObject(root, "twdt_cpus_fail", s_rtc_crash.twdt_cpus_fail);
             cJSON_AddStringToObject(root, "last_event", s_rtc_crash.last_event);
             char id_str[16];
             snprintf(id_str, sizeof(id_str), "0x%03lX", (unsigned long)s_rtc_crash.can_id);
@@ -492,17 +527,20 @@ void init_crash_diagnostics(void) {
                 if (f) {
                     fwrite(json_str, 1, strlen(json_str), f);
                     fclose(f);
-                    ESP_LOGW(TAG, "Persisted abnormal reset diagnostics (%s, uptime=%lus, event=%s, cpu0=%s, cpu1=%s)",
+                    ESP_LOGW(TAG, "Persisted abnormal reset diagnostics (%s, uptime=%lus, event=%s, cpu0=%s, cpu1=%s, twdt=[%s])",
                              diag_reset_reason_str(reason), (unsigned long)s_rtc_crash.uptime_sec,
-                             s_rtc_crash.last_event, s_rtc_crash.cpu0_task, s_rtc_crash.cpu1_task);
+                             s_rtc_crash.last_event, s_rtc_crash.cpu0_task, s_rtc_crash.cpu1_task,
+                             s_rtc_crash.twdt_tasks);
                 }
                 cJSON_free(json_str);
             }
             cJSON_Delete(root);
         }
         s_rtc_crash.twdt_triggered = 0;
+        s_rtc_crash.twdt_cpus_fail = 0;
         s_rtc_crash.cpu0_task[0] = '\0';
         s_rtc_crash.cpu1_task[0] = '\0';
+        s_rtc_crash.twdt_tasks[0] = '\0';
         rtc_crash_record_event("boot_diag_saved");
     } else {
         if (!valid_rtc || reason == ESP_RST_POWERON) {
@@ -510,8 +548,10 @@ void init_crash_diagnostics(void) {
             s_rtc_crash.magic = RTC_CRASH_MAGIC;
         } else {
             s_rtc_crash.twdt_triggered = 0;
+            s_rtc_crash.twdt_cpus_fail = 0;
             s_rtc_crash.cpu0_task[0] = '\0';
             s_rtc_crash.cpu1_task[0] = '\0';
+            s_rtc_crash.twdt_tasks[0] = '\0';
         }
         rtc_crash_record_event(reason == ESP_RST_SW ? "boot_sw" : "boot_poweron");
     }

@@ -236,7 +236,7 @@ export function buildFallbackRemoteCatalog(): CatalogSummaryEntity[] {
     },
     {
       id: 'remote_charging_tmu',
-      name: 'Remote Charging',
+      name: 'Charging',
       category: 'Charging',
       domain: 'switch',
       controllable: true,

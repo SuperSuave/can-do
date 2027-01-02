@@ -2420,15 +2420,18 @@ static esp_err_t api_ota_handler(httpd_req_t *req) {
             if (total_len > 0) {
                 g_ota_state.progress_pct = static_cast<int>((static_cast<uint64_t>(written_total) * 100ULL) / total_len);
             }
+            vTaskDelay(1); // Keep IDLE0 fed across sustained flash writes
         }
 
         if (esp_ota_end(update_handle) == ESP_OK && esp_ota_set_boot_partition(update_partition) == ESP_OK) {
             g_ota_state.progress_pct = 100;
             g_ota_state.success = true;
+            rtc_crash_record_event("ota_ok");
             return send_reboot_json_response(req, "{\"status\":\"success\",\"message\":\"Firmware flashed. Rebooting...\"}");
         }
     }
 
+    rtc_crash_record_event("ota_fail");
     g_ota_state.set_error("OTA flash failed");
     httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "OTA flash failed");
     return ESP_OK;
@@ -2440,6 +2443,7 @@ static void run_cloud_ota(const std::string &download_url) {
     g_ota_state.bytes_read = 0;
     g_ota_state.success = false;
     g_ota_state.set_error("");
+    power_mgr_request_active(30000U); // Exit Standby (80 MHz DFS / Wi-Fi modem sleep) immediately for Cloud OTA
     rtc_crash_record_event("cloud_ota_start");
 
     ESP_LOGI(TAG, "Starting Direct Cloud OTA Pull from: %s", download_url.c_str());
@@ -2578,6 +2582,7 @@ static void run_cloud_ota(const std::string &download_url) {
                             if (pct > 100) pct = 100;
                             g_ota_state.progress_pct = pct;
                         }
+                        vTaskDelay(1); // Keep IDLE0 fed across sustained TLS + flash writes
                     } else if (data_read == 0) {
                         // End of stream
                         break;
@@ -2607,6 +2612,7 @@ static void run_cloud_ota(const std::string &download_url) {
     }
 
     if (flash_succeeded) {
+        rtc_crash_record_event("cloud_ota_ok");
         ESP_LOGI(TAG, "Direct Cloud OTA Succeeded! Total bytes: %d. Rebooting...", binary_file_length);
         g_ota_state.progress_pct = 100;
         g_ota_state.success = true;
@@ -2616,6 +2622,7 @@ static void run_cloud_ota(const std::string &download_url) {
         return;
     }
 
+    rtc_crash_record_event("cloud_ota_fail");
     ESP_LOGE(TAG, "Direct Cloud OTA Failed or incomplete");
     char err_buf[128];
     snprintf(err_buf, sizeof(err_buf), "OTA incomplete or corrupted (bytes: %d)", binary_file_length);
@@ -3454,6 +3461,8 @@ static esp_err_t api_system_status_handler(httpd_req_t *req) {
         cJSON_AddNumberToObject(cj_crash, "last_abnormal_reset_reason", crash->last_abnormal_reset_reason);
         cJSON_AddStringToObject(cj_crash, "cpu0_task", crash->cpu0_task);
         cJSON_AddStringToObject(cj_crash, "cpu1_task", crash->cpu1_task);
+        cJSON_AddStringToObject(cj_crash, "twdt_tasks", crash->twdt_tasks);
+        cJSON_AddNumberToObject(cj_crash, "twdt_cpus_fail", crash->twdt_cpus_fail);
         cJSON_AddStringToObject(cj_crash, "last_event", crash->last_event);
         cJSON_AddItemToObject(root, "last_crash", cj_crash);
     }
@@ -4723,6 +4732,34 @@ static esp_err_t api_can_bus_probe_get_handler(httpd_req_t *req) {
 
     cJSON_AddItemToObject(root, "can0", build_port_probe(CAN_BUS_0, topo.can0, can0_online, can0_fd));
     cJSON_AddItemToObject(root, "can1", build_port_probe(CAN_BUS_1, topo.can1, can1_online, can1_fd));
+
+    track_popup_status_t popup_st = {};
+    track_popup_get_status(&popup_st);
+    const char *outcome_str = "none";
+    switch (popup_st.outcome) {
+        case TRACK_POPUP_OUTCOME_PENDING:         outcome_str = "pending"; break;
+        case TRACK_POPUP_OUTCOME_ACK:             outcome_str = "ack"; break;
+        case TRACK_POPUP_OUTCOME_TRIGGER_TIMEOUT: outcome_str = "trigger_timeout"; break;
+        case TRACK_POPUP_OUTCOME_ISOTP_FAILED:    outcome_str = "isotp_failed"; break;
+        default:                                  outcome_str = "none"; break;
+    }
+    cJSON *pstat = cJSON_CreateObject();
+    cJSON_AddNumberToObject(pstat, "seq", static_cast<double>(popup_st.seq));
+    cJSON_AddStringToObject(pstat, "outcome", outcome_str);
+    cJSON_AddBoolToObject(pstat, "cluster_ack", popup_st.cluster_ack);
+    cJSON_AddBoolToObject(pstat, "hud_ack", popup_st.hud_ack);
+    if (popup_st.cluster_tx_id != 0U) {
+        char tx_hex[16];
+        snprintf(tx_hex, sizeof(tx_hex), "0x%03X", static_cast<unsigned>(popup_st.cluster_tx_id));
+        cJSON_AddStringToObject(pstat, "cluster_tx_id", tx_hex);
+    }
+    if (popup_st.cluster_fc_id != 0U) {
+        char fc_hex[16];
+        snprintf(fc_hex, sizeof(fc_hex), "0x%03X", static_cast<unsigned>(popup_st.cluster_fc_id));
+        cJSON_AddStringToObject(pstat, "cluster_fc_id", fc_hex);
+    }
+    cJSON_AddItemToObject(root, "popup_status", pstat);
+
     return send_cjson_response(req, root);
 }
 
@@ -4857,7 +4894,11 @@ static esp_err_t api_notify_handler(httpd_req_t *req) {
 
     httpd_resp_set_type(req, "application/json");
     if (sent) {
-        httpd_resp_sendstr(req, "{\"status\":\"ok\",\"message\":\"Notification queued for cluster\"}");
+        char resp[128];
+        snprintf(resp, sizeof(resp),
+                 "{\"status\":\"ok\",\"seq\":%lu,\"message\":\"Notification queued for cluster\"}",
+                 static_cast<unsigned long>(track_popup_get_last_queued_seq()));
+        httpd_resp_sendstr(req, resp);
         return ESP_OK;
     } else {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to queue notification");

@@ -85,6 +85,7 @@ typedef struct {
     uint8_t hud_subtitle[TRACK_POPUP_HUD_SUBTITLE_BYTES];
     uint8_t beep_count;
     uint32_t hold_ms;
+    uint32_t seq;
 } track_popup_request_t;
 
 typedef struct {
@@ -277,11 +278,33 @@ typedef struct {
     popup_send_stage_t stage;
     bool any_succeeded;
     bool cluster_succeeded;
+    bool hud_succeeded;
 } sending_ctx_t;
 
 static track_popup_t popup;
 static trigger_ctx_t trigger_ctx;  // owned by TRIGGER state
 static sending_ctx_t sending_ctx;  // owned by SENDING state
+
+// Lock-free delivery status for active wiring verification (zero heap usage)
+static _Atomic uint32_t s_popup_next_seq = 0U;
+static _Atomic uint32_t s_popup_last_queued_seq = 0U;
+static _Atomic uint32_t s_popup_last_done_seq = 0U;
+static _Atomic uint8_t s_popup_last_outcome = (uint8_t)TRACK_POPUP_OUTCOME_NONE;
+static _Atomic bool s_popup_last_cluster_ack = false;
+static _Atomic bool s_popup_last_hud_ack = false;
+static _Atomic uint16_t s_popup_last_tx_id = 0U;
+static _Atomic uint16_t s_popup_last_fc_id = 0U;
+
+static void record_popup_outcome(uint32_t seq, track_popup_outcome_t outcome,
+                                 bool cluster_ack, bool hud_ack,
+                                 uint16_t tx_id, uint16_t fc_id) {
+    atomic_store_explicit(&s_popup_last_outcome, (uint8_t)outcome, memory_order_relaxed);
+    atomic_store_explicit(&s_popup_last_cluster_ack, cluster_ack, memory_order_relaxed);
+    atomic_store_explicit(&s_popup_last_hud_ack, hud_ack, memory_order_relaxed);
+    atomic_store_explicit(&s_popup_last_tx_id, tx_id, memory_order_relaxed);
+    atomic_store_explicit(&s_popup_last_fc_id, fc_id, memory_order_relaxed);
+    atomic_store_explicit(&s_popup_last_done_seq, seq, memory_order_release);
+}
 
 // Live HUD telemetry observed on M-CAN (0x660 status + 0x661 mode)
 static _Atomic int64_t s_hud_660_seen_us = 0;
@@ -835,6 +858,11 @@ static void trigger_tick(sm_t *sm) {
     } else if (sm_now(sm) - trigger_ctx.requested_at_us
                     >= TRACK_POPUP_TRIGGER_TIMEOUT_US) {
         ESP_LOGW(TAG, "timed out waiting for 0x4CE trigger frames");
+        record_popup_outcome(service->pending_request.seq,
+                             TRACK_POPUP_OUTCOME_TRIGGER_TIMEOUT,
+                             false, false,
+                             service->active_transport.tx_id,
+                             service->active_transport.flow_control_id);
         sm_transition(sm, &S_IDLE);
     }
 }
@@ -934,6 +962,15 @@ static bool start_hud_mirror_transfer(track_popup_t *service) {
 }
 
 static void finish_sending(sm_t *sm) {
+    track_popup_t *service = owner(sm);
+    record_popup_outcome(
+        service->pending_request.seq,
+        sending_ctx.any_succeeded ? TRACK_POPUP_OUTCOME_ACK
+                                  : TRACK_POPUP_OUTCOME_ISOTP_FAILED,
+        sending_ctx.cluster_succeeded,
+        sending_ctx.hud_succeeded,
+        service->active_transport.tx_id,
+        service->active_transport.flow_control_id);
     if (sending_ctx.any_succeeded) {
         sm_transition(sm, &S_HOLD);
     } else {
@@ -1002,6 +1039,7 @@ static void sending_tick(sm_t *sm) {
     if (result == ISOTP_TX_RESULT_SUCCESS) {
         sending_ctx.any_succeeded = true;
         if (sending_ctx.stage == SEND_STAGE_HUD_2LINE) {
+            sending_ctx.hud_succeeded = true;
             ESP_LOGI(TAG, "2-line HUD ISO-TP (0x684) transfer complete (OpState=0x%02X)",
                      (unsigned)(service->active_media_type >> 1U));
         } else if (sending_ctx.stage == SEND_STAGE_CLUSTER) {
@@ -1009,6 +1047,7 @@ static void sending_tick(sm_t *sm) {
             ESP_LOGI(TAG, "Cluster ISO-TP (0x%03X) transfer complete",
                      service->active_transport.tx_id);
         } else if (sending_ctx.stage == SEND_STAGE_HUD_MIRROR) {
+            sending_ctx.hud_succeeded = true;
             ESP_LOGI(TAG, "Mirrored HUD ISO-TP (0x%03X) transfer complete",
                      service->active_transport.hud_tx_id);
         }
@@ -1118,6 +1157,35 @@ bool track_popup_hud_is_available(void) {
     return hud_is_av_available_at(esp_timer_get_time());
 }
 
+uint32_t track_popup_get_last_queued_seq(void) {
+    return atomic_load_explicit(&s_popup_last_queued_seq, memory_order_acquire);
+}
+
+void track_popup_get_status(track_popup_status_t *out_status) {
+    if (out_status == NULL) {
+        return;
+    }
+    memset(out_status, 0, sizeof(*out_status));
+    uint32_t queued = atomic_load_explicit(&s_popup_last_queued_seq, memory_order_acquire);
+    uint32_t done = atomic_load_explicit(&s_popup_last_done_seq, memory_order_acquire);
+    if (queued == 0U) {
+        out_status->outcome = TRACK_POPUP_OUTCOME_NONE;
+        return;
+    }
+    if (done < queued) {
+        out_status->seq = queued;
+        out_status->outcome = TRACK_POPUP_OUTCOME_PENDING;
+        return;
+    }
+    out_status->seq = done;
+    out_status->outcome = (track_popup_outcome_t)atomic_load_explicit(
+        &s_popup_last_outcome, memory_order_relaxed);
+    out_status->cluster_ack = atomic_load_explicit(&s_popup_last_cluster_ack, memory_order_relaxed);
+    out_status->hud_ack = atomic_load_explicit(&s_popup_last_hud_ack, memory_order_relaxed);
+    out_status->cluster_tx_id = atomic_load_explicit(&s_popup_last_tx_id, memory_order_relaxed);
+    out_status->cluster_fc_id = atomic_load_explicit(&s_popup_last_fc_id, memory_order_relaxed);
+}
+
 void track_popup_init(void) {
     memset(&popup, 0, sizeof(popup));
     popup.active_transport = media_transports[MEDIA_TRANSPORT_APPS];
@@ -1224,14 +1292,20 @@ static bool queue_popup_2line(const char *prefix, const char *title_utf8,
     if (popup.queue == NULL) {
         return false;
     }
+    uint32_t seq = atomic_fetch_add_explicit(&s_popup_next_seq, 1U, memory_order_relaxed) + 1U;
     track_popup_request_t request = {
         .beep_count = beep_count,
         .hold_ms = normalize_hold_ms(hold_ms),
+        .seq = seq,
     };
     if (!encode_popup_text(prefix, title_utf8, subtitle_utf8, &request)) {
         return false;
     }
-    return xQueueSend(popup.queue, &request, 0) == pdTRUE;
+    if (xQueueSend(popup.queue, &request, 0) == pdTRUE) {
+        atomic_store_explicit(&s_popup_last_queued_seq, seq, memory_order_release);
+        return true;
+    }
+    return false;
 }
 
 bool track_popup_show(const char *utf8_text) {

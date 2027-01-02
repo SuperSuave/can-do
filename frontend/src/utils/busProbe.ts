@@ -17,11 +17,37 @@ export interface BusProbePortData {
   recent_ids?: string[];
 }
 
+export type BusProbePopupOutcome =
+  | 'none'
+  | 'pending'
+  | 'ack'
+  | 'trigger_timeout'
+  | 'isotp_failed';
+
+export interface BusProbePopupStatus {
+  seq?: number;
+  outcome?: BusProbePopupOutcome;
+  cluster_ack?: boolean;
+  hud_ack?: boolean;
+  cluster_tx_id?: string;
+  cluster_fc_id?: string;
+}
+
 export interface BusProbeResponse {
   window_ms?: number;
   mitm_bridge_enabled?: boolean;
   can0?: BusProbePortData;
   can1?: BusProbePortData;
+  popup_status?: BusProbePopupStatus;
+}
+
+export interface WiringToastPlan {
+  shouldSend: boolean;
+  title: string;
+  subtitle: string;
+  mcanMatched: boolean;
+  icanAssigned: boolean;
+  icanMatched: boolean;
 }
 
 export type PortVerificationStatus =
@@ -103,9 +129,19 @@ export function buildCatalogBusIdIndex(catalog?: Catalog | null): CatalogBusIdIn
     }
     for (const b of effectiveTx) {
       addId(b, actionId);
-      for (const opt of cmd.options || []) {
-        for (const step of opt.steps || []) {
-          addId(b, step.can_id ?? step.action_can_id);
+    }
+    for (const opt of cmd.options || []) {
+      for (const step of opt.steps || []) {
+        const stepId = step.can_id ?? step.action_can_id;
+        if (!stepId) continue;
+        // Multi-bus commands (e.g. remote_charging_tmu on I-CAN) may include
+        // companion M-CAN wake frames explicitly tagged with bus: 0.
+        if ((step as { bus?: number }).bus === 0) {
+          addId('m_can', stepId);
+        } else {
+          for (const b of effectiveTx) {
+            addId(b, stepId);
+          }
         }
       }
     }
@@ -351,5 +387,61 @@ export function evaluateBusProbeResponse(
     windowMs: probe.window_ms ?? 5000,
     can0: evaluateBusProbePort(0, topology.can0, probe.can0, index),
     can1: evaluateBusProbePort(1, topology.can1, probe.can1, index),
+  };
+}
+
+/**
+ * Determines whether to send an active M-CAN cluster toast + chime after
+ * passive bus probing, and chooses the confirmation copy based on M-CAN / I-CAN
+ * verification status.
+ */
+export function planWiringToastVerification(
+  report: BusWiringVerificationReport
+): WiringToastPlan {
+  const ports = [report.can0, report.can1];
+  const mcanMatched = ports.some(p => p.assignedBus === 'm_can' && p.status === 'match');
+  const icanAssigned = ports.some(p => p.assignedBus === 'i_can');
+  const icanMatched = ports.some(p => p.assignedBus === 'i_can' && p.status === 'match');
+
+  if (!mcanMatched) {
+    return {
+      shouldSend: false,
+      title: '',
+      subtitle: '',
+      mcanMatched,
+      icanAssigned,
+      icanMatched,
+    };
+  }
+
+  if (icanAssigned && icanMatched) {
+    return {
+      shouldSend: true,
+      title: 'CAN Do Connected',
+      subtitle: 'M-CAN & I-CAN OK',
+      mcanMatched,
+      icanAssigned,
+      icanMatched,
+    };
+  }
+
+  if (icanAssigned && !icanMatched) {
+    return {
+      shouldSend: true,
+      title: 'M-CAN Verified',
+      subtitle: 'Check I-CAN wiring',
+      mcanMatched,
+      icanAssigned,
+      icanMatched,
+    };
+  }
+
+  return {
+    shouldSend: true,
+    title: 'CAN Do Connected',
+    subtitle: 'M-CAN Verified',
+    mcanMatched,
+    icanAssigned,
+    icanMatched,
   };
 }

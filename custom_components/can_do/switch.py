@@ -89,6 +89,43 @@ class CanDoSwitchEntity(CanDoEntity, SwitchEntity):
     @property
     def is_on(self) -> bool:
         """Return True if switch is on."""
+        # Charging control switch: derive live state from cond_charging / 0x326 (BMS_06_100ms_1)
+        # rather than transient 0x39B command bursts, while preserving optimistic HA toggle feedback.
+        if self.entity_id_str == "remote_charging_tmu":
+            if self.coordinator.prefer_direct_state(
+                self.entity_id_str, ("0x326", "cond_charging")
+            ):
+                opt_val = self.coordinator.get_can_state(self.entity_id_str)
+                if isinstance(opt_val, bool):
+                    return opt_val
+                if isinstance(opt_val, (int, float)):
+                    return bool(opt_val != 0)
+                if isinstance(opt_val, str):
+                    ds = opt_val.strip().upper()
+                    if is_off_option_label(opt_val) or ds in ("FALSE", "0"):
+                        return False
+                    if is_on_option_label(opt_val) or ds in ("TRUE", "1"):
+                        return True
+
+            if self.coordinator.prefer_direct_state("cond_charging", "0x326"):
+                chg_state = self.coordinator.get_can_state("cond_charging")
+                if isinstance(chg_state, bool):
+                    return chg_state
+                if isinstance(chg_state, (int, float)):
+                    return bool(chg_state != 0)
+                if isinstance(chg_state, str):
+                    cs = chg_state.strip().lower()
+                    if "not charging" in cs or "disconnected" in cs or is_off_option_label(chg_state):
+                        return False
+                    if "charging" in cs or is_on_option_label(chg_state):
+                        return True
+
+            p_326 = self.coordinator.get_can_payload("0x326")
+            if p_326 and len(p_326) >= 5:
+                return (p_326[4] & 0x03) == 0x01
+
+            return self._is_on
+
         # 1. Direct entity string/boolean/numeric state from coordinator (only when newer than raw CAN or no raw frame cached)
         direct_str = (
             self.coordinator.get_can_state(self.entity_id_str)

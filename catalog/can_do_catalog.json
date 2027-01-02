@@ -2811,7 +2811,7 @@
         "bus": 0,
         "rx_buses": [
           "m_can",
-          "c_can"
+          "i_can"
         ],
         "type": "can_rx",
         "state_can_id": "0x411"
@@ -2824,7 +2824,7 @@
         "name": "Electroniq Buttons Community / SuaveEV",
         "github": "supersuave",
         "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 US Kia EV6 M-CAN (ICU_02_200ms 0x411, Bus 0 M-CAN & Bus 1 C-CAN): DRV_Seat_Belt at Byte D6[3:2] (mask 0x0C: 0x00=Unbuckled, 0x04=Buckled, 2/3=Err/Inv). Note: ICU defaults front buckles to 0x04 while ignition/ACU is off."
+        "notes": "Live-confirmed on 2023 US Kia EV6 M-CAN (ICU_02_200ms 0x411, Bus 0 M-CAN & Bus 1 I-CAN): DRV_Seat_Belt at Byte D6[3:2] (mask 0x0C: 0x00=Unbuckled, 0x04=Buckled, 2/3=Err/Inv). Note: ICU defaults front buckles to 0x04 while ignition/ACU is off."
       },
       "options": [
         {
@@ -2861,7 +2861,7 @@
         "bus": 0,
         "rx_buses": [
           "m_can",
-          "c_can"
+          "i_can"
         ],
         "type": "can_rx",
         "state_can_id": "0x411"
@@ -2874,7 +2874,7 @@
         "name": "Electroniq Buttons Community / SuaveEV",
         "github": "supersuave",
         "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 US Kia EV6 M-CAN (ICU_02_200ms 0x411, Bus 0 M-CAN & Bus 1 C-CAN): PAS_Seat_Belt at Byte D5[5:4] (mask 0x30: 0x00=Unbuckled, 0x10=Buckled, 2/3=Err/Inv). Note: ICU defaults front buckles to 0x10 while ignition/ACU is off."
+        "notes": "Live-confirmed on 2023 US Kia EV6 M-CAN (ICU_02_200ms 0x411, Bus 0 M-CAN & Bus 1 I-CAN): PAS_Seat_Belt at Byte D5[5:4] (mask 0x30: 0x00=Unbuckled, 0x10=Buckled, 2/3=Err/Inv). Note: ICU defaults front buckles to 0x10 while ignition/ACU is off."
       },
       "options": [
         {
@@ -2911,7 +2911,7 @@
         "bus": 0,
         "rx_buses": [
           "m_can",
-          "c_can"
+          "i_can"
         ],
         "type": "can_rx",
         "state_can_id": "0x411"
@@ -2923,7 +2923,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Decoded from E-GMP ICU_02_200ms (0x411, Bus 0 M-CAN & Bus 1 C-CAN): C_RLSeatBeltSw / Warn_RrLftStBltSwSta at Byte D7[7:6] (mask 0xC0: 0x00=Unbuckled, 0x40=Buckled, 2/3=Err/Inv). Pending live unbuckled transition verification (captured EV6 logs showed D7=0x44 with rear child seats buckled)."
+        "notes": "Decoded from E-GMP ICU_02_200ms (0x411, Bus 0 M-CAN & Bus 1 I-CAN): C_RLSeatBeltSw / Warn_RrLftStBltSwSta at Byte D7[7:6] (mask 0xC0: 0x00=Unbuckled, 0x40=Buckled, 2/3=Err/Inv). Pending live unbuckled transition verification (captured EV6 logs showed D7=0x44 with rear child seats buckled)."
       },
       "options": [
         {
@@ -2960,7 +2960,7 @@
         "bus": 0,
         "rx_buses": [
           "m_can",
-          "c_can"
+          "i_can"
         ],
         "type": "can_rx",
         "state_can_id": "0x411"
@@ -2972,7 +2972,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Decoded from E-GMP ICU_02_200ms (0x411, Bus 0 M-CAN & Bus 1 C-CAN): C_RCSeatBeltSw / Warn_RrCtrStBltSwSta at Byte D7[3:2] (mask 0x0C: 0x00=Unbuckled, 0x04=Buckled, 2/3=Err/Inv). Pending live unbuckled transition verification (captured EV6 logs showed D7=0x44 with rear child seats buckled)."
+        "notes": "Decoded from E-GMP ICU_02_200ms (0x411, Bus 0 M-CAN & Bus 1 I-CAN): C_RCSeatBeltSw / Warn_RrCtrStBltSwSta at Byte D7[3:2] (mask 0x0C: 0x00=Unbuckled, 0x04=Buckled, 2/3=Err/Inv). Pending live unbuckled transition verification (captured EV6 logs showed D7=0x44 with rear child seats buckled)."
       },
       "options": [
         {
@@ -3009,7 +3009,7 @@
         "bus": 0,
         "rx_buses": [
           "m_can",
-          "c_can"
+          "i_can"
         ],
         "type": "can_rx",
         "state_can_id": "0x411"
@@ -3021,7 +3021,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Decoded from E-GMP ICU_02_200ms (0x411, Bus 0 M-CAN & Bus 1 C-CAN): C_RRSeatBeltSw / Warn_RrRtStBltSwSta at Byte D8[3:2] (mask 0x0C: 0x00=Unbuckled, 0x04=Buckled, 2/3=Err/Inv). Pending live unbuckled transition verification (captured EV6 logs showed D8=0x04 with rear child seats buckled)."
+        "notes": "Decoded from E-GMP ICU_02_200ms (0x411, Bus 0 M-CAN & Bus 1 I-CAN): C_RRSeatBeltSw / Warn_RrRtStBltSwSta at Byte D8[3:2] (mask 0x0C: 0x00=Unbuckled, 0x04=Buckled, 2/3=Err/Inv). Pending live unbuckled transition verification (captured EV6 logs showed D8=0x04 with rear child seats buckled)."
       },
       "options": [
         {
@@ -3059,7 +3059,7 @@
         "bus": 0,
         "rx_buses": [
           "m_can",
-          "c_can"
+          "i_can"
         ],
         "type": "can_rx",
         "state_can_id": "0x48B"
@@ -3072,7 +3072,7 @@
         "name": "SuaveEV",
         "github": "supersuave",
         "tested_vehicle": "Kia EV6 GT-Line (US)",
-        "notes": "Live-confirmed on 2023 US Kia EV6 M-CAN & verified via HKMC CanCsm.get_CR_Wcs_ClassStat(): ODS_01_1000ms_1 (0x48B, Bus 0 M-CAN & Bus 1 C-CAN, DLC 8) Byte D5[7:0] (CR_Wcs_ClassStat). D5=0x02 is Occupied; D5=0x01 is Unoccupied/Empty (0x04 for 1 frame at ignition-on init). Active while ignition is on."
+        "notes": "Live-confirmed on 2023 US Kia EV6 M-CAN & verified via HKMC CanCsm.get_CR_Wcs_ClassStat(): ODS_01_1000ms_1 (0x48B, Bus 0 M-CAN & Bus 1 I-CAN, DLC 8) Byte D5[7:0] (CR_Wcs_ClassStat). D5=0x02 is Occupied; D5=0x01 is Unoccupied/Empty (0x04 for 1 frame at ignition-on init). Active while ignition is on."
       },
       "options": [
         {
@@ -3110,7 +3110,7 @@
         "bus": 0,
         "rx_buses": [
           "m_can",
-          "c_can"
+          "i_can"
         ],
         "type": "can_rx",
         "state_can_id": "0x411"
@@ -3122,7 +3122,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Decoded from E-GMP ICU_02_200ms (0x411, Bus 0 M-CAN & Bus 1 C-CAN): Warn_PassStOccSta at Byte D6[7:6] (mask 0xC0: 0x40=Occupied, 0x00=Unoccupied). Note: US EV6 uses ODS weight sensor 0x48B (passenger_ods_occupancy) and keeps 0x411 D6[7:6]=0x00; this signal applies on SBR-mat equipped markets/trims."
+        "notes": "Decoded from E-GMP ICU_02_200ms (0x411, Bus 0 M-CAN & Bus 1 I-CAN): Warn_PassStOccSta at Byte D6[7:6] (mask 0xC0: 0x40=Occupied, 0x00=Unoccupied). Note: US EV6 uses ODS weight sensor 0x48B (passenger_ods_occupancy) and keeps 0x411 D6[7:6]=0x00; this signal applies on SBR-mat equipped markets/trims."
       },
       "options": [
         {
@@ -3160,7 +3160,7 @@
         "bus": 0,
         "rx_buses": [
           "m_can",
-          "c_can"
+          "i_can"
         ],
         "type": "can_rx",
         "state_can_id": "0x412"
@@ -3172,7 +3172,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Decoded from E-GMP ICU_03_200ms (0x412, Bus 0 M-CAN & Bus 1 C-CAN): Warn_DrvStOccSta at Byte D3[4:2] (mask 0x1C: 0x04=Occupied, 0x00=Unoccupied). Note: US 2023 Kia EV6 does not populate D3[4:2] (remains 0x00 even while driving); applies on trims/markets equipped with a driver occupancy mat."
+        "notes": "Decoded from E-GMP ICU_03_200ms (0x412, Bus 0 M-CAN & Bus 1 I-CAN): Warn_DrvStOccSta at Byte D3[4:2] (mask 0x1C: 0x04=Occupied, 0x00=Unoccupied). Note: US 2023 Kia EV6 does not populate D3[4:2] (remains 0x00 even while driving); applies on trims/markets equipped with a driver occupancy mat."
       },
       "options": [
         {
@@ -3210,7 +3210,7 @@
         "bus": 0,
         "rx_buses": [
           "m_can",
-          "c_can"
+          "i_can"
         ],
         "type": "can_rx",
         "state_can_id": "0x418"
@@ -3222,7 +3222,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Decoded from E-GMP ICU_08_200ms (0x418, Bus 0 M-CAN & Bus 1 C-CAN, DLC 8): Warn_RrLftSBRMATSwSta at Byte D3[3:2] (mask 0x0C: 0x04=Occupied, 0x00=Unoccupied). Pending live verification on M-CAN (US EV6 logs showed D3=0x00 even with rear child seats installed)."
+        "notes": "Decoded from E-GMP ICU_08_200ms (0x418, Bus 0 M-CAN & Bus 1 I-CAN, DLC 8): Warn_RrLftSBRMATSwSta at Byte D3[3:2] (mask 0x0C: 0x04=Occupied, 0x00=Unoccupied). Pending live verification on M-CAN (US EV6 logs showed D3=0x00 even with rear child seats installed)."
       },
       "options": [
         {
@@ -3260,7 +3260,7 @@
         "bus": 0,
         "rx_buses": [
           "m_can",
-          "c_can"
+          "i_can"
         ],
         "type": "can_rx",
         "state_can_id": "0x418"
@@ -3272,7 +3272,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Decoded from E-GMP ICU_08_200ms (0x418, Bus 0 M-CAN & Bus 1 C-CAN, DLC 8): Warn_RrRhtSBRMATSwSta at Byte D3[5:4] (mask 0x30: 0x10=Occupied, 0x00=Unoccupied). Pending live verification on M-CAN (US EV6 logs showed D3=0x00 even with rear child seats installed)."
+        "notes": "Decoded from E-GMP ICU_08_200ms (0x418, Bus 0 M-CAN & Bus 1 I-CAN, DLC 8): Warn_RrRhtSBRMATSwSta at Byte D3[5:4] (mask 0x30: 0x10=Occupied, 0x00=Unoccupied). Pending live verification on M-CAN (US EV6 logs showed D3=0x00 even with rear child seats installed)."
       },
       "options": [
         {
@@ -3306,9 +3306,9 @@
       ],
       "category": "Doors, Access & Security",
       "network": {
-        "vehicle_bus": "c_can",
+        "vehicle_bus": "i_can",
         "rx_buses": [
-          "c_can"
+          "i_can"
         ],
         "type": "can_rx",
         "state_can_id": "0x20B"
@@ -3320,7 +3320,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Decoded from E-GMP ACU_01_100ms_1 (0x20B, Bus 1 C-CAN FD only, DLC 8): CF_DriBkl_Stat at Byte D5[7:6] (mask 0xC0: 0x00=Unbuckled, 0x40=Buckled, 2/3=Err/Inv). Requires C-CAN connection; M-CAN users should use seatbelts_status (0x411)."
+        "notes": "Decoded from E-GMP ACU_01_100ms_1 (0x20B, Bus 1 I-CAN only, DLC 8): CF_DriBkl_Stat at Byte D5[7:6] (mask 0xC0: 0x00=Unbuckled, 0x40=Buckled, 2/3=Err/Inv). Requires I-CAN connection; M-CAN users should use seatbelts_status (0x411)."
       },
       "options": [
         {
@@ -3354,9 +3354,9 @@
       ],
       "category": "Doors, Access & Security",
       "network": {
-        "vehicle_bus": "c_can",
+        "vehicle_bus": "i_can",
         "rx_buses": [
-          "c_can"
+          "i_can"
         ],
         "type": "can_rx",
         "state_can_id": "0x20B"
@@ -3368,7 +3368,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Decoded from E-GMP ACU_01_100ms_1 (0x20B, Bus 1 C-CAN FD only, DLC 8): CF_PasBkl_Stat at Byte D5[5:4] (mask 0x30: 0x00=Unbuckled, 0x10=Buckled, 2/3=Err/Inv). Requires C-CAN connection; M-CAN users should use passenger_seatbelt_status (0x411)."
+        "notes": "Decoded from E-GMP ACU_01_100ms_1 (0x20B, Bus 1 I-CAN only, DLC 8): CF_PasBkl_Stat at Byte D5[5:4] (mask 0x30: 0x00=Unbuckled, 0x10=Buckled, 2/3=Err/Inv). Requires I-CAN connection; M-CAN users should use passenger_seatbelt_status (0x411)."
       },
       "options": [
         {
@@ -11937,7 +11937,7 @@
     {
       "id": "remote_charging_tmu",
       "ha_metadata": {
-        "name": "Telematics Unit Remote Charging (Experimental)",
+        "name": "Charging",
         "domain": "switch",
         "icon": "mdi:ev-station"
       },
@@ -11953,7 +11953,7 @@
       "contributor": {
         "name": "SuaveEV",
         "github": "supersuave",
-        "notes": "Experimental E-GMP Telematics Unit (TMU_01_200ms / 0x39B) remote charging start/stop on I-CAN paired with M-CAN 0x4F1/0x4DD IG3 wake. Verified from EV6 MICOM FUN_00047f1e + TM_HSCANServiceEV + IG3Checker (1-based bytes): D4[7:6]=CHARGECTR (0x40), D4[5:2]=CF_Tmu_AliveCnt1, D5[1:0]=IMMECHAR_MODE (1), D5[7:2]=IMMECHAR_DATA (SOC%-40, 100%->0xF1), D6[7:6]=CHAR_CANCEL (0x40), D6[1:0]=IG3RLY (0x03), D7[4]=IG3DrvState (0x10). Pending live EV6 confirmation."
+        "notes": "Live-verified E-GMP EV charging start/stop via TMU_01_200ms (0x39B) on I-CAN paired with M-CAN 0x4F1/0x4DD IG3 wake. Verified from EV6 MICOM FUN_00047f1e + TM_HSCANServiceEV + IG3Checker and confirmed live on plugged-in Kia EV6 (1-based bytes): D4[7:6]=CHARGECTR (0x40), D4[5:2]=CF_Tmu_AliveCnt1, D5[1:0]=IMMECHAR_MODE (1), D5[7:2]=IMMECHAR_DATA (SOC%-40, 100%->0xF1), D6[7:6]=CHAR_CANCEL (0x40), D6[1:0]=IG3RLY (0x03), D7[4]=IG3DrvState (0x10)."
       },
       "network": {
         "vehicle_bus": "i_can",

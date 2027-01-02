@@ -2047,6 +2047,87 @@ class TestStateParsingAliasingAndCommands(unittest.TestCase):
         self.assertEqual(coord_auto.active_device_id, "real-ev6")
         self.assertEqual(list(coord_auto.exposed_automations.keys()), ["real_rule"])
 
+    def test_remote_charging_tmu_switch_tracks_charging_state(self):
+        """Charging switch derives live state from 0x326 / cond_charging with optimistic toggle feedback."""
+        cmd = next(
+            c for c in self.coordinator.commands
+            if c.get("id") == "remote_charging_tmu"
+        )
+        self.assertEqual(cmd["ha_metadata"]["name"], "Charging")
+
+        ent = CanDoSwitchEntity(self.coordinator, cmd)
+        ent.async_write_ha_state = MagicMock()
+
+        async def _scenario():
+            await ent.async_added_to_hass()
+
+            # Availability stays True when filter_active_ids=True and only 0x326 is active
+            self.coordinator.filter_active_ids = True
+            self.coordinator.active_can_ids = {"0x326"}
+            self.assertTrue(ent.available)
+            self.coordinator.active_can_ids = set()
+            self.assertFalse(ent.available)
+            self.coordinator.filter_active_ids = False
+
+            # 1. Raw 0x326 (D5 & 0x03 == 0x01 -> Charging)
+            msg_326_on = MagicMock()
+            msg_326_on.topic = "cando/ev6/state/0x326"
+            msg_326_on.payload = "0000000001000000"
+            msg_326_on.retain = False
+            self.coordinator._handle_can_state_message(msg_326_on)
+            self.assertTrue(ent.is_on)
+
+            msg_326_off = MagicMock()
+            msg_326_off.topic = "cando/ev6/state/0x326"
+            msg_326_off.payload = "0000000000000000"
+            msg_326_off.retain = False
+            self.coordinator._handle_can_state_message(msg_326_off)
+            self.assertFalse(ent.is_on)
+
+            # 2. Direct cond_charging state supersedes older 0x326 frame
+            msg_chg_on = MagicMock()
+            msg_chg_on.topic = "cando/ev6/state/cond_charging"
+            msg_chg_on.payload = "Charging In Progress"
+            msg_chg_on.retain = False
+            self.coordinator._handle_can_state_message(msg_chg_on)
+            self.assertTrue(ent.is_on)
+
+            msg_chg_off = MagicMock()
+            msg_chg_off.topic = "cando/ev6/state/cond_charging"
+            msg_chg_off.payload = "Not Charging / Disconnected"
+            msg_chg_off.retain = False
+            self.coordinator._handle_can_state_message(msg_chg_off)
+            self.assertFalse(ent.is_on)
+
+            # 3. Optimistic toggle updates is_on immediately and yields to newer 0x326 or cond_charging update
+            with patch.object(self.coordinator, "async_send_action", new_callable=AsyncMock) as mock_send:
+                await ent.async_turn_on()
+                self.assertTrue(ent.is_on)
+                mock_send.assert_awaited_once()
+                self.assertEqual(mock_send.await_args.args[0], "0x39B")
+                self.assertGreater(len(mock_send.await_args.args[2]), 0)
+
+                # Newer cond_charging update (without raw 0x326) clears optimistic ON state
+                self.coordinator._handle_can_state_message(msg_chg_off)
+                self.assertFalse(ent.is_on)
+
+                mock_send.reset_mock()
+                # Start from charging via 0x326, then toggle off optimistically, then yield to newer 0x326 ON
+                self.coordinator._handle_can_state_message(msg_326_on)
+                self.assertTrue(ent.is_on)
+                await ent.async_turn_off()
+                self.assertFalse(ent.is_on)
+                mock_send.assert_awaited_once()
+                self.assertEqual(mock_send.await_args.args[0], "0x39B")
+
+                self.coordinator._handle_can_state_message(msg_326_off)
+                self.coordinator._handle_can_state_message(msg_326_on)
+                self.assertTrue(ent.is_on)
+
+            await ent.async_will_remove_from_hass()
+
+        _run(_scenario())
+
 
 if __name__ == "__main__":
     unittest.main()

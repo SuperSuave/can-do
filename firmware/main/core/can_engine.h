@@ -76,7 +76,7 @@ void can_engine_set_ble_learn_mode(bool active, uint32_t duration_ms = 30000);
 void can_engine_on_ble_device_event(const std::string& address, const std::string& event, int8_t rssi, const std::string& name = "", bool is_paak = false);
 void can_engine_on_ble_beacon_event(const std::string& uuid, const std::string& event, int8_t rssi, uint16_t major = 0, uint16_t minor = 0, const std::string& mac = "", const std::string& name = "");
 
-#define RTC_CRASH_MAGIC 0xDEADBEE2
+#define RTC_CRASH_MAGIC 0xDEADBEE3
 #define RTC_CAN_STATE_MAGIC 0xCA11D003
 #define RTC_MAX_SAVED_FRAMES 128
 
@@ -185,8 +185,10 @@ struct RtcCrashInfo {
     uint32_t can1_rx_overflow;
     uint8_t  twdt_triggered;
     uint8_t  last_abnormal_reset_reason;
+    uint8_t  twdt_cpus_fail;
     char     cpu0_task[16];
     char     cpu1_task[16];
+    char     twdt_tasks[48];
     char     last_event[32];
 };
 

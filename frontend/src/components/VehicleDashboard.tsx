@@ -2809,7 +2809,7 @@ export const VehicleDashboard: React.FC<VehicleDashboardProps> = ({
           : 'Port';
   const chargePortAriaLabel = !chargePortActionAvail.available
     ? chargePortChargeMode
-      ? 'Remote charging unavailable'
+      ? 'Charging unavailable'
       : 'Charge port unavailable'
     : chargePortChargeMode
       ? chargePortBusy

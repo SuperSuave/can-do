@@ -292,6 +292,7 @@ static bool ota_download_to_psram(const std::string& url,
     }
 
     size_t received = 0;
+    size_t chunks = 0;
     uint32_t last_ws_ms = now_ms();
     while (received < alloc_cap) {
         if (ota_is_abort_requested()) {
@@ -312,6 +313,9 @@ static bool ota_download_to_psram(const std::string& url,
         }
         if (r == 0) break;
         received += static_cast<size_t>(r);
+        if ((++chunks & 3U) == 0U) {
+            vTaskDelay(1); // Keep IDLE0 fed during sustained TLS download bursts
+        }
         const uint32_t ts = now_ms();
         if (content_len > 0 && (ts - last_ws_ms) >= 400U) {
             last_ws_ms = ts;

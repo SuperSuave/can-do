@@ -75,6 +75,19 @@ class TestTrackPopupHud(unittest.TestCase):
         api_src = (ROOT / "firmware/main/net/api.cpp").read_text(encoding="utf-8")
         self.assertIn('cJSON_AddStringToObject(a_obj, "subtitle", act.popup_subtitle.c_str())', api_src)
 
+    def test_popup_ack_status_wired_to_bus_probe_and_notify(self):
+        self.assertIn("track_popup_get_status", H_SRC)
+        self.assertIn("track_popup_get_last_queued_seq", H_SRC)
+        self.assertIn("TRACK_POPUP_OUTCOME_ACK", H_SRC)
+        self.assertIn("TRACK_POPUP_OUTCOME_TRIGGER_TIMEOUT", H_SRC)
+        self.assertIn("TRACK_POPUP_OUTCOME_ISOTP_FAILED", H_SRC)
+        self.assertIn("record_popup_outcome", C_SRC)
+
+        api_src = (ROOT / "firmware/main/net/api.cpp").read_text(encoding="utf-8")
+        self.assertIn('"popup_status"', api_src)
+        self.assertIn('"cluster_ack"', api_src)
+        self.assertIn("track_popup_get_last_queued_seq()", api_src)
+
 
 if __name__ == "__main__":
     unittest.main()

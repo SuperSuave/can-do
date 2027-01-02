@@ -852,7 +852,7 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         """Verify all 5 0x411 seatbelts, 0x48B/0x411/0x412/0x418 occupancy sensors, 0x20B ACU, and 0x4F1 ROA."""
         from custom_components.can_do.can_utils import build_action_steps
 
-        # 1. All 5 seatbelts on 0x411 (ICU_02_200ms) — M-CAN & C-CAN, 2-bit masks
+        # 1. All 5 seatbelts on 0x411 (ICU_02_200ms) — M-CAN & I-CAN, 2-bit masks
         belt_ids = (
             "seatbelts_status",
             "passenger_seatbelt_status",
@@ -862,7 +862,7 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         )
         belts = {cid: CanDoBinarySensorEntity(self.coordinator, self.commands_by_id[cid]) for cid in belt_ids}
         for cid in belt_ids:
-            self.assertEqual(self.commands_by_id[cid]["network"]["rx_buses"], ["m_can", "c_can"])
+            self.assertEqual(self.commands_by_id[cid]["network"]["rx_buses"], ["m_can", "i_can"])
 
         # Real US EV6 driving start frame: both front unbuckled (D5=0x00, D6=0x00), rear default buckled (D7=0x44, D8=0x04)
         self.coordinator.can_states["0x411"] = [0xCF, 0x51, 0x50, 0x50, 0x00, 0x00, 0x44, 0x04]
@@ -942,11 +942,11 @@ class TestEgmpAuditDecoders(unittest.TestCase):
         self.assertFalse(occs["rear_left_seat_occupancy"].is_on)
         self.assertTrue(occs["rear_right_seat_occupancy"].is_on)
 
-        # 3. Direct ACU front buckles on 0x20B (C-CAN only)
+        # 3. Direct ACU front buckles on 0x20B (I-CAN only)
         acu_drv_cmd = self.commands_by_id["acu_driver_seatbelt_status"]
         acu_pas_cmd = self.commands_by_id["acu_passenger_seatbelt_status"]
-        self.assertEqual(acu_drv_cmd["network"]["rx_buses"], ["c_can"])
-        self.assertEqual(acu_pas_cmd["network"]["rx_buses"], ["c_can"])
+        self.assertEqual(acu_drv_cmd["network"]["rx_buses"], ["i_can"])
+        self.assertEqual(acu_pas_cmd["network"]["rx_buses"], ["i_can"])
         acu_drv = CanDoBinarySensorEntity(self.coordinator, acu_drv_cmd)
         acu_pas = CanDoBinarySensorEntity(self.coordinator, acu_pas_cmd)
         # Real EV6 0x20B unbuckled frame

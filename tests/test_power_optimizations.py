@@ -683,6 +683,43 @@ class TestPowerPolicyLogic(unittest.TestCase):
                 self.assertIn(key, src, f"Missing {key} in {label}")
             self.assertIn("uds_engine_get_12v_gate_config", src, f"Missing uds_engine_get_12v_gate_config in {label}")
 
+    def test_ota_flash_loops_yield_and_twdt_captures_offending_tasks(self) -> None:
+        auto_upd = (MAIN_DIR / "net" / "auto_updater.cpp").read_text(encoding="utf-8")
+        api_cpp = (MAIN_DIR / "net" / "api.cpp").read_text(encoding="utf-8")
+        can_eng = (MAIN_DIR / "core" / "can_engine.cpp").read_text(encoding="utf-8")
+        can_eng_h = (MAIN_DIR / "core" / "can_engine.h").read_text(encoding="utf-8")
+
+        # Autonomous & manual OTA must immediately wake Active tier and yield across 4 KB flash writes
+        self.assertRegex(
+            auto_upd,
+            r"s_installing\.store\(true\);\s*power_mgr_request_active\(",
+        )
+        self.assertRegex(
+            auto_upd,
+            r"stage_update_firmware\([\s\S]*?esp_ota_write\([\s\S]*?vTaskDelay\(1\);",
+        )
+        self.assertRegex(
+            auto_upd,
+            r"http_stream_to_file\([\s\S]*?fwrite\([\s\S]*?vTaskDelay\(1\);",
+        )
+        self.assertIn('rtc_crash_record_event("auto_ota_ok")', auto_upd)
+        self.assertIn('rtc_crash_record_event("auto_ota_fail")', auto_upd)
+
+        self.assertRegex(
+            api_cpp,
+            r"api_ota_handler\([\s\S]*?esp_ota_write\([\s\S]*?vTaskDelay\(1\);",
+        )
+        self.assertRegex(
+            api_cpp,
+            r"run_cloud_ota\([\s\S]*?power_mgr_request_active\([\s\S]*?esp_ota_write\([\s\S]*?vTaskDelay\(1\);",
+        )
+
+        # TWDT ISR must capture the exact un-reset tasks into RTC crash diagnostics & /api/system/status
+        self.assertIn("char     twdt_tasks[48];", can_eng_h)
+        self.assertIn("esp_task_wdt_print_triggered_tasks(", can_eng)
+        self.assertIn('"twdt_tasks"', can_eng)
+        self.assertIn('"twdt_tasks"', api_cpp)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
   ArrowLeftRight,
+  Bell,
   Cable,
   CheckCircle2,
   ExternalLink,
@@ -28,7 +29,9 @@ import { CanTopologyConfig } from '../types/settings';
 import {
   BusProbeResponse,
   PortWiringVerification,
+  WiringToastPlan,
   evaluateBusProbeResponse,
+  planWiringToastVerification,
 } from '../utils/busProbe';
 import { resolveDeviceBaseUrl } from '../utils/hostUtils';
 import {
@@ -106,6 +109,25 @@ const ALL_PORT_ITEMS: Array<{
   })),
 ];
 
+type ClusterToastCheckState =
+  | { status: 'idle' }
+  | { status: 'sending'; plan: WiringToastPlan }
+  | {
+      status: 'verified';
+      plan: WiringToastPlan;
+      clusterAck: boolean;
+      hudAck: boolean;
+      txId?: string;
+      fcId?: string;
+    }
+  | { status: 'sent_unconfirmed'; plan: WiringToastPlan }
+  | {
+      status: 'failed';
+      plan: WiringToastPlan;
+      reason: 'trigger_timeout' | 'isotp_failed' | 'timeout' | 'error';
+      detail: string;
+    };
+
 export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
   topology,
   mitmEnabled,
@@ -126,32 +148,38 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
   const [verifyingWiring, setVerifyingWiring] = useState(false);
   const [lastProbeData, setLastProbeData] = useState<BusProbeResponse | null>(null);
   const [probeError, setProbeError] = useState<string | null>(null);
+  const [toastCheck, setToastCheck] = useState<ClusterToastCheckState>({ status: 'idle' });
+  const verifyRunRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      verifyRunRef.current += 1;
+    };
+  }, []);
 
   const verificationReport = useMemo(() => {
     if (!lastProbeData) return null;
     return evaluateBusProbeResponse(lastProbeData, topology, catalog);
   }, [lastProbeData, topology, catalog]);
 
-  const resolveProbeEndpoint = (): string => {
-    if (getApiUrl) return getApiUrl('/api/can/bus_probe');
+  const resolveApiEndpoint = (path: string): string => {
+    if (getApiUrl) return getApiUrl(path);
     try {
       const savedHost =
         typeof localStorage !== 'undefined' ? localStorage.getItem('cando_device_host') : null;
       if (savedHost && savedHost.trim() && savedHost.trim() !== 'auto') {
         const base = resolveDeviceBaseUrl(savedHost).replace(/\/+$/, '');
-        return `${base}/api/can/bus_probe`;
+        return `${base}${path}`;
       }
     } catch {}
-    return '/api/can/bus_probe';
+    return path;
   };
 
-  const handleVerifyWiring = async () => {
-    setVerifyingWiring(true);
-    setProbeError(null);
+  const fetchBusProbeOnce = async (timeoutMs = 3500): Promise<BusProbeResponse> => {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 3500);
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch(resolveProbeEndpoint(), {
+      const res = await fetch(resolveApiEndpoint('/api/can/bus_probe'), {
         cache: 'no-store',
         signal: controller.signal,
       });
@@ -165,22 +193,177 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
       if (!ct.includes('application/json')) {
         throw new Error('Device not reachable (offline preview).');
       }
-      const data = (await res.json()) as BusProbeResponse;
-      setLastProbeData(data);
+      return (await res.json()) as BusProbeResponse;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  const runClusterToastVerification = async (
+    plan: WiringToastPlan,
+    runId: number
+  ): Promise<void> => {
+    setToastCheck({ status: 'sending', plan });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 3000);
+    let queuedSeq: number | null = null;
+
+    try {
+      const res = await fetch(resolveApiEndpoint('/api/notify'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: plan.title,
+          subtitle: plan.subtitle,
+          level: 'info',
+          hold_ms: 4000,
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`Could not queue cluster toast (HTTP ${res.status}).`);
+      }
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const body = await res.json();
+        if (typeof body?.seq === 'number' && Number.isFinite(body.seq) && body.seq > 0) {
+          queuedSeq = body.seq;
+        }
+      }
     } catch (err: any) {
+      if (verifyRunRef.current !== runId) return;
+      const msg =
+        err?.name === 'AbortError'
+          ? 'Timed out sending test toast to the device.'
+          : err?.message || 'Failed to send test toast to the instrument cluster.';
+      setToastCheck({ status: 'failed', plan, reason: 'error', detail: msg });
+      return;
+    } finally {
+      window.clearTimeout(timer);
+    }
+
+    if (verifyRunRef.current !== runId) return;
+
+    // Older firmware without seq/popup_status support: still shows toast + chime
+    if (queuedSeq === null) {
+      setToastCheck({ status: 'sent_unconfirmed', plan });
+      return;
+    }
+
+    const deadline = Date.now() + 3400;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => window.setTimeout(resolve, 250));
+      if (verifyRunRef.current !== runId) return;
+
+      try {
+        const probe = await fetchBusProbeOnce(2000);
+        if (verifyRunRef.current !== runId) return;
+        const pstat = probe.popup_status;
+        if (!pstat) {
+          setToastCheck({ status: 'sent_unconfirmed', plan });
+          return;
+        }
+        const seq = typeof pstat.seq === 'number' ? pstat.seq : 0;
+        if (seq < queuedSeq || pstat.outcome === 'pending' || pstat.outcome === 'none') {
+          continue;
+        }
+
+        if (pstat.outcome === 'ack') {
+          setToastCheck({
+            status: 'verified',
+            plan,
+            clusterAck: Boolean(pstat.cluster_ack),
+            hudAck: Boolean(pstat.hud_ack),
+            txId: pstat.cluster_tx_id,
+            fcId: pstat.cluster_fc_id,
+          });
+          return;
+        }
+
+        if (pstat.outcome === 'trigger_timeout') {
+          setToastCheck({
+            status: 'failed',
+            plan,
+            reason: 'trigger_timeout',
+            detail: effectiveMitmEnabled
+              ? 'Did not hear the head unit trigger (0x4CE) on the Module port. Try clicking Swap above to reverse Vehicle and Module sides.'
+              : 'Timed out waiting for the car trigger frame. Make sure the vehicle is awake (ACC or Ready).',
+          });
+          return;
+        }
+
+        setToastCheck({
+          status: 'failed',
+          plan,
+          reason: 'isotp_failed',
+          detail: effectiveMitmEnabled
+            ? 'Cluster did not acknowledge the toast (no ISO-TP Flow Control). Try clicking Swap above if Vehicle and Module sides are reversed.'
+            : 'M-CAN RX is active, but the cluster did not acknowledge TX. Check CAN-H/CAN-L connections and make sure the vehicle is awake.',
+        });
+        return;
+      } catch {
+        // Keep polling until deadline on transient fetch hiccup
+      }
+    }
+
+    if (verifyRunRef.current !== runId) return;
+    setToastCheck({
+      status: 'failed',
+      plan,
+      reason: 'timeout',
+      detail: 'Timed out waiting for cluster acknowledgment. Check if the toast appeared on your instrument cluster.',
+    });
+  };
+
+  const handleVerifyWiring = async () => {
+    const runId = ++verifyRunRef.current;
+    setVerifyingWiring(true);
+    setProbeError(null);
+    setToastCheck({ status: 'idle' });
+    try {
+      const data = await fetchBusProbeOnce(3500);
+      if (verifyRunRef.current !== runId) return;
+      setLastProbeData(data);
+
+      const report = evaluateBusProbeResponse(data, topology, catalog);
+      const plan = planWiringToastVerification(report);
+      if (plan.shouldSend) {
+        await runClusterToastVerification(plan, runId);
+      }
+    } catch (err: any) {
+      if (verifyRunRef.current !== runId) return;
       const msg =
         err?.name === 'AbortError'
           ? 'The device did not answer. Check that you are connected to it.'
           : err?.message || 'Could not reach the device to check the CAN buses.';
       setProbeError(msg);
       setLastProbeData(null);
+      setToastCheck({ status: 'idle' });
     } finally {
-      window.clearTimeout(timer);
-      setVerifyingWiring(false);
+      if (verifyRunRef.current === runId) {
+        setVerifyingWiring(false);
+      }
+    }
+  };
+
+  const handleResendToast = async () => {
+    if (!verificationReport) return;
+    const plan = planWiringToastVerification(verificationReport);
+    if (!plan.shouldSend) return;
+    const runId = ++verifyRunRef.current;
+    setVerifyingWiring(true);
+    try {
+      await runClusterToastVerification(plan, runId);
+    } finally {
+      if (verifyRunRef.current === runId) {
+        setVerifyingWiring(false);
+      }
     }
   };
 
   const handlePortChange = (port: 0 | 1, nextBus: CanPortBusId) => {
+    verifyRunRef.current += 1;
+    setToastCheck({ status: 'idle' });
     const nextTopology: CanTopologyConfig = {
       ...topology,
       can0: port === 0 ? nextBus : topology.can0,
@@ -194,6 +377,8 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
 
   const handleMoveConflictToCan1 = () => {
     if (!isFdBus(topology.can0)) return;
+    verifyRunRef.current += 1;
+    setToastCheck({ status: 'idle' });
     const movedBus = topology.can0;
     const nextTopology: CanTopologyConfig = {
       ...topology,
@@ -207,6 +392,8 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
   };
 
   const handleSwapMitmSides = () => {
+    verifyRunRef.current += 1;
+    setToastCheck({ status: 'idle' });
     onChangeTopology({
       ...topology,
       mitm_vehicle_port: vehiclePort === 0 ? 1 : 0,
@@ -575,7 +762,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
         </div>
       )}
 
-      {/* Passive Bus Wiring Verification */}
+      {/* Bus Wiring Verification (Passive Bus Match + Active M-CAN Cluster Toast & Chime) */}
       <div className="rounded-xl dash-tactile-well p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -583,7 +770,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
             <div className="min-w-0">
               <div className="text-xs font-bold text-foreground">Check bus wiring</div>
               <p className="text-xs text-muted leading-relaxed">
-                Reads live CAN messages on CAN 0 and CAN 1 for 5 seconds and compares them with known bus data. It sends nothing.
+                Checks live CAN traffic on CAN 0 and CAN 1. When M-CAN matches, sends a safe cluster toast and chime to confirm two-way communication.
               </p>
             </div>
           </div>
@@ -597,7 +784,7 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
             {verifyingWiring ? (
               <>
                 <Spinner size="sm" />
-                <span>Checking…</span>
+                <span>{toastCheck.status === 'sending' ? 'Testing cluster…' : 'Checking…'}</span>
               </>
             ) : (
               <>
@@ -680,6 +867,113 @@ export const CanBusWiringSection: React.FC<CanBusWiringSectionProps> = ({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {toastCheck.status === 'sending' && (
+          <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg border border-accent/40 bg-accent-soft/15 text-xs text-foreground">
+            <Spinner size="sm" />
+            <span>
+              Sending <strong>“{toastCheck.plan.title}: {toastCheck.plan.subtitle}”</strong> toast &amp; chime to the instrument cluster…
+            </span>
+          </div>
+        )}
+
+        {toastCheck.status === 'verified' && (
+          <div className="rounded-lg border border-success/45 bg-success-soft/20 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />
+              <div className="min-w-0 space-y-0.5">
+                <div className="text-[11px] font-bold text-foreground">
+                  {toastCheck.plan.icanAssigned && toastCheck.plan.icanMatched
+                    ? 'M-CAN & I-CAN verified — check your dash for the toast & chime'
+                    : 'Cluster acknowledged M-CAN toast & chime'}
+                </div>
+                <p className="text-xs text-muted leading-relaxed">
+                  Sent “{toastCheck.plan.title}: {toastCheck.plan.subtitle}”
+                  {toastCheck.txId && toastCheck.fcId
+                    ? ` · Hardware ACK (${toastCheck.txId} → ${toastCheck.fcId}${toastCheck.hudAck ? ' + HUD' : ''}).`
+                    : toastCheck.hudAck
+                    ? ' · Cluster & HUD ACK received.'
+                    : ' · Cluster ISO-TP ACK received.'}
+                </p>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              isDisabled={verifyingWiring || saving}
+              onPress={handleResendToast}
+              className="h-7 px-2.5 text-[11px] font-semibold shrink-0 inline-flex items-center gap-1"
+            >
+              <Bell className="w-3 h-3" />
+              <span>Re-send toast</span>
+            </Button>
+          </div>
+        )}
+
+        {toastCheck.status === 'sent_unconfirmed' && (
+          <div className="rounded-lg border border-accent/40 bg-accent-soft/15 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <Bell className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+              <div className="min-w-0 space-y-0.5">
+                <div className="text-[11px] font-bold text-foreground">
+                  Test toast &amp; chime sent to instrument cluster
+                </div>
+                <p className="text-xs text-muted leading-relaxed">
+                  Confirm you saw “{toastCheck.plan.title}: {toastCheck.plan.subtitle}” on your dash.
+                </p>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              isDisabled={verifyingWiring || saving}
+              onPress={handleResendToast}
+              className="h-7 px-2.5 text-[11px] font-semibold shrink-0 inline-flex items-center gap-1"
+            >
+              <Bell className="w-3 h-3" />
+              <span>Re-send toast</span>
+            </Button>
+          </div>
+        )}
+
+        {toastCheck.status === 'failed' && (
+          <div className="rounded-lg border border-warning/55 bg-warning-soft/25 px-3 py-2.5 space-y-2">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="text-[11px] font-bold text-foreground">
+                  Cluster did not confirm the test toast
+                </div>
+                <p className="text-xs text-muted leading-relaxed">{toastCheck.detail}</p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {effectiveMitmEnabled &&
+                (toastCheck.reason === 'trigger_timeout' || toastCheck.reason === 'isotp_failed') && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isDisabled={verifyingWiring || saving}
+                    onPress={handleSwapMitmSides}
+                    className="h-7 px-2.5 text-[11px] font-semibold inline-flex items-center gap-1"
+                  >
+                    <ArrowLeftRight className="w-3 h-3" />
+                    <span>Swap Vehicle / Module</span>
+                  </Button>
+                )}
+              <Button
+                size="sm"
+                variant="secondary"
+                isDisabled={verifyingWiring || saving}
+                onPress={handleResendToast}
+                className="h-7 px-2.5 text-[11px] font-semibold inline-flex items-center gap-1"
+              >
+                <Bell className="w-3 h-3" />
+                <span>Retry toast</span>
+              </Button>
+            </div>
           </div>
         )}
       </div>

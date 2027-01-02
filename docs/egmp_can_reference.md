@@ -2218,11 +2218,35 @@ Broadcast periodically at 100 ms (10 Hz). DLC = 8 bytes. Transmitting node: **Ac
 
 ---
 
-## 25. Remote Charge Start via Kia Connect (Observed, `remote_charge_start.csv`)
+## 25. EV Charging Start / Stop Control (`0x39B` on I-CAN + `0x4F1`/`0x4DD` on M-CAN)
 
-Channel mapping for these captures: **Bus 0 = M-CAN, Bus 1 = I-CAN**. The telematics command itself (`0x39B` / TMU traffic) is **not** present on I-CAN in this capture; only the car's response was recorded.
+Live-verified on a plugged-in 2023 Kia EV6 GT-Line (US) and cross-checked against EV6 MICOM (`FUN_00047f1e` / `TX_BUF_0x39B_h165`), `TM_HSCANServiceEV.requestImmediatelyCharging()`, and `IG3Checker`. Channel mapping: **Bus 0 = M-CAN, Bus 1 = I-CAN**.
 
-### 25.1 Observed Timeline (t = seconds from capture start)
+### 25.1 Verified Dual-Bus Start & Stop Protocol (`0x39B` @ 5 Hz / 200 ms)
+
+`0x39B` (`TMU_01_200ms`, DLC = 8, I-CAN) carries the charging command bits alongside the rolling alive counter and IG3 session flags (note: MICOM CSV tables use 0-based `D0..D7`; all bytes below are CAN Do **1-based `D1..D8`**):
+
+| 0-Indexed | 1-Based | Bits (LSB0) | Mask | Signal | Values |
+| :---: | :---: | :---: | :---: | :--- | :--- |
+| `3` | **`D4`** | `[5:2]` | `0x3C` | `CF_Tmu_AliveCnt1` | 4-bit rolling counter: `(cnt & 0x0F) << 2` (`0x00, 0x04, ..., 0x3C`) |
+| `3` | **`D4`** | `[7:6]` | `0xC0` | `CHARGECTR` (`TMU1` `0x08`) | `1` (`0x40`) = Start Charging, `0` (`0x00`) = Stop / Idle |
+| `4` | **`D5`** | `[1:0]` | `0x03` | `IMMECHAR_MODE` (`TMU1` `0x09`) | `1` = Immediate Charge Active, `0` = Off |
+| `4` | **`D5`** | `[7:2]` | `0xFC` | `IMMECHAR_DATA` (`TMU1` `0x0A`) | `(SOC% - 40) << 2` (40%→`0`, 80%→`0xA0`, 100%→`0xF0`; combined with mode=1: `0xA1` for 80%, **`0xF1`** for 100% US/EU default) |
+| `5` | **`D6`** | `[1:0]` | `0x03` | `IG3RLY` (`TMU1` `0x0B`) | **`0x03`** = IG3 session open (required before Start/Stop) |
+| `5` | **`D6`** | `[7:6]` | `0xC0` | `CHAR_CANCEL` (`TMU1` `0x0D`) | `1` (`0x40` → `D6 = 0x43` with `IG3RLY=3`) = Stop Charging rising pulse; `0` (`0x03`) = falldown/clear |
+| `6` | **`D7`** | `[4]` | `0x10` | `IG3DrvState` (`TMU1` `0x10`) | **`0x10`** = IG3 drive state active |
+
+* **Start Sequence (`remote_charging_tmu` → Start Charging):**
+  1. M-CAN `0x4F1` `00 D0 00 00 00 00 00 00` (3× @ 40 ms wake, plus 1 Hz `0x4F1` + `0x4DD` `00 00 00 00 08 00 00 00` keepalives).
+  2. I-CAN `0x39B` @ 200 ms (~1 s IG3 open): `00 00 00 [cnt] 00 03 10 00`.
+  3. I-CAN `0x39B` @ 200 ms (~3 s Start): `00 00 00 [0x40 | cnt] F1 03 10 00`.
+  4. Close M-CAN session: `0x4F1` `00 C0 00 00 00 00 00 00` (3× @ 40 ms).
+* **Stop Sequence (`remote_charging_tmu` → Stop Charging):**
+  1. M-CAN `0x4F1` `00 D0` wake + ~1 s I-CAN `0x39B` IG3 open (`00 00 00 [cnt] 00 03 10 00`).
+  2. ~2 s Rising `CHAR_CANCEL=1`: `00 00 00 [cnt] 00 43 10 00`.
+  3. ~1 s Falldown `CHAR_CANCEL=0`: `00 00 00 [cnt] 00 03 10 00`, then M-CAN `0x4F1` `00 C0` close.
+
+### 25.1b Observed Kia Connect Response Timeline (`remote_charge_start.csv`)
 
 | t | Frame | Event |
 | :--- | :--- | :--- |

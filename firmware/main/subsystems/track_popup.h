@@ -46,9 +46,30 @@
 extern "C" {
 #endif
 
+typedef enum {
+    TRACK_POPUP_OUTCOME_NONE = 0,
+    TRACK_POPUP_OUTCOME_PENDING,
+    TRACK_POPUP_OUTCOME_ACK,
+    TRACK_POPUP_OUTCOME_TRIGGER_TIMEOUT,
+    TRACK_POPUP_OUTCOME_ISOTP_FAILED,
+} track_popup_outcome_t;
+
+typedef struct {
+    uint32_t seq;
+    track_popup_outcome_t outcome;
+    bool cluster_ack;
+    bool hud_ack;
+    uint16_t cluster_tx_id;
+    uint16_t cluster_fc_id;
+} track_popup_status_t;
+
 // Initialize the cluster + HUD track-selection popup service. Reuse a known active
 // media type and transport when possible, otherwise fall back to Apps (0x02).
 void track_popup_init(void);
+
+// Snapshot the latest queued/completed cluster popup delivery outcome (lock-free).
+void track_popup_get_status(track_popup_status_t *out_status);
+uint32_t track_popup_get_last_queued_seq(void);
 
 // Returns true when live 0x660/0x661 M-CAN telemetry indicates an enabled HUD
 // (Standard or AR mode) with AV Info content selection turned on.

@@ -647,6 +647,7 @@ static bool http_download_to_psram(const char* url,
     }
 
     size_t total = 0;
+    size_t chunks = 0;
     while (true) {
         if (total + 1 >= alloc_cap) {
             size_t next_cap = std::min(max_bytes + 1, alloc_cap * 2);
@@ -681,6 +682,9 @@ static bool http_download_to_psram(const char* url,
         }
         if (n == 0) break;
         total += static_cast<size_t>(n);
+        if ((++chunks & 3U) == 0U) {
+            vTaskDelay(1); // Keep IDLE0 fed during sustained TLS decryption bursts
+        }
     }
 
     bool complete = esp_http_client_is_complete_data_received(client);
@@ -746,6 +750,7 @@ static bool http_stream_to_file(const char* url,
                     break;
                 }
                 total += static_cast<size_t>(n);
+                vTaskDelay(1); // Yield after each LittleFS flash chunk so IDLE0 always feeds TWDT
             }
             if (ok) {
                 if (fflush(f) != 0) {
@@ -1067,6 +1072,7 @@ static bool stage_update_firmware(std::string* err_out) {
     esp_http_client_handle_t client = http_open_get(kFirmwareBinUrl, &content_len, &dl_err);
     if (!client) {
         if (err_out) *err_out = std::string("Firmware download failed: ") + dl_err;
+        rtc_crash_record_event("auto_ota_fail");
         return false;
     }
 
@@ -1075,6 +1081,7 @@ static bool stage_update_firmware(std::string* err_out) {
         if (err_out) *err_out = "No OTA update partition available";
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
+        rtc_crash_record_event("auto_ota_fail");
         return false;
     }
 
@@ -1082,6 +1089,7 @@ static bool stage_update_firmware(std::string* err_out) {
         if (err_out) *err_out = "Firmware binary exceeds OTA partition size";
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
+        rtc_crash_record_event("auto_ota_fail");
         return false;
     }
 
@@ -1090,6 +1098,7 @@ static bool stage_update_firmware(std::string* err_out) {
         if (err_out) *err_out = "Out of memory for OTA buffer";
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
+        rtc_crash_record_event("auto_ota_fail");
         return false;
     }
 
@@ -1103,6 +1112,7 @@ static bool stage_update_firmware(std::string* err_out) {
             if (err_out) *err_out = std::string("esp_ota_begin failed: ") + esp_err_to_name(err);
             esp_http_client_close(client);
             esp_http_client_cleanup(client);
+            rtc_crash_record_event("auto_ota_fail");
             return false;
         }
 
@@ -1145,6 +1155,11 @@ static bool stage_update_firmware(std::string* err_out) {
                     s_state.message = msg;
                 }
             }
+            // Explicit 1-tick yield per 4 KB flash chunk: with CONFIG_FREERTOS_HZ=1000 and
+            // CONFIG_SPI_FLASH_ERASE_YIELD_TICKS=1 (1 ms), >1 ms TLS decryption between flash writes
+            // resets spi_flash's internal yield timer without letting IDLE0 run, risking a 5s TWDT panic
+            // when the TCP window stays full.
+            vTaskDelay(1);
         }
 
         bool complete = esp_http_client_is_complete_data_received(client);
@@ -1172,8 +1187,12 @@ static bool stage_update_firmware(std::string* err_out) {
         }
     }
 
-    if (!flash_ok) return false;
+    if (!flash_ok) {
+        rtc_crash_record_event("auto_ota_fail");
+        return false;
+    }
 
+    rtc_crash_record_event("auto_ota_ok");
     ESP_LOGI(TAG, "Autonomous firmware flash succeeded (%zu bytes). Scheduling reboot...", written_total);
     set_progress("rebooting", "rebooting", 100, "Firmware flashed! Device rebooting...");
     power_mgr_schedule_restart(1500);
@@ -1213,6 +1232,7 @@ static void run_auto_updater_worker(const WorkerArgs& args) {
     }
 
     s_installing.store(true);
+    power_mgr_request_active(30000U); // Exit Standby (80 MHz DFS / Wi-Fi modem sleep) immediately for OTA
     set_progress("updating", "checking", 5, "Refreshing release version before install...");
 
     std::string err;

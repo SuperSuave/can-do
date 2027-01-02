@@ -1008,7 +1008,12 @@ class CanDoDataCoordinator:
             norm_cid = normalize_can_id(cid)
             if not norm_cid or norm_cid in ("0x7ec", "vbat"):
                 continue
-            if self.get_can_payload(norm_cid) is not None:
+            has_state = (
+                self.get_can_payload(norm_cid) is not None
+                if norm_cid.startswith("0x")
+                else self.get_can_state(norm_cid) is not None
+            )
+            if has_state:
                 active_cids.append(norm_cid)
 
         if not active_cids:
